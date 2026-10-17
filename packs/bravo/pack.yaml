@@ -1,0 +1,44 @@
+name: bravo
+board: bravo
+github_org: north
+jira_url: https://jira.north.test
+jira_project: NORTH
+ticket_pattern: ^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$
+branch_prefix: work
+commit_trailer: '[{ticket}]'
+base_branch: main
+human_browser_port: 9222
+seats:
+  slots: 1
+  intake: 1
+  reviewer: 1
+  analyst: 1
+budget:
+  monthly_usd: 0
+  plan_window_max_pct: 90
+shared_chrome_hours: 4
+skills_dir: '@skills'
+slot_provider: none
+providers:
+  judgment:
+    hermes_provider: fixture-a
+    model: fixture-large
+  worker:
+    hermes_provider: fixture-b
+    model: fixture-fast
+  advisor:
+    hermes_provider: fixture-a
+    model: fixture-large
+  coding:
+    command:
+    - 'true'
+    display_name: Chat
+    transcript_glob: '{root}/transcripts/{ticket}/*.jsonl'
+roles:
+  intake: judgment
+  worker: worker
+  tester: worker
+  reviewer: judgment
+  analyst: worker
+  gatekeeper: judgment
+  advisor: advisor

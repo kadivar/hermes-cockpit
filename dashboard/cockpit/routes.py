@@ -1,0 +1,996 @@
+"""Page routes. Identity comes from the pack. An empty object is not a response."""
+import json
+import os
+import time
+
+from fastapi import HTTPException
+
+from cockpitlib.errors import CockpitError, NeedMigrate
+from cockpitlib.paths import chat_dir, outbox, pack_path, platform_dir, qa, watch_dir
+
+
+def _pack():
+    path = pack_path()
+    if not os.path.isfile(path):
+        raise NeedMigrate()
+    from cockpitlib.pack import load
+    return load(path)
+
+
+def _guard():
+    try:
+        return _pack()
+    except NeedMigrate as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+def _read(path):
+    if not os.path.isfile(path):
+        return None
+    return json.load(open(path, encoding="utf-8"))
+
+
+def _write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(data, handle)
+
+
+MAX_BYTES = 40 * 1024 * 1024
+
+
+def _under(*roots):
+    def check(path):
+        real = os.path.realpath(path)
+        for root in roots:
+            base = os.path.realpath(root)
+            if real == base or real.startswith(base + os.sep):
+                return real
+        raise HTTPException(400, "path is outside qa and outbox")
+    return check
+
+
+def _staging(pack):
+    path = os.path.join(pack["_dir"], "staging.yaml")
+    if not os.path.isfile(path):
+        return {"origins": {"app": ""}}
+    import yaml
+    data = yaml.safe_load(open(path, encoding="utf-8")) or {}
+    data.setdefault("origins", {})
+    return data
+
+
+def _repos(pack):
+    return [repo.get("name") for repo in pack["repos"]["repos"] if repo.get("name")]
+
+
+def _base(pack):
+    return pack.get("base_branch") or "main"
+
+
+def _act(fn):
+    try:
+        return fn()
+    except CockpitError as exc:
+        status = exc.exit_code if exc.exit_code >= 400 else 400
+        raise HTTPException(status, str(exc)) from exc
+
+
+def _platform_tree(pack):
+    from cockpitlib.mapbuild import MISSING, MapError, compiled_tree
+    try:
+        tree = compiled_tree(pack)
+    except MapError as exc:
+        return {"nodes": [], "built": None, "repos": []}, str(exc)
+    if tree is not None:
+        return tree, ""
+    return {"nodes": [], "built": None, "repos": []}, MISSING
+
+
+def _health(name, ok=True, detail=""):
+    folder = os.path.join(watch_dir())
+    os.makedirs(folder, exist_ok=True)
+    record = {"name": name, "ok": ok, "last_run": int(time.time()), "detail": detail}
+    _write(os.path.join(folder, f"{name}.json"), record)
+    return record
+
+
+def _chat_path(ticket):
+    return os.path.join(chat_dir(), f"{ticket}.json")
+
+
+def _iso(value):
+    if value in (None, ""):
+        return ""
+    if isinstance(value, str) and not value.isdigit():
+        return value
+    stamp = float(value)
+    if stamp > 1e12:
+        stamp = stamp / 1000
+    from datetime import datetime, timezone
+    return datetime.fromtimestamp(stamp, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _plain_html(text):
+    import html
+    body = html.escape((text or "")[:20000])
+    if not body:
+        return ""
+    return "<pre>" + body + "</pre>"
+
+
+def _table_columns(connection, table):
+    import sqlite3
+    try:
+        return {row[1] for row in connection.execute(f"pragma table_info({table})")}
+    except sqlite3.Error:
+        return set()
+
+
+def _empty_card(card_id):
+    return {
+        "id": card_id,
+        "title": "",
+        "status": "",
+        "assignee": "",
+        "prs": [],
+        "created": "",
+        "body_html": "",
+        "result_html": "",
+        "error": "",
+        "skills": None,
+        "workspace": "",
+        "worktree": None,
+        "comments": [],
+        "events": [],
+        "brief": None,
+        "attachments": {"docs": [], "dirs": [], "files": [], "brief": None},
+    }
+
+
+def _card_detail(pack, card_id):
+    import sqlite3
+    from cockpitlib.kanban import db_path
+    empty = _empty_card(card_id)
+    path = db_path(pack["board"])
+    if not os.path.isfile(path):
+        return empty
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection.row_factory = sqlite3.Row
+    try:
+        if "id" not in _table_columns(connection, "tasks"):
+            return empty
+        row = connection.execute("select * from tasks where id = ?", (card_id,)).fetchone()
+        if not row:
+            return empty
+        task = {key: row[key] for key in row.keys()}
+        comments = []
+        if "task_id" in _table_columns(connection, "task_comments"):
+            for comment in connection.execute("select * from task_comments where task_id = ? order by created_at", (card_id,)):
+                body = comment["body"] if "body" in comment.keys() else ""
+                comments.append({
+                    "author": comment["author"] if "author" in comment.keys() else "",
+                    "ts": _iso(comment["created_at"] if "created_at" in comment.keys() else ""),
+                    "html": _plain_html(body),
+                    "text": (body or "")[:4000],
+                })
+        events = []
+        if "kind" in _table_columns(connection, "task_events"):
+            for event in connection.execute(
+                "select kind, created_at from task_events where task_id = ? and kind != ? order by created_at desc limit 12",
+                (card_id, "heartbeat"),
+            ):
+                events.append({"kind": event["kind"], "ts": _iso(event["created_at"])})
+    except sqlite3.Error:
+        return empty
+    finally:
+        connection.close()
+    skills = task.get("skills")
+    if isinstance(skills, str) and skills.startswith("["):
+        try:
+            skills = json.loads(skills)
+        except json.JSONDecodeError:
+            skills = task.get("skills")
+    return {
+        "id": task.get("id") or card_id,
+        "title": task.get("title") or "",
+        "status": task.get("status") or "",
+        "assignee": task.get("assignee") or "",
+        "prs": [],
+        "created": _iso(task.get("created_at")),
+        "body_html": _plain_html(task.get("body") or ""),
+        "result_html": _plain_html(task.get("result") or "") if task.get("result") else "",
+        "error": task.get("last_failure_error") or "",
+        "skills": skills,
+        "workspace": task.get("workspace_path") or "",
+        "worktree": None,
+        "comments": comments,
+        "events": events,
+        "brief": None,
+        "attachments": {"docs": [], "dirs": [], "files": [], "brief": None},
+    }
+
+
+_OPEN_INTENT = {"pending", "endorsed", "held", "returned", "posted"}
+_CLOSED_CARD = {"done", "archived", "cancelled"}
+
+
+def _ticket_row(ticket, intents, cards):
+    counts = {}
+    for card in cards:
+        status = card.get("status") or ""
+        counts[status] = counts.get(status, 0) + 1
+    open_cards = [card for card in cards if (card.get("status") or "") not in _CLOSED_CARD]
+    flows = []
+    for card in cards:
+        flow = card.get("flow") or ""
+        if flow and flow not in flows:
+            flows.append(flow)
+    phase = "in flight"
+    if any((card.get("status") or "") == "blocked" for card in cards):
+        phase = "blocked"
+    elif open_cards:
+        phase = "running"
+    started = ""
+    for card in cards:
+        if card.get("created_at") and not started:
+            started = str(card["created_at"])
+    return {
+        "ticket": ticket,
+        "intents": {},
+        "intent_rows": [{"id": row["id"], "status": row.get("status"), "type": row.get("type")} for row in intents],
+        "intents_total": len(intents),
+        "intents_open": sum(1 for row in intents if row.get("status") in _OPEN_INTENT),
+        "cards": counts,
+        "card_list": [{"id": card["id"], "title": card["title"], "status": card["status"], "assignee": card["assignee"]} for card in cards],
+        "cards_total": len(cards),
+        "cards_open": len(open_cards),
+        "worktrees": [],
+        "phase": phase,
+        "flow": flows[0] if flows else "",
+        "flows": flows,
+        "qa": {"runs": 0},
+        "started": started,
+    }
+
+
+def _ticket_index(pack):
+    from cockpitlib.intents import all_intents
+    from cockpitlib.kanban import board_cards
+    grouped_intents = {}
+    for row in all_intents():
+        key = row.get("ticket") or ""
+        if not key:
+            continue
+        grouped_intents.setdefault(key, []).append(row)
+    grouped_cards = {}
+    for card in board_cards(pack["board"]):
+        grouped_cards.setdefault(card["ticket"], []).append(card)
+    keys = sorted(set(grouped_intents) | set(grouped_cards))
+    return {key: _ticket_row(key, grouped_intents.get(key) or [], grouped_cards.get(key) or []) for key in keys}
+
+
+def mount(router):
+    @router.get("/repos")
+    def repos():
+        pack = _guard()
+        staging = _staging(pack)
+        return {
+            "repos": _repos(pack),
+            "org": pack["github_org"],
+            "board": pack["board"],
+            "tracker": pack["jira_url"],
+            "origins": staging["origins"],
+        }
+
+    @router.get("/intent-types")
+    def intent_types():
+        _guard()
+        from cockpitlib.intents import TYPES
+        return {"types": list(TYPES)}
+
+    @router.post("/hold")
+    def hold(body: dict):
+        _guard()
+        from cockpitlib.outbox import hold as do_hold
+        try:
+            row = do_hold(body.get("id"), body.get("reason") or "held", waits=body.get("waits") or "human")
+        except (CockpitError, FileNotFoundError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True, "id": row["id"], "status": row["status"]}
+
+    @router.post("/drop")
+    def drop(body: dict):
+        _guard()
+        from cockpitlib.outbox import drop as do_drop
+        try:
+            row = do_drop(body.get("id"), body.get("note") or "")
+        except (CockpitError, FileNotFoundError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True, "id": row["id"], "status": row["status"]}
+
+    @router.post("/return")
+    def return_intent(body: dict):
+        _guard()
+        from cockpitlib.outbox import hold as do_hold
+        try:
+            row = do_hold(body.get("id"), body.get("instruction") or "return", waits="lane", rework=body.get("instruction") or "")
+        except (CockpitError, FileNotFoundError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True, "id": row.get("id"), "status": row.get("status")}
+
+    @router.post("/review-discard")
+    def review_discard(body: dict):
+        _guard()
+        from cockpitlib.intents import advance, load, save
+        try:
+            row = load(body.get("id"))
+        except FileNotFoundError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        advance(row, "endorsed", "human")
+        save(row)
+        return {"ok": True, "id": row["id"], "status": row["status"]}
+
+    @router.post("/upload")
+    def upload(body: dict):
+        pack = _guard()
+        ticket = body.get("ticket") or "TASK-100"
+        name = os.path.basename(body.get("name") or "note.txt")
+        folder = os.path.join(qa(), ticket)
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, name)
+        text = body.get("text") or ""
+        if len(text.encode("utf-8")) > MAX_BYTES:
+            raise HTTPException(400, "file is over 40 MB")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        return {"ok": True, "path": path, "pack": pack["name"]}
+
+    @router.post("/ack")
+    def ack(body: dict):
+        _guard()
+        from cockpitlib.outbox import ack as do_ack
+        try:
+            row = do_ack(body.get("id"))
+        except (CockpitError, FileNotFoundError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True, "id": row["id"], "status": row["status"]}
+
+    @router.post("/reopen-flow")
+    def reopen_flow(body: dict):
+        pack = _guard()
+        from cockpitlib.kanban import place_card
+        from cockpitlib.lanes import free_lane
+        from cockpitlib.kanban import open_cards
+        ticket = body.get("ticket") or ""
+        title = f"{ticket}: intake"
+        lane = free_lane("intake", pack, open_cards(pack["board"]))
+        card_id = place_card(pack["board"], title, lane, "ready")
+        return {"ok": True, "card_id": card_id, "title": title}
+
+    @router.post("/verify")
+    def verify(body: dict):
+        _guard()
+        from cockpitlib.outbox import verify as do_verify
+        try:
+            problems = do_verify(body.get("id"))
+        except FileNotFoundError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": not problems, "problems": problems}
+
+    @router.post("/digest")
+    def digest():
+        _guard()
+        from cockpitlib.intents import all_intents, save
+        number = 1
+        for row in all_intents():
+            row["digest_no"] = number
+            save(row)
+            number += 1
+        return {"ok": True, "count": number - 1}
+
+    @router.get("/diff")
+    def diff(ticket: str = "", repo: str = ""):
+        _guard()
+        from cockpitlib.worktree import dest
+        folder = dest(ticket, repo) if ticket and repo else ""
+        text = ""
+        if folder and os.path.isdir(folder):
+            import subprocess
+            result = subprocess.run(["git", "-C", folder, "diff"], capture_output=True, text=True)
+            text = result.stdout
+        return {"ticket": ticket, "repo": repo, "diff": text, "files": [], "dropped": []}
+
+    @router.post("/fetch")
+    def fetch(body: dict):
+        pack = _guard()
+        from cockpitlib.acts import fetch_ref
+        return _act(lambda: fetch_ref(pack, body.get("repo") or "", body.get("branch") or "", body.get("ticket") or ""))
+
+    @router.get("/worktrees")
+    def worktrees(ticket: str = ""):
+        _guard()
+        from cockpitlib.worktree import list_worktrees
+        return {"worktrees": list_worktrees(ticket)}
+
+    @router.post("/open-ide")
+    def open_ide(body: dict):
+        pack = _guard()
+        ticket = body.get("ticket") or ""
+        record = {"ticket": ticket, "org": pack["github_org"], "repos": _repos(pack)}
+        path = os.path.join(platform_dir(), f"ide-{ticket or 'own'}.json")
+        _write(path, record)
+        return {"ok": True, "out": path, "path": path}
+
+    @router.post("/open-file")
+    def open_file(body: dict):
+        _guard()
+        path = body.get("path") or ""
+        _under(qa(), outbox())(path)
+        return {"ok": True, "path": path}
+
+    @router.get("/platform")
+    def platform():
+        pack = _guard()
+        path = os.path.join(platform_dir(), "map.json")
+        stored = _read(path) or {}
+        tree, hint = _platform_tree(pack)
+        state = stored.get("state") if isinstance(stored.get("state"), dict) else {}
+        counts = stored.get("counts") if isinstance(stored.get("counts"), dict) else {}
+        inherited = stored.get("inherited") if isinstance(stored.get("inherited"), dict) else {}
+        changes = stored.get("changes") if isinstance(stored.get("changes"), list) else []
+        return {
+            "root": stored.get("root") or pack["name"],
+            "map": tree,
+            "base": _base(pack),
+            "hint": hint,
+            "counts": counts,
+            "inherited": inherited,
+            "changes": changes,
+            "state": state,
+        }
+
+    @router.get("/platform-change")
+    def platform_change(repo: str = "", number: int = 0):
+        _guard()
+        from cockpitlib.acts import change_detail
+        return change_detail(repo, number)
+
+    @router.post("/platform-seen")
+    def platform_seen(body: dict):
+        pack = _guard()
+        from cockpitlib.acts import mark_seen
+        return _act(lambda: mark_seen(pack, body.get("repo") or "", body.get("number") or 0, mark_all=bool(body.get("all"))))
+
+    @router.post("/platform-scan")
+    def platform_scan(body: dict):
+        pack = _guard()
+        from datetime import datetime, timezone
+        from cockpitlib.ops import map_build
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        base = _base(pack)
+        from cockpitlib.acts import scan_base
+        message = map_build(pack) + "\n" + scan_base(pack, days=int(body.get("days") or 7))
+        path = os.path.join(platform_dir(), "map.json")
+        record = _read(path) or {}
+        state = record.get("state") if isinstance(record.get("state"), dict) else {}
+        state[base] = {"last_scan": now}
+        record["state"] = state
+        record["base"] = base
+        _write(path, record)
+        _health("base-watch", detail=f"scan {base}")
+        return {"ok": True, "out": message, "base": base, "days": body.get("days") or 7}
+
+    @router.get("/platform-node-diff")
+    def platform_node_diff(id: str = "", days: int = 7):
+        pack = _guard()
+        from cockpitlib.acts import node_diff
+        return node_diff(pack, id, days)
+
+    @router.post("/pr-scan")
+    def pr_scan():
+        _guard()
+        from cockpitlib.ops import watch_pr
+        return {"ok": True, "out": watch_pr()}
+
+    @router.post("/pr-treat")
+    def pr_treat(body: dict):
+        pack = _guard()
+        from cockpitlib.acts import treat_pr
+        return _act(lambda: treat_pr(pack, body.get("ticket") or "", body.get("repo") or "", body.get("number") or 0, body.get("note") or ""))
+
+    @router.post("/pr-seen")
+    def pr_seen(body: dict):
+        _guard()
+        from cockpitlib.acts import mark_pr_seen
+        return _act(lambda: mark_pr_seen(body.get("ticket") or "", body.get("repo") or "", body.get("number") or 0))
+
+    @router.post("/ci-dismiss")
+    def ci_dismiss(body: dict):
+        pack = _guard()
+        from cockpitlib.acts import dismiss_ci
+        _health("ci-watch", detail=f"dismiss {body.get('ticket')}")
+        return _act(lambda: dismiss_ci(pack, body.get("ticket") or "", body.get("repo") or "", body.get("sha") or ""))
+
+    @router.post("/pr-rereview")
+    def pr_rereview(body: dict):
+        pack = _guard()
+        from cockpitlib.acts import treat_pr
+        return _act(lambda: treat_pr(pack, body.get("ticket") or "", body.get("repo") or "", body.get("number") or 0, body.get("note") or "re-review"))
+
+    @router.get("/pr")
+    def pr(repo: str = "", number: int = 0, ticket: str = ""):
+        pack = _guard()
+        from cockpitlib.acts import pr_state
+        state = pr_state(ticket, repo, number)
+        state["org"] = pack["github_org"]
+        return state
+
+    @router.get("/pr-diff")
+    def pr_diff(repo: str = "", number: int = 0):
+        _guard()
+        return {"repo": repo, "number": number, "diff": "", "files": []}
+
+    @router.get("/qa")
+    def qa_index(ticket: str = ""):
+        _guard()
+        root = qa()
+        tickets = []
+        if os.path.isdir(root):
+            for name in sorted(os.listdir(root)):
+                if name.startswith("_"):
+                    continue
+                if ticket and name != ticket:
+                    continue
+                if os.path.isdir(os.path.join(root, name)):
+                    tickets.append({
+                "ticket": name,
+                "runs": 0,
+                "last_run": "test_run_",
+                "date": "",
+                "counts": {"pass": 0, "fail": 0, "warn": 0},
+                "scenarios": 0,
+                "mtime": None,
+            })
+        return {"tickets": tickets}
+
+    @router.get("/qa-file")
+    def qa_file(path: str):
+        _guard()
+        real = _under(qa(), outbox())(path)
+        if not os.path.isfile(real):
+            raise HTTPException(404, "missing file")
+        if os.path.getsize(real) > MAX_BYTES:
+            raise HTTPException(400, "file is over 40 MB")
+        with open(real, encoding="utf-8", errors="replace") as handle:
+            text = handle.read(40000)
+        return {"path": real, "text": text}
+
+    @router.get("/tickets")
+    def tickets():
+        pack = _guard()
+        return {"tickets": list(_ticket_index(pack).values())}
+
+    @router.get("/ticket")
+    def ticket(ticket: str):
+        pack = _guard()
+        from cockpitlib.halt import halted
+        row = _ticket_index(pack).get(ticket) or _ticket_row(ticket, [], [])
+        row["halted"] = bool(halted(ticket))
+        row["brief"] = None
+        row["plan_parts"] = []
+        row["intent_list"] = row.pop("intent_rows")
+        from cockpitlib.acts import describe_ticket
+        row.update(describe_ticket(pack, ticket))
+        return row
+
+    @router.post("/ticket-archive")
+    def ticket_archive(body: dict):
+        pack = _guard()
+        ticket = body.get("ticket") or ""
+        if body.get("confirm") != ticket:
+            raise HTTPException(400, "confirm=<ticket> required")
+        from cockpitlib.acts import archive_ticket
+        return _act(lambda: archive_ticket(pack, ticket))
+
+    @router.post("/ticket-halt")
+    def ticket_halt(body: dict):
+        pack = _guard()
+        from cockpitlib.acts import halt_ticket
+        ticket = body.get("ticket") or ""
+        if body.get("confirm") != ticket:
+            raise HTTPException(400, "confirm=<ticket> required")
+        lines = _act(lambda: halt_ticket(pack, ticket, body.get("note") or ""))
+        return {"ok": True, "out": "\n".join(lines)}
+
+    @router.post("/ticket-resume")
+    def ticket_resume(body: dict):
+        _guard()
+        from cockpitlib.acts import resume_ticket
+        ticket = body.get("ticket") or ""
+        return {"ok": True, "out": resume_ticket(ticket)}
+
+    @router.post("/ticket-delete")
+    def ticket_delete(body: dict):
+        pack = _guard()
+        from cockpitlib.acts import delete_ticket
+        ticket = body.get("ticket") or ""
+        if body.get("confirm") != ticket:
+            raise HTTPException(400, "confirm=<ticket> required")
+        return _act(lambda: delete_ticket(pack, ticket, force=bool(body.get("force"))))
+
+    @router.get("/card")
+    def card(id: str = ""):
+        _guard()
+        return {"id": id, "comments": [], "events": []}
+
+    @router.post("/answer")
+    def answer(body: dict):
+        pack = _guard()
+        from cockpitlib.acts import answer_card
+        unblock = body.get("unblock", True)
+        return _act(lambda: answer_card(pack, body.get("id") or "", body.get("text") or "", unblock=unblock))
+
+    @router.post("/staging-credentials")
+    def staging_credentials(body: dict):
+        pack = _guard()
+        staging = _staging(pack)
+        origin = (staging.get("origins") or {}).get("app") or body.get("origin") or ""
+        from cockpitlib.ops import vault_put
+        def go():
+            vault_put(pack, origin, body.get("email") or "", body.get("password") or "")
+            return {"ok": True, "out": f"stored for {origin}", "origin": origin}
+        return _act(go)
+
+    @router.get("/standup")
+    def standup_get():
+        _guard()
+        path = os.path.join(platform_dir(), "standup.md")
+        text = ""
+        if os.path.isfile(path):
+            text = open(path, encoding="utf-8").read()
+        return {"draft": text, "sent": False}
+
+    @router.post("/standup-update")
+    def standup_update(body: dict):
+        _guard()
+        path = os.path.join(platform_dir(), "standup.md")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(body.get("text") or "")
+        return {"ok": True, "path": path}
+
+    @router.post("/standup-confirm")
+    def standup_confirm(body: dict = None):
+        pack = _guard()
+        from cockpitlib.acts import standup_send
+        return _act(lambda: standup_send(pack, (body or {}).get("text") or ""))
+
+    @router.get("/bumps")
+    def bumps():
+        pack = _guard()
+        from cockpitlib.acts import visible_bumps
+        return visible_bumps(pack)
+
+    @router.post("/bumps-dismiss")
+    def bumps_dismiss(body: dict):
+        pack = _guard()
+        from cockpitlib.acts import dismiss_bumps
+        return _act(lambda: dismiss_bumps(pack, body.get("repo") or "", body.get("numbers") or []))
+
+    @router.get("/shared-chrome")
+    def shared_chrome():
+        pack = _guard()
+        data = _read(os.path.join(watch_dir(), "shared-chrome.json")) or {"ticket": "", "until": 0, "hours": pack.get("shared_chrome_hours") or 4}
+        return data
+
+    @router.post("/shared-chrome-release")
+    def shared_chrome_release():
+        _guard()
+        _write(os.path.join(watch_dir(), "shared-chrome.json"), {"ticket": "", "until": 0})
+        return {"ok": True}
+
+    @router.get("/refusals")
+    def refusals_get():
+        _guard()
+        data = _read(os.path.join(watch_dir(), "refusals.json")) or {"refusals": []}
+        data.setdefault("refusals", [])
+        return data
+
+    @router.post("/refusal-dismiss")
+    def refusal_dismiss(body: dict):
+        _guard()
+        from cockpitlib.acts import dismiss_refusal
+        return dismiss_refusal(body.get("id") or body.get("key") or "")
+
+    @router.post("/refusal-send-back")
+    def refusal_send_back(body: dict):
+        pack = _guard()
+        from cockpitlib.kanban import open_cards, place_card
+        from cockpitlib.lanes import free_lane
+        ticket = body.get("ticket") or "TASK-100"
+        lane = free_lane("worker", pack, open_cards(pack["board"]))
+        card_id = place_card(pack["board"], f"{ticket}: rework", lane, "ready")
+        return {"ok": True, "card_id": card_id}
+
+    @router.post("/watcher-run")
+    def watcher_run(body: dict):
+        _guard()
+        from cockpitlib.acts import run_watcher
+        record = _act(lambda: run_watcher(body.get("name") or "ci-watch"))
+        return {"ok": record["ok"], "watcher": record}
+
+    @router.post("/settings")
+    def settings_save(body: dict):
+        pack = _guard()
+        from cockpitlib.settings import save
+        record = _act(lambda: save(pack, body or {}))
+        return {"ok": True, "seats": record["seats"], "saved": True}
+
+    @router.post("/settings-apply")
+    def settings_apply():
+        pack = _guard()
+        from cockpitlib.setup import setup
+        setup(pack)
+        return {"ok": True, "out": "setup ok", "name": pack["name"]}
+
+    @router.post("/card-archive")
+    def card_archive(body: dict):
+        pack = _guard()
+        from cockpitlib.acts import archive_card
+        return _act(lambda: archive_card(pack, body.get("id") or ""))
+
+    @router.post("/sweep")
+    def sweep():
+        _guard()
+        from cockpitlib.acts import request_sweep
+        return {"ok": True, "out": request_sweep()}
+
+    @router.get("/sweep-state")
+    def sweep_state():
+        _guard()
+        from cockpitlib.acts import sweep_state as state
+        return state()
+
+    @router.get("/sweep-log")
+    def sweep_log():
+        _guard()
+        path = os.path.join(watch_dir(), "sweep.log")
+        text = ""
+        if os.path.isfile(path):
+            text = open(path, encoding="utf-8").read()
+        return {"log": text}
+
+    @router.post("/session")
+    def session(body: dict):
+        pack = _guard()
+        from cockpitlib.acts import session_close, session_handoff, session_open
+        action = body.get("action") or "open"
+        if action == "close":
+            out = _act(lambda: session_close(pack, body.get("slot") or 1))
+            return {"ok": True, "session": {"action": action, "out": out}}
+        if action == "handoff":
+            out = _act(lambda: session_handoff(pack, body.get("slot") or 1, body.get("lane") or "worker-1"))
+            return {"ok": True, "session": {"action": action, "out": out}}
+        out = _act(lambda: session_open(pack, body.get("slot") or "auto", body.get("ticket") or ""))
+        return {"ok": True, "session": {"action": "open", "out": out, "ticket": body.get("ticket") or ""}}
+
+    @router.get("/slots")
+    def slots():
+        pack = _guard()
+        from cockpitlib.slots import provider_for
+        provider = provider_for(pack.get("slot_provider"))
+        return {"slots": provider.status(count=max(1, pack["seats"]["slots"]))}
+
+    @router.get("/card-detail")
+    def card_detail(id: str = ""):
+        pack = _guard()
+        return _card_detail(pack, id)
+
+    @router.get("/board")
+    def board():
+        pack = _guard()
+        from cockpitlib.kanban import OPEN, db_path
+        import sqlite3
+        cards = []
+        path = db_path(pack["board"])
+        if os.path.isfile(path):
+            connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            try:
+                rows = connection.execute("select id, title, assignee, status from tasks").fetchall()
+            except sqlite3.Error:
+                rows = []
+            finally:
+                connection.close()
+            cards = [{"id": row[0], "title": row[1], "assignee": row[2], "lane": row[2] or "", "status": row[3], "ticket": "", "created": ""} for row in rows]
+        columns = list(OPEN)
+        return {"columns": columns, "cards": cards, "counts": {}, "lanes": [], "by_status": {}}
+
+    @router.get("/demo")
+    def demo(ticket: str = ""):
+        pack = _guard()
+        return {"env": "staging", "ticket": ticket, "links": [], "steps": [], "login": None, "origins": _staging(pack)["origins"]}
+
+    @router.post("/demo-login")
+    def demo_login(body: dict):
+        pack = _guard()
+        from cockpitlib.slots import provider_for
+        login = provider_for(pack.get("slot_provider"), pack).login(body.get("ticket") or "", body.get("user") or "")
+        return {"ok": True, "user": login["user"], "password": login["password"]}
+
+    @router.post("/demo-start")
+    def demo_start(body: dict):
+        pack = _guard()
+        from cockpitlib.acts import resolve_slot
+        from cockpitlib.slots import provider_for
+        provider = provider_for(pack.get("slot_provider"), pack)
+        number = _act(lambda: resolve_slot(pack, body.get("slot") or "auto"))
+        started = provider.up(number, body.get("ticket") or "")
+        return {"ok": True, "repo": body.get("repo"), "out": "started", "slot": number, "runtime": started}
+
+    @router.get("/usage")
+    def usage():
+        pack = _guard()
+        from cockpitlib.settings import load
+        from cockpitlib.usage import collect
+        budget = load(pack)["budget"]
+        gathered = collect()
+        sessions = gathered["totals"]["all"]["sessions"]
+        return {
+            "totals": gathered["totals"],
+            "split": {"hermes": sessions, "outside": 0, "hermes_pct": 100 if sessions else 0, "total": sessions, "hermes_sessions": sessions, "outside_sessions": 0},
+            "windows": [],
+            "groups": [],
+            "recent": gathered["recent"],
+            "note": "",
+            "budget": budget,
+        }
+
+    @router.post("/chat-open")
+    def chat_open(body: dict):
+        _guard()
+        from cockpitlib.chat import open_chat
+        ticket = body.get("ticket") or "own"
+        opened = open_chat(ticket, int(body.get("cols") or 120), int(body.get("rows") or 36), bool(body.get("reset")))
+        opened["ok"] = True
+        return opened
+
+    @router.get("/chat-read")
+    def chat_read(ticket: str = "own", offset: int = 0):
+        _guard()
+        from cockpitlib.chat import read_chat
+        return read_chat(ticket, offset)
+
+    @router.post("/chat-write")
+    def chat_write(body: dict):
+        _guard()
+        import base64
+        from cockpitlib.chat import write_chat
+        from cockpitlib.errors import CockpitError
+        ticket = body.get("ticket") or "own"
+        if body.get("text") is not None:
+            payload = str(body.get("text")).encode()
+        else:
+            payload = base64.b64decode(body.get("data") or "")
+        try:
+            write_chat(ticket, payload)
+        except CockpitError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {"ok": True}
+
+    @router.post("/chat-resize")
+    def chat_resize(body: dict):
+        _guard()
+        from cockpitlib.chat import resize_chat
+        resize_chat(body.get("ticket") or "own", int(body.get("cols") or 120), int(body.get("rows") or 36))
+        return {"ok": True}
+
+    @router.post("/chat-end")
+    def chat_end(body: dict):
+        _guard()
+        from cockpitlib.chat import end_chat
+        end_chat(body.get("ticket") or "own")
+        return {"ok": True}
+
+    @router.get("/chat-state")
+    def chat_state(ticket: str = "own", card: str = ""):
+        _guard()
+        from cockpitlib.chat import _LOCK, _TERMS
+        with _LOCK:
+            current = _TERMS.get(ticket)
+        running = current is not None and current.alive
+        return {"has_folder": True, "exists": current is not None, "running": running, "card": card, "cwd": current.cwd if current else ""}
+
+    @router.get("/coding-sessions")
+    def coding_sessions(scope: str = "pipeline"):
+        _guard()
+        return {"sessions": [], "scope": scope}
+
+    @router.get("/coding-tail")
+    def coding_tail(path: str = "", offset: int = 0):
+        _guard()
+        return {"path": path, "offset": offset, "lines": [], "entries": [], "running": False}
+
+    @router.get("/lane-runs")
+    def lane_runs():
+        pack = _guard()
+        import sqlite3
+        import time
+        from cockpitlib.kanban import db_path
+        path = db_path(pack["board"])
+        logs = os.path.join(os.path.dirname(path), "logs")
+        cards = {}
+        if os.path.isfile(path):
+            connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            try:
+                rows = connection.execute("select id, title, status, assignee from tasks").fetchall()
+            except sqlite3.Error:
+                rows = []
+            finally:
+                connection.close()
+            cards = {row[0]: {"title": row[1] or "", "status": row[2] or "", "assignee": row[3] or ""} for row in rows}
+        out = []
+        names = os.listdir(logs) if os.path.isdir(logs) else []
+        for name in names:
+            if not name.endswith(".log"):
+                continue
+            logfile = os.path.join(logs, name)
+            try:
+                st = os.stat(logfile)
+            except OSError:
+                continue
+            card_id = name[:-4]
+            card = cards.get(card_id, {})
+            out.append({
+                "path": logfile,
+                "card": card_id,
+                "title": card.get("title", ""),
+                "status": card.get("status", ""),
+                "assignee": card.get("assignee", ""),
+                "mtime": st.st_mtime,
+                "size": st.st_size,
+                "running": card.get("status") in ("in_progress", "running", "claimed"),
+            })
+        if not out:
+            now = time.time()
+            for card_id, card in cards.items():
+                out.append({
+                    "path": "",
+                    "card": card_id,
+                    "title": card.get("title", ""),
+                    "status": card.get("status", ""),
+                    "assignee": card.get("assignee", ""),
+                    "mtime": now,
+                    "size": 0,
+                    "running": card.get("status") in ("in_progress", "running", "claimed"),
+                })
+        out.sort(key=lambda row: (-int(row["running"]), -row["mtime"]))
+        return {"runs": out[:40]}
+
+    @router.get("/lane-tail")
+    def lane_tail(path: str = "", offset: int = 0):
+        _guard()
+        return {"path": path, "offset": offset, "text": ""}
+
+    @router.get("/jobs")
+    def jobs():
+        _guard()
+        from cockpitlib.intents import all_intents
+        found = []
+        seen = set()
+        for row in all_intents():
+            ticket = row.get("ticket")
+            if ticket and ticket not in seen:
+                seen.add(ticket)
+                found.append({"ticket": ticket, "last": row.get("created_at")})
+        return {"jobs": found}
+
+    @router.get("/job-stream")
+    def job_stream(ticket: str = "", since: str = ""):
+        _guard()
+        return {"ticket": ticket, "since": since, "entries": []}
+
+    @router.get("/lane-stream")
+    def lane_stream(card: str = "", since: str = ""):
+        _guard()
+        return {"card": card, "since": since, "entries": []}

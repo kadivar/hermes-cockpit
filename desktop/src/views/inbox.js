@@ -1,0 +1,362 @@
+import { useState, useEffect } from 'react'
+import { host, useQuery, CTX, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, ago, post, openFile, openIde, trow, SplitList, detailHead, BriefGrid, Section, prButtons } from '../lib/sdk.js'
+import { RichMd } from '../lib/markdown.js'
+import { DiffView, DiffPanel } from '../lib/diff.js'
+import { ReworkForm, Row, Detail, typeCell, prCell, ciCell, typeColor, riskColor, OUTBOX_COLS, COMPACT_COLS, LABELS, pickCells } from './outbox.js'
+import { Viewer, fmtSize } from './qa.js'
+import { TicketTools, ticketOf, intentCard, copyBtn } from './demo.js'
+import { endorserOf } from '../lib/sdk.js'
+import { DecidePanel } from './decide.js'
+
+// ---------- needs you: blocked cards (answer here), final acks, CI failures, PR comments ----------
+// media and text files of an evidence folder: a button each, the viewer inline under them
+function FileButtons({ files }) {
+  const [file, setFile] = useState(null)
+  const media = files.filter((f) => f.kind === 'image' || f.kind === 'video' || f.kind === 'pdf'); const rest = files.filter((f) => !(f.kind === 'image' || f.kind === 'video' || f.kind === 'pdf'))
+  const fileBtn = (f) => h('button', { key: f.path, type: 'button', onClick: () => setFile(file && file.path === f.path ? null : f), title: `${f.rel} · ${fmtSize(f.size || 0)}`, className: 'rounded border px-1 text-[0.6875rem]',
+    style: { borderColor: file && file.path === f.path ? 'var(--ui-accent)' : stroke, color: f.kind === 'image' ? 'var(--ui-accent)' : f.kind === 'video' ? 'var(--ui-success, #2a9d5c)' : 'var(--ui-text-secondary)' } }, (f.kind === 'image' ? '🖼 ' : f.kind === 'video' ? '▶ ' : f.kind === 'pdf' ? '📄 ' : '') + f.rel.split('/').pop())
+  return h('div', { className: 'flex flex-col gap-1' }, h('div', { className: 'flex flex-wrap gap-1' }, ...media.map(fileBtn), ...rest.map(fileBtn)), file ? h(Viewer, { file, onClose: () => setFile(null) }) : null)
+}
+function CardView({ c }) {
+  const a = c.attachments || { docs: [], dirs: [], files: [], brief: null }
+  const docs = a.docs || []
+  const dirs = a.dirs || []
+  const files = a.files || []
+  const comments = c.comments || []
+  const events = c.events || []
+  return h('div', { className: 'flex flex-col gap-2 text-xs' },
+    h('div', { className: 'flex flex-wrap items-center gap-2' }, (c.prs || []).length ? h('span', { className: 'flex items-center gap-2' }, h('span', { style: sub }, 'PRs:'), prButtons(c.prs)) : null),
+    h('div', { className: 'flex flex-wrap gap-2', style: sub }, h('span', null, c.status), h('span', null, c.assignee), c.created ? h('span', null, 'created ' + ago(c.created) + ' ago') : null, c.skills ? h('span', null, 'skills ' + (Array.isArray(c.skills) ? c.skills.join(', ') : c.skills)) : null, c.workspace ? h('span', { style: mono }, c.workspace) : null),
+    // the only section open by default: issue · fix · ruled out · changes, in platform words
+    h(TicketTools, { ticket: ticketOf(c.title), card: c.id, part: 'chat' }),
+    h(Section, { title: 'Brief', open: true, color: 'var(--ui-accent)' }, a.brief ? h('div', { dangerouslySetInnerHTML: { __html: a.brief } }) : h('div', { style: sub }, 'no Brief on this card yet (the plan format asks the lane for one: issue · fix · ruled out · changes)')),
+    h(TicketTools, { ticket: ticketOf(c.title), card: c.id, part: 'demo' }),
+    // a card that works in a ticket worktree: the patch to review, uncommitted changes included, and the IDE on it
+    c.worktree ? h(Section, { title: `Diff · ${c.worktree.repo} worktree (vs origin, the uncommitted patch included)`, extra: btn('Open IDE', () => openIde({ ticket: c.worktree.ticket }), { title: 'VS Code on the ticket workspace' }) }, h(DiffPanel, { params: { ticket: c.worktree.ticket, repo: c.worktree.repo }, defaultMode: 'origin' })) : null,
+    ...docs.map((d) => h(Section, { key: d.path, title: `Plan · ${(d.rel || '').split('/').slice(-2).join('/')}`, extra: btn('Open', () => openFile(d.path)) }, h(RichMd, { html: d.html }))),
+    ...dirs.map((d) => h(Section, { key: d.path, title: `Evidence · ${(d.rel || '').split('/').slice(-2).join('/')} (${(d.files || []).length} files)`, extra: btn('Reveal', () => CTX.os.revealPath(d.path)) }, h(FileButtons, { files: d.files || [] }))),
+    files.length ? h(Section, { title: `Files (${files.length})` }, h(FileButtons, { files })) : null,
+    h(Section, { title: 'Card body' }, h(RichMd, { html: c.body_html })),
+    c.result_html ? h(Section, { title: 'Result', color: 'var(--ui-success, #2a9d5c)' }, h(RichMd, { html: c.result_html })) : null,
+    c.error ? h('div', { className: 'rounded border px-2 py-1', style: { borderColor: 'var(--ui-danger, #d33)', color: 'var(--ui-danger, #d33)' } }, String(c.error).slice(0, 600)) : null,
+    comments.length ? h(Section, { title: `Comments (${comments.length})` }, ...comments.map((m, i) => h('div', { key: i, className: 'rounded border px-2.5 py-1.5', style: { borderColor: stroke } }, h('div', { style: sub }, `${m.author} · ${m.ts ? ago(m.ts) + ' ago' : ''}`), h(RichMd, { className: '', html: m.html })))) : null,
+    events.length ? h('div', { style: sub }, 'events: ' + events.map((e) => `${e.kind} ${ago(e.ts)}`).join(' · ')) : null)
+}
+// a lane that cannot log in to staging blocks with "CREDENTIALS NEEDED · staging · <email> · <why>" (cockpitlib.vault.block_text)
+const CRED = /^CREDENTIALS NEEDED\s*·\s*staging\s*·\s*([^\s·]+)\s*(?:·\s*([\s\S]*))?$/
+const credentialAsk = (q) => { const m = CRED.exec((q || '').trim()); return m ? { email: m[1], why: (m[2] || '').trim() } : null }
+
+// the masked form: the login goes into the tester lanes' Hermes vaults (model-blind autofill), never onto the board
+function CredentialsForm({ c, ask, refresh }) {
+  const [email, setEmail] = useState(ask.email); const [pw, setPw] = useState(''); const [busy, setBusy] = useState(false)
+  const ok = Boolean(email.trim() && pw)
+  const save = async () => {
+    if (!ok || busy) return; setBusy(true)
+    try { const r = await post('/staging-credentials', { id: c.id, email: email.trim(), password: pw }); host.notify({ kind: 'success', title: `${c.ticket || c.id}: staging login stored`, message: r.out }); refresh() }
+    catch (e) { host.notifyError(e, 'storing the login failed') } finally { setPw(''); setBusy(false) }
+  }
+  const field = (props) => h('input', { ...props, className: 'w-full rounded border bg-transparent px-2 py-1 text-xs', style: { borderColor: stroke } })
+  return h('div', { className: 'cockpit-creds mt-2 flex flex-col gap-2 rounded-md border px-3 py-2 text-xs', style: { borderColor: 'var(--ui-warning, #c98a00)', background: 'rgba(201,138,0,.07)' } },
+    h('div', { className: 'cockpit-head', style: { color: 'var(--ui-warning, #c98a00)' } }, 'staging login needed'),
+    ask.why ? h('div', null, ask.why) : null,
+    h('label', { className: 'flex flex-col gap-0.5' }, h('span', { style: sub }, 'test account (email)'), field({ type: 'email', value: email, onChange: (e) => setEmail(e.target.value), autoComplete: 'off', spellCheck: false })),
+    h('label', { className: 'flex flex-col gap-0.5' }, h('span', { style: sub }, 'password'), field({ type: 'password', value: pw, onChange: (e) => setPw(e.target.value), autoComplete: 'new-password', autoFocus: true, onKeyDown: (e) => { if (e.key === 'Enter') save() } })),
+    h('div', { style: sub }, `Stored only in this lane's Hermes vault, bound to ${ask.origin || 'the origin in the pack'}. The lane fills it without seeing it; it never reaches the board or a log. Use a staging test account only.`),
+    h('div', { className: 'flex items-center gap-2' },
+      h('button', { type: 'button', disabled: !ok || busy, onClick: save, className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : 'Save to vault & resume'),
+      btn('Stop', async () => { try { await post('/answer', { id: c.id, text: 'stop: no staging login; I will take it from here.' }); refresh() } catch (e) { host.notifyError(e, 'stop failed') } }, { danger: true, title: 'closes the card; nothing re-runs' })))
+}
+
+// a tester asking for the review of a Test run that is not finished (rows blocked, not run or waiting for the human): the minute
+// housekeeping (cockpit board unfinished-runs) sends it back; it is yours only when parked (unblock does not reach triage) or still here after that
+const notReady = (c) => (c.not_ready || []).length > 0
+const onlyShots = (c) => notReady(c) && c.not_ready.every((r) => String(r).endsWith('·screenshot'))   // a green run whose rows only miss their screenshots: the human may waive them
+const rowsOf = (c) => c.not_ready.map((r) => String(r).replace(/·.*$/, ''))
+const SEND_BACK_GRACE_S = 120
+function BlockedCard({ c, refresh }) {
+  const [text, setText] = useState(''); const [busy, setBusy] = useState(false)
+  const cq = useQuery({ queryKey: ['cockpit', 'card-detail', c.id], queryFn: () => CTX.rest('/card-detail?id=' + c.id), retry: 0 })
+  const send = async (t) => {
+    const msg = (t || text).trim(); if (!msg || busy) return; setBusy(true)
+    try { const r = await post('/answer', { id: c.id, text: msg }); host.notify({ kind: 'success', title: `${c.ticket || c.id} answered`, message: r.out }); setText(''); refresh() }
+    catch (e) { host.notifyError(e, 'answer failed') } finally { setBusy(false) }
+  }
+  const primary = (label, onClick, extra = {}) => h('button', { type: 'button', disabled: busy || extra.disabled, onClick, title: extra.title || '', className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: extra.bg || 'var(--ui-accent)', color: '#fff' } }, label)
+  return h('div', { className: 'flex h-full min-h-0 flex-col' },
+    // scrolling part: the question, then the card
+    h('div', { className: 'min-h-0 flex-1 overflow-auto flex flex-col gap-3 pr-1' },
+      c.question ? h('div', { className: 'rounded-md border px-3 py-2 text-xs', style: { borderColor: 'var(--ui-warning, #c98a00)', background: 'rgba(201,138,0,.07)' } },
+        h('div', { className: 'cockpit-head mb-1', style: { color: 'var(--ui-warning, #c98a00)' } }, `${c.assignee} asks`), h('div', { className: 'whitespace-pre-wrap leading-relaxed' }, c.question)) : null,
+      notReady(c) ? h('div', { className: 'rounded-md border px-3 py-2 text-xs', style: { borderColor: 'var(--ui-danger, #d33)' } },
+        h('div', { className: 'cockpit-head mb-1', style: { color: 'var(--ui-danger, #d33)' } }, 'not ready for your review'),
+        h('div', { className: 'mb-2' }, c.not_ready.includes('(no results table)') ? 'No results table was found for this run (a table with a Result column).' : onlyShots(c) ? `Rows ${rowsOf(c).join(', ')} passed but link no screenshot of the verified state (text evidence only).` : `Rows ${rowsOf(c).join(', ')} are still blocked, not run or waiting for your result, so the run is not finished.`),
+        h('div', { className: 'flex flex-wrap items-center gap-2' },
+          primary(onlyShots(c) ? 'Send back: take the screenshots' : 'Send back: finish those rows', () => send(onlyShots(c) ? `take the screenshots of rows ${rowsOf(c).join(', ')} first (browser_vision in your own browser, copied to evidences/), then ask for the review again` : `finish rows ${rowsOf(c).join(', ')} first: a run with blocked or not-run rows is not finished, so it is not ready for review`), { bg: 'var(--ui-danger, #d33)' }),
+          onlyShots(c) ? primary('go without screenshots', () => send('go without screenshots: the text evidence is accepted for this run'), { title: 'accept this run as it is: the text evidence stands for these rows, the results post may follow', bg: 'var(--ui-success, #2a9d5c)' }) : null)) : null,
+      h('div', { className: 'rounded-md border px-3 py-2', style: { borderColor: stroke } }, h('div', { className: 'cockpit-head mb-1' }, 'the card'), cq.data ? h(CardView, { c: cq.data }) : h('div', { className: 'text-xs', style: sub }, 'loading the card'))),
+    // answer bar: pinned to the bottom of the pane (a staging login request gets the masked form instead)
+    credentialAsk(c.question) ? h(CredentialsForm, { c, ask: credentialAsk(c.question), refresh }) : h('div', { className: 'mt-2 flex flex-col gap-2 rounded-md border px-3 py-2', style: { borderColor: 'var(--ui-accent)', background: 'rgba(56,139,253,.06)' } },
+      h('div', { className: 'cockpit-head' }, 'your answer'),
+      h(ClearableTextarea, { value: text, onChange: (e) => setText(e.target.value), rows: 3, placeholder: 'go · go with changes: <what to change> · the information the lane asked for · stop (closes the card)', className: 'w-full rounded border bg-transparent px-2 py-1.5 text-xs', style: { borderColor: stroke, resize: 'vertical' }, onKeyDown: (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send() } }),
+      h('div', { className: 'flex items-center gap-2' },
+        notReady(c) ? null : primary('go', () => send('go'), { title: 'the plan is approved: start', bg: 'var(--ui-success, #2a9d5c)' }),   // an unfinished run cannot be accepted
+        primary('stop', () => send('stop: do not continue; I will take it from here.'), { title: 'closes the card; nothing re-runs', bg: 'var(--ui-danger, #d33)' }),
+        btn('Archive card', async () => { try { await post('/card-archive', { id: c.id }); host.notify({ kind: 'info', message: `${c.id} archived` }); refresh() } catch (e) { host.notifyError(e, 'archive failed') } }, { title: 'nothing left to do here: drop it from the board' }),
+        h('span', { className: 'ml-auto text-[0.6875rem]', style: sub }, '⌘↵'),
+        primary(busy ? 'working' : 'Answer & resume', () => send(), { disabled: !text.trim() }))))
+}
+function PrDiffPanel({ ticket, pr }) {
+  // same two-level look as the outbox Diff tab: a bordered mode toggle, then the diff view
+  const [mode, setMode] = useState('since')
+  const qs = `ticket=${encodeURIComponent(ticket)}&repo=${encodeURIComponent(pr.repo)}&number=${pr.number}&mode=${mode}`
+  const q = useQuery({ queryKey: ['cockpit', 'pr-diff', qs], queryFn: () => CTX.rest('/pr-diff?' + qs), staleTime: 60000, retry: 0 })
+  const sr = pr.since_review || {}
+  const toggle = h('div', { className: 'flex items-center gap-1 self-start rounded border p-0.5', style: { borderColor: stroke } },
+    seg(mode, 'since', `since your review (what the author pushed${sr.commits ? `, ${sr.commits} commit(s)` : ''})`, setMode),
+    seg(mode, 'full', `vs ${pr.base || 'the base branch'} (what the whole PR changes)`, setMode))
+  if (q.isLoading) return h('div', { className: 'flex flex-col gap-2' }, toggle, h('div', { className: 'text-xs', style: sub }, 'reading the diff from the forge…'))
+  if (q.error) return h('div', { className: 'flex flex-col gap-2' }, toggle, h('div', { className: 'text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error)))
+  return h('div', { className: 'flex flex-col gap-2' }, toggle,
+    q.data && q.data.note ? h('div', { className: 'rounded border px-2 py-1 text-xs', style: { borderColor: 'var(--ui-warning, #c98a00)' } }, q.data.note) : null,
+    q.data && mode === 'since' && !(q.data.commits || []).length ? h('div', { className: 'text-xs', style: sub }, 'Nothing pushed since your review: the head is still what you reviewed.') : null,
+    q.data ? h(DiffView, { data: q.data }) : null)
+}
+function ReReviewPanel({ ticket, pr, onDone }) {
+  const [note, setNote] = useState(''); const [busy, setBusy] = useState(false); const [tab, setTab] = useState('review')
+  useEffect(() => { setTab('review') }, [ticket, pr.repo, pr.number])
+  const mt = pr.my_threads || {}; const sr = pr.since_review || {}
+  const go = async () => { setBusy(true); try { const r = await post('/pr-rereview', { ticket, repo: pr.repo, number: pr.number, note }); host.notify({ kind: 'success', title: `${ticket} re-review started`, message: r.out }); onDone() } catch (e) { host.notifyError(e, 're-review failed') } finally { setBusy(false) } }
+  return h('div', { className: 'flex flex-col gap-3 p-3 text-xs' },
+    detailHead(`${ticket} · ${pr.repo} #${pr.number}`, { text: 'you review · still open', color: 'var(--ui-accent)' }, pr.my_review_state && pr.my_review_state !== 'none' ? 'your last review: ' + pr.my_review_state.toLowerCase().replace('_', ' ') : 'no review submitted yet'),
+    h('div', { className: 'flex items-center gap-2' }, prButtons([pr])),
+    h('div', { className: 'flex items-center gap-1 self-start rounded border p-0.5', style: { borderColor: stroke } }, seg(tab, 'review', 'Review', setTab), seg(tab, 'diff', 'Diff (the PR since your review / vs the base branch)', setTab)),
+    tab === 'diff' ? h(PrDiffPanel, { ticket, pr }) : h('div', { className: 'flex flex-col gap-3' },
+    h(TicketTools, { ticket, part: 'chat' }),
+    (() => { const quiet = pr.last_activity ? (Date.now() - new Date(pr.last_activity).getTime()) / 60000 : null
+      const verdict = pr.re_requested ? ['The author re-requested your review: good time.', 'var(--ui-success, #2a9d5c)'] : (mt.total && mt.resolved === mt.total) ? ['All your threads are resolved: good time.', 'var(--ui-success, #2a9d5c)'] : quiet != null && quiet < 60 && (mt.replied || sr.commits) ? ['The author moved in the last hour: probably still patching.', 'var(--ui-warning, #c98a00)'] : ['No signal that the author is done; re-review when you want a look anyway.', 'var(--ui-text-tertiary)']
+      return h(Section, { title: 'Brief', open: true, color: 'var(--ui-accent)' }, h(BriefGrid, { fields: [
+        { label: 'Timing', text: verdict[0], color: verdict[1] },
+        { label: 'Your threads', text: `${mt.total || 0} opened · ${mt.resolved || 0} resolved · ${mt.replied || 0} replied by the author` },
+        { label: 'Since review', text: sr.commits ? `${sr.commits} commit(s), ${sr.files} file(s) changed${sr.last_push ? ', last push ' + ago(sr.last_push) + ' ago' : ''}` : 'nothing pushed' },
+        { label: 'Last activity', text: pr.last_activity ? ago(pr.last_activity) + ' ago' : '–' },
+        { label: 'Re-review does', text: 'the reviewer lane runs your pr-review skill\'s open verify on your threads (sufficient / insufficient / deferred), reviews only the diff since your last review with local-review and finding-moderation, and writes one review intent for your publish' }] })) })(),
+    h(TicketTools, { ticket, part: 'demo' }),
+    (pr.replies || []).length ? h(Section, { title: `The author's replies in your threads (${pr.replies.length})` }, ...pr.replies.map((c, i) => h('div', { key: i, className: 'rounded border px-2 py-1', style: { borderColor: stroke } }, h('div', { style: sub }, `${c.author || ''} · ${c.at ? ago(c.at) + ' ago' : ''}`), h('div', { className: 'whitespace-pre-wrap' }, (c.body || c.text || '').slice(0, 1200))))) : null,
+    h(ClearableTextarea, { value: note, onChange: (e) => setNote(e.target.value), rows: 3, placeholder: 'optional note for the reviewer, e.g. the author says everything is addressed; focus on thread 2 and the new migration', className: 'rounded border bg-transparent px-2 py-1', style: { borderColor: stroke } }),
+    h('div', { className: 'flex gap-1.5' }, h('button', { type: 'button', disabled: busy, onClick: go, className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : 'Re-review what changed'), btn('Open PR', () => CTX.os.openExternal(pr.url)))))
+}
+
+// ---------- one row per PR: a push and the replies that ride on it are one decision for you (the Outbox keeps them apart) ----------
+const GOOD = 'var(--ui-success, #2a9d5c)'
+const prKey = (r) => { const p = (r && r.payload) || {}; const n = p.number || (r && r.pr && r.pr.number); return p.repo && n ? `${p.repo}#${n}` : '' }
+function groupByPr(items) {
+  const groups = new Map(); const out = []
+  for (const it of items) {
+    const k = it.row ? prKey(it.row) : ''
+    if (!k) { out.push(it); continue }
+    if (!groups.has(k)) { const g = { pr: k, ticket: it.ticket, members: [] }; groups.set(k, g); out.push(g) }
+    groups.get(k).members.push(it)
+  }
+  return out.map((g) => {
+    if (!g.members) return g
+    if (g.members.length === 1) return g.members[0]
+    const m = g.members; const lead = m.find((x) => x.color !== GOOD) || m[0]
+    const counts = m.reduce((a, x) => ({ ...a, [x.row.type]: (a[x.row.type] || 0) + 1 }), {})
+    const types = Object.entries(counts).map(([t, n]) => (n > 1 ? `${n} ${t}` : t)).join(', ')
+    return { key: 'g' + g.ticket + g.pr, icon: lead.icon, ticket: g.ticket, what: `${g.pr} — ${m.length} items (${types}) — ${lead.what.split(' — ').slice(1).join(' — ')}`,
+      action: [...new Set(m.flatMap((x) => x.action.split(' / ')))].join(' / '), ts: m.map((x) => x.ts || '').sort().pop(), color: lead.color, group: { pr: g.pr, members: m } }
+  })
+}
+// the items of one PR in publish order (cockpitlib.intents.ORDER, sent as row.order); "Publish all" sends the ready ones in turn
+function PrGroupPanel({ g, ticket, goOutbox, onDone }) {
+  const [busy, setBusy] = useState(false); const [ask, setAsk] = useState(false); const [rework, setRework] = useState(false)
+  const members = [...g.members].sort((a, b) => (a.row.order ?? 99) - (b.row.order ?? 99))
+  const ready = members.filter((x) => x.action === 'publish' && x.row.status === 'endorsed' && !x.row.stale_head)
+  const publishAll = async () => {
+    setBusy(true); let done = 0
+    try { for (const x of ready) { const r = await post('/publish', { id: x.row.id, confirm: x.row.id }); done += 1; host.notify({ kind: 'success', title: `Published ${x.row.id}`, message: r.out }) } onDone() }
+    catch (e) { host.notifyError(e, `publishing stopped after ${done} of ${ready.length}`) } finally { setBusy(false); setAsk(false) }
+  }
+  return h('div', { className: 'cockpit-prgroup flex h-full min-h-0 flex-col gap-2 overflow-auto p-3' },
+    detailHead(`${ticket} · ${g.pr}`, { text: `${members.length} items on this PR`, color: 'var(--ui-accent)' }, ''),
+    h(TicketTools, { ticket, part: 'chat' }),
+    h('div', { className: 'flex items-center gap-2' }, btn(rework ? 'Close' : 'Rework', () => setRework(!rework), { title: 'something is missing on this PR: tell the worker; tester and reviewer follow, the push updates the PR' })),
+    rework ? h(ReworkForm, { ticket, repos: [String(g.pr).split('#')[0]], onDone: () => setRework(false) }) : null,
+    ...members.map((x) => h('div', { key: x.key, className: 'rounded border px-2.5 py-1.5 text-xs flex flex-col gap-1', style: { borderColor: stroke } },
+      h('div', { className: 'flex items-center gap-2' }, h('span', { className: 'font-medium', style: { color: x.color } }, x.action), h('span', { style: mono }, x.row.id),
+        h('span', { className: 'ml-auto' }, btn('Open the intent', () => goOutbox(x.row.id), { title: 'the intent with its Brief, what leaves, the gatekeeper check and the diffs' }))),
+      h('div', { style: sub }, x.what.split(' — ').slice(1).join(' — ')))),
+    ready.length ? (ask
+      ? h('div', { className: 'flex flex-col gap-2 rounded border p-2 text-xs', style: { borderColor: GOOD } },
+          h('div', { className: 'font-medium' }, `Publish ${ready.length} item(s) in this order: ${ready.map((x) => x.row.id).join(' → ')}?`),
+          h('div', { style: sub }, 'Each runs cockpit publish as you, one after the other; it stops at the first refusal. The sha is re-checked before anything leaves.'),
+          h('div', { className: 'flex items-center gap-1.5' }, h('button', { type: 'button', disabled: busy, onClick: publishAll, className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: GOOD, color: '#fff' } }, busy ? 'working' : 'Publish now'), btn('Cancel', () => setAsk(false))))
+      : h('div', null, h('button', { type: 'button', onClick: () => setAsk(true), className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: GOOD, color: '#fff' } }, `✓ Publish ${ready.length} in order (${ready.map((x) => x.row.type).join(' → ')})`)))
+      : h('div', { style: sub }, 'Nothing on this PR is ready to publish yet: open an item for its own action.'),
+    h(TicketTools, { ticket, part: 'demo' }))
+}
+// "Open" = waiting at the gate, plus a published push whose CI is still running or failed and not yet handled (it is not over until CI is)
+const stillOpen = (r) => OPEN.has(r.status) || (r.status === 'published' && (r.type === 'push-branch' || r.type === 'pr-patch-apply') && r.ci && (r.ci.state === 'running' || (r.ci.state === 'failed' && !r.ci.handled)))
+const DAY = 86400000
+const GROUPS = [['flight', 'In flight', 'at the gate or in the pipeline: the gatekeeper\'s, a lane\'s, or publishing with the row it follows — not yours yet'], ['published', 'Published today', 'what left the machine in the last 24 h; search for older ones'], ['dropped', 'Dropped', '']]
+// the row of an Inbox item: the Outbox's columns — the type (and its skills mark, PR, CI when an intent is behind it), the action as the status
+function itemRow(it, selected, onClick, compact) {
+  const r = it.row || (it.group && it.group.members[0].row) || null
+  const kind = it.group ? it.group.members.map((x) => x.row.type).filter((v, k, a) => a.indexOf(v) === k).join(' + ') : it.card ? `card · ${it.card.assignee}` : it.rereview ? 'pr-review' : it.watcher ? 'watcher' : it.bumps ? 'dependabot' : r ? r.type : ''
+  return trow(compact ? COMPACT_COLS : OUTBOX_COLS, { key: it.key, onClick, selected, children: pickCells([
+    h('div', { key: 't', className: 'truncate font-medium' }, it.ticket),
+    r && !it.group ? typeCell(r) : h('div', { key: 'ty', className: 'whitespace-nowrap overflow-hidden font-medium', style: { color: r ? typeColor(r.type) : it.color } }, kind),
+    h('div', { key: 'tg', className: 'truncate', title: it.what }, it.what),
+    h('div', { key: 'r', style: { color: riskColor(r && r.risk) } }, r && r.risk ? r.risk : '–'),
+    h('div', { key: 's', className: 'truncate font-medium', style: { color: it.color }, title: it.icon + ' ' + it.action }, `${it.icon} ${it.action}`),
+    prCell(r), ciCell(r),
+    h('div', { key: 'a', className: 'truncate text-right', style: sub }, it.ts ? ago(it.ts) : '')], compact) })
+}
+// the open dependabot PRs cockpit bumps found: pick the batch, Start runs the organize-bumps skill on a reviewer card; Dismiss hides a PR until its head moves
+function BumpsPanel({ repo, prs, onDone }) {
+  const [chosen, setChosen] = useState(prs.map((p) => p.number)); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false)
+  const act = async (path, body, msg) => { setBusy(true); try { const r = await post(path, body); host.notify({ kind: 'success', title: msg, message: r.out }); onDone() } catch (e) { host.notifyError(e, 'failed') } finally { setBusy(false) } }
+  return h('div', { className: 'flex flex-col gap-3 p-3 text-xs' },
+    detailHead(`${repo} · dependency bumps`, { text: `${prs.length} open bump PR(s)`, color: 'var(--ui-accent)' }, 'found by cockpit bumps, read-only'),
+    h('div', { className: 'flex flex-wrap items-center gap-1' }, ...prs.map((p) => h('button', { key: p.number, type: 'button', onClick: () => CTX.os.openExternal(p.url), title: `${p.title}\n${p.url}`, className: 'rounded border px-2 py-0.5 text-xs whitespace-nowrap', style: { borderColor: stroke } }, `#${p.number} ↗ `, h('span', { style: sub }, p.title.length > 48 ? p.title.slice(0, 47) + '…' : p.title)))),
+    h('div', { style: sub }, 'Nothing has started. Pick the batch and Start: a reviewer card runs the organize-bumps skill (tracker ticket, retarget onto the base branch, rebase, the push, the approval once CI is green), every write comes back here for you to publish. Dismiss what a colleague takes.'),
+    h('div', { className: 'flex flex-col gap-1' }, ...prs.map((p) => h('label', { key: p.number, className: 'flex items-center gap-2' },
+      h('input', { type: 'checkbox', checked: chosen.includes(p.number), onChange: (e) => setChosen(e.target.checked ? [...chosen, p.number] : chosen.filter((n) => n !== p.number)) }),
+      h('a', { href: p.url, onClick: (e) => { e.preventDefault(); CTX.os.openExternal(p.url) }, style: mono }, `#${p.number}`), h('span', null, p.title), h('span', { style: sub }, p.head)))),
+    h(ClearableTextarea, { value: note, onChange: (e) => setNote(e.target.value), rows: 2, placeholder: 'optional: a note for the lane (skip the major bump, …)', className: 'rounded border bg-transparent px-1.5 py-1', style: { borderColor: stroke } }),
+    h('div', { className: 'flex gap-1.5' },
+      h('button', { type: 'button', disabled: busy || !chosen.length, onClick: () => act('/kickoff', { mode: 'bumps', repo, prs: chosen, prompt: note }, `${repo}: bumps started`), className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : `Start ${chosen.length} PR(s)`),
+      btn('Dismiss selected', () => act('/bumps-dismiss', { repo, numbers: chosen }, `${repo}: dismissed`), { title: 'hidden until the PR\'s head moves (a new bump)', disabled: busy || !chosen.length })))
+}
+// the day's standup note: the cron's draft, editable; Update drafts again from the records, Confirm sends it (the human's act)
+function StandupPanel({ d, onDone }) {
+  const [text, setText] = useState(d.slack || ''); const [busy, setBusy] = useState(false)
+  useEffect(() => { setText(d.slack || '') }, [d.day, d.drafted_at])
+  const act = async (path, body, msg) => { setBusy(true); try { const r = await post(path, body); host.notify({ kind: 'success', title: msg, message: r.out }); onDone() } catch (e) { host.notifyError(e, 'standup failed') } finally { setBusy(false) } }
+  return h('div', { className: 'flex h-full min-h-0 flex-col gap-2 p-3 text-xs' },
+    detailHead(`standup · ${d.day}`, { text: `${d.items} item(s) · draft`, color: 'var(--ui-accent)' }, `since ${(d.since || '').replace('T', ' ').slice(0, 16)} · drafted ${d.drafted_at ? ago(d.drafted_at) + ' ago' : ''}`),
+    h('div', { style: sub }, 'What left the machine since yesterday 11:00, from the outbox receipts, the PR watch and the test runs. Edit freely; Update rebuilds it from the records (your edits go); Confirm sends exactly this text to Slack.'),
+    h(Section, { title: 'Preview', open: true }, h(RichMd, { html: d.markdown_html || '' })),
+    h(ClearableTextarea, { value: text, onChange: (e) => setText(e.target.value), rows: 12, className: 'w-full rounded border bg-transparent px-2 py-1.5 text-xs', style: { borderColor: stroke, resize: 'vertical', fontFamily: 'var(--ui-font-mono, ui-monospace, Menlo, monospace)' } }),
+    h('div', { className: 'flex items-center gap-2' },
+      h('button', { type: 'button', disabled: busy || !text.trim(), onClick: () => act('/standup-confirm', { day: d.day, text }, 'standup sent'), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' }, title: 'sends this text to the Slack home channel and closes the row' }, busy ? 'working' : 'Confirm & send'),
+      btn('Update', () => act('/standup-update', {}, 'standup drafted again'), { title: 'draft again from the records, up to this minute (edits are lost)', disabled: busy })))
+}
+// a gate's refusal nobody resolved (cockpitlib.refusals): the reason, the card that ended with it, Send back to its lane or Dismiss
+function RefusalPanel({ r, onDone }) {
+  const [note, setNote] = useState(''); const [busy, setBusy] = useState(false)
+  const act = async (path, msg) => { setBusy(true); try { const x = await post(path, { key: r.key, note }); host.notify({ kind: 'success', title: msg, message: x.out }); onDone() } catch (e) { host.notifyError(e, msg + ' failed') } finally { setBusy(false) } }
+  return h('div', { className: 'flex flex-col gap-2 p-3 text-xs' },
+    detailHead(`${r.ticket} · ${r.type} refused`, { text: 'refused · nothing went out', color: 'var(--ui-danger, #d33)' }, r.time),
+    h('div', { className: 'rounded border px-2 py-1.5 whitespace-pre-wrap', style: { borderColor: 'var(--ui-danger, #d33)' } }, r.reason),
+    h('div', { style: sub }, `${r.card_lane || r.lane} tried it on card ${r.card || '?'} (${r.card_title || '?'}), which ended ${r.card_status || ''} without fixing it${r.intent ? `; intent ${r.intent}` : ''}. Nothing reached the forge or tracker.`),
+    h(ClearableTextarea, { value: note, onChange: (e) => setNote(e.target.value), rows: 3, placeholder: 'optional: your decision or a hint for the lane', className: 'w-full rounded border bg-transparent px-2 py-1 text-xs', style: { borderColor: stroke } }),
+    h('div', { className: 'flex items-center gap-2' },
+      h('button', { type: 'button', disabled: busy, onClick: () => act('/refusal-send-back', `${r.ticket}: sent back`), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' }, title: 'a card to the same kind of lane with the refusal and your note: it fixes the cause and makes the act again, or asks you one question' }, 'Send back to the lane'),
+      btn('Dismiss', () => act('/refusal-dismiss', `${r.ticket}: dismissed`), { disabled: busy, title: 'it is fine as it is: the row leaves (a new refusal brings it back)' })))
+}
+function Inbox({ rows, refresh, openAll }) {
+  const q = useQuery({ queryKey: ['cockpit', 'needs-you'], queryFn: () => CTX.rest('/needs-you'), refetchInterval: POLL_MS, retry: 1 })
+  const bq = useQuery({ queryKey: ['cockpit', 'bumps'], queryFn: () => CTX.rest('/bumps'), refetchInterval: POLL_MS * 6, retry: 0 })
+  const rfq = useQuery({ queryKey: ['cockpit', 'refusals'], queryFn: () => CTX.rest('/refusals'), refetchInterval: POLL_MS * 2, retry: 0 })
+  const stq = useQuery({ queryKey: ['cockpit', 'standup'], queryFn: () => CTX.rest('/standup'), refetchInterval: POLL_MS * 6, retry: 0 })
+  const sq = useQuery({ queryKey: ['cockpit', 'sweep-state'], queryFn: () => CTX.rest('/sweep-state'), refetchInterval: POLL_MS, retry: 1 }); const sweep = sq.data
+  const [sel, setSel] = useState(null)
+  const [open, setOpenRaw] = useState(() => (openAll ? { flight: true, published: true, dropped: true } : CTX.storage.get('groups1', {})))
+  const setOpen = (g, v) => { const n = { ...open, [g]: v }; setOpenRaw(n); CTX.storage.set('groups1', n) }
+  const [search, setSearch] = useState('')
+  const cards = (q.data && q.data.cards) || []
+  const items = []
+  for (const c of cards.filter((x) => x.status === 'blocked' && !(notReady(x) && !x.parked && Date.now() / 1000 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: 'b' + c.id, icon: '❓', ticket: c.ticket || '', what: `${c.assignee} asks: ${(c.question || c.title).replace(/\s+/g, ' ').slice(0, 140)}`, action: notReady(c) ? 'send back' : credentialAsk(c.question) ? 'staging login' : 'answer', ts: c.created_at ? new Date(c.created_at * 1000).toISOString() : null, color: 'var(--ui-warning, #c98a00)', card: c })
+  const seenPr = new Set(); const seenCi = new Set()
+  for (const r of rows) {
+    if (r.chain && r.chain.followed_by) continue   // step 1 of a chain publishes with the intent that follows it: one row for the pair
+    const stepReady = !(r.chain && r.chain.role === 'content') || r.chain.step1_status === 'endorsed' || String(r.chain.step1_status).startsWith('published')
+    const reasons = []
+    if (r.type === 'ticket-done' && r.status === 'pending') reasons.push({ icon: '🏁', text: 'PR merged, nothing open — confirm done or reopen', action: 'confirm done', ts: r.created_at, color: 'var(--ui-accent)' })
+    if (r.stale_head) reasons.push({ icon: '↻', text: `PR head moved after this review was written (${r.stale_head.reviewed} → ${r.stale_head.now}): publish would mis-anchor — re-review at the new head`, action: 're-review', ts: r.endorsed ? r.endorsed.time : r.created_at, color: 'var(--ui-warning, #c98a00)' })
+    else if (r.status === 'endorsed' && r.type !== 'ticket-done' && stepReady) reasons.push({ icon: '✓', text: `endorsed by ${endorserOf(r)}${r.endorsed && r.endorsed.notes ? ': ' + r.endorsed.notes.slice(0, 90) : ''}`, action: 'publish', ts: r.endorsed ? r.endorsed.time : r.created_at, color: 'var(--ui-success, #2a9d5c)' })
+    if (r.status === 'posted') reasons.push({ icon: '◔', text: `pending review on the forge (${r.review && r.review.proposed_event ? r.review.proposed_event : 'verdict'}) — look at the PR page, then publish or discard`, action: 'publish review', ts: r.review && r.review.posted_at, color: 'var(--ui-warning, #c98a00)' })
+    if (r.status === 'held' && !(r.hold && r.hold.waits === 'lane')) reasons.push({ icon: '⏸', text: r.hold && r.hold.ask ? `the gatekeeper asks: ${r.hold.ask.slice(0, 160)}` : `held by the gatekeeper: ${(r.hold && r.hold.reason || '').slice(0, 120)}`, action: r.hold && r.hold.ask ? 'decide' : 'resolve hold', ts: r.hold && r.hold.time, color: 'var(--ui-warning, #c98a00)' })
+    // a pending intent is the gatekeeper's work, not yours: it sits under "In flight" and arrives here once endorsed or held
+    // PR comments and CI belong to the PR, not to each intent: report them once per PR / sha
+    if (r.ci && r.ci.state === 'failed' && !r.ci.handled && !r.ci.analysing && !seenCi.has(r.ticket + r.ci.sha)) { seenCi.add(r.ticket + r.ci.sha); reasons.push({ icon: '✗', text: `CI failed on ${r.ci.branch} @ ${r.ci.sha}: ${r.ci.summary} — no analyst card could be created; dismiss or diagnose by hand`, action: 'diagnose', ts: r.ci.last_check, color: 'var(--ui-danger, #d33)' }) }
+    const reviewer = r.pr && r.pr.role === 'reviewer'
+    if (r.pr && !reviewer && !r.pr.merged && r.pr.approvals && r.pr.approvals.length && !seenPr.has('appr' + r.ticket + r.pr.number)) { seenPr.add('appr' + r.ticket + r.pr.number); reasons.push({ icon: '👍', text: `PR #${r.pr.number} approved by ${r.pr.approvals.map((a) => a.author).join(', ')} — merge when you are ready; the final ack follows the merge`, action: 'merge', ts: r.pr.approvals[r.pr.approvals.length - 1].at, color: 'var(--ui-success, #2a9d5c)' }) }
+    if (r.pr && r.pr.new_count && !seenPr.has(r.ticket + r.pr.number)) { seenPr.add(r.ticket + r.pr.number)
+      if (reviewer) { /* feeds the standing review-in-progress item; no separate row */ }
+      else reasons.push({ icon: '💬', text: `${r.pr.new_count} new PR comment(s) on #${r.pr.number} since the pipeline's pass`, action: 'treat comments', ts: r.pr.new[0] && r.pr.new[0].at, color: 'var(--ui-warning, #c98a00)' }) }
+    if (!reasons.length) continue
+    const first = reasons[0]
+    items.push({ key: 'i' + r.id, icon: reasons.map((x) => x.icon).join(''), ticket: r.ticket, what: `${r.target}${r.payload && r.payload.rebase_only ? ' ⟳ REBASE ONLY' : r.payload && r.payload.after ? ' → after ' + r.payload.after.split('/')[1].slice(0, 3) : ''} — ` + reasons.map((x) => x.text).join(' · '), action: reasons.map((x) => x.action).join(' / '), ts: reasons.map((x) => x.ts || '').sort().pop(), color: first.color, intent: r.id, row: r, decide: reasons.some((x) => x.action === 'decide') ? r : null })
+  }
+  const doneFirst = (it) => (/confirm done/.test(it.action || '') ? 0 : 1)   // the final ack always sits on top
+  items.splice(0, items.length, ...groupByPr(items))   // one row per PR
+  items.sort((a, b) => doneFirst(a) - doneFirst(b) || (b.ts || '').localeCompare(a.ts || ''))
+  const running = cards.filter((c) => ['in_progress', 'running', 'claimed', 'review'].includes(c.status))
+  // PRs you review that are still open and not approved by you stay in the Inbox as a standing item with a re-review door
+  const seenRr = new Set(); const openCards = new Set(cards.map((c) => c.id))   // needs-you lists only cards still open
+  for (const r of rows) for (const p of (r.prs || [])) {
+    if (p.role !== 'reviewer' || p.merged || p.state !== 'open' || p.my_review_state === 'APPROVED' || seenRr.has(r.ticket + p.number)) continue
+    if (p.rereview && openCards.has(p.rereview.card)) { seenRr.add(r.ticket + p.number); continue }   // re-review running: its result comes back as a review intent
+    if (rows.some((x) => x.ticket === r.ticket && x.type === 'pr-review-submit' && OPEN.has(x.status) && x.payload && String(x.payload.number) === String(p.number))) { seenRr.add(r.ticket + p.number); continue }   // a review of yours for this PR is waiting at the gate: that row is the action
+    seenRr.add(r.ticket + p.number)
+    const mt = p.my_threads || {}; const sr = p.since_review || {}
+    const quiet = p.last_activity ? (Date.now() - new Date(p.last_activity).getTime()) / 60000 : null
+    const ready = p.rereview_ready !== undefined ? Boolean(p.rereview_ready) : p.re_requested || (mt.total && mt.resolved === mt.total) || (quiet != null && quiet > 120 && (mt.replied || sr.commits))   // cockpit watch-pr.rereview_ready, the one rule; older states: the same rule here
+    if (!ready && !(mt.replied || sr.commits || p.re_requested)) continue   // nothing moved since your review: nothing to look at yet
+    items.push({ key: 'rr' + r.ticket + p.number, icon: '🔎', ticket: r.ticket, what: `review in progress: ${p.repo} #${p.number} by ${r.pr && r.pr.author || 'the author'} — ${mt.resolved || 0}/${mt.total || 0} of your threads resolved, ${mt.replied || 0} replied${sr.commits ? `, ${sr.commits} commit(s) since your review` : ', nothing pushed since'}${p.last_activity ? ` · last activity ${ago(p.last_activity)} ago` : ''}${p.re_requested ? ' · AUTHOR RE-REQUESTED YOUR REVIEW' : ''}${ready ? '' : ' · the author is still on it: the re-review starts by itself after two quiet hours'}`, action: 're-review', ts: p.last_activity || null, color: ready ? 'var(--ui-accent)' : 'var(--ui-text-tertiary)', rereview: { ticket: r.ticket, pr: p } })
+  }
+  for (const r of (rfq.data && rfq.data.refusals) || []) items.push({ key: 'rf' + r.key, icon: '⛔', ticket: r.ticket, what: `${r.type} refused for ${r.ticket} and nothing fixed it: ${r.reason}`, action: 'refused', ts: r.time, color: 'var(--ui-danger, #d33)', refusal: r })
+  const su = stq.data || {}
+  if (su.day && su.status === 'draft') items.push({ key: 'standup' + su.day, icon: '📝', ticket: 'standup', what: `standup note for ${su.day}: ${su.items} item(s) since ${(su.since || '').replace('T', ' ').slice(5, 16)} — review, then Confirm sends it to Slack`, action: 'confirm standup', ts: su.drafted_at, color: 'var(--ui-accent)', standup: su })
+  for (const [repo, prs] of Object.entries((bq.data && bq.data.repos) || {})) { if (!prs || !prs.length) continue; items.push({ key: 'bumps' + repo, icon: '📦', ticket: 'bumps', what: `${repo}: ${prs.length} open bump PR(s) — ${prs.map((p) => `#${p.number} ${p.title}`).join(' · ')}`, action: 'start bumps', ts: bq.data.time, color: 'var(--ui-accent)', bumps: { repo, prs } }) }
+  // the row says why in plain words (cockpitlib.health reads the run's output); the pane keeps the raw output behind a fold
+  for (const w of ((q.data && q.data.watchers) || []).filter((w) => !w.ok)) items.push({ key: 'w' + w.name, icon: '⚠', ticket: 'platform', what: `watcher ${w.name}: ${w.reason || 'is not running properly'} — ${w.fails} failure(s) in a row, last success ${w.last_ok ? ago(w.last_ok) + ' ago' : 'never'}`, action: 'fix watcher', ts: w.last_error || w.last_ok, color: 'var(--ui-danger, #d33)', watcher: w })
+  // the gate behind your rows: what is in flight, what left, what was dropped — the Outbox, under the to-do, collapsed
+  const yours = new Set(items.flatMap((it) => it.group ? it.group.members.map((x) => x.row.id) : it.intent ? [it.intent] : []))
+  const digestOrder = (a, b) => (a.type === 'ticket-done' ? 0 : 1) - (b.type === 'ticket-done' ? 0 : 1) || (a.digest_no || 999) - (b.digest_no || 999) || a.id.localeCompare(b.id)
+  const leftAt = (r) => (r.receipt && r.receipt.time) || r.created_at || ''
+  const flight = rows.filter((r) => !yours.has(r.id) && stillOpen(r)).sort(digestOrder)
+  const published = rows.filter((r) => !yours.has(r.id) && !stillOpen(r) && r.status !== 'dropped').sort((a, b) => leftAt(b).localeCompare(leftAt(a)))   // a row of yours is only yours: never twice
+  const needle = search.trim().toLowerCase()
+  const shown = needle ? published.filter((r) => `${r.ticket} ${r.type} ${r.target} ${r.id}`.toLowerCase().includes(needle)) : published.filter((r) => Date.now() - new Date(leftAt(r)).getTime() < DAY)
+  const dropped = rows.filter((r) => !yours.has(r.id) && r.status === 'dropped').sort((a, b) => leftAt(b).localeCompare(leftAt(a)))
+  const groupRows = { flight, published: shown, dropped }; const counts = { flight: flight.length, published: needle ? `${shown.length} of ${published.length}` : `${shown.length} today · ${published.length} in all`, dropped: dropped.length }
+  const openIntent = (id) => setSel(sel && sel.intent === id ? null : { key: 'o' + id, intent: id })   // the detail opens; no group opens for it
+  const pick = (it) => { if (it.card || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal) setSel(sel && sel.key === it.key ? null : it); else openIntent(it.intent) }
+  const header = (k, title, hint) => h('div', { key: 'h' + k, onClick: () => setOpen(k, !open[k]), className: 'cockpit-group flex items-center gap-2 px-3 py-1 border-b text-xs cursor-pointer select-none', style: { borderColor: stroke, background: 'rgba(127,127,127,.06)' } },
+    h('span', { style: sub }, open[k] ? '▾' : '▸'), h('span', { className: 'font-medium' }, `${title} · ${counts[k]}`), hint ? h('span', { className: 'truncate', style: sub }, hint) : null,
+    k === 'published' && open[k] ? h('input', { value: search, onClick: (e) => e.stopPropagation(), onChange: (e) => setSearch(e.target.value), placeholder: 'search all published: ticket, type, target', className: 'ml-auto w-64 rounded border bg-transparent px-1.5 py-0.5', style: { borderColor: stroke } }) : null)
+  // the gate sits at the bottom of the list, a gap under your rows: three collapsed groups, their rows only while open
+  const compact = Boolean(sel)
+  const gate = GROUPS.flatMap(([k, title, hint]) => [header(k, title, hint), ...(open[k] ? groupRows[k].map((r) => h(Row, { key: 'o' + r.id, r, selected: sel && sel.intent === r.id, onSelect: openIntent, compact })) : [])])
+  return h('div', { className: 'flex min-h-0 flex-1 flex-col' },
+    running.length || (sweep && (sweep.running || sweep.requested)) ? h('div', { className: 'px-3 py-1 text-xs border-b', style: { ...sub, borderColor: stroke } }, 'working now: ' + [...running.map((c) => `${c.ticket || ''} ${c.assignee} (${c.status.replace('_', ' ')})`), ...(sweep && sweep.running ? ['gatekeeper sweep (endorsing)'] : sweep && sweep.requested ? ['gatekeeper sweep queued'] : [])].join(' · ')) : null,
+    h(SplitList, { cols: compact ? COMPACT_COLS : OUTBOX_COLS, labels: compact ? LABELS.compact : LABELS.full, rows: items, selected: sel, onSelect: pick, onClose: () => setSel(null), empty: 'Nothing for you. The lanes are either working or idle.', detailWidth: '46%', footer: gate,
+      renderRow: (it) => itemRow(it, sel && sel.key === it.key, () => pick(it), compact),
+      detail: sel && sel.group ? h(PrGroupPanel, { g: sel.group, ticket: sel.ticket, goOutbox: openIntent, onDone: () => { refresh(); setSel(null) } })
+        : sel && sel.decide ? h('div', { className: 'flex h-full min-h-0 flex-col gap-2 overflow-auto p-3' }, detailHead(`${sel.decide.ticket} · ${sel.decide.type}`, { text: 'held · your decision', color: 'var(--ui-warning, #c98a00)' }, sel.decide.id),
+          h(DecidePanel, { r: sel.decide, onDone: () => { refresh(); setSel(null) } }), h(TicketTools, { ticket: sel.decide.ticket, card: intentCard(sel.decide), part: 'demo' }), h('div', null, btn('Open the intent', () => openIntent(sel.decide.id), { title: 'the full intent: Brief, what leaves, the gatekeeper check, diffs' })))
+        : sel && sel.bumps ? h(BumpsPanel, { repo: sel.bumps.repo, prs: sel.bumps.prs, onDone: () => { refresh(); setSel(null) } })
+        : sel && sel.refusal ? h(RefusalPanel, { r: sel.refusal, onDone: () => { rfq.refetch && rfq.refetch(); refresh(); setSel(null) } })
+        : sel && sel.standup ? h(StandupPanel, { d: sel.standup, onDone: () => { stq.refetch && stq.refetch(); refresh(); setSel(null) } })
+        : sel && sel.rereview ? h(ReReviewPanel, { ticket: sel.rereview.ticket, pr: sel.rereview.pr, onDone: () => { refresh(); setSel(null) } })
+        : sel && sel.watcher ? h(WatcherPanel, { w: sel.watcher })
+        : sel && sel.card ? h('div', { className: 'flex h-full min-h-0 flex-col gap-2 p-3' }, detailHead(sel.card.title, { text: 'blocked · needs your answer', color: 'var(--ui-warning, #c98a00)' }, sel.card.id), h(BlockedCard, { c: sel.card, refresh: () => { refresh(); setSel(null) } }))
+        : sel && sel.intent ? h(Detail, { id: sel.intent }) : null }))
+}
+
+// a failing watcher: why, in one sentence, with the counts; the raw output (a stack trace, usually) folded under it, with a copy button
+function WatcherPanel({ w }) {
+  const counts = `${w.fails} failure(s) in a row${w.last_error ? ` · last failed ${ago(w.last_error)} ago` : ''} · last success ${w.last_ok ? ago(w.last_ok) + ' ago' : 'never'}`
+  return h('div', { className: 'flex flex-col gap-2 p-3 text-xs' },
+    detailHead('watcher ' + w.name, { text: 'failing', color: 'var(--ui-danger, #d33)' }, w.last_ok || 'no success yet'),
+    h('div', { className: 'font-medium', style: { color: 'var(--ui-danger, #d33)' } }, w.reason || 'not running properly'),
+    h('div', { style: sub }, counts),
+    h('div', { className: 'flex items-center gap-2' }, btn('Run now', async () => { try { const r = await post('/watcher-run', { name: w.name }); host.notify({ kind: 'info', title: `watcher ${w.name}`, message: r.out }) } catch (e) { host.notifyError(e, `${w.name}: run failed to start`) } }, { accent: true, title: 'run the watcher\'s cron script now; the row leaves on its next successful run' }),
+      h('span', { style: sub }, 'The cron keeps running on its schedule. A network failure is tried again after two minutes by itself; anything else, fix the cause and Run now.')),
+    w.error ? h(Section, { title: 'Stack trace', open: false, extra: copyBtn(w.error, 'stack trace') }, h('pre', { className: 'whitespace-pre-wrap', style: mono }, w.error)) : h('div', { style: sub }, '(no output recorded)'))
+}
+
+export { Inbox, BlockedCard, credentialAsk, groupByPr, PrGroupPanel, CardView, FileButtons, ReReviewPanel, PrDiffPanel, BumpsPanel, WatcherPanel, StandupPanel, RefusalPanel, stillOpen }

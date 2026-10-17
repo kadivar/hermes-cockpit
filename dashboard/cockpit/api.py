@@ -1,0 +1,211 @@
+"""Routes the page calls. Without a pack, mutating routes say to migrate."""
+import os
+
+from fastapi import APIRouter, HTTPException
+
+from cockpitlib.errors import NeedMigrate
+from cockpitlib.paths import pack_path
+
+router = APIRouter()
+
+
+def _pack():
+    path = pack_path()
+    if not os.path.isfile(path):
+        raise NeedMigrate()
+    from cockpitlib.pack import load
+    return load(path)
+
+
+def _guard():
+    try:
+        return _pack()
+    except NeedMigrate as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/list")
+def list_intents():
+    pack = _guard()
+    from cockpitlib.intents import all_intents
+    rows = []
+    counts = {}
+    for item in all_intents():
+        status = item.get("status") or "pending"
+        counts[status] = counts.get(status, 0) + 1
+        payload = item.get("payload") or {}
+        rows.append({
+            "id": item.get("id"),
+            "ticket": item.get("ticket"),
+            "type": item.get("type"),
+            "status": status,
+            "summary": item.get("agent_summary") or "",
+            "risk": (item.get("endorsement") or {}).get("risk") or item.get("risk_hint") or "",
+            "target": payload.get("repo") or payload.get("issue") or "",
+            "payload": payload,
+            "path": item.get("id"),
+            "created_at": item.get("created_at"),
+            "created_by": item.get("created_by"),
+            "digest_no": item.get("digest_no") or 0,
+            "endorsed": item.get("endorsement"),
+            "ci": item.get("ci"),
+            "pr": item.get("pr"),
+            "prs": item.get("prs") or [],
+        })
+    return {"name": pack["name"], "intents": [row["id"] for row in rows], "counts": counts, "rows": rows}
+
+
+@router.get("/intent")
+def intent(id: str):
+    _guard()
+    from cockpitlib.intents import load
+    return load(id)
+
+
+@router.post("/publish")
+def publish(body: dict):
+    pack = _guard()
+    if body.get("confirm") != body.get("id"):
+        raise HTTPException(400, "confirm must echo the id")
+    from cockpitlib.intents import load, save
+    from cockpitlib.publish import MemoryForge, execute
+    row = load(body["id"])
+    os.environ.pop("COCKPIT_LANE", None)
+    receipt = execute(row, MemoryForge(), dry_run=bool(body.get("dry_run")))
+    if not body.get("dry_run"):
+        save(row)
+    return {"pack": pack["name"], "receipt": receipt}
+
+
+@router.get("/capacity")
+def capacity():
+    pack = _guard()
+    from cockpitlib.capacity import compute
+    from cockpitlib.kanban import open_cards
+    from cockpitlib.slots import free_slots
+    caps = compute(len(free_slots(pack["seats"]["slots"])), open_cards(pack["board"]), pack["seats"])
+    seats = pack["seats"]
+    spec = (
+        ("dev", "Dev", caps["dev"], max(seats["intake"], 1)),
+        ("test", "Test", caps["test"], max(seats["slots"], seats["intake"])),
+        ("review", "Review", caps["review"], seats["reviewer"]),
+        ("bump", "Bump", caps["review"], seats["reviewer"]),
+        ("question", "Question", caps["question"], seats["analyst"]),
+    )
+    flows = []
+    for key, label, free, total in spec:
+        tone = "ok"
+        if free <= 0:
+            tone = "danger"
+        if free == 1:
+            tone = "warn"
+        flows.append({"key": key, "label": label, "free": free, "of": total, "tone": tone, "why": f"{label} {free} of {total}"})
+    caps["flows"] = flows
+    caps["time"] = "now"
+    return caps
+
+
+@router.get("/settings")
+def settings():
+    pack = _guard()
+    from cockpitlib.settings import load
+    data = load(pack)
+    data["display_name"] = pack["providers"]["coding"].get("display_name") or "Chat"
+    data["settings"] = {
+        "seats": data["seats"],
+        "budget": data["budget"],
+        "shared_chrome_hours": data["shared_chrome_hours"],
+    }
+    data["limits"] = {"slots": [0, 8], "intake": [1, 8], "reviewer": [1, 8], "analyst": [1, 8]}
+    data["missing_lanes"] = []
+    data["apply"] = {"running": False}
+    return data
+
+
+@router.post("/kickoff")
+def kickoff(body: dict):
+    pack = _guard()
+    from cockpitlib.capacity import compute, refusal
+    from cockpitlib.halt import describe, halted
+    from cockpitlib.kanban import open_cards, open_same
+    from cockpitlib.slots import free_slots
+    ticket = body.get("ticket") or ""
+    mode = body.get("mode") or "intake"
+    marker = halted(ticket) if ticket else None
+    if marker:
+        raise HTTPException(409, describe(ticket, marker))
+    title = f"{ticket}: {mode}"
+    twin = open_same(pack["board"], title)
+    if twin:
+        raise HTTPException(409, f"already open: card {twin}")
+    caps = compute(len(free_slots(pack["seats"]["slots"])), open_cards(pack["board"]), pack["seats"])
+    why = refusal(mode, caps)
+    if why:
+        raise HTTPException(409, why)
+    from cockpitlib.kanban import place_card
+    from cockpitlib.lanes import free_lane
+    kind = {"intake": "intake", "rework": "worker", "test": "tester", "review": "reviewer", "bumps": "reviewer", "analyst": "analyst"}.get(mode, "intake")
+    lane = free_lane(kind, pack, open_cards(pack["board"]))
+    card_id = place_card(pack["board"], title, lane, "ready")
+    from cockpitlib.acts import kickoff_text, note_card, take_bumps
+    import os
+    from cockpitlib.paths import platform_dir, qa
+    body_text = kickoff_text(pack, ticket, mode, body.get("prompt") or "")
+    folder = os.path.join(qa(), ticket, "human") if ticket else os.path.join(platform_dir(), "human")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, f"{mode}.md"), "w", encoding="utf-8") as handle:
+        handle.write(body_text)
+    skills = ((pack.get("skills") or {}).get("kickoff") or {}).get(mode) or []
+    note_card(pack["board"], card_id, body_text, skills)
+    if mode == "bumps":
+        take_bumps(pack, body.get("repo") or "", card_id, body.get("prs") or [])
+    return {"ok": True, "title": title, "card_id": card_id, "lane": lane, "display_name": pack["providers"]["coding"].get("display_name") or "Chat"}
+
+
+@router.get("/screen")
+def screen():
+    pack = _guard()
+    from dashboard.cockpit.screen import build
+    return build(pack, capacity())
+
+
+@router.post("/setup")
+def run_setup():
+    pack = _guard()
+    from cockpitlib.setup import setup
+    setup(pack)
+    return {"ok": True, "name": pack["name"]}
+
+
+@router.get("/needs-you")
+def needs_you():
+    _guard()
+    from cockpitlib.health import reason
+    from cockpitlib.paths import watch_dir
+    import os
+    folder = watch_dir()
+    rows = []
+    if os.path.isdir(folder):
+        for name in sorted(os.listdir(folder)):
+            if not name.endswith(".json"):
+                continue
+            import json
+            record = json.load(open(os.path.join(folder, name), encoding="utf-8"))
+            text = reason(record)
+            if text:
+                rows.append({
+                    "name": name[:-5],
+                    "ok": False,
+                    "reason": text,
+                    "summary": text,
+                    "fails": record.get("fails") or 0,
+                    "last_ok": record.get("last_ok"),
+                    "last_error": record.get("last_error"),
+                    "error": record.get("output") or "",
+                })
+    return {"rows": rows, "cards": [], "watchers": rows}
+
+
+from dashboard.cockpit.routes import mount
+
+mount(router)

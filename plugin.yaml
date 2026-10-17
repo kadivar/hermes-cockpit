@@ -1,0 +1,14 @@
+name: cockpit
+version: 0.1.0
+description: "Inbox, outbox gate, live lanes, tickets, and QA evidence for a Hermes workspace."
+author: kadivar
+manifest_version: 1
+kind: standalone
+provides_tools: []
+provides_hooks:
+  - pre_tool_call
+requires_hermes: ">=0.21.5"
+platforms:
+  - linux
+  - macos
+  - windows

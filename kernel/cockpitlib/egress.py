@@ -1,0 +1,81 @@
+"""Fail-closed command check. Pack denies are appended. Kernel denies cannot be removed."""
+import os
+import re
+
+KERNEL_DENY = (
+    r"\bgit\s+push\b",
+    r"\bgit\s+remote\b",
+    r"\bgit\s+config\b.*(pushurl|hooksPath)",
+    r"--no-verify",
+    r"\bHUSKY=0\b",
+    r"\bgh\s+pr\s+(create|comment|review|edit|merge|ready|close)\b",
+    r"\bgh\s+release\s+(create|edit|delete)\b",
+    r"\bgh\s+api\b.*\s(--method|-X)\s*(POST|PUT|PATCH|DELETE)\b",
+    r"\bkubectl\s+delete\b",
+    r"\bminikube\s+delete\b",
+    r"\bhelm\s+(uninstall|delete)\b",
+    r"\bskaffold\s+delete\b",
+    r"\bcockpit\s+publish\b",
+    r"\bcockpit\s+apply\b",
+    r"\bcockpit\s+setup\b",
+)
+WIDE = {"/", "~", "~/"}
+SEARCHERS = {"find", "rg", "fd", "grep", "du", "tree"}
+
+
+def _wide_search(command: str) -> bool:
+    for segment in re.split(r"&&|\|\||;|\|", command):
+        words = segment.split()
+        if not words:
+            continue
+        tool = os.path.basename(words[0])
+        recursive = tool in SEARCHERS or (tool == "grep" and any(word.startswith("-") and "r" in word for word in words[1:]))
+        if not recursive:
+            continue
+        roots = [word for word in words[1:] if not word.startswith("-")] or ["."]
+        if any(root in WIDE or root.startswith("/Volumes") for root in roots):
+            return True
+    return False
+
+
+def check(command: str, extra_deny=(), production_hosts=(), sacred=(), infra_paths=()) -> str:
+    """Return a block reason, or '' when the command may run."""
+    if command is None:
+        return "unreadable tool call"
+    text = str(command)
+    for pattern in list(KERNEL_DENY) + list(extra_deny or []):
+        if re.search(pattern, text):
+            return "blocked"
+    if _wide_search(text):
+        return "blocked"
+    for pattern in production_hosts or []:
+        if pattern and re.search(pattern, text):
+            return "blocked"
+    for path in infra_paths or []:
+        if path and str(path) in text:
+            return "blocked"
+    for name in sacred or []:
+        if name and re.search(rf"\b(docker|kubectl|helm)\b[\s\S]*\b{re.escape(str(name))}\b", text):
+            return "blocked"
+    return ""
+
+
+def pack_rules():
+    """Denies from the bound pack. A missing pack leaves only the kernel denies."""
+    try:
+        from .pack import load
+        from .paths import pack_path
+        egress = load(pack_path()).get("egress") or {}
+    except Exception:
+        return [], [], [], []
+    return (
+        list(egress.get("terminal_deny") or []),
+        list(egress.get("production_hosts") or []),
+        list(egress.get("sacred") or []),
+        list(egress.get("infra_paths") or []),
+    )
+
+
+def check_bound(command: str) -> str:
+    deny, hosts, sacred, paths = pack_rules()
+    return check(command, deny, hosts, sacred, paths)

@@ -1,0 +1,10 @@
+---
+name: cockpit-ops
+description: Run cockpit for the human. Never publish.
+---
+
+# Ops
+
+Map a plain-language request to `cockpit status`, `cockpit slot`, `cockpit doctor`, `cockpit gate`, or `cockpit setup`. A request for the platform map goes to the `platform-map` skill, then `cockpit map build`. `cockpit gate` runs the test commands in the pack. Hand the human the `cockpit publish` line. Do not run it.
+
+These commands change the machine. They do not only acknowledge the click. `cockpit ticket archive|delete|halt|resume` updates the board, the worktrees, and the outbox. Answering a blocked card comments and unblocks it; a reply that starts with `stop` completes the card. `cockpit bumps scan`, `cockpit watch-base`, and `cockpit watch-pr` read the forge for the pack's org and `base_branch`. `cockpit workspace-watch` commits quiet `qa/` and `outbox/` records on `workspace_branch` (default `master`) and never pushes. On any other branch it does not commit, and the Inbox shows a fix watcher until the workspace is back on that branch. A pack `slot_spec` is a compose file or a manifest; session open starts that runtime. With `slot_provider: none`, session open checks the ticket branch out in the mounted repo and does not retarget an existing chart.

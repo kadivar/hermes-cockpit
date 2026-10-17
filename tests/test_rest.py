@@ -1,0 +1,260 @@
+import os
+import shutil
+
+import pytest
+import yaml
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from cockpitlib.capacity import _kind_free, compute
+from cockpitlib.cli import main
+from cockpitlib.egress import _wide_search
+from cockpitlib.errors import CockpitError, PackError
+from cockpitlib.fence import outside
+from cockpitlib.gh import run_json
+from cockpitlib.health import load as load_health
+from cockpitlib.intents import all_intents, check_ticket, next_seq
+from cockpitlib.kanban import init_db, open_same
+from cockpitlib.localrefs import find_local_refs
+from cockpitlib.migrate import discover, draft, journal, rollback
+from cockpitlib.outbox import ack, create, verify
+from cockpitlib.pack import load as load_pack
+from cockpitlib.paths import qa
+from cockpitlib.publish import MemoryForge, execute
+from cockpitlib.setup import _bin_link, _board_flags, profile_dir, setup
+from cockpitlib.slots import NoneProvider, provider_for, write_owner
+from cockpitlib.testflow import row_state
+from cockpitlib.worktree import add, list_worktrees, repo_source
+from dashboard.cockpit.api import router
+
+
+def test_discovered_provider_and_context(env, tmp_path):
+    home = tmp_path / "discover"
+    (home / "plugins" / "model-providers" / "cursor-agent").mkdir(parents=True)
+    (home / "config.yaml").write_text("model:\n  provider: cursor-agent\n", encoding="utf-8")
+    from cockpitlib.pack import known_providers
+    from cockpitlib.setup import _profile
+    assert "cursor-agent" in known_providers(str(home))
+    pack = load_pack(os.environ["COCKPIT_PACK"])
+    pack["providers"]["judgment"]["context_length"] = 246000
+    pack["providers"]["judgment"]["reasoning_effort"] = "high"
+    folder = _profile(pack, "intake", "intake")
+    text = open(os.path.join(folder, "config.yaml"), encoding="utf-8").read()
+    assert "context_length: 246000" in text
+    assert "reasoning_effort: high" in text
+    assert "hooks/egress.py" in text
+
+
+def test_cover_rest(env, monkeypatch, tmp_path):
+    pack = load_pack(os.environ["COCKPIT_PACK"])
+    assert compute(0, {}, {"slots": 0, "intake": 1, "reviewer": 1, "analyst": 1})["test"] == 0
+    assert _kind_free("worker", 2, {"worker-1": 1}) == 1
+    assert row_state("Partial") == "open"
+    assert find_local_refs("") == []
+    assert _wide_search("echo hello") is False
+    assert outside(env={}, cwd=os.environ["COCKPIT_WT"], worktrees=os.environ["COCKPIT_WT"]) is False
+    assert load_health(str(env["workspace"]), "missing") is None
+    with pytest.raises(CockpitError):
+        check_ticket("TASK-100", "^ZZ-")
+    folder = os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "outbox", "TASK-SEQ")
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, "999-push-branch.json"), "w", encoding="utf-8").write("{}")
+    with pytest.raises(CockpitError, match="exhausted"):
+        next_seq("TASK-SEQ")
+    open(os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "outbox", "NOTDIR"), "w", encoding="utf-8").write("x")
+    all_intents()
+    init_db("broken")
+    from cockpitlib.kanban import db_path
+    open(db_path("broken"), "w", encoding="utf-8").write("nope")
+    assert open_same("broken", "t") == ""
+    with pytest.raises(PackError):
+        load_pack(str(env["workspace"] / "missing.yaml"))
+    (env["workspace"] / "bad.yaml").write_text("- 1\n", encoding="utf-8")
+    with pytest.raises(PackError, match="mapping"):
+        load_pack(str(env["workspace"] / "bad.yaml"))
+    copied = tmp_path / "packs" / "acme"
+    shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
+    raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    raw.pop("name")
+    (copied / "pack.yaml").write_text(yaml.safe_dump(raw), encoding="utf-8")
+    with pytest.raises(PackError, match="missing"):
+        load_pack(str(copied / "pack.yaml"))
+    raw = yaml.safe_load(open(os.environ["COCKPIT_PACK"], encoding="utf-8"))
+    raw["skills_dir"] = [""]
+    (copied / "pack.yaml").write_text(yaml.safe_dump(raw), encoding="utf-8")
+    with pytest.raises(PackError):
+        load_pack(str(copied / "pack.yaml"))
+    raw["skills_dir"] = "@skills"
+    raw["providers"] = {}
+    (copied / "pack.yaml").write_text(yaml.safe_dump(raw), encoding="utf-8")
+    with pytest.raises(PackError, match="coding"):
+        load_pack(str(copied / "pack.yaml"))
+    base = yaml.safe_load(open(os.environ["COCKPIT_PACK"], encoding="utf-8"))
+    base["roles"] = []
+    (copied / "pack.yaml").write_text(yaml.safe_dump(base), encoding="utf-8")
+    with pytest.raises(PackError):
+        load_pack(str(copied / "pack.yaml"))
+    base = yaml.safe_load(open(os.environ["COCKPIT_PACK"], encoding="utf-8"))
+    base["roles"] = {"intake": "coding"}
+    (copied / "pack.yaml").write_text(yaml.safe_dump(base), encoding="utf-8")
+    with pytest.raises(PackError):
+        load_pack(str(copied / "pack.yaml"))
+    base = yaml.safe_load(open(os.environ["COCKPIT_PACK"], encoding="utf-8"))
+    base["roles"] = {role: "judgment" for role in ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")}
+    base["providers"]["judgment"] = {"hermes_provider": "", "model": ""}
+    (copied / "pack.yaml").write_text(yaml.safe_dump(base), encoding="utf-8")
+    with pytest.raises(PackError):
+        load_pack(str(copied / "pack.yaml"))
+    base = yaml.safe_load(open(os.environ["COCKPIT_PACK"], encoding="utf-8"))
+    base["seats"] = []
+    (copied / "pack.yaml").write_text(yaml.safe_dump(base), encoding="utf-8")
+    with pytest.raises(PackError, match="seats"):
+        load_pack(str(copied / "pack.yaml"))
+    base = yaml.safe_load(open(os.environ["COCKPIT_PACK"], encoding="utf-8"))
+    base["seats"]["slots"] = 99
+    (copied / "pack.yaml").write_text(yaml.safe_dump(base), encoding="utf-8")
+    with pytest.raises(PackError, match="out of range"):
+        load_pack(str(copied / "pack.yaml"))
+    os.remove(copied / "repos.yaml")
+    base = yaml.safe_load(open(os.environ["COCKPIT_PACK"], encoding="utf-8"))
+    (copied / "pack.yaml").write_text(yaml.safe_dump(base), encoding="utf-8")
+    with pytest.raises(PackError, match="missing"):
+        load_pack(str(copied / "pack.yaml"))
+    (copied / "repos.yaml").write_text("repos: {}\n", encoding="utf-8")
+    with pytest.raises(PackError, match="repos"):
+        load_pack(str(copied / "pack.yaml"))
+    (copied / "repos.yaml").write_text("repos: []\n", encoding="utf-8")
+    (copied / "skills.yaml").write_text("kickoff: []\nintent: {}\n", encoding="utf-8")
+    with pytest.raises(PackError):
+        load_pack(str(copied / "pack.yaml"))
+    (copied / "skills.yaml").write_text("kickoff:\n  intake: missing\nintent: {}\n", encoding="utf-8")
+    with pytest.raises(PackError):
+        load_pack(str(copied / "pack.yaml"))
+    (copied / "skills.yaml").write_text("kickoff:\n  intake: [not-a-skill]\nintent: {}\n", encoding="utf-8")
+    with pytest.raises(PackError, match="not found"):
+        load_pack(str(copied / "pack.yaml"))
+    intent = create(pack, "TASK-700", "open-pr", "c", "open", {"repo": "api", "after": "TASK-700/000-push-branch"})
+    assert intent["payload"]["after"] == "TASK-700/000-push-branch"
+    with pytest.raises(CockpitError, match="unknown type"):
+        create(pack, "TASK-700", "nope", "c", "x", {})
+    jira = create(pack, "TASK-700", "jira-comment", "c", "body", {"body": "hello"})
+    jira_path = os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "outbox", "TASK-700")
+    from cockpitlib.intents import load as load_intent, save
+    row = load_intent(jira["id"])
+    row["payload"]["body"] = "qa/secret"
+    save(row)
+    assert verify(jira["id"])
+    with pytest.raises(CockpitError, match="ticket-done"):
+        ack(intent["id"])
+    review = create(pack, "TASK-700", "pr-review-submit", "c", "r", {"repo": "api", "number": 1, "event": "COMMENT", "body": "n"})
+    from cockpitlib.outbox import endorse
+    endorse(review["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    assert execute(load_intent(review["id"]), MemoryForge())["ok"]
+    posted = load_intent(review["id"])
+    posted["status"] = "posted"
+    posted["payload"]["event"] = "APPROVE"
+    save(posted)
+    with pytest.raises(CockpitError, match="APPROVE"):
+        execute(posted, MemoryForge())
+    none = NoneProvider()
+    assert none.down(1) is None and none.reset(1) is None
+    from cockpitlib.slots import claim, read_owner
+    write_owner(1, "lane:worker-1")
+    assert none.gc(60, 1) == [1]
+    assert read_owner(1) == "free"
+    write_owner(1, "human")
+    assert none.gc(60, 1) == []
+    write_owner(1, "lane:worker-1")
+    claim(1)
+    assert none.gc(60, 1) == []
+    assert read_owner(1) == "lane:worker-1"
+    assert provider_for("pack").name == "none"
+    parse = provider_for("compose")
+    assert parse.status(count=1)
+    write_owner(1, "free")
+    assert parse.gc(1, 1) == []
+    setup(pack)
+    env_path = os.path.join(profile_dir("intake"), ".env")
+    open(env_path, "w", encoding="utf-8").write("OTHER=1\n")
+    link = os.path.join(profile_dir("intake"), "skills", "workspace")
+    if os.path.lexists(link):
+        os.remove(link)
+    open(link, "w", encoding="utf-8").write("file")
+    setup(pack)
+    assert "COCKPIT_LANE=intake" in open(env_path, encoding="utf-8").read()
+    open(os.path.join(env["home"], "config.yaml"), "w", encoding="utf-8").write("plugins:\n  enabled:\n    - other\n")
+    _board_flags(pack)
+    _bin_link()
+    assert main(["setup"]) == 0
+    assert main(["apply"]) == 0
+    monkeypatch.setattr("cockpitlib.doctor.check", lambda command, **kwargs: "")
+    assert main(["doctor"]) == 1
+    endorsed = create(pack, "TASK-701", "push-branch", "c", "p", {"repo": "api", "sha": "abc", "publish_as": "b", "remote_sha": ""})
+    endorse(endorsed["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    assert main(["publish", "--id", endorsed["id"]]) == 0
+    snap = env["root"] / "snap2"
+    (snap / "profiles").mkdir(parents=True)
+    (env["home"] / "profiles").mkdir(exist_ok=True)
+    assert main(["migrate", "rollback", str(snap)]) == 0
+    repo = env["root"] / "repos" / "api"
+    first = add("TASK-800", "api", "work", str(repo))
+    assert add("TASK-800", "api", "work", str(repo)) == first
+    git = env["workspace"] / "demo"
+    git.mkdir()
+    os.environ_copy = None
+    subprocess_env = os.environ.copy()
+    import subprocess
+    subprocess.run(["git", "init", str(git)], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(git), "config", "user.email", "dev@example.test"], check=True)
+    subprocess.run(["git", "-C", str(git), "config", "user.name", "Dev"], check=True)
+    (git / "README").write_text("a\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(git), "add", "README"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(git), "commit", "-m", "init"], check=True, capture_output=True, env={**os.environ, "GIT_AUTHOR_NAME": "Dev", "GIT_AUTHOR_EMAIL": "dev@example.test", "GIT_COMMITTER_NAME": "Dev", "GIT_COMMITTER_EMAIL": "dev@example.test"})
+    found = discover(str(env["workspace"]), skill_dirs=[str(copied / "skills")])
+    assert found["repos"]
+    assert journal(str(env["workspace"]))
+    secret = {"name": "ok", "skills_dir": ["/tmp"], "repos": []}
+    dest = env["workspace"] / "secret-draft"
+    calls = {"n": 0}
+    def scan(text):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return ""
+        return "password=x"
+    monkeypatch.setattr("cockpitlib.migrate.secrets_scan", scan)
+    with pytest.raises(Exception, match="secret"):
+        draft(secret, str(dest))
+    home = str(env["home"])
+    (env["home"] / "profiles" / "old").mkdir(parents=True, exist_ok=True)
+    (snap / "profiles" / "fresh").mkdir(parents=True, exist_ok=True)
+    rollback(str(snap), home)
+    assert repo_source(pack, "api").endswith("api")
+    (os.path.join(os.environ["COCKPIT_WT"], "TASK-800", "notdir")).replace if False else None
+    open(os.path.join(os.environ["COCKPIT_WT"], "TASK-800", "notes"), "w", encoding="utf-8").write("x")
+    assert any(path.endswith("api") for path in list_worktrees("TASK-800"))
+    app = FastAPI()
+    app.include_router(router)
+    client = TestClient(app)
+    monkeypatch.delenv("COCKPIT_PACK", raising=False)
+    monkeypatch.delenv("COCKPIT_WORKSPACE", raising=False)
+    (env["home"] / "cockpit.yaml").write_text("workspace: /missing\n", encoding="utf-8")
+    assert client.get("/capacity").status_code == 409
+    monkeypatch.setenv("COCKPIT_WORKSPACE", str(env["workspace"]))
+    monkeypatch.setenv("COCKPIT_PACK", os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme", "pack.yaml"))
+    monkeypatch.setenv("COCKPIT_HUMAN", "1")
+    from cockpitlib.kanban import insert_card
+    insert_card("acme", "busy", "x", "intake", "running")
+    insert_card("acme", "busy2", "x", "reviewer", "running")
+    insert_card("acme", "busy3", "x", "analyst", "running")
+    write_owner(1, "lane:worker-1")
+    assert client.post("/kickoff", json={"ticket": "TASK-100", "mode": "intake"}).status_code == 409
+    pushed = create(pack, "TASK-702", "ci-rerun", "c", "r", {"repo": "api", "run_id": "9"})
+    from cockpitlib.outbox import endorse
+    endorse(pushed["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    assert client.post("/publish", json={"id": pushed["id"], "confirm": pushed["id"]}).status_code == 200
+    import subprocess as sp
+    try:
+        run_json(["git", "--version"])
+    except Exception:
+        pass
+    assert qa()

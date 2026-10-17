@@ -1,0 +1,12 @@
+#!/bin/sh
+# Hermes cron does not inherit a login PATH. The command is the copy next to Hermes, or the plugin tree when this file is still in the repo.
+here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+if [ -x "$here/../bin/cockpit" ]; then
+  bin=$here/../bin/cockpit
+elif [ -x "$here/../plugins/cockpit/bin/cockpit" ]; then
+  bin=$here/../plugins/cockpit/bin/cockpit
+else
+  echo "cockpit: not found next to $here" >&2
+  exit 127
+fi
+exec "$bin" "$@"

@@ -1,0 +1,3 @@
+origins:
+  app: https://app.acme.test
+  portal: https://portal.acme.test

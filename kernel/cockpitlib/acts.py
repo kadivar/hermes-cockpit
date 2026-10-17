@@ -1,0 +1,977 @@
+"""What the page buttons change. A handler that returns success without one of these is a stub.
+
+Identity (org, base branch, ticket pattern, slot spec) comes from the pack. The board
+writes are the same rows `hermes kanban` comment, unblock, complete, and archive leave.
+"""
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import time
+
+from .chat import end_chat
+from .errors import CockpitError, Conflict
+from .gh import ForgeError, run_json
+from .halt import clear, write
+from .kanban import archive_ticket_cards, board_cards, db_path, delete_ticket_cards, ticket_of
+from .paths import PLUGIN_ROOT, outbox, platform_dir, qa, watch_dir, wt
+from .worktree import dest, list_worktrees, repo_source
+
+RUNNING = ("in_progress", "running", "claimed")
+STOP = re.compile(r"^\s*stop\b", re.I)
+BOTS = ("dependabot", "renovate")
+WATCHERS = {
+    "bumps": "bumps.sh",
+    "perf": "perf-sync.sh",
+    "standup": "standup.sh",
+    "slot-gc": "slot-gc.sh",
+    "pr-watch": "pr-watch.sh",
+    "base-watch": "base-watch.sh",
+    "workspace-watch": "workspace-watch.sh",
+    "export": "export.sh",
+    "weekly-export": "export.sh",
+    "ci-watch": "ci-watch.sh",
+    "housekeeping": "ci-watch.sh",
+}
+
+
+def _git(folder, args):
+    return subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True, check=False)
+
+
+def _columns(connection, table):
+    try:
+        return {row[1] for row in connection.execute(f"pragma table_info({table})")}
+    except sqlite3.Error:
+        return set()
+
+
+def _open(slug):
+    path = db_path(slug)
+    if not os.path.isfile(path):
+        return None
+    connection = sqlite3.connect(path)
+    connection.row_factory = sqlite3.Row
+    return connection
+
+
+def _insert(connection, table, mapping):
+    columns = _columns(connection, table)
+    fields = [key for key in mapping if key in columns]
+    if not fields:
+        return
+    marks = ", ".join("?" for _ in fields)
+    connection.execute(
+        f"insert into {table} ({', '.join(fields)}) values ({marks})",
+        [mapping[key] for key in fields],
+    )
+
+
+def _ensure(connection, table, ddl, required):
+    if required in _columns(connection, table):
+        return
+    connection.execute(ddl)
+
+
+def _comment(connection, card_id, author, body):
+    _ensure(
+        connection,
+        "task_comments",
+        "create table task_comments (id integer primary key, task_id text, author text, body text, created_at text)",
+        "task_id",
+    )
+    _insert(connection, "task_comments", {
+        "task_id": card_id,
+        "author": author,
+        "body": body,
+        "created_at": int(time.time()),
+    })
+
+
+def _event(connection, card_id, kind, payload):
+    _ensure(
+        connection,
+        "task_events",
+        "create table task_events (id integer primary key, task_id text, kind text, payload text, created_at text)",
+        "kind",
+    )
+    _insert(connection, "task_events", {
+        "task_id": card_id,
+        "kind": kind,
+        "payload": json.dumps({"text": payload}),
+        "created_at": int(time.time()),
+    })
+
+
+def _status(connection, card_id, status, result=""):
+    columns = _columns(connection, "tasks")
+    sets = ["status = ?"]
+    values = [status]
+    if status in ("done", "archived") and "completed_at" in columns:
+        sets.append("completed_at = ?")
+        values.append(int(time.time()))
+    if result and "result" in columns:
+        sets.append("result = ?")
+        values.append(result)
+    connection.execute(f"update tasks set {', '.join(sets)} where id = ?", (*values, card_id))
+
+
+def _task(connection, card_id):
+    if "id" not in _columns(connection, "tasks"):
+        return None
+    try:
+        return connection.execute("select * from tasks where id = ?", (card_id,)).fetchone()
+    except sqlite3.Error as exc:
+        raise CockpitError("board unreadable") from exc
+
+
+def answer_card(pack, card_id, text, unblock=True) -> dict:
+    """Comment, then unblock. `stop` completes the card. A card parked in triage is released to ready."""
+    card_id = (card_id or "").strip()
+    text = (text or "").strip()
+    if not card_id or not text:
+        raise CockpitError("write the answer")
+    connection = _open(pack["board"])
+    if connection is None:
+        raise CockpitError(f"no card {card_id}")
+    try:
+        row = _task(connection, card_id)
+        if row is None:
+            raise CockpitError(f"no card {card_id}")
+        status = row["status"] if "status" in row.keys() else ""
+        if status not in ("blocked", "triage"):
+            raise Conflict(f"card {card_id} is {status}: not waiting for an answer")
+        _comment(connection, card_id, "human", f"Human: {text}")
+        _event(connection, card_id, "comment", text)
+        if STOP.match(text):
+            _status(connection, card_id, "done", text)
+            _event(connection, card_id, "completed", text)
+            out = "completed"
+        elif status == "triage":
+            _status(connection, card_id, "ready")
+            out = "released"
+        elif unblock:
+            _status(connection, card_id, "ready")
+            out = "unblocked"
+        else:
+            out = "noted"
+        connection.commit()
+    finally:
+        connection.close()
+    return {"ok": True, "out": out, "id": card_id}
+
+
+def archive_card(pack, card_id) -> dict:
+    card_id = (card_id or "").strip()
+    connection = _open(pack["board"])
+    if connection is None:
+        raise CockpitError(f"no card {card_id}")
+    try:
+        row = _task(connection, card_id)
+        if row is None:
+            raise CockpitError(f"no card {card_id}")
+        _status(connection, card_id, "archived")
+        _event(connection, card_id, "archived", card_id)
+        connection.commit()
+    finally:
+        connection.close()
+    return {"ok": True, "id": card_id, "out": f"archived {card_id}"}
+
+
+def note_card(slug, card_id, body, skills) -> None:
+    connection = _open(slug)
+    if connection is None:
+        return
+    try:
+        columns = _columns(connection, "tasks")
+        if "body" in columns:
+            connection.execute("update tasks set body = ? where id = ?", (body, card_id))
+        if "skills" in columns:
+            connection.execute("update tasks set skills = ? where id = ?", (json.dumps(skills), card_id))
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def halt_ticket(pack, ticket, note="") -> list:
+    """Marker first, then every open card is completed and every pending or endorsed intent is held."""
+    from .intents import all_intents
+    from .outbox import hold
+    write(ticket, note)
+    lines = [f"halted {ticket}" + (f" ({note})" if note else "")]
+    reason = f"Human: halted {ticket}" + (f" — {note}" if note else "")
+    connection = _open(pack["board"])
+    if connection is not None:
+        try:
+            for card in board_cards(pack["board"]):
+                if card["ticket"] != ticket or card["status"] in ("done", "archived"):
+                    continue
+                _comment(connection, card["id"], "human", reason)
+                _status(connection, card["id"], "done", reason)
+                _event(connection, card["id"], "completed", reason)
+                lines.append(f"closed {card['id']}")
+            connection.commit()
+        finally:
+            connection.close()
+    for intent in all_intents(ticket):
+        if intent.get("status") not in ("pending", "endorsed"):
+            continue
+        hold(intent["id"], "halted by the human: decide drop or return")
+        lines.append(f"held {intent['id']}")
+    return lines
+
+
+def resume_ticket(ticket) -> str:
+    if clear(ticket):
+        return f"resumed {ticket}"
+    return f"{ticket} was not halted"
+
+
+def _provider(pack):
+    from .slots import provider_for
+    return provider_for(pack.get("slot_provider"), pack)
+
+
+def refuse_busy(pack, ticket) -> None:
+    provider = _provider(pack)
+    for row in provider.status(count=max(1, pack["seats"]["slots"])):
+        if row.get("ticket") == ticket and row.get("owner") == "human":
+            raise Conflict(f"slot {row['slot']} is a manual session on {ticket}: close it first")
+    for card in board_cards(pack["board"]):
+        if card["ticket"] == ticket and card["status"] in RUNNING:
+            raise Conflict(f"card {card['id']} is {card['status']}: wait for it or block it first")
+
+
+def free_ticket_slots(pack, ticket) -> list:
+    from .slots import write_owner, write_ticket
+    provider = _provider(pack)
+    freed = []
+    for row in provider.status(count=max(1, pack["seats"]["slots"])):
+        if row.get("ticket") != ticket:
+            continue
+        provider.down(row["slot"])
+        write_owner(row["slot"], "free")
+        write_ticket(row["slot"], "")
+        freed.append(row["slot"])
+    return freed
+
+
+def snapshot(pack, ticket) -> list:
+    found = []
+    prefix = pack.get("branch_prefix") or "work"
+    for path in list_worktrees(ticket):
+        branch = _git(path, ["rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip() or "HEAD"
+        count = _git(path, ["rev-list", "--count", "HEAD", "--not", "--remotes"]).stdout.strip()
+        dirty = _git(path, ["status", "--porcelain"]).stdout
+        repo = os.path.basename(path)
+        try:
+            source = repo_source(pack, repo)
+        except CockpitError:
+            source = path
+        found.append({
+            "repo": repo,
+            "path": path,
+            "branch": branch,
+            "unpushed": int(count) if count.isdigit() else 0,
+            "dirty": len([line for line in dirty.splitlines() if line.strip()]),
+            "source": source,
+            "inplace": False,
+        })
+    for repo in pack["repos"]["repos"]:
+        name = repo.get("name") or ""
+        if not name:
+            continue
+        try:
+            source = repo_source(pack, name)
+        except CockpitError:
+            continue
+        branch = f"{prefix}/{ticket}"
+        if _git(source, ["rev-parse", "--verify", "--quiet", branch]).returncode != 0:
+            continue
+        count = _git(source, ["rev-list", "--count", branch, "--not", "--remotes"]).stdout.strip()
+        found.append({
+            "repo": name,
+            "path": source,
+            "branch": branch,
+            "unpushed": int(count) if count.isdigit() else 0,
+            "dirty": 0,
+            "source": source,
+            "inplace": True,
+        })
+    return found
+
+
+def remove_worktrees(pack, ticket) -> list:
+    removed = []
+    for path in list_worktrees(ticket):
+        repo = os.path.basename(path)
+        try:
+            source = repo_source(pack, repo)
+        except CockpitError:
+            source = ""
+        if source:
+            _git(source, ["worktree", "remove", "--force", path])
+        if os.path.isdir(path):
+            shutil.rmtree(path)
+        removed.append(path)
+    base = os.path.join(wt(), ticket)
+    if os.path.isdir(base):
+        try:
+            os.rmdir(base)
+        except OSError:
+            shutil.rmtree(base, ignore_errors=True)
+    return removed
+
+
+def drop_branches(snap, force) -> tuple:
+    kept = []
+    deleted = []
+    for item in snap:
+        branch = item["branch"]
+        source = item.get("source") or item["path"]
+        if branch in ("", "HEAD"):
+            kept.append(f"{item['repo']}: detached")
+            continue
+        if item["unpushed"] and not force:
+            kept.append(branch)
+            continue
+        current = _git(source, ["rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
+        if current == branch and not force:
+            kept.append(branch)
+            continue
+        if current == branch:
+            _git(source, ["checkout", "--detach"])
+        result = _git(source, ["branch", "-D", branch])
+        if result.returncode == 0:
+            deleted.append(branch)
+            continue
+        kept.append(branch)
+    return kept, deleted
+
+
+def archive_ticket(pack, ticket) -> dict:
+    refuse_busy(pack, ticket)
+    ids = archive_ticket_cards(pack["board"], ticket)
+    removed = remove_worktrees(pack, ticket)
+    freed = free_ticket_slots(pack, ticket)
+    end_chat(ticket)
+    return {"ok": True, "out": f"archived {ticket}", "cards": ids, "worktrees": removed, "slots": freed, "kept": ["outbox", "qa", "branches"]}
+
+
+def delete_ticket(pack, ticket, force=False) -> dict:
+    snap = snapshot(pack, ticket)
+    refuse_busy(pack, ticket)
+    remove_worktrees(pack, ticket)
+    kept, deleted = drop_branches(snap, force)
+    ids = delete_ticket_cards(pack["board"], ticket)
+    for folder in (os.path.join(qa(), ticket), os.path.join(outbox(), ticket)):
+        if os.path.isdir(folder):
+            shutil.rmtree(folder)
+    end_chat(ticket)
+    free_ticket_slots(pack, ticket)
+    return {"ok": True, "out": f"deleted {ticket}", "cards": ids, "kept": kept, "deleted": deleted}
+
+
+def describe_ticket(pack, ticket) -> dict:
+    trees = []
+    for item in snapshot(pack, ticket):
+        trees.append({
+            "repo": item["repo"],
+            "branch": item["branch"],
+            "unpushed": item["unpushed"],
+            "dirty": item["dirty"],
+            "dir": item["path"],
+        })
+    slot = None
+    for row in _provider(pack).status(count=max(1, pack["seats"]["slots"])):
+        if row.get("ticket") == ticket:
+            slot = {"slot": row["slot"], "owner": row.get("owner") or ""}
+    folder = os.path.join(qa(), ticket)
+    runs = []
+    size = 0
+    plan = os.path.join(folder, "plan.md")
+    sections = []
+    if os.path.isdir(folder):
+        for name in os.listdir(folder):
+            if name.startswith("test_run_"):
+                runs.append(name)
+        for dirpath, _dirs, files in os.walk(folder):
+            for name in files:
+                try:
+                    size += os.path.getsize(os.path.join(dirpath, name))
+                except OSError:
+                    continue
+        if os.path.isfile(plan):
+            sections = [line[3:].strip() for line in open(plan, encoding="utf-8") if line.startswith("## ")]
+    prs = []
+    pr_dir = os.path.join(folder, "pr")
+    if os.path.isdir(pr_dir):
+        for name in sorted(os.listdir(pr_dir)):
+            if not name.endswith(".json"):
+                continue
+            try:
+                record = json.load(open(os.path.join(pr_dir, name), encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if isinstance(record, dict) and "number" in record:
+                prs.append(record)
+    return {
+        "worktrees": trees,
+        "slot": slot,
+        "qa": {
+            "runs": len(runs),
+            "size": size,
+            "dir": folder if os.path.isdir(folder) else None,
+            "plan": plan if os.path.isfile(plan) else None,
+            "plan_sections": sections,
+        },
+        "prs": prs,
+    }
+
+
+def fetch_ref(pack, repo_name, branch, ticket="") -> dict:
+    folder = ""
+    if ticket:
+        candidate = dest(ticket, repo_name)
+        if os.path.isdir(os.path.join(candidate, ".git")) or os.path.isfile(os.path.join(candidate, ".git")):
+            folder = candidate
+    if not folder:
+        folder = repo_source(pack, repo_name)
+    ref = branch or pack.get("base_branch") or "main"
+    remotes = _git(folder, ["remote"]).stdout.split()
+    if "origin" not in remotes:
+        return {"ok": False, "fetched": False, "out": f"no origin in {folder}", "repo": repo_name}
+    result = _git(folder, ["fetch", "origin", ref])
+    out = (result.stderr or result.stdout or "").strip()
+    return {"ok": result.returncode == 0, "fetched": result.returncode == 0, "out": out or f"fetch {repo_name} {ref}", "repo": repo_name}
+
+
+def _read(path):
+    if not os.path.isfile(path):
+        return {}
+    try:
+        data = json.load(open(path, encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(data, handle)
+
+
+def _login(pr) -> str:
+    author = pr.get("author") or {}
+    if isinstance(author, str):
+        return author.lower()
+    return (author.get("login") or "").lower()
+
+
+def _files(pr) -> list:
+    found = []
+    for item in pr.get("files") or []:
+        if isinstance(item, str):
+            found.append(item)
+            continue
+        if isinstance(item, dict):
+            found.append(item.get("path") or item.get("filename") or "")
+    return [item for item in found if item]
+
+
+def is_bump(pr) -> bool:
+    login = _login(pr)
+    head = pr.get("headRefName") or pr.get("head") or ""
+    if any(bot in login for bot in BOTS):
+        return True
+    return head.startswith(("dependabot/", "renovate/"))
+
+
+def taken_over(pr, pack, repo_default) -> bool:
+    """A person already took the bump: the title has a ticket key, or it was retargeted onto the integration branch."""
+    title = pr.get("title") or ""
+    pattern = pack.get("ticket_pattern") or r"[A-Z][A-Z0-9]*-[0-9A-Z]+"
+    loose = pattern[1:] if pattern.startswith("^") else pattern
+    if loose.endswith("$"):
+        loose = loose[:-1]
+    if loose and re.search(loose, title):
+        return True
+    base = pr.get("baseRefName") or pr.get("base") or ""
+    integration = pack.get("base_branch") or ""
+    return bool(repo_default and integration and repo_default != integration and base == integration)
+
+
+def list_prs(org, repo, state, runner=None, base="") -> list:
+    args = [
+        "gh", "pr", "list", "--repo", f"{org}/{repo}", "--state", state, "--limit", "40",
+        "--json", "number,title,headRefName,headRefOid,baseRefName,url,createdAt,author,files",
+    ]
+    if base:
+        args.extend(["--base", base])
+    try:
+        data = run_json(args, runner=runner)
+    except json.JSONDecodeError as exc:
+        raise ForgeError(str(exc)) from exc
+    if not isinstance(data, list):
+        return []
+    return data
+
+
+def _bump_row(pr) -> dict:
+    return {
+        "number": pr.get("number"),
+        "title": pr.get("title") or "",
+        "head": pr.get("headRefName") or "",
+        "base": pr.get("baseRefName") or "",
+        "sha": pr.get("headRefOid") or "",
+        "url": pr.get("url") or "",
+    }
+
+
+def bumps_path() -> str:
+    return os.path.join(platform_dir(), "bumps.json")
+
+
+def scan_bumps(pack, runner=None) -> str:
+    previous = _read(bumps_path())
+    org = pack["github_org"]
+    repos = {}
+    errors = []
+    for repo in pack["repos"]["repos"]:
+        name = repo.get("name") or ""
+        if not name:
+            continue
+        try:
+            listed = list_prs(org, name, "open", runner=runner)
+        except ForgeError as exc:
+            errors.append(f"{name}: {exc}")
+            repos[name] = (previous.get("repos") or {}).get(name) or []
+            continue
+        found = []
+        for pr in listed:
+            if is_bump(pr) and not taken_over(pr, pack, repo.get("base") or ""):
+                found.append(_bump_row(pr))
+        repos[name] = found
+    record = {
+        "time": int(time.time()),
+        "repos": repos,
+        "dismissed": previous.get("dismissed") or {},
+        "started": previous.get("started") or {},
+        "errors": errors,
+    }
+    _write(bumps_path(), record)
+    return f"bumps {sum(len(rows) for rows in repos.values())}"
+
+
+def _open_bump(data, repo, pr) -> bool:
+    key = f"{repo}#{pr.get('number')}"
+    dismissed = (data.get("dismissed") or {}).get(key)
+    if dismissed and dismissed in (pr.get("sha"), "dismissed"):
+        return False
+    started = (data.get("started") or {}).get(key) or {}
+    if started.get("sha") and started.get("sha") == pr.get("sha"):
+        return False
+    return True
+
+
+def visible_bumps(pack=None) -> dict:
+    data = _read(bumps_path()) or {"time": None, "repos": {}}
+    repos = {}
+    for name, rows in (data.get("repos") or {}).items():
+        shown = [row for row in rows if _open_bump(data, name, row)]
+        if shown:
+            repos[name] = shown
+    data["repos"] = repos
+    return data
+
+
+def dismiss_bumps(pack, repo, numbers) -> dict:
+    if not repo or not numbers:
+        raise CockpitError("repo and PR numbers")
+    data = _read(bumps_path())
+    data.setdefault("repos", {})
+    data.setdefault("dismissed", {})
+    by_number = {row.get("number"): row for row in data["repos"].get(repo) or []}
+    dismissed = []
+    for number in numbers:
+        try:
+            key_number = int(number)
+        except (TypeError, ValueError):
+            continue
+        row = by_number.get(key_number) or {}
+        data["dismissed"][f"{repo}#{key_number}"] = row.get("sha") or "dismissed"
+        dismissed.append(key_number)
+    _write(bumps_path(), data)
+    return {"ok": True, "repo": repo, "dismissed": dismissed}
+
+
+def take_bumps(pack, repo, card_id, numbers) -> None:
+    if not repo:
+        return
+    data = _read(bumps_path())
+    data.setdefault("started", {})
+    data.setdefault("repos", {})
+    by_number = {row.get("number"): row for row in data["repos"].get(repo) or []}
+    chosen = numbers or list(by_number)
+    for number in chosen:
+        try:
+            key_number = int(number)
+        except (TypeError, ValueError):
+            continue
+        row = by_number.get(key_number) or {}
+        data["started"][f"{repo}#{key_number}"] = {"sha": row.get("sha") or "", "card": card_id}
+    _write(bumps_path(), data)
+
+
+def _anchor_hit(pattern, filename) -> bool:
+    stem = pattern.rstrip("/")
+    if stem.endswith("/**"):
+        stem = stem[:-3]
+    if stem.endswith("/*"):
+        stem = stem[:-2]
+    return filename == stem or filename.startswith(stem + "/")
+
+
+def attribute(pack, repo_name, files) -> list:
+    from .mapbuild import compiled_tree
+    tree = compiled_tree(pack) or {"nodes": []}
+    found = []
+    for node in tree.get("nodes") or []:
+        for anchor in node.get("anchors") or []:
+            if anchor.get("repo") != repo_name:
+                continue
+            for pattern in anchor.get("paths") or []:
+                if any(_anchor_hit(pattern, filename) for filename in files):
+                    found.append(node["id"])
+    return sorted(set(found))
+
+
+def changes_dir() -> str:
+    return os.path.join(platform_dir(), "changes")
+
+
+def scan_base(pack, runner=None, days=7) -> str:
+    """Merged pull requests onto the pack base branch, attributed to map anchors. Bumps are skipped."""
+    org = pack["github_org"]
+    base = pack.get("base_branch") or "main"
+    changes = []
+    for repo in pack["repos"]["repos"]:
+        name = repo.get("name") or ""
+        if not name:
+            continue
+        try:
+            listed = list_prs(org, name, "merged", runner=runner, base=base)
+        except ForgeError:
+            continue
+        for pr in listed:
+            if is_bump(pr):
+                continue
+            number = pr.get("number")
+            path = os.path.join(changes_dir(), f"{name}-{number}.json")
+            previous = _read(path)
+            files = _files(pr)
+            record = {
+                "repo": name,
+                "number": number,
+                "title": pr.get("title") or "",
+                "merged_at": pr.get("mergedAt") or pr.get("createdAt") or "",
+                "files": files,
+                "nodes": attribute(pack, name, files),
+                "seen": bool(previous.get("seen")),
+                "base": base,
+                "days": days,
+            }
+            _write(path, record)
+            changes.append(record)
+    summary = {"repos": [repo.get("name") for repo in pack["repos"]["repos"] if repo.get("name")], "changes": changes}
+    _write(os.path.join(platform_dir(), "base-watch.json"), summary)
+    return f"base-watch {len(changes)}"
+
+
+def mark_seen(pack, repo, number, mark_all=False) -> dict:
+    folder = changes_dir()
+    names = []
+    if mark_all and os.path.isdir(folder):
+        names = [name for name in os.listdir(folder) if name.endswith(".json")]
+    elif repo and number:
+        names = [f"{repo}-{number}.json"]
+    else:
+        raise CockpitError("repo and number")
+    marked = []
+    for name in names:
+        path = os.path.join(folder, name)
+        record = _read(path) or {"repo": repo, "number": number}
+        record["seen"] = True
+        _write(path, record)
+        marked.append(name)
+    return {"ok": True, "marked": marked, "repo": repo, "number": number}
+
+
+def change_detail(repo, number) -> dict:
+    path = os.path.join(changes_dir(), f"{repo}-{number}.json")
+    record = _read(path)
+    if not record:
+        return {"repo": repo, "number": number, "diff": "", "seen": False}
+    record.setdefault("diff", "")
+    return record
+
+
+def diff_repo(source, paths) -> dict:
+    if not os.path.isdir(os.path.join(source, ".git")) and not os.path.isfile(os.path.join(source, ".git")):
+        return {"error": f"no local clone at {source}", "commits": [], "diff": ""}
+    specs = []
+    for pattern in paths:
+        stem = pattern[:-3] if pattern.endswith("/**") else pattern
+        specs.append(stem)
+    log = _git(source, ["log", "--oneline", "-n", "20", "--", *specs])
+    diff = _git(source, ["diff", "HEAD", "--", *specs])
+    commits = (log.stdout if log.returncode == 0 else log.stderr).splitlines()
+    text = diff.stdout if diff.returncode == 0 else diff.stderr
+    return {"commits": commits, "diff": text, "error": ""}
+
+
+def node_diff(pack, node_id, days=7) -> dict:
+    from .mapbuild import compiled_tree
+    tree = compiled_tree(pack) or {"nodes": []}
+    node = next((item for item in tree.get("nodes") or [] if item["id"] == node_id), None)
+    if node is None:
+        return {"id": node_id, "days": days, "repos": [], "diff": ""}
+    repos = []
+    for anchor in node.get("anchors") or []:
+        try:
+            source = repo_source(pack, anchor.get("repo") or "")
+        except CockpitError as exc:
+            repos.append({"repo": anchor.get("repo") or "", "error": str(exc), "commits": [], "diff": ""})
+            continue
+        row = diff_repo(source, anchor.get("paths") or [])
+        row["repo"] = anchor.get("repo") or ""
+        repos.append(row)
+    return {"id": node_id, "title": node.get("title") or node_id, "days": days, "repos": repos, "diff": ""}
+
+
+def _pr_path(ticket, repo, number) -> str:
+    return os.path.join(qa(), ticket, "pr", f"{repo}-{number}.json")
+
+
+def scan_prs(pack, runner=None) -> str:
+    from .intents import all_intents
+    rows = []
+    org = pack["github_org"]
+    for intent in all_intents():
+        payload = intent.get("payload") or {}
+        repo = payload.get("repo") or ""
+        number = payload.get("number")
+        if not repo or not number:
+            continue
+        record = {"ticket": intent.get("ticket"), "repo": repo, "number": number, "comments": [], "head_sha": ""}
+        try:
+            viewed = run_json(["gh", "pr", "view", str(number), "--repo", f"{org}/{repo}", "--json", "comments,headRefOid,url,state"], runner=runner)
+        except (ForgeError, json.JSONDecodeError):
+            viewed = None
+        if isinstance(viewed, dict):
+            record["comments"] = viewed.get("comments") or []
+            record["head_sha"] = viewed.get("headRefOid") or ""
+            record["url"] = viewed.get("url") or ""
+            record["state"] = viewed.get("state") or ""
+        if intent.get("ticket"):
+            _write(_pr_path(intent["ticket"], repo, number), record)
+        rows.append({"ticket": intent.get("ticket"), "repo": repo, "number": number})
+    _write(os.path.join(platform_dir(), "pr-watch.json"), {"rows": rows})
+    return f"pr-watch {len(rows)}"
+
+
+def pr_state(ticket, repo, number) -> dict:
+    return _read(_pr_path(ticket, repo, number)) or {"ticket": ticket, "repo": repo, "number": number, "comments": []}
+
+
+def mark_pr_seen(ticket, repo, number) -> dict:
+    if not ticket or not repo or not number:
+        raise CockpitError("bad ticket/repo/number")
+    record = pr_state(ticket, repo, number)
+    record["seen_sha"] = record.get("head_sha") or record.get("seen_sha") or "seen"
+    record["seen"] = True
+    _write(_pr_path(ticket, repo, number), record)
+    return {"ok": True, "ticket": ticket, "repo": repo, "number": number, "out": "seen"}
+
+
+def treat_pr(pack, ticket, repo, number, note="") -> dict:
+    from .kanban import open_cards, open_same, place_card
+    from .lanes import free_lane
+    if not ticket:
+        raise CockpitError("ticket")
+    from .halt import halted, describe
+    marker = halted(ticket)
+    if marker:
+        raise Conflict(describe(ticket, marker))
+    state = pr_state(ticket, repo, number)
+    comments = state.get("comments") or []
+    title = f"{ticket}: review the PR"
+    twin = open_same(pack["board"], title)
+    if twin:
+        raise Conflict(f"already open: card {twin}")
+    lane = free_lane("worker", pack, open_cards(pack["board"]))
+    card_id = place_card(pack["board"], title, lane, "ready")
+    lines = [f"New comments on {repo}#{number}."]
+    for comment in comments:
+        if isinstance(comment, str):
+            lines.append(comment)
+            continue
+        if isinstance(comment, dict):
+            lines.append(comment.get("body") or "")
+    if note:
+        lines.append(note)
+    body = "\n".join(lines)
+    folder = os.path.join(qa(), ticket, "human")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, f"pr-{repo}-{number}.md")
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(body + "\n")
+    note_card(pack["board"], card_id, body, [])
+    return {"ok": True, "card_id": card_id, "out": body, "path": path}
+
+
+def dismiss_ci(pack, ticket, repo, sha) -> dict:
+    from .intents import all_intents, save
+    if not ticket or not repo or not sha:
+        raise CockpitError("bad repo/sha")
+    marked = []
+    for intent in all_intents(ticket):
+        ci = intent.get("ci") or {}
+        if ci.get("sha") == sha:
+            ci["handled"] = True
+            intent["ci"] = ci
+            save(intent)
+            marked.append(intent["id"])
+    path = os.path.join(platform_dir(), "ci-dismissed.json")
+    record = _read(path)
+    record.setdefault("items", [])
+    record["items"].append({"ticket": ticket, "repo": repo, "sha": sha})
+    _write(path, record)
+    return {"ok": True, "ticket": ticket, "sha": sha, "intents": marked}
+
+
+def request_sweep() -> str:
+    folder = outbox()
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, "_sweep.requested"), "a", encoding="utf-8").close()
+    log = os.path.join(watch_dir(), "sweep.log")
+    os.makedirs(os.path.dirname(log), exist_ok=True)
+    with open(log, "a", encoding="utf-8") as handle:
+        handle.write("sweep\n")
+    return "sweep"
+
+
+def sweep_state() -> dict:
+    requested = os.path.exists(os.path.join(outbox(), "_sweep.requested"))
+    lock = os.path.join(outbox(), "_sweep.lock")
+    running = os.path.exists(lock)
+    since = os.path.getmtime(lock) if running else None
+    return {"running": running, "requested": requested, "since": since}
+
+
+def dismiss_refusal(refusal_id) -> dict:
+    path = os.path.join(watch_dir(), "refusals.json")
+    data = _read(path) or {"refusals": []}
+    rows = data.get("refusals") or []
+    data["refusals"] = [row for row in rows if (row.get("id") if isinstance(row, dict) else row) != refusal_id]
+    _write(path, data)
+    return {"ok": True, "id": refusal_id, "out": "refusal dismissed"}
+
+
+def run_watcher(name) -> dict:
+    script = WATCHERS.get(name or "")
+    if not script:
+        raise CockpitError("watcher: " + " | ".join(sorted(WATCHERS)))
+    path = os.path.join(PLUGIN_ROOT, "cron", script)
+    if not os.path.isfile(path):
+        raise CockpitError(f"no watcher script {script}")
+    env = os.environ.copy()
+    env["PATH"] = os.path.join(PLUGIN_ROOT, "bin") + os.pathsep + env.get("PATH", "")
+    result = subprocess.run(["sh", path], capture_output=True, text=True, env=env, timeout=60, check=False)
+    out = (result.stdout or result.stderr or "").strip()
+    return {"ok": result.returncode == 0, "out": out, "name": name, "script": script}
+
+
+def resolve_slot(pack, slot):
+    from .slots import free_slots
+    if str(slot) in ("", "auto", "None"):
+        found = free_slots(pack["seats"]["slots"])
+        if not found:
+            raise Conflict("no free slot")
+        return found[0]
+    try:
+        return int(slot)
+    except (TypeError, ValueError) as exc:
+        raise CockpitError("slot 1-n or auto") from exc
+
+
+def session_open(pack, slot, ticket) -> str:
+    from .ops import worktree_add
+    number = resolve_slot(pack, slot)
+    provider = _provider(pack)
+    provider.up(number, ticket)
+    if (pack.get("slot_provider") or "none") in ("none", "", "pack"):
+        worktree_add(pack, ticket)
+    record = {"slot": number, "ticket": ticket, "org": pack["github_org"], "action": "open"}
+    _write(os.path.join(qa(), ticket, "session.json"), record)
+    return f"session {ticket}"
+
+
+def session_close(pack, slot) -> str:
+    from .slots import read_ticket, write_owner, write_ticket
+    number = int(slot)
+    previous = read_ticket(number) or "free"
+    provider = _provider(pack)
+    provider.down(number)
+    write_owner(number, "free")
+    write_ticket(number, "")
+    return f"closed {number} was {previous}"
+
+
+def session_handoff(pack, slot, lane) -> str:
+    from .slots import write_owner
+    number = int(slot)
+    owner = lane if str(lane).startswith("lane:") else f"lane:{lane}"
+    write_owner(number, owner)
+    return f"handoff {number} {owner}"
+
+
+def standup_send(pack, text) -> dict:
+    body = (text or "").strip()
+    if not body:
+        raise CockpitError("the note is empty")
+    command = (pack.get("notify") or {}).get("standup") or []
+    sent_by = ""
+    if command:
+        result = subprocess.run([*command, body], capture_output=True, text=True, check=False)
+        sent_by = " ".join(command)
+        if result.returncode != 0:
+            raise CockpitError((result.stderr or result.stdout or "standup send failed").strip())
+    path = os.path.join(platform_dir(), "standup.sent")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(body + "\n")
+    return {"ok": True, "sent": True, "out": f"standup sent {sent_by}".strip()}
+
+
+def kickoff_text(pack, ticket, mode, prompt) -> str:
+    from .pack import agent_launch
+    skills = ((pack.get("skills") or {}).get("kickoff") or {}).get(mode) or []
+    launch = agent_launch(pack)
+    lines = [
+        f"{ticket}: {mode}",
+        prompt or f"Kick off {ticket}.",
+        "Skills for this kickoff: " + (", ".join(skills) if skills else "(none)"),
+        "Finish with the board's complete call. The human reads it on the Cockpit page.",
+    ]
+    if launch["router"]:
+        lines.append(f"Follow the skill router at {launch['router']}. It chooses the one skill this task needs.")
+    if launch["home"]:
+        lines.append(f"Coding tool home: {launch['home']}")
+    checkout = os.path.join(wt(), ticket) if ticket else ""
+    if checkout and os.path.isdir(checkout):
+        lines.append(f"Ticket checkout: {checkout}")
+    return "\n".join(lines) + "\n"

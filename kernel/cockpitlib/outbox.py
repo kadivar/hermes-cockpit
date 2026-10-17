@@ -1,0 +1,158 @@
+"""Create and move intents. Lanes write. The gatekeeper endorses. The human publishes."""
+import os
+
+from .errors import CockpitError
+from .intents import TYPES, advance, all_intents, check_ticket, load, next_seq, save
+from .localrefs import find_local_refs
+from .refusals import record
+from .store import log
+from .timeutil import iso
+
+
+def _payload_text(payload) -> str:
+    parts = []
+    for value in (payload or {}).values():
+        if isinstance(value, str):
+            parts.append(value)
+    return "\n".join(parts)
+
+
+def implied_after(ticket: str, kind: str, payload) -> str:
+    if payload.get("after"):
+        return payload["after"]
+    if kind not in ("open-pr", "pr-comment", "pr-edit"):
+        return ""
+    repo = payload.get("repo")
+    for intent in all_intents(ticket):
+        body = intent.get("payload") or {}
+        if intent["type"] == "push-branch" and body.get("repo") == repo and intent["status"] in ("pending", "endorsed"):
+            return intent["id"]
+    return ""
+
+
+def create(pack, ticket, kind, card, summary, payload, created_by="human", risk="low") -> dict:
+    check_ticket(ticket, pack.get("ticket_pattern"))
+    if kind not in TYPES:
+        raise CockpitError(f"unknown type {kind}")
+    if kind in ("jira-comment", "jira-create"):
+        hits = find_local_refs(_payload_text(payload))
+        if hits:
+            record(ticket, kind, card, created_by, hits[0])
+            raise CockpitError(f"local reference: {hits[0]}")
+    payload = dict(payload or {})
+    payload["after"] = implied_after(ticket, kind, payload) or payload.get("after") or ""
+    seq = next_seq(ticket)
+    intent = {
+        "id": f"{ticket}/{seq}-{kind}",
+        "type": kind,
+        "card_id": card,
+        "ticket": ticket,
+        "created_at": iso(),
+        "created_by": created_by,
+        "status": "pending",
+        "risk_hint": risk,
+        "agent_summary": summary[:300],
+        "payload": payload,
+    }
+    save(intent)
+    _request_sweep(ticket)
+    return intent
+
+
+def _request_sweep(ticket: str) -> None:
+    from .paths import watch_dir
+    folder = watch_dir()
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "sweep.request")
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(ticket + "\n")
+
+
+def endorse(iid, risk, notes, lane, provider, model) -> dict:
+    intent = load(iid)
+    advance(intent, "endorsed", lane or "gatekeeper")
+    intent["endorsement"] = {
+        "sha": (intent.get("payload") or {}).get("sha") or "",
+        "time": iso(),
+        "risk": risk,
+        "notes": notes,
+        "by": lane or "gatekeeper",
+        "provider": provider,
+        "model": model,
+    }
+    save(intent)
+    return intent
+
+
+def hold(iid, reason, waits="human", rework="", ask="", options=None) -> dict:
+    intent = load(iid)
+    advance(intent, "held", "gatekeeper")
+    intent["hold"] = {
+        "time": iso(),
+        "reason": reason,
+        "waits": waits,
+        "rework": rework,
+        "ask": ask,
+        "options": options or [],
+    }
+    save(intent)
+    if rework and not ask:
+        return amend(iid, summary=rework, created_by=intent.get("created_by") or "lane")
+    return intent
+
+
+def amend(iid, summary="", payload=None, created_by="lane") -> dict:
+    intent = load(iid)
+    if payload:
+        intent["payload"] = {**(intent.get("payload") or {}), **payload}
+    if summary:
+        intent["agent_summary"] = summary[:300]
+    intent.pop("endorsement", None)
+    advance(intent, "pending", created_by)
+    save(intent)
+    _request_sweep(intent["ticket"])
+    return intent
+
+
+def drop(iid, note="") -> dict:
+    intent = load(iid)
+    advance(intent, "dropped", "human")
+    intent["human"] = {"decision": "drop", "note": note, "time": iso()}
+    save(intent)
+    return intent
+
+
+def verify(iid, head_sha=None, remote_tip=None) -> list:
+    """Return a list of problems. Empty means the intent may be endorsed."""
+    intent = load(iid)
+    problems = []
+    payload = intent.get("payload") or {}
+    if head_sha is not None and payload.get("sha") and payload["sha"] != head_sha:
+        problems.append("sha does not match worktree HEAD")
+    if remote_tip is not None and payload.get("remote_sha") and payload["remote_sha"] != remote_tip:
+        problems.append("lease moved")
+    if intent["type"] in ("jira-comment", "jira-create"):
+        problems.extend(f"local reference: {hit}" for hit in find_local_refs(_payload_text(payload)))
+    if payload.get("rebase_only") and payload.get("content_changed"):
+        problems.append("rebase mixed with content")
+    return problems
+
+
+def skills_exit(log_text, required) -> int:
+    """0 ok, 1 missing skill, 2 log not written yet."""
+    if log_text is None:
+        return 2
+    for name in required:
+        if f"skill:{name}" not in log_text:
+            return 1
+    return 0
+
+
+def ack(iid) -> dict:
+    intent = load(iid)
+    if intent["type"] != "ticket-done":
+        raise CockpitError("ack is for ticket-done")
+    advance(intent, "acknowledged", "human")
+    save(intent)
+    log(f"ACK {iid}")
+    return intent

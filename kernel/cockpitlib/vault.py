@@ -1,0 +1,403 @@
+"""Hermes vault key, wrapped to a GPG public key. The private key is only for unwrap and restore."""
+import json
+import os
+import shutil
+import subprocess
+import time
+
+from .errors import CockpitError
+from .paths import hermes_home
+
+
+def vault_dir() -> str:
+    return os.path.join(hermes_home(), "vault")
+
+
+def _recipient_path() -> str:
+    return os.path.join(vault_dir(), "recipient")
+
+
+def _blob_path() -> str:
+    return os.path.join(vault_dir(), "cockpit-vault.json.gpg")
+
+
+def _hermes_key() -> str:
+    return os.path.join(vault_dir(), "vault.key")
+
+
+def _wrapped_key() -> str:
+    return os.path.join(vault_dir(), "vault.key.gpg")
+
+
+def _hermes_enc() -> str:
+    return os.path.join(vault_dir(), "vault.json.enc")
+
+
+def _index_path() -> str:
+    return os.path.join(vault_dir(), "index.json")
+
+
+def _entry_dir() -> str:
+    return os.path.join(vault_dir(), "entries")
+
+
+def _text(value) -> str:
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    return value or ""
+
+
+def _gpg(args, data: bytes = b"") -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["gpg", "--batch", "--yes", "--trust-model", "always", *args],
+        input=data,
+        capture_output=True,
+        check=False,
+    )
+
+
+def _fingerprints(primary: str, sub: str, args: list) -> list:
+    result = _gpg(["--with-colons", *args])
+    raw = result.stdout or b""
+    if isinstance(raw, bytes):
+        raw = raw.decode("utf-8", "replace")
+    found = []
+    on_primary = False
+    for line in raw.splitlines():
+        parts = line.split(":")
+        if parts[0] == primary:
+            on_primary = True
+            continue
+        if parts[0] == sub:
+            on_primary = False
+            continue
+        if on_primary and parts[0] == "fpr" and len(parts) > 9 and parts[9] and parts[9] not in found:
+            found.append(parts[9])
+            on_primary = False
+    return found
+
+
+def secret_fingerprints() -> list:
+    return _fingerprints("sec", "ssb", ["--list-secret-keys"])
+
+
+def public_fingerprints() -> list:
+    return _fingerprints("pub", "sub", ["--list-keys"])
+
+
+def _full(fingerprint: str, keys: list) -> str:
+    wanted = (fingerprint or "").replace(" ", "").upper()
+    for key in keys:
+        if key.upper() == wanted or key.upper().endswith(wanted):
+            return key
+    return ""
+
+
+def choose_fingerprint(fingerprint: str = "") -> str:
+    """The public key that may encrypt. A private key is not required."""
+    keys = public_fingerprints()
+    if fingerprint:
+        found = _full(fingerprint, keys)
+        if not found:
+            raise CockpitError("no local GPG public key for that fingerprint")
+        return found
+    signing = ""
+    try:
+        result = subprocess.run(["git", "config", "--global", "--get", "user.signingkey"], capture_output=True, text=True, check=False)
+        signing = (result.stdout or "").strip()
+    except OSError:
+        signing = ""
+    if signing:
+        found = _full(signing, keys)
+        if found:
+            return found
+    if len(keys) == 1:
+        return keys[0]
+    if len(keys) > 1:
+        raise CockpitError("several GPG public keys; cockpit vault init --key <fingerprint>")
+    return ""
+
+
+def sealed_to() -> str:
+    path = _recipient_path()
+    if not os.path.isfile(path):
+        return ""
+    return open(path, encoding="utf-8").read().strip()
+
+
+def _write_recipient(fingerprint: str) -> None:
+    os.makedirs(vault_dir(), mode=0o700, exist_ok=True)
+    path = _recipient_path()
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, (fingerprint + "\n").encode())
+    finally:
+        os.close(fd)
+
+
+def _encrypt(fingerprint: str, payload: bytes, output: str = "") -> None:
+    os.makedirs(vault_dir(), mode=0o700, exist_ok=True)
+    target = output or _blob_path()
+    os.makedirs(os.path.dirname(target), mode=0o700, exist_ok=True)
+    result = _gpg(["--encrypt", "--recipient", fingerprint, "--output", target], payload)
+    if result.returncode != 0:
+        detail = _text(result.stderr).strip() or "gpg encrypt failed"
+        raise CockpitError(detail or "gpg encrypt failed")
+    os.chmod(target, 0o600)
+
+
+def _decrypt(path: str = "") -> bytes:
+    target = path or _blob_path()
+    if not os.path.isfile(target):
+        return b"[]"
+    result = _gpg(["--decrypt", target])
+    if result.returncode != 0:
+        detail = _text(result.stderr).strip() or "gpg decrypt failed"
+        raise CockpitError(detail or "gpg decrypt failed")
+    if isinstance(result.stdout, str):
+        return result.stdout.encode()
+    return result.stdout or b""
+
+
+def key_needs_wrap() -> bool:
+    """True when Hermes has a vault.key that is not wrapped to the recipient."""
+    if not os.path.isfile(_hermes_key()):
+        return False
+    if not sealed_to() or not os.path.isfile(_wrapped_key()):
+        return True
+    return os.path.getmtime(_hermes_key()) > os.path.getmtime(_wrapped_key())
+
+
+def _wrap_key(fingerprint: str) -> bool:
+    if not os.path.isfile(_hermes_key()):
+        return False
+    payload = open(_hermes_key(), "rb").read()
+    _encrypt(fingerprint, payload, _wrapped_key())
+    return True
+
+
+def _entry_paths() -> list:
+    folder = _entry_dir()
+    if not os.path.isdir(folder):
+        return []
+    return [os.path.join(folder, name) for name in sorted(os.listdir(folder)) if name.endswith(".gpg")]
+
+
+def _vault_material() -> bool:
+    if os.path.isfile(_hermes_key()) or os.path.isfile(_hermes_enc()) or os.path.isfile(_blob_path()):
+        return True
+    return bool(_entry_paths())
+
+
+def needs_seal() -> bool:
+    """A key or a vault file exists and the wrap is missing. Doctor and the weekly export refuse to look green."""
+    if key_needs_wrap():
+        return True
+    if sealed_to():
+        return False
+    if public_fingerprints():
+        return True
+    return _vault_material()
+
+
+def _reseal_entries(fingerprint: str) -> None:
+    for path in _entry_paths():
+        _encrypt(fingerprint, _decrypt(path), path)
+
+
+def init_vault(fingerprint: str = "") -> str:
+    """Record the public key and wrap vault.key. Encrypt does not use the private key."""
+    chosen = choose_fingerprint(fingerprint)
+    if not chosen:
+        return "vault init pending: no GPG public key. cockpit vault init --key <fingerprint>"
+    current = sealed_to()
+    if current == chosen and os.path.isfile(_blob_path()) and not key_needs_wrap():
+        return f"vault already sealed to {chosen}"
+    changed = bool(current and current != chosen)
+    if changed and os.path.isfile(_blob_path()):
+        _encrypt(chosen, _decrypt())
+    if changed:
+        _reseal_entries(chosen)
+    if not os.path.isfile(_blob_path()):
+        _encrypt(chosen, b"[]")
+    _write_recipient(chosen)
+    _wrap_key(chosen)
+    if changed:
+        return f"vault resealed to {chosen}"
+    return f"vault sealed to {chosen}"
+
+
+def _items() -> list:
+    if not sealed_to():
+        raise CockpitError("vault is not sealed. cockpit vault init --key <fingerprint>")
+    paths = _entry_paths()
+    if paths:
+        items = []
+        for path in paths:
+            try:
+                data = json.loads(_decrypt(path).decode("utf-8") or "null")
+            except json.JSONDecodeError as exc:
+                raise CockpitError("vault is unreadable") from exc
+            if isinstance(data, dict):
+                items.append(data)
+        return items
+    try:
+        data = json.loads(_decrypt().decode("utf-8") or "[]")
+    except json.JSONDecodeError as exc:
+        raise CockpitError("vault is unreadable") from exc
+    if not isinstance(data, list):
+        return []
+    return data
+
+
+def _save(items: list) -> None:
+    fingerprint = sealed_to()
+    if not fingerprint:
+        raise CockpitError("vault is not sealed. cockpit vault init --key <fingerprint>")
+    _encrypt(fingerprint, json.dumps(items).encode())
+
+
+def _remember(origin: str, email: str) -> None:
+    path = _index_path()
+    rows = []
+    if os.path.isfile(path):
+        try:
+            loaded = json.loads(open(path, encoding="utf-8").read() or "[]")
+        except json.JSONDecodeError:
+            loaded = []
+        if isinstance(loaded, list):
+            rows = [row for row in loaded if isinstance(row, dict)]
+    rows.append({"origin": origin, "email": email})
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, json.dumps(rows).encode())
+    finally:
+        os.close(fd)
+
+
+def store_login(origin: str, email: str, password: str = "", org: str = "") -> str:
+    """Append one login. Encryption uses the public key, so this does not unlock the private key."""
+    fingerprint = sealed_to()
+    if not fingerprint:
+        raise CockpitError("vault is not sealed. cockpit vault init --key <fingerprint>")
+    item = {"origin": origin, "email": email, "org": org}
+    if password:
+        item["secret"] = password
+    os.makedirs(_entry_dir(), mode=0o700, exist_ok=True)
+    _encrypt(fingerprint, json.dumps(item).encode(), os.path.join(_entry_dir(), f"{len(_entry_paths()):04d}.gpg"))
+    _remember(origin, email)
+    if not os.path.isfile(_blob_path()):
+        _encrypt(fingerprint, b"[]")
+    return "vault stored"
+
+
+def login_metadata() -> list:
+    path = _index_path()
+    if os.path.isfile(path):
+        try:
+            loaded = json.loads(open(path, encoding="utf-8").read() or "[]")
+        except json.JSONDecodeError:
+            loaded = None
+        if isinstance(loaded, list):
+            return [{"origin": (row.get("origin") or "") if isinstance(row, dict) else "", "email": (row.get("email") or "") if isinstance(row, dict) else ""} for row in loaded]
+    return [{"origin": item.get("origin") or "", "email": item.get("email") or ""} for item in _items()]
+
+
+def _backup_root() -> str:
+    return os.path.join(hermes_home(), "backups", "vault")
+
+
+_BACKUP_FILES = ("recipient", "vault.key.gpg", "vault.json.enc", "cockpit-vault.json.gpg", "index.json")
+
+_RESTORE_NOTE = (
+    "Restore with: cockpit vault restore\n"
+    "vault.key.gpg is the Hermes vault key, encrypted to the fingerprint in recipient.\n"
+    "vault.json.enc cannot be opened without that key. The plaintext vault.key is not in this backup.\n"
+    "Unwrap uses the matching private key. Losing that private key loses this backup.\n"
+    "Init and later wraps need only the public key: cockpit vault init --key <fingerprint>\n"
+)
+
+
+def _copy_file(source: str, dest: str) -> None:
+    os.makedirs(os.path.dirname(dest), mode=0o700, exist_ok=True)
+    shutil.copy2(source, dest)
+    os.chmod(dest, 0o600)
+
+
+def backup_vault(keep: int = 4) -> str:
+    """Copy the wrapped key and the ciphertext into the workspace. Never the plaintext vault.key."""
+    fingerprint = sealed_to()
+    if fingerprint and key_needs_wrap():
+        _wrap_key(fingerprint)
+    copied = []
+    present = [name for name in _BACKUP_FILES if os.path.isfile(os.path.join(vault_dir(), name))]
+    if _entry_paths():
+        present.append("entries")
+    if not present:
+        return "vault backup 0"
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + f"-{time.time_ns()}"
+    dest = os.path.join(_backup_root(), stamp)
+    os.makedirs(dest, mode=0o700, exist_ok=True)
+    for name in _BACKUP_FILES:
+        source = os.path.join(vault_dir(), name)
+        if os.path.isfile(source):
+            _copy_file(source, os.path.join(dest, name))
+            copied.append(name)
+    if _entry_paths():
+        for path in _entry_paths():
+            _copy_file(path, os.path.join(dest, "entries", os.path.basename(path)))
+        copied.append("entries")
+    note = os.path.join(dest, "RESTORE.txt")
+    fd = os.open(note, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, _RESTORE_NOTE.encode())
+    finally:
+        os.close(fd)
+    limit = max(1, int(keep or 1))
+    names = sorted(name for name in os.listdir(_backup_root()) if os.path.isdir(os.path.join(_backup_root(), name)))
+    while len(names) > limit:
+        shutil.rmtree(os.path.join(_backup_root(), names.pop(0)))
+    return f"vault backup {len(copied)}"
+
+
+def _restore_tree(source: str) -> None:
+    os.makedirs(vault_dir(), mode=0o700, exist_ok=True)
+    for name in sorted(os.listdir(source)):
+        src = os.path.join(source, name)
+        if name in ("RESTORE.txt", "vault.key"):
+            continue
+        if os.path.isdir(src):
+            for path in sorted(os.listdir(src)):
+                file_path = os.path.join(src, path)
+                if os.path.isfile(file_path):
+                    _copy_file(file_path, os.path.join(vault_dir(), name, path))
+            continue
+        if os.path.isfile(src):
+            _copy_file(src, os.path.join(vault_dir(), name))
+
+
+def restore_vault(stamp: str = "") -> str:
+    """Put the newest weekly copy back and unwrap vault.key when the private key is on this machine."""
+    root = _backup_root()
+    if not os.path.isdir(root):
+        raise CockpitError("no vault backup")
+    names = sorted(name for name in os.listdir(root) if os.path.isdir(os.path.join(root, name)))
+    if not names:
+        raise CockpitError("no vault backup")
+    if stamp and stamp not in names:
+        raise CockpitError("no vault backup")
+    chosen = stamp or names[-1]
+    _restore_tree(os.path.join(root, chosen))
+    wrapped = _wrapped_key()
+    if not os.path.isfile(wrapped):
+        return "vault restored"
+    try:
+        payload = _decrypt(wrapped)
+    except CockpitError:
+        return "vault restore copied; private key required to unwrap vault.key"
+    fd = os.open(_hermes_key(), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, payload)
+    finally:
+        os.close(fd)
+    return "vault restored"

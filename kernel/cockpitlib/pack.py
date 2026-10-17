@@ -1,0 +1,260 @@
+"""Load a pack. Skill directories are absolute. The shipped fixture may use @anchors."""
+import os
+import re
+
+import yaml
+
+from .errors import PackError
+from .intents import TICKET_RE
+
+KNOWN = {
+    "name", "board", "github_org", "jira_url", "jira_project", "ticket_pattern",
+    "branch_prefix", "commit_trailer", "base_branch", "workspace_branch", "human_browser_port",
+    "seats", "budget", "shared_chrome_hours", "skills_dir", "providers", "roles",
+    "slot_provider", "finding_labels", "agent",
+}
+ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
+BUNDLED = ("outbox", "cockpit-ops", "cockpit-migrate")
+DEFAULT_TICKET = r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$"
+LOOSE_SAMPLES = ("task-1", "TASK", "1-2", "not a ticket")
+
+
+def plugin_root() -> str:
+    from .paths import PLUGIN_ROOT
+    return PLUGIN_ROOT
+
+
+def load(path: str) -> dict:
+    path = os.path.realpath(path)
+    if not os.path.isfile(path):
+        raise PackError(f"missing pack {path}")
+    raw = yaml.safe_load(open(path, encoding="utf-8"))
+    if not isinstance(raw, dict):
+        raise PackError("pack.yaml must be a mapping")
+    unknown = [key for key in raw if key not in KNOWN]
+    if unknown:
+        raise PackError(f"unknown key {unknown[0]}")
+    data = dict(raw)
+    data["_path"] = path
+    data["_dir"] = os.path.dirname(path)
+    _require(data)
+    _ticket_pattern(data)
+    data["skills_dir"] = _skills(data)
+    _providers(data)
+    _seats(data)
+    _companions(data)
+    return data
+
+
+def _require(data) -> None:
+    for key in ("name", "board", "github_org", "jira_url", "jira_project", "seats", "providers", "roles", "skills_dir"):
+        if key not in data:
+            raise PackError(f"missing {key}")
+
+
+def _ticket_pattern(data) -> None:
+    pattern = data.get("ticket_pattern") or DEFAULT_TICKET
+    try:
+        compiled = re.compile(pattern)
+    except re.error as exc:
+        raise PackError(f"ticket_pattern: {exc}") from exc
+    if not compiled.match("TASK-100"):
+        raise PackError("ticket_pattern rejects TASK-100")
+    for sample in LOOSE_SAMPLES:
+        if compiled.match(sample) and not TICKET_RE.match(sample):
+            raise PackError(f"ticket_pattern is looser than the kernel ({sample})")
+    data["ticket_pattern"] = pattern
+    data["workspace_branch"] = (data.get("workspace_branch") or "master").strip() or "master"
+
+
+def _fixture(data) -> bool:
+    return os.path.basename(os.path.dirname(data["_dir"])) == "packs"
+
+
+def _skills(data) -> list:
+    raw = data["skills_dir"]
+    if isinstance(raw, str):
+        raw = [raw]
+    if not isinstance(raw, list) or len(raw) == 0:
+        raise PackError("skills_dir: absolute path required")
+    found = []
+    for item in raw:
+        if not isinstance(item, str) or item == "":
+            raise PackError("skills_dir: absolute path required")
+        if item.startswith("@"):
+            if not _fixture(data):
+                raise PackError(f"skills_dir {item}: must be absolute")
+            name = item[1:]
+            if re.fullmatch(r"[A-Za-z0-9_-]+", name) is None:
+                raise PackError(f"skills_dir {item}: must be absolute")
+            path = os.path.realpath(os.path.join(data["_dir"], name))
+        else:
+            if (not os.path.isabs(item)) or (".." in item.split(os.sep)):
+                raise PackError(f"skills_dir {item}: must be absolute")
+            path = os.path.realpath(item)
+        if not os.path.isdir(path):
+            raise PackError(f"skills_dir {path}: missing directory")
+        found.append(path)
+    return found
+
+
+def _providers(data) -> None:
+    providers = data["providers"]
+    if not isinstance(providers, dict) or "coding" not in providers:
+        raise PackError("providers.coding required")
+    coding = providers["coding"]
+    command = coding.get("command") if isinstance(coding, dict) else None
+    if not isinstance(command, list) or len(command) == 0 or not all(isinstance(part, str) for part in command):
+        raise PackError("providers.coding.command required")
+    coding.setdefault("display_name", "Chat")
+    roles = data["roles"]
+    if not isinstance(roles, dict):
+        raise PackError("roles must be a mapping")
+    for role in ROLES:
+        name = roles.get(role)
+        if name not in providers:
+            raise PackError(f"roles.{role}: unknown provider {name}")
+        if name == "coding":
+            raise PackError(f"roles.{role}: coding is not a lane provider")
+        entry = providers[name]
+        if not isinstance(entry, dict) or not entry.get("hermes_provider") or not entry.get("model"):
+            raise PackError(f"providers.{name}: hermes_provider and model required")
+
+
+def _seats(data) -> None:
+    seats = data["seats"]
+    if not isinstance(seats, dict):
+        raise PackError("seats must be a mapping")
+    for key, low, high in (("slots", 0, 8), ("intake", 1, 8), ("reviewer", 1, 8), ("analyst", 1, 8)):
+        value = seats.get(key)
+        if not isinstance(value, int) or value < low or value > high:
+            raise PackError(f"seats.{key} out of range")
+    data.setdefault("slot_provider", "none" if seats["slots"] == 0 else "pack")
+
+
+def _companions(data) -> None:
+    folder = data["_dir"]
+    for name in ("repos.yaml", "skills.yaml", "egress.yaml"):
+        path = os.path.join(folder, name)
+        if not os.path.isfile(path):
+            raise PackError(f"missing {name}")
+    data["repos"] = yaml.safe_load(open(os.path.join(folder, "repos.yaml"), encoding="utf-8")) or {}
+    data["skills"] = yaml.safe_load(open(os.path.join(folder, "skills.yaml"), encoding="utf-8")) or {}
+    data["egress"] = yaml.safe_load(open(os.path.join(folder, "egress.yaml"), encoding="utf-8")) or {}
+    _agent(data)
+    _router(data)
+    if not isinstance(data["repos"].get("repos"), list):
+        raise PackError("repos.yaml: repos list required")
+    for skill in _skill_names(data):
+        if find_skill(data, skill) is None:
+            raise PackError(f"skill {skill} not found")
+
+
+def _agent(data) -> None:
+    raw = data.get("agent") or {}
+    if not isinstance(raw, dict):
+        raise PackError("agent must be a mapping")
+    args = raw.get("args") or []
+    add_dirs = raw.get("add_dirs") or []
+    if not isinstance(args, list) or not all(isinstance(item, str) for item in args):
+        raise PackError("agent.args must be a list of strings")
+    if not isinstance(add_dirs, list) or not all(isinstance(item, str) for item in add_dirs):
+        raise PackError("agent.add_dirs must be a list of strings")
+    home = raw.get("home") or ""
+    if not isinstance(home, str):
+        raise PackError("agent.home must be a path")
+    data["agent"] = {"home": home, "add_dirs": list(add_dirs), "args": list(args)}
+
+
+def _router(data) -> None:
+    router = (data.get("skills") or {}).get("router") or ""
+    if router and not isinstance(router, str):
+        raise PackError("skills.yaml router must be a path")
+
+
+def agent_launch(pack) -> dict:
+    """Where the coding CLI starts, the args it receives, and the optional skill router file."""
+    agent = pack.get("agent") or {}
+    home = agent.get("home") or ""
+    if home and not os.path.isabs(home):
+        from .paths import workspace
+        home = os.path.join(workspace(), home)
+    if home:
+        home = os.path.realpath(home)
+    add_dirs = []
+    for item in agent.get("add_dirs") or []:
+        path = item if os.path.isabs(item) else os.path.join(home or ".", item)
+        add_dirs.append(os.path.realpath(path))
+    args = list(agent.get("args") or [])
+    if home and "--workspace" not in args:
+        args.extend(["--workspace", home])
+    for path in add_dirs:
+        args.extend(["--add-dir", path])
+    router = (pack.get("skills") or {}).get("router") or ""
+    router_path = ""
+    if isinstance(router, str) and router:
+        router_path = router if os.path.isabs(router) else os.path.join(home or pack.get("_dir") or ".", router)
+        router_path = os.path.realpath(router_path)
+    return {"home": home, "add_dirs": add_dirs, "args": args, "router": router_path}
+
+
+def _skill_names(data) -> list:
+    names = []
+    skills = data["skills"]
+    for group in ("kickoff", "intent"):
+        block = skills.get(group)
+        if not isinstance(block, dict):
+            raise PackError(f"skills.yaml {group} must be a mapping")
+        for values in block.values():
+            if not isinstance(values, list):
+                raise PackError("skills.yaml entries must be lists")
+            names.extend(values)
+    return names
+
+
+def find_skill(data, name: str):
+    bundled = os.path.join(plugin_root(), "skills", name, "SKILL.md")
+    if os.path.isfile(bundled):
+        return bundled
+    for folder in data["skills_dir"]:
+        path = os.path.join(folder, name, "SKILL.md")
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def check_repos(data, root: str) -> None:
+    for repo in data["repos"]["repos"]:
+        path = repo.get("path") or ""
+        if not os.path.isabs(path):
+            path = os.path.join(root, path)
+        if not os.path.isdir(path):
+            raise PackError(f"repo {repo.get('name')}: missing {path}")
+
+
+def known_providers(home: str) -> set:
+    """Providers Hermes can already run: an optional list, installed model-provider plugins, and config.yaml."""
+    found = set()
+    path = os.path.join(home, "known-providers")
+    if os.path.isfile(path):
+        found.update(line.strip() for line in open(path, encoding="utf-8") if line.strip() and not line.startswith("#"))
+    plugin_dir = os.path.join(home, "plugins", "model-providers")
+    if os.path.isdir(plugin_dir):
+        found.update(name for name in os.listdir(plugin_dir) if os.path.isdir(os.path.join(plugin_dir, name)))
+    config = os.path.join(home, "config.yaml")
+    if os.path.isfile(config):
+        import re
+        text = open(config, encoding="utf-8").read()
+        match = re.search(r"(?m)^model:\n(?:  .*\n)*?  provider:\s*['\"]?([^\s'\"]+)", text)
+        if match:
+            found.add(match.group(1))
+    return found
+
+
+def check_known_providers(data, home: str) -> None:
+    known = known_providers(home)
+    for role in ROLES:
+        provider = data["providers"][data["roles"][role]]
+        ident = provider["hermes_provider"]
+        if ident not in known:
+            raise PackError(f"provider {ident} is not configured in Hermes")

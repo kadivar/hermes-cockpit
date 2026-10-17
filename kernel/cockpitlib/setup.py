@@ -1,0 +1,484 @@
+"""Create every seat, the board, the crons, and the local gateway marker. Idempotent."""
+import json
+import os
+import shutil
+import subprocess
+import time
+from datetime import datetime, timezone
+
+from .errors import CockpitError
+from .lanes import profile_dir, role_provider, seats_from
+from .pack import check_known_providers, plugin_root
+from .paths import hermes_home, relocate_records
+
+# Schedules match the watcher table. --no-agent: the script is the job.
+CRON_JOBS = (
+    ("ci-watch", "1m", "ci-watch.sh"),
+    ("pr-watch", "5m", "pr-watch.sh"),
+    ("workspace-watch", "10m", "workspace-watch.sh"),
+    ("slot-gc", "1h", "slot-gc.sh"),
+    ("base-watch", "2h", "base-watch.sh"),
+    ("standup", "0 9 * * *", "standup.sh"),
+    ("bumps", "weekdays at 9am", "bumps.sh"),
+    ("export", "0 12 * * 5", "export.sh"),
+)
+
+
+def setup(pack) -> list:
+    relocate_records()
+    home = hermes_home()
+    os.makedirs(home, exist_ok=True)
+    check_known_providers(pack, home)
+    written = []
+    for kind, names in seats_from(pack).items():
+        for lane in names:
+            written.append(_profile(pack, lane, kind))
+    written.append(_board_flags(pack))
+    written.append(_crons())
+    _retire_crons()
+    written.append(_gateway_marker())
+    written.append(_allow_hook(pack))
+    _bin_link()
+    _register_crons()
+    _reload_gateway()
+    return written
+
+
+def _profile(pack, lane, kind) -> str:
+    folder = profile_dir(lane)
+    os.makedirs(os.path.join(folder, "memories"), exist_ok=True)
+    os.makedirs(os.path.join(folder, "skills"), exist_ok=True)
+    provider = role_provider(pack, kind)
+    model = provider["model"]
+    hermes_provider = provider["hermes_provider"]
+    hook = os.path.join(plugin_root(), "hooks", "egress.py")
+    lines = [
+        "model:",
+        f"  default: {model!r}",
+        f"  provider: {hermes_provider!r}",
+    ]
+    if provider.get("context_length"):
+        lines.append(f"  context_length: {int(provider['context_length'])}")
+    lines += [
+        "kanban:",
+        "  auto_decompose: false",
+        "  review_dispatch: false",
+    ]
+    if provider.get("reasoning_effort"):
+        lines += ["agent:", f"  reasoning_effort: {provider['reasoning_effort']}"]
+    lines += [
+        "hooks:",
+        "  pre_tool_call:",
+        f"    - command: {hook}",
+        "      fail_closed: true",
+        "approvals:",
+        "  deny:",
+        "    - git push*",
+        "    - cockpit publish*",
+        "",
+    ]
+    config = "\n".join(lines)
+    _write(os.path.join(folder, "config.yaml"), config)
+    _write(os.path.join(folder, "SOUL.md"), _soul(lane, kind))
+    env_path = os.path.join(folder, ".env")
+    _write_seat_env(pack, lane, env_path)
+    _write(os.path.join(folder, "memories", "MEMORY.md"), "Cockpit lane.\n§\nKeep lessons short.\n")
+    link = os.path.join(folder, "skills", "workspace")
+    if not os.path.islink(link):
+        target = pack["skills_dir"][0]
+        if os.path.lexists(link):
+            os.remove(link)
+        os.symlink(target, link)
+    _link_map_skill(folder)
+    return folder
+
+
+def _write_seat_env(pack, lane, env_path) -> None:
+    import shlex
+    from .pack import agent_launch
+    text = open(env_path, encoding="utf-8").read() if os.path.isfile(env_path) else ""
+    kept = [line for line in text.splitlines() if not line.startswith("COCKPIT_LANE=") and not line.startswith("HERMES_CURSOR_AGENT_ARGS=")]
+    kept.append(f"COCKPIT_LANE={lane}")
+    args = agent_launch(pack)["args"]
+    if args:
+        kept.append("HERMES_CURSOR_AGENT_ARGS=" + shlex.join(args))
+    _write(env_path, "\n".join(kept) + "\n")
+
+
+def _link_map_skill(folder) -> None:
+    source = os.path.join(plugin_root(), "skills", "platform-map")
+    link = os.path.join(folder, "skills", "platform-map")
+    if not os.path.isdir(source) or os.path.lexists(link):
+        return
+    os.symlink(source, link)
+
+
+def _soul(lane, kind) -> str:
+    root = plugin_root()
+    parts = []
+    template = os.path.join(root, "souls", f"{kind}.md")
+    if not os.path.isfile(template):
+        template = os.path.join(root, "souls", "worker.md")
+    parts.append(open(template, encoding="utf-8").read().replace("{{LANE}}", lane))
+    common = os.path.join(root, "souls", "_common.md")
+    if os.path.isfile(common):
+        parts.append(open(common, encoding="utf-8").read())
+    return "\n".join(parts)
+
+
+def _board_flags(pack) -> str:
+    path = os.path.join(hermes_home(), "config.yaml")
+    text = ""
+    if os.path.isfile(path):
+        text = open(path, encoding="utf-8").read()
+    text = _ensure_plugin(_merge_kanban(text))
+    _write(path, text)
+    _ensure_board(pack)
+    return path
+
+
+def _top_level_spans(lines) -> list:
+    starts = []
+    for index, line in enumerate(lines):
+        if not line or line[0] in " \t#":
+            continue
+        name = line.split(":", 1)[0]
+        if name and all(char.isalnum() or char in "_-" for char in name):
+            starts.append((name, index))
+    spans = []
+    for index, (name, start) in enumerate(starts):
+        end = starts[index + 1][1] if index + 1 < len(starts) else len(lines)
+        spans.append((name, start, end))
+    return spans
+
+
+def _set_child(block, key, value) -> None:
+    for index, line in enumerate(block):
+        if index and line.startswith(f"  {key}:") and not line.startswith("   "):
+            block[index] = f"  {key}: {value}"
+            return
+    block.insert(1, f"  {key}: {value}")
+
+
+def _merge_kanban(text) -> str:
+    """One top-level kanban key. Later copies are illegal to Hermes and are folded in."""
+    lines = text.splitlines()
+    spans = [span for span in _top_level_spans(lines) if span[0] == "kanban"]
+    if not spans:
+        if text and not text.endswith("\n"):
+            text += "\n"
+        return text + "kanban:\n  auto_decompose: false\n  review_dispatch: false\n"
+    extras = []
+    for _name, start, end in spans[1:]:
+        for line in lines[start + 1:end]:
+            stripped = line.strip()
+            if line.startswith("  ") and not line.startswith("   ") and ":" in stripped and not stripped.startswith("#"):
+                extras.append((stripped.split(":", 1)[0], line))
+    for _name, start, end in reversed(spans[1:]):
+        del lines[start:end]
+    spans = [span for span in _top_level_spans(lines) if span[0] == "kanban"]
+    _name, start, end = spans[0]
+    block = lines[start:end]
+    present = set()
+    for line in block[1:]:
+        stripped = line.strip()
+        if line.startswith("  ") and not line.startswith("   ") and ":" in stripped:
+            present.add(stripped.split(":", 1)[0])
+    for key, line in extras:
+        if key in ("auto_decompose", "review_dispatch") or key in present:
+            continue
+        block.append(line)
+        present.add(key)
+    _set_child(block, "auto_decompose", "false")
+    _set_child(block, "review_dispatch", "false")
+    lines[start:end] = block
+    merged = "\n".join(lines)
+    if not merged.endswith("\n"):
+        merged += "\n"
+    return merged
+
+
+def _ensure_plugin(text) -> str:
+    lines = text.splitlines()
+    spans = [span for span in _top_level_spans(lines) if span[0] == "plugins"]
+    if not spans:
+        if text and not text.endswith("\n"):
+            text += "\n"
+        return text + "plugins:\n  enabled:\n    - cockpit\n"
+    _name, start, end = spans[0]
+    block = lines[start:end]
+    enabled_at = None
+    for index, line in enumerate(block):
+        if index and line.startswith("  enabled:") and not line.startswith("   "):
+            enabled_at = index
+            break
+    if enabled_at is None:
+        block.insert(1, "  enabled:")
+        block.insert(2, "    - cockpit")
+        lines[start:end] = block
+        merged = "\n".join(lines)
+        if not merged.endswith("\n"):
+            merged += "\n"
+        return merged
+    has = False
+    insert_at = enabled_at + 1
+    for index in range(enabled_at + 1, len(block)):
+        line = block[index]
+        if not line.strip() or line.strip().startswith("#"):
+            insert_at = index + 1
+            continue
+        if line.startswith("    - "):
+            insert_at = index + 1
+            if line.strip() == "- cockpit":
+                has = True
+            continue
+        break
+    if not has:
+        block.insert(insert_at, "    - cockpit")
+    lines[start:end] = block
+    merged = "\n".join(lines)
+    if not merged.endswith("\n"):
+        merged += "\n"
+    return merged
+
+
+def _ensure_board(pack) -> str:
+    slug = str(pack["board"])
+    board = os.path.join(hermes_home(), "kanban", "boards", slug)
+    os.makedirs(board, exist_ok=True)
+    marker = os.path.join(board, "board.json")
+    if not os.path.isfile(marker):
+        name = " ".join(part.capitalize() for part in slug.replace("_", "-").split("-") if part) or slug
+        payload = {
+            "slug": slug,
+            "name": name,
+            "description": "",
+            "icon": "",
+            "color": "",
+            "default_workdir": None,
+            "project_id": None,
+            "created_at": int(time.time()),
+            "archived": False,
+        }
+        _write(marker, json.dumps(payload, indent=2) + "\n")
+    _init_board_db(slug)
+    return board
+
+
+def _init_board_db(slug) -> None:
+    db = os.path.join(hermes_home(), "kanban", "boards", slug, "kanban.db")
+    if os.path.isfile(db):
+        return
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return
+    hermes = shutil.which("hermes")
+    if not hermes:
+        return
+    env = os.environ.copy()
+    env["HERMES_HOME"] = hermes_home()
+    subprocess.run(
+        [hermes, "kanban", "boards", "create", slug],
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+
+def _crons() -> str:
+    source = os.path.join(plugin_root(), "cron")
+    dest = os.path.join(hermes_home(), "scripts")
+    os.makedirs(dest, exist_ok=True)
+    if os.path.isdir(source):
+        for name in os.listdir(source):
+            src = os.path.join(source, name)
+            if os.path.isfile(src):
+                shutil.copy(src, os.path.join(dest, name))
+                copied = os.path.join(dest, name)
+                if os.access(src, os.X_OK):
+                    os.chmod(copied, os.stat(copied).st_mode | 0o111)
+    for stale in ("rc-watch.sh", "state-commit.sh"):
+        path = os.path.join(dest, stale)
+        if os.path.isfile(path) and not os.path.isfile(os.path.join(source, stale)):
+            os.remove(path)
+    return dest
+
+
+def _reload_gateway() -> None:
+    """A gateway that is already up read the allowlist at start. Setup loads the new one."""
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return
+    if os.path.realpath(hermes_home()) != os.path.realpath(os.path.expanduser("~/.hermes")):
+        return
+    hermes = shutil.which("hermes")
+    if not hermes:
+        return
+    status = subprocess.run([hermes, "gateway", "status"], check=False, capture_output=True, text=True)
+    blob = (status.stdout or "") + (status.stderr or "")
+    if "active (running)" not in blob and "service is running" not in blob:
+        return
+    subprocess.run([hermes, "gateway", "restart"], check=False, capture_output=True, text=True)
+
+
+def _cron_names() -> set:
+    path = os.path.join(hermes_home(), "cron", "jobs.json")
+    if not os.path.isfile(path):
+        return set()
+    try:
+        data = json.loads(open(path, encoding="utf-8").read())
+    except json.JSONDecodeError:
+        return set()
+    jobs = data.get("jobs") if isinstance(data, dict) else data
+    if not isinstance(jobs, list):
+        return set()
+    return {str(job.get("name")) for job in jobs if isinstance(job, dict) and job.get("name")}
+
+
+RETIRED_CRONS = ("rc-watch", "state-commit")
+
+
+def retired_job_ids(path, names=RETIRED_CRONS) -> list:
+    if not os.path.isfile(path):
+        return []
+    try:
+        data = json.loads(open(path, encoding="utf-8").read())
+    except json.JSONDecodeError:
+        return []
+    jobs = data.get("jobs") if isinstance(data, dict) else data
+    if not isinstance(jobs, list):
+        return []
+    return [str(job["id"]) for job in jobs if isinstance(job, dict) and job.get("name") in names and job.get("id")]
+
+
+def retire_named(home, runner) -> list:
+    ids = retired_job_ids(os.path.join(home, "cron", "jobs.json"))
+    for job_id in ids:
+        runner(["hermes", "cron", "remove", job_id])
+    return ids
+
+
+def _retire_crons() -> None:
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return
+    hermes = shutil.which("hermes")
+    if not hermes:
+        return
+    env = os.environ.copy()
+    env["HERMES_HOME"] = hermes_home()
+
+    def runner(argv):
+        subprocess.run([hermes, *argv[1:]], env=env, check=False, capture_output=True, text=True)
+
+    retire_named(hermes_home(), runner)
+
+
+def _register_crons() -> None:
+    """Create each watcher in Hermes cron. A second setup leaves an existing name alone."""
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return
+    hermes = shutil.which("hermes")
+    if not hermes:
+        return
+    existing = _cron_names()
+    env = os.environ.copy()
+    env["HERMES_HOME"] = hermes_home()
+    for name, schedule, script in CRON_JOBS:
+        if name in existing:
+            continue
+        completed = subprocess.run(
+            [hermes, "cron", "create", schedule, "--name", name, "--script", script, "--no-agent", "--deliver", "local"],
+            env=env,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if completed.returncode != 0:
+            detail = (completed.stderr or completed.stdout or "cron create failed").strip()
+            raise CockpitError(f"{name}: {detail}")
+
+
+def _gateway_marker() -> str:
+    path = os.path.join(hermes_home(), "gateway.state")
+    if not os.path.isfile(path):
+        _write(path, "stopped\n")
+    return path
+
+
+def _allow_hook(pack=None) -> str:
+    """Hermes skips a shell hook until its command is on the allowlist. Setup is the approval.
+
+    A multiplexed gateway reads the allowlist from the seat's own home, not only the root.
+    """
+    path = _allow_hook_at(hermes_home())
+    if not pack:
+        return path
+    for names in seats_from(pack).values():
+        for lane in names:
+            _allow_hook_at(profile_dir(lane))
+    return path
+
+
+def _allow_hook_at(home) -> str:
+    path = os.path.join(home, "shell-hooks-allowlist.json")
+    command = os.path.join(plugin_root(), "hooks", "egress.py")
+    data = {"approvals": []}
+    if os.path.isfile(path):
+        try:
+            loaded = json.loads(open(path, encoding="utf-8").read())
+        except json.JSONDecodeError:
+            loaded = None
+        if isinstance(loaded, dict) and isinstance(loaded.get("approvals"), list):
+            data = loaded
+    kept = []
+    for item in data.get("approvals", []):
+        if isinstance(item, dict) and item.get("event") == "pre_tool_call" and item.get("command") == command:
+            continue
+        kept.append(item)
+    mtime = None
+    if os.path.isfile(command):
+        stamp = datetime.fromtimestamp(os.path.getmtime(command), tz=timezone.utc)
+        mtime = stamp.isoformat().replace("+00:00", "Z")
+    kept.append({
+        "approved_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "command": command,
+        "event": "pre_tool_call",
+        "script_mtime_at_approval": mtime,
+    })
+    data["approvals"] = kept
+    _write(path, json.dumps(data, indent=2, sort_keys=True) + "\n")
+    os.chmod(path, 0o600)
+    return path
+
+
+def _bin_link() -> None:
+    dest_dir = os.path.join(hermes_home(), "bin")
+    os.makedirs(dest_dir, exist_ok=True)
+    target = os.path.join(plugin_root(), "bin", "cockpit")
+    link = os.path.join(dest_dir, "cockpit")
+    if os.path.lexists(link):
+        return
+    os.symlink(target, link)
+
+
+def _write(path, text) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, "w", encoding="utf-8").write(text)
+
+
+def gateway_up() -> str:
+    path = os.path.join(hermes_home(), "gateway.state")
+    _write(path, "running\n")
+    return "running"
+
+
+def gateway_down() -> str:
+    path = os.path.join(hermes_home(), "gateway.state")
+    _write(path, "stopped\n")
+    return "stopped"
+
+
+def gateway_status() -> str:
+    path = os.path.join(hermes_home(), "gateway.state")
+    if not os.path.isfile(path):
+        return "stopped"
+    return open(path, encoding="utf-8").read().strip() or "stopped"

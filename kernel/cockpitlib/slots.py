@@ -1,0 +1,220 @@
+"""Slot owner files and the three reference providers. CI does not start a runtime."""
+import os
+import subprocess
+import time
+
+from .errors import CockpitError
+from .fence import outside
+from .paths import volumes
+
+
+def state_dir(slot: int) -> str:
+    return os.path.join(volumes(), f"slot-{slot}")
+
+
+def read_owner(slot: int) -> str:
+    path = os.path.join(state_dir(slot), "owner")
+    if not os.path.isfile(path):
+        return "free"
+    return open(path, encoding="utf-8").read().strip() or "free"
+
+
+def write_owner(slot: int, owner: str) -> None:
+    os.makedirs(state_dir(slot), exist_ok=True)
+    open(os.path.join(state_dir(slot), "owner"), "w", encoding="utf-8").write(owner + "\n")
+
+
+def write_ticket(slot: int, ticket: str) -> None:
+    os.makedirs(state_dir(slot), exist_ok=True)
+    open(os.path.join(state_dir(slot), "ticket"), "w", encoding="utf-8").write(ticket + "\n")
+
+
+def read_ticket(slot: int) -> str:
+    path = os.path.join(state_dir(slot), "ticket")
+    if not os.path.isfile(path):
+        return ""
+    return open(path, encoding="utf-8").read().strip()
+
+
+def claim(slot: int) -> None:
+    os.makedirs(state_dir(slot), exist_ok=True)
+    open(os.path.join(state_dir(slot), "claim"), "w", encoding="utf-8").write(str(time.time()))
+
+
+def claimed_recently(slot: int, seconds: int = 600) -> bool:
+    path = os.path.join(state_dir(slot), "claim")
+    if not os.path.isfile(path):
+        return False
+    try:
+        stamp = float(open(path, encoding="utf-8").read().strip())
+    except ValueError:
+        return False
+    return (time.time() - stamp) < seconds
+
+
+def caller() -> str:
+    lane = os.environ.get("COCKPIT_LANE")
+    if lane:
+        return f"lane:{lane}"
+    return "human"
+
+
+def check_access(slot: int, ticket: str = "") -> None:
+    if outside():
+        raise CockpitError("outside the lanes: work on the main checkout")
+    owner = read_owner(slot)
+    who = caller()
+    if owner == "free":
+        return
+    if owner == "human" and who != "human":
+        raise CockpitError(f"slot {slot} is a manual session")
+    if owner.startswith("lane:") and who == "human":
+        raise CockpitError(f"slot {slot} is busy with the pipeline ({owner})")
+    bound = read_ticket(slot)
+    if ticket and bound and ticket != bound:
+        raise CockpitError(f"slot {slot} is bound to {bound}")
+
+
+def free_slots(count: int) -> list:
+    found = []
+    for slot in range(1, count + 1):
+        if read_owner(slot) == "free" and not claimed_recently(slot):
+            found.append(slot)
+    return found
+
+
+class NoneProvider:
+    """Worktrees on the host. No runtime to start."""
+
+    name = "none"
+
+    def up(self, slot, ticket):
+        check_access(slot, ticket)
+        write_owner(slot, caller())
+        write_ticket(slot, ticket)
+
+    def down(self, slot):
+        return None
+
+    def reset(self, slot):
+        return None
+
+    def status(self, slot=None, count=1):
+        slots = [slot] if slot else list(range(1, count + 1))
+        return [{"slot": item, "owner": read_owner(item), "ticket": read_ticket(item)} for item in slots]
+
+    def exec(self, slot, argv):
+        forbidden = " ".join(argv)
+        if "migrate:fresh" in forbidden or "db:seed" in forbidden or "db:wipe" in forbidden:
+            raise CockpitError("slot exec refused")
+        return {"argv": argv, "slot": slot}
+
+    def gc(self, idle_minutes, count):
+        """Free lane slots that have been idle. A human session and a fresh claim stay."""
+        collected = []
+        window = max(0, int(idle_minutes)) * 60
+        for slot in range(1, count + 1):
+            owner = read_owner(slot)
+            if owner in ("human", "free"):
+                continue
+            if claimed_recently(slot, window):
+                continue
+            self.down(slot)
+            write_owner(slot, "free")
+            write_ticket(slot, "")
+            collected.append(slot)
+        return collected
+
+    def login(self, ticket, user):
+        return {"ticket": ticket, "user": user, "password": "slot-local"}
+
+
+def runtime_spec(pack) -> str:
+    """A compose file or a manifest the pack names. Absent means the provider only records the verb."""
+    if not pack:
+        return ""
+    raw = pack.get("slot_spec") or ""
+    if not raw:
+        return ""
+    if not os.path.isabs(raw):
+        raw = os.path.join(pack.get("_dir") or ".", raw)
+    if not os.path.isfile(raw):
+        return ""
+    return raw
+
+
+def start_runtime(kind: str, slot: int, spec: str, runner=None) -> dict:
+    """Bring the pack's runtime up. With no spec, nothing is started. Tests pass runner and do not call docker."""
+    if not spec:
+        return {"started": False, "out": "no runtime spec", "argv": []}
+    if kind == "compose":
+        argv = ["docker", "compose", "-f", spec, "-p", f"cockpit-slot-{slot}", "up", "-d"]
+    elif kind == "kubernetes":
+        argv = ["kubectl", "apply", "-f", spec]
+    else:
+        return {"started": False, "out": "no runtime", "argv": []}
+    run = runner or subprocess.run
+    result = run(argv, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "slot runtime failed").strip()
+        raise CockpitError(detail)
+    return {"started": True, "out": (result.stdout or "").strip(), "argv": argv}
+
+
+def stop_runtime(kind: str, slot: int, spec: str, runner=None) -> dict:
+    if kind != "compose" or not spec:
+        return {"stopped": False, "argv": []}
+    argv = ["docker", "compose", "-f", spec, "-p", f"cockpit-slot-{slot}", "down"]
+    run = runner or subprocess.run
+    result = run(argv, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "slot runtime failed").strip()
+        raise CockpitError(detail)
+    return {"stopped": True, "argv": argv}
+
+
+def provider_for(name: str, pack=None):
+    if name in ("none", "", None):
+        return NoneProvider()
+    if name == "compose":
+        return ParseOnly("compose", pack)
+    if name == "kubernetes":
+        return ParseOnly("kubernetes", pack)
+    if name == "pack":
+        return NoneProvider()
+    raise CockpitError(f"unknown slot provider {name}")
+
+
+class ParseOnly:
+    """Reference provider. It records the verb. A pack slot_spec starts that runtime."""
+
+    def __init__(self, name, pack=None, runner=None):
+        self.name = name
+        self.spec = runtime_spec(pack)
+        self.runner = runner
+
+    def up(self, slot, ticket):
+        check_access(slot, ticket)
+        write_owner(slot, caller())
+        write_ticket(slot, ticket)
+        started = start_runtime(self.name, slot, self.spec, runner=self.runner)
+        return {"provider": self.name, "verb": "up", "slot": slot, "ticket": ticket, "started": started["started"], "out": started["out"]}
+
+    def down(self, slot):
+        stopped = stop_runtime(self.name, slot, self.spec, runner=self.runner)
+        return {"provider": self.name, "verb": "down", "slot": slot, "stopped": stopped["stopped"]}
+
+    def reset(self, slot):
+        return {"provider": self.name, "verb": "reset", "slot": slot}
+
+    def status(self, slot=None, count=1):
+        return NoneProvider().status(slot, count)
+
+    def exec(self, slot, argv):
+        return NoneProvider().exec(slot, argv)
+
+    def gc(self, idle_minutes, count):
+        return NoneProvider().gc(idle_minutes, count)
+
+    def login(self, ticket, user):
+        return NoneProvider().login(ticket, user)

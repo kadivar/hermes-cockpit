@@ -1,0 +1,97 @@
+"""Health of a bound workspace. A red doctor is a failed setup."""
+import os
+
+from .egress import check
+from .lanes import seats_from
+from .pack import plugin_root
+from .paths import hermes_home
+from .setup import CRON_JOBS, _cron_names, gateway_status, profile_dir
+
+
+def run(pack) -> list:
+    """Return problem strings. Empty means green."""
+    problems = []
+    if check("git push origin x"):
+        pass
+    else:
+        problems.append("git push NOT blocked")
+    if check("gh pr create -t x"):
+        pass
+    else:
+        problems.append("gh pr create NOT blocked")
+    if check("git status") :
+        problems.append("git status blocked")
+    config = os.path.join(hermes_home(), "config.yaml")
+    text = open(config, encoding="utf-8").read() if os.path.isfile(config) else ""
+    if "auto_decompose: false" not in text:
+        problems.append("auto_decompose is not false")
+    if "review_dispatch: false" not in text:
+        problems.append("review_dispatch is not false")
+    board = os.path.join(hermes_home(), "kanban", "boards", pack["board"], "board.json")
+    if not os.path.isfile(board):
+        problems.append("board metadata missing")
+    hook = os.path.join(plugin_root(), "hooks", "egress.py")
+    homes = [hermes_home()]
+    for names in seats_from(pack).values():
+        for lane in names:
+            homes.append(profile_dir(lane))
+    for home in homes:
+        allow = os.path.join(home, "shell-hooks-allowlist.json")
+        listed = open(allow, encoding="utf-8").read() if os.path.isfile(allow) else ""
+        if hook not in listed:
+            problems.append("egress hook not allowlisted")
+            break
+    for names in seats_from(pack).values():
+        for lane in names:
+            folder = profile_dir(lane)
+            if not os.path.isfile(os.path.join(folder, "config.yaml")):
+                problems.append(f"{lane} not applied")
+                continue
+            env = open(os.path.join(folder, ".env"), encoding="utf-8").read() if os.path.isfile(os.path.join(folder, ".env")) else ""
+            if f"COCKPIT_LANE={lane}" not in env:
+                problems.append(f"{lane} env lacks COCKPIT_LANE")
+            memory = os.path.join(folder, "memories", "MEMORY.md")
+            if os.path.isfile(memory):
+                raw = open(memory, encoding="utf-8").read()
+                if "§" not in raw and len(raw) > 600:
+                    problems.append(f"{lane} MEMORY.md not writable")
+    hosts = (pack.get("egress") or {}).get("production_hosts") or []
+    if not hosts:
+        problems.append("egress production_hosts is empty")
+    if hosts:
+        sample = str(hosts[0]).replace("\\.", ".")
+        if not check(f"curl https://{sample}", production_hosts=hosts):
+            problems.append("production host NOT blocked")
+    staging = os.path.join(pack["_dir"], "staging.yaml")
+    if not os.path.isfile(staging):
+        problems.append("staging.yaml missing")
+    if os.path.isfile(staging):
+        import yaml
+        origins = (yaml.safe_load(open(staging, encoding="utf-8")) or {}).get("origins") or {}
+        if not origins:
+            problems.append("staging origins empty")
+    repos = (pack.get("repos") or {}).get("repos") or []
+    if repos and not any(repo.get("gates") for repo in repos):
+        problems.append("no repo gates")
+    from .pack import agent_launch
+    launch = agent_launch(pack)
+    if launch["home"] and not os.path.isdir(launch["home"]):
+        problems.append("agent home missing")
+    if (pack.get("skills") or {}).get("router") and not os.path.isfile(launch["router"]):
+        problems.append("skill router missing")
+    from .vault import needs_seal
+    if needs_seal():
+        problems.append("vault key not sealed")
+    if gateway_status() not in ("running", "stopped"):
+        problems.append("gateway state unreadable")
+    scripts = os.path.join(hermes_home(), "scripts")
+    for name, _schedule, script in CRON_JOBS:
+        if not os.path.isfile(os.path.join(scripts, script)):
+            problems.append(f"{name} script missing")
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return problems
+    registered = _cron_names()
+    for name, _schedule, _script in CRON_JOBS:
+        if name not in registered:
+            problems.append(f"{name} cron not registered")
+    return problems

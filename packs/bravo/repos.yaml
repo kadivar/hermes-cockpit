@@ -1,0 +1,13 @@
+repos:
+- name: ledger
+  path: repos/ledger
+  base: main
+  gates:
+  - 'true'
+  copy: []
+- name: site
+  path: repos/site
+  base: main
+  gates:
+  - 'true'
+  copy: []

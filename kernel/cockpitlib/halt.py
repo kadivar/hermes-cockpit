@@ -1,0 +1,35 @@
+"""A halt marker stops every creator until the human resumes."""
+import json
+import os
+
+from .paths import qa
+
+
+def path(ticket: str) -> str:
+    return os.path.join(qa(), ticket, "halt.json")
+
+
+def halted(ticket: str):
+    file = path(ticket)
+    if not os.path.isfile(file):
+        return None
+    return json.load(open(file, encoding="utf-8"))
+
+
+def write(ticket: str, note: str = "") -> None:
+    os.makedirs(os.path.dirname(path(ticket)), exist_ok=True)
+    json.dump({"note": note}, open(path(ticket), "w", encoding="utf-8"))
+
+
+def clear(ticket: str) -> bool:
+    file = path(ticket)
+    if not os.path.isfile(file):
+        return False
+    os.remove(file)
+    return True
+
+
+def describe(ticket: str, record) -> str:
+    note = (record or {}).get("note") or ""
+    extra = f" ({note})" if note else ""
+    return f"{ticket} is halted{extra}"

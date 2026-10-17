@@ -1,0 +1,5 @@
+{
+  "name": "cockpit-dashboard",
+  "private": true,
+  "type": "module"
+}

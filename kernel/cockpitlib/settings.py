@@ -1,0 +1,83 @@
+"""Seats and budget live in the pack. A page save overlays them under hermes/watch/."""
+import json
+import os
+
+from .errors import CockpitError
+from .paths import watch_dir
+
+
+def _base(pack) -> dict:
+    budget = pack.get("budget") or {}
+    return {
+        "seats": dict(pack["seats"]),
+        "budget": {
+            "monthly_usd": float(budget.get("monthly_usd") or 0),
+            "plan_window_max_pct": int(budget.get("plan_window_max_pct") or 90),
+        },
+        "shared_chrome_hours": int(pack.get("shared_chrome_hours") or 4),
+    }
+
+
+def _overlay_path() -> str:
+    return os.path.join(watch_dir(), "settings.json")
+
+
+def load(pack) -> dict:
+    data = _base(pack)
+    path = _overlay_path()
+    if not os.path.isfile(path):
+        return data
+    try:
+        overlay = json.load(open(path, encoding="utf-8"))
+    except json.JSONDecodeError:
+        return data
+    if not isinstance(overlay, dict):
+        return data
+    if isinstance(overlay.get("seats"), dict):
+        data["seats"] = {**data["seats"], **overlay["seats"]}
+    if isinstance(overlay.get("budget"), dict):
+        data["budget"] = {**data["budget"], **overlay["budget"]}
+    if "shared_chrome_hours" in overlay:
+        data["shared_chrome_hours"] = int(overlay["shared_chrome_hours"])
+    return data
+
+
+def save(pack, body) -> dict:
+    """Persist seats, budget, and the browser-loan duration. The pack file stays the source a migrate wrote."""
+    current = load(pack)
+    seats = body.get("seats") if isinstance(body.get("seats"), dict) else current["seats"]
+    budget = body.get("budget") if isinstance(body.get("budget"), dict) else current["budget"]
+    try:
+        record = {
+            "seats": {
+                "slots": int(seats.get("slots", current["seats"]["slots"])),
+                "intake": int(seats.get("intake", current["seats"]["intake"])),
+                "reviewer": int(seats.get("reviewer", current["seats"]["reviewer"])),
+                "analyst": int(seats.get("analyst", current["seats"]["analyst"])),
+            },
+            "budget": {
+                "monthly_usd": float(budget.get("monthly_usd", current["budget"]["monthly_usd"])),
+                "plan_window_max_pct": int(budget.get("plan_window_max_pct", current["budget"]["plan_window_max_pct"])),
+            },
+            "shared_chrome_hours": int(body.get("shared_chrome_hours", current["shared_chrome_hours"])),
+        }
+    except (TypeError, ValueError) as exc:
+        raise CockpitError("settings must be numbers") from exc
+    path = _overlay_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(record, handle)
+    return record
+
+
+def over_budget(spent: float, cap: float, windows: list, max_pct: int, providers_in_use: set) -> str:
+    reasons = []
+    if cap and spent >= cap:
+        reasons.append(f"spent {spent:.2f} of {cap:.2f}")
+    for window in windows:
+        provider = window.get("provider") or ""
+        if provider not in providers_in_use:
+            continue
+        if window.get("used", 0) >= max_pct:
+            reasons.append(f"window {window.get('name')} is {window.get('used')}%")
+    return "; ".join(reasons)

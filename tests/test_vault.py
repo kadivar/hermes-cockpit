@@ -1,0 +1,238 @@
+"""The vault wraps to a local GPG public key and round-trips."""
+import os
+import subprocess
+
+import pytest
+
+from cockpitlib.cli import main
+from cockpitlib.errors import CockpitError
+from cockpitlib.ops import vault_put
+from cockpitlib.pack import load
+from cockpitlib.vault import choose_fingerprint, init_vault, login_metadata, sealed_to
+
+
+def seal_ephemeral(monkeypatch, home) -> str:
+    gnupg = os.path.join(home, "gnupg")
+    os.makedirs(gnupg, mode=0o700, exist_ok=True)
+    monkeypatch.setenv("GNUPGHOME", gnupg)
+    script = os.path.join(gnupg, "gen")
+    open(script, "w", encoding="utf-8").write(
+        "%no-protection\nKey-Type: RSA\nKey-Length: 2048\nSubkey-Type: RSA\n"
+        "Subkey-Length: 2048\nName-Real: Cockpit Test\nName-Email: cockpit@example.test\n"
+        "Expire-Date: 0\n%commit\n"
+    )
+    subprocess.run(["gpg", "--batch", "--gen-key", script], check=True, capture_output=True)
+    message = init_vault()
+    assert message.startswith("vault sealed")
+    return sealed_to()
+
+
+def test_vault_round_trip_and_pending(env, monkeypatch):
+    assert init_vault().startswith("vault init pending")
+    assert main(["vault", "init"]) == 1
+    fingerprint = seal_ephemeral(monkeypatch, str(env["home"]))
+    from cockpitlib import vault as vault_mod
+    assert vault_mod._items() == []
+    vault_mod._save([{"origin": "https://kept.example", "email": "kept@example.test"}])
+    assert init_vault() == f"vault already sealed to {fingerprint}"
+    pack = load(os.environ["COCKPIT_PACK"])
+    assert "secret" not in vault_put(pack, "https://app.example.test", "qa@example.test", "s3cret")
+    assert login_metadata() == [{"origin": "https://app.example.test", "email": "qa@example.test"}]
+    from cockpitlib.vault import _items
+    assert _items()[-1]["secret"] == "s3cret"
+    assert main(["vault", "list"]) == 0
+    with pytest.raises(CockpitError, match="no local GPG public key"):
+        choose_fingerprint("DEADBEEF")
+    from cockpitlib.vault import _decrypt, _full, _gpg, _items, _text
+    assert _full("nope", ["AAAA"]) == ""
+    assert _text(None) == "" and _text(b"ok") == "ok"
+    assert choose_fingerprint(fingerprint[-8:]) == fingerprint
+    short = fingerprint[-8:]
+    assert main(["vault"]) == 2
+    assert main(["vault", "nope"]) == 2
+    assert main(["vault", "put"]) == 2
+    assert main(["vault", "init", "--key", short]) == 0
+    script = os.path.join(os.environ["GNUPGHOME"], "gen2")
+    open(script, "w", encoding="utf-8").write(
+        "%no-protection\nKey-Type: RSA\nKey-Length: 2048\nName-Real: Other\n"
+        "Name-Email: other@example.test\nExpire-Date: 0\n%commit\n"
+    )
+    subprocess.run(["gpg", "--batch", "--gen-key", script], check=True, capture_output=True)
+    with pytest.raises(CockpitError, match="several GPG public keys"):
+        init_vault()
+    from cockpitlib.vault import public_fingerprints
+    other = [item for item in public_fingerprints() if item != fingerprint][0]
+    assert init_vault(other).startswith("vault resealed")
+    assert _items()[-1]["secret"] == "s3cret"
+    blob = os.path.join(str(env["home"]), "vault", "cockpit-vault.json.gpg")
+    os.remove(blob)
+    assert _decrypt() == b"[]"
+    from cockpitlib import vault as vault_mod
+    entry = vault_mod._entry_paths()[0]
+    open(entry, "wb").write(b"not-gpg")
+    with pytest.raises(CockpitError):
+        _items()
+    from cockpitlib.doctor import run as doctor_run
+    os.remove(os.path.join(str(env["home"]), "vault", "recipient"))
+    assert "vault key not sealed" in doctor_run(pack)
+    assert _gpg is not None
+
+
+def test_vault_edges(env, monkeypatch):
+    from cockpitlib import vault
+    class Listed:
+        returncode = 0
+        stdout = "\nsec:\nfpr:::::::::ABCD:\nssb:\n"
+        stderr = b""
+    listed = Listed()
+    monkeypatch.setattr(vault, "_gpg", lambda *_a, **_k: listed)
+    assert vault.secret_fingerprints() == ["ABCD"]
+    listed.stdout = "\npub:\nfpr:::::::::ABCD:\nsub:\n"
+    assert vault.public_fingerprints() == ["ABCD"]
+    monkeypatch.setattr(vault, "public_fingerprints", lambda: ["ABCD"])
+
+    def boom(*_a, **_k):
+        raise OSError("no git")
+
+    monkeypatch.setattr(vault.subprocess, "run", boom)
+    assert vault.choose_fingerprint() == "ABCD"
+    monkeypatch.setattr(vault.subprocess, "run", lambda *_a, **_k: type("R", (), {"stdout": "abcd\n", "returncode": 0})())
+    assert vault.choose_fingerprint() == "ABCD"
+    monkeypatch.setattr(vault, "public_fingerprints", lambda: ["AAAA", "BBBB"])
+    with pytest.raises(CockpitError, match="several"):
+        vault.choose_fingerprint()
+    class Bad:
+        returncode = 1
+        stdout = b""
+        stderr = b""
+    monkeypatch.setattr(vault, "_gpg", lambda *_a, **_k: Bad())
+    with pytest.raises(CockpitError, match="gpg encrypt failed"):
+        vault._encrypt("ABCD", b"[]")
+    class Words:
+        returncode = 0
+        stdout = "[]"
+        stderr = ""
+    monkeypatch.setattr(vault.os.path, "isfile", lambda _p: True)
+    monkeypatch.setattr(vault, "_gpg", lambda *_a, **_k: Words())
+    assert vault._decrypt() == b"[]"
+    class NotList:
+        returncode = 0
+        stdout = b'"text"'
+        stderr = b""
+    monkeypatch.setattr(vault, "sealed_to", lambda: "ABCD")
+    monkeypatch.setattr(vault, "_gpg", lambda *_a, **_k: NotList())
+    assert vault._items() == []
+    class Broken:
+        returncode = 0
+        stdout = b"{"
+        stderr = b""
+    monkeypatch.setattr(vault, "_gpg", lambda *_a, **_k: Broken())
+    with pytest.raises(CockpitError, match="unreadable"):
+        vault._items()
+    monkeypatch.setattr(vault, "sealed_to", lambda: "")
+    with pytest.raises(CockpitError, match="not sealed"):
+        vault._save([])
+    with pytest.raises(CockpitError, match="not sealed"):
+        vault._items()
+    monkeypatch.setattr(vault, "sealed_to", lambda: "ABCD")
+    monkeypatch.setattr(vault, "_entry_paths", lambda: ["entry.gpg"])
+    monkeypatch.setattr(vault, "_decrypt", lambda path="": b"{")
+    with pytest.raises(CockpitError, match="unreadable"):
+        vault._items()
+    monkeypatch.setattr(vault, "_decrypt", lambda path="": b"1")
+    assert vault._items() == []
+
+
+def test_vault_backup_restore_and_public_wrap(env, monkeypatch):
+    from cockpitlib import vault
+    from cockpitlib.ops import export_keep
+    from cockpitlib.vault import backup_vault, needs_seal, public_fingerprints, restore_vault, secret_fingerprints
+    assert backup_vault() == "vault backup 0"
+    fingerprint = seal_ephemeral(monkeypatch, str(env["home"]))
+    secret_home = os.environ["GNUPGHOME"]
+    exported = subprocess.run(["gpg", "--export", "--armor", fingerprint], check=True, capture_output=True)
+    pubonly = os.path.join(str(env["home"]), "pubonly")
+    os.makedirs(pubonly, mode=0o700)
+    monkeypatch.setenv("GNUPGHOME", pubonly)
+    subprocess.run(["gpg", "--batch", "--import"], input=exported.stdout, check=True, capture_output=True)
+    assert secret_fingerprints() == []
+    assert fingerprint in public_fingerprints()
+    key = os.path.join(str(env["home"]), "vault", "vault.key")
+    open(key, "wb").write(b"local-fernet-key")
+    os.chmod(key, 0o600)
+    assert init_vault().startswith("vault sealed")
+    wrapped = os.path.join(str(env["home"]), "vault", "vault.key.gpg")
+    assert os.path.isfile(wrapped)
+    with pytest.raises(CockpitError):
+        vault._decrypt(wrapped)
+    monkeypatch.setenv("GNUPGHOME", secret_home)
+    assert vault._decrypt(wrapped) == b"local-fernet-key"
+    from cockpitlib.ops import vault_put
+    pack = load(os.environ["COCKPIT_PACK"])
+    assert vault_put(pack, "https://app.example.test", "qa@example.test", "s3cret") == "vault stored"
+    assert export_keep(pack, 1) == "export"
+    assert backup_vault(1).startswith("vault backup")
+    root = os.path.join(str(env["home"]), "backups", "vault")
+    stamps = [name for name in os.listdir(root) if os.path.isdir(os.path.join(root, name))]
+    assert len(stamps) == 1
+    for dirpath, _dirs, files in os.walk(root):
+        assert "vault.key" not in files
+        if "RESTORE.txt" in files:
+            assert "private key" in open(os.path.join(dirpath, "RESTORE.txt"), encoding="utf-8").read()
+    os.remove(key)
+    assert main(["vault", "restore"]) == 0
+    assert open(key, "rb").read() == b"local-fernet-key"
+    with pytest.raises(CockpitError, match="no vault backup"):
+        restore_vault("missing")
+    os.remove(wrapped)
+    assert needs_seal()
+    assert backup_vault(1).startswith("vault backup")
+    monkeypatch.setenv("GNUPGHOME", pubonly)
+    os.remove(key)
+    assert "private key required" in restore_vault()
+    monkeypatch.setenv("GNUPGHOME", secret_home)
+    os.remove(wrapped)
+    if os.path.isfile(key):
+        os.remove(key)
+    blob = os.path.join(str(env["home"]), "vault", "cockpit-vault.json.gpg")
+    os.remove(blob)
+    from cockpitlib.ops import vault_put as put_login
+    assert put_login(pack, "https://app.example.test", "other@example.test") == "vault stored"
+    assert os.path.isfile(blob)
+    backup_vault(1)
+    assert restore_vault() == "vault restored"
+    assert not os.path.isfile(key)
+    index = os.path.join(str(env["home"]), "vault", "index.json")
+    open(index, "w", encoding="utf-8").write("{")
+    vault._remember("https://app.example.test", "qa@example.test")
+    open(index, "w", encoding="utf-8").write("[1]")
+    vault._remember("https://app.example.test", "qa@example.test")
+    open(index, "w", encoding="utf-8").write("{")
+    found = login_metadata()
+    assert {"origin": "https://app.example.test", "email": "qa@example.test"} in found
+    open(index, "w", encoding="utf-8").write("[1]")
+    assert login_metadata()[0]["email"] == ""
+    os.remove(os.path.join(str(env["home"]), "vault", "recipient"))
+    assert needs_seal()
+    assert export_keep(pack, 1) == "export"
+    health = os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "watch", "export.json")
+    assert json_ok(health) is False
+    monkeypatch.setattr(vault, "public_fingerprints", lambda: [])
+    assert needs_seal()
+    for name in ("vault.key", "vault.json.enc", "cockpit-vault.json.gpg"):
+        path = os.path.join(str(env["home"]), "vault", name)
+        if os.path.isfile(path):
+            os.remove(path)
+    assert vault._vault_material()
+    import shutil
+    shutil.rmtree(root)
+    os.makedirs(root)
+    with pytest.raises(CockpitError, match="no vault backup"):
+        restore_vault()
+    shutil.rmtree(root)
+    assert main(["vault", "restore"]) == 1
+
+
+def json_ok(path) -> bool:
+    import json
+    return json.load(open(path, encoding="utf-8"))["ok"]

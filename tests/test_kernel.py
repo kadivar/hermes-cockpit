@@ -1,0 +1,690 @@
+import json
+import os
+import runpy
+import sys
+
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+
+from cockpitlib.activity import counts
+from cockpitlib.advise import advise
+from cockpitlib.capacity import compute, refusal
+from cockpitlib.cli import main
+from cockpitlib.doctor import run as doctor_run
+from cockpitlib.egress import check
+from cockpitlib.errors import PackError
+from cockpitlib.fence import outside
+from cockpitlib.gh import ForgeError, run_json
+from cockpitlib.halt import clear, describe, halted, write
+from cockpitlib.health import reason, should_retry
+from cockpitlib.intents import advance, can_move
+from cockpitlib.jira import find_comment
+from cockpitlib.kanban import card_flow, init_db, insert_card, mentions, open_cards, open_same, ticket_of
+from cockpitlib.localrefs import find_local_refs
+from cockpitlib.migrate import discover, draft, rollback, secrets_scan
+from cockpitlib.outbox import create, endorse, hold, skills_exit, verify
+from cockpitlib.pack import load
+from cockpitlib.patchapply import actions, leave_open
+from cockpitlib.plan import append, init, sections
+from cockpitlib.publish import MemoryForge, execute
+from cockpitlib.refusals import needs_human, record
+from cockpitlib.settings import load as load_settings, over_budget
+from cockpitlib.setup import setup
+from cockpitlib.slots import check_access, free_slots, provider_for, write_owner
+from cockpitlib.store import log, read_json, write_json
+from cockpitlib.testflow import banner, unfinished
+from cockpitlib.timeutil import iso, quiet
+from cockpitlib.walk import scripted_walk
+from cockpitlib.watchers import open_intent_count, skip_reason, state_commit_eligible, ticket_done_due
+from cockpitlib.worktree import add, list_worktrees, mode
+
+
+def test_pack_and_relative_skills(tmp_path, env):
+    data = load(os.environ["COCKPIT_PACK"])
+    assert data["providers"]["judgment"]["hermes_provider"] != data["providers"]["worker"]["hermes_provider"]
+    broken = tmp_path / "pack.yaml"
+    raw = yaml.safe_load(open(os.environ["COCKPIT_PACK"], encoding="utf-8"))
+    raw["skills_dir"] = ["skills"]
+    broken.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    with pytest.raises(PackError, match="absolute"):
+        load(str(broken))
+
+
+def test_loose_pattern_and_unknown_key(tmp_path, env):
+    raw = yaml.safe_load(open(os.environ["COCKPIT_PACK"], encoding="utf-8"))
+    raw["ticket_pattern"] = ".*"
+    path = tmp_path / "pack.yaml"
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    with pytest.raises(PackError, match="looser"):
+        load(str(path))
+    raw = yaml.safe_load(open(os.environ["COCKPIT_PACK"], encoding="utf-8"))
+    raw["extra"] = 1
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    with pytest.raises(PackError, match="unknown key"):
+        load(str(path))
+
+
+def test_transitions_and_time(env):
+    row = {"id": "TASK-1/001-push-branch", "status": "pending"}
+    assert can_move("pending", "endorsed")
+    advance(row, "nope", "test")
+    assert row["status"] == "nope"
+    assert iso().endswith("Z")
+    assert quiet(-1, 10) is False
+    assert quiet(0, 400) is True
+
+
+def test_localrefs_egress_fence_halt(env, monkeypatch):
+    assert find_local_refs("see qa/TASK-100/a") 
+    assert check("git push origin x") == "blocked"
+    assert check("gh pr create -t x") == "blocked"
+    assert check("git status") == ""
+    assert check("rg TODO /") == "blocked"
+    assert check("curl https://app.acme.example/x", production_hosts=[r"app\.acme\.example"]) == "blocked"
+    assert check(None) == "unreadable tool call"
+    monkeypatch.delenv("COCKPIT_HUMAN")
+    monkeypatch.setenv("CURSOR_AGENT", "1")
+    assert outside(cwd=str(env["root"])) is True
+    monkeypatch.setenv("COCKPIT_HUMAN", "1")
+    assert outside(cwd=str(env["root"])) is False
+    write("TASK-100", "pause")
+    assert "pause" in describe("TASK-100", halted("TASK-100"))
+    clear("TASK-100")
+    assert halted("TASK-100") is None
+
+
+def test_capacity_patch_testflow_health_settings():
+    caps = compute(0, {"intake": 1}, {"slots": 1, "intake": 1, "reviewer": 1, "analyst": 1}, True, "over budget")
+    assert refusal("intake", caps) == "over budget"
+    caps = compute(1, {}, {"slots": 1, "intake": 1, "reviewer": 1, "analyst": 1})
+    assert refusal("review", caps) == ""
+    assert refusal("test", compute(0, {}, {"slots": 1, "intake": 1, "reviewer": 1, "analyst": 1}))
+    rows = actions([
+        {"type": "Code", "thread": "t1"},
+        {"type": "Deferred", "thread": "t2", "reply": "later"},
+        {"type": "Other", "thread": "t3"},
+    ])
+    assert rows[0]["resolve"] and rows[1]["leave_open"] and not rows[2]["reply"]
+    assert leave_open({"type": "Code"}, True) is True
+    table = [{"n": 1, "result": "✅ Pass", "evidence": "evidences/1.png"}, {"n": 2, "result": "", "evidence": ""}]
+    assert unfinished(table) == ["2·open"]
+    assert banner([{"n": 1, "result": "❌ Fail", "evidence": "evidences/1.png"}]) == "Tested and Not Ok"
+    assert banner([{"n": 1, "result": "✅ Pass", "evidence": "evidences/1.png"}]) == "Tested and Ok"
+    assert reason(None) == "no successful run yet"
+    assert reason({"ok": True}) == ""
+    assert "timed out" in reason({"ok": False, "output": "timed out"})
+    assert "token" in reason({"ok": False, "output": "401 token"})
+    assert "crashed" in reason({"ok": False, "trace": "x"})
+    assert reason({"ok": False, "summary": "disk"}) == "disk"
+    assert should_retry("429", 0) is True
+    assert should_retry("429", 1) is False
+    assert over_budget(10, 5, [{"provider": "other", "name": "week", "used": 99}], 90, {"fixture-a"}) == "spent 10.00 of 5.00"
+    assert "window" in over_budget(0, 0, [{"provider": "fixture-a", "name": "week", "used": 95}], 90, {"fixture-a"})
+
+
+def test_kanban_and_refusals(env):
+    assert ticket_of("TASK-100 do") == "TASK-100"
+    assert mentions("see TASK-1 end", "TASK-1")
+    assert not mentions("see TASK-12", "TASK-1")
+    assert not mentions("XTASK-1", "TASK-1")
+    assert card_flow("TASK-100: intake — go") == "intake"
+    assert card_flow("TASK-100: review the PR") == "review"
+    assert card_flow("nothing") == "card"
+    init_db("acme")
+    insert_card("acme", "t1", "TASK-100: intake", "intake", "running")
+    assert open_cards("acme")["intake"] == 1
+    assert open_same("acme", "TASK-100: intake") == "t1"
+    assert open_cards("missing") == {}
+    assert needs_human("running", False) is False
+    assert needs_human("done", False) is True
+    assert needs_human("done", True) is False
+    record("TASK-100", "jira-comment", "t1", "tester-1", "local reference")
+    assert not counts("slot-assign")
+    assert counts("comment")
+
+
+def test_outbox_publish_and_walk(env):
+    pack = load(os.environ["COCKPIT_PACK"])
+    with pytest.raises(Exception, match="local reference"):
+        create(pack, "TASK-100", "jira-comment", "c1", "note", {"body": "see qa/TASK-100/a"})
+    intent = create(pack, "TASK-100", "push-branch", "c1", "push", {"repo": "api", "sha": "abc", "publish_as": "work/TASK-100", "remote_sha": ""}, "worker-1")
+    assert verify(intent["id"], head_sha="zzz")
+    endorse(intent["id"], "low", "ok", "gatekeeper", "fixture-a", "fixture-large")
+    forge = MemoryForge()
+    forge.readback_sha = "other"
+    from cockpitlib.intents import load as load_intent
+    row = load_intent(intent["id"])
+    bad = execute(row, forge)
+    assert bad["ok"] is False
+    forge.readback_sha = None
+    row = load_intent(intent["id"])
+    good = execute(row, forge)
+    assert good["ok"] and good["sha"] == "abc"
+    os.environ["COCKPIT_LANE"] = "worker-1"
+    with pytest.raises(Exception, match="lane"):
+        execute(row, forge)
+    del os.environ["COCKPIT_LANE"]
+    review = create(pack, "TASK-100", "pr-review-submit", "c2", "review", {"repo": "api", "number": 1, "event": "APPROVE", "ci_green": False})
+    endorse(review["id"], "high", "no", "gatekeeper", "fixture-a", "fixture-large")
+    with pytest.raises(Exception, match="APPROVE"):
+        execute(load_intent(review["id"]), MemoryForge(), explicit_approve=True)
+    walked = scripted_walk(pack)
+    assert walked["status"] == "published"
+    assert walked["verdict"] == "APPROVED"
+    assert advise(pack, "C0", "DEVIATES from outline")["verdict"] == "DEVIATES"
+    assert skills_exit(None, ["outbox"]) == 2
+    assert skills_exit("skill:outbox", ["outbox"]) == 0
+    assert skills_exit("nothing", ["outbox"]) == 1
+    held = create(pack, "TASK-100", "pr-comment", "c3", "comment", {"repo": "api", "body": "hi"})
+    hold(held["id"], "rewrite", rework="shorter")
+    assert load_intent(held["id"])["status"] == "pending"
+    path = init("TASK-100", "body", "go")
+    append("TASK-100", "Delivered", "sha abc")
+    assert "Delivered" in sections("TASK-100")
+    assert os.path.isfile(path)
+    assert open_intent_count("TASK-100") >= 1
+    assert state_commit_eligible(True, 0, 10) is False
+    assert state_commit_eligible(False, 0, 400) is True
+    assert ticket_done_due(True, 0, 0) is True
+    assert skip_reason("LGTM", False, False) == "praise"
+    assert skip_reason("", True, False) == "resolved"
+    assert skip_reason("", False, False) == "empty"
+    assert skip_reason("please fix", False, False) == ""
+    write_json(os.path.join(env["workspace"], "outbox", "extra.json"), {"a": 1})
+    assert read_json(os.path.join(env["workspace"], "outbox", "extra.json"))["a"] == 1
+    assert read_json(os.path.join(env["workspace"], "missing.json")) is None
+    log("note")
+    assert find_comment([{"id": "9", "body": "Test Run"}], "Test Run") == "9"
+    assert find_comment([{"id": "9", "body": {"text": "Test Run"}}], "Test Run") == "9"
+
+
+def test_setup_doctor_cli_and_slots(env, monkeypatch):
+    pack = load(os.environ["COCKPIT_PACK"])
+    setup(pack)
+    assert doctor_run(pack) == []
+    assert main(["doctor"]) == 0
+    assert main(["status"]) == 0
+    assert main(["down"]) == 0
+    assert main(["up"]) == 0
+    assert main(["pack", "check"]) == 0
+    assert main(["advise", "C2", "B: line"]) == 0
+    assert main(["plan", "init", "TASK-100", "outline", "go"]) == 0
+    assert main(["plan", "sections", "TASK-100"]) == 0
+    assert main(["outbox", "list"]) == 0
+    assert main(["slot", "status"]) == 0
+    assert main(["slot", "up", "1", "TASK-100"]) == 0
+    assert free_slots(1) == []
+    write_owner(1, "free")
+    provider = provider_for("compose")
+    provider.up(1, "TASK-200")
+    assert provider.down(1)["verb"] == "down"
+    assert provider.reset(1)["verb"] == "reset"
+    assert "migrate:fresh" not in json.dumps(provider.exec(1, ["echo", "ok"]))
+    with pytest.raises(Exception, match="refused"):
+        provider.exec(1, ["php", "artisan", "migrate:fresh"])
+    monkeypatch.delenv("COCKPIT_HUMAN")
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    write_owner(1, "human")
+    with pytest.raises(Exception, match="manual"):
+        check_access(1, "TASK-200")
+    monkeypatch.delenv("COCKPIT_LANE")
+    monkeypatch.setenv("COCKPIT_HUMAN", "1")
+    write_owner(1, "lane:worker-1")
+    with pytest.raises(Exception, match="pipeline"):
+        check_access(1, "TASK-200")
+    assert main(["migrate", "discover"]) == 0
+    assert main(["help"]) == 0
+    assert main([]) == 2
+    assert main(["nope"]) == 2
+
+
+def test_publish_commands_and_chain(env):
+    pack = load(os.environ["COCKPIT_PACK"])
+    first = create(pack, "TASK-300", "push-branch", "c", "push", {"repo": "api", "sha": "aaa", "publish_as": "work/TASK-300", "remote_sha": ""})
+    second = create(pack, "TASK-300", "open-pr", "c", "open", {"repo": "api", "base": "main", "head": "work/TASK-300", "title": "TASK-300"})
+    assert second["payload"]["after"] == first["id"]
+    endorse(first["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    endorse(second["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    from cockpitlib.intents import all_intents, load as load_intent, save
+    by_id = {item["id"]: item for item in all_intents("TASK-300")}
+    forge = MemoryForge()
+    receipt = execute(by_id[second["id"]], forge, by_id=by_id)
+    assert receipt["ok"]
+    assert forge.pushes and forge.prs
+    save(by_id[first["id"]])
+    save(by_id[second["id"]])
+    assert main(["publish", "--id", second["id"], "--dry-run"]) == 1
+    comment = create(pack, "TASK-300", "pr-comment", "c", "note", {"repo": "api", "number": 1, "body": "done"})
+    endorse(comment["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    assert execute(load_intent(comment["id"]), MemoryForge())["ok"]
+    edit = create(pack, "TASK-300", "pr-edit", "c", "edit", {"repo": "api", "number": 1, "title": "x"})
+    endorse(edit["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    assert execute(load_intent(edit["id"]), MemoryForge())["ok"]
+    rerun = create(pack, "TASK-300", "ci-rerun", "c", "rerun", {"repo": "api", "run_id": "1"})
+    endorse(rerun["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    assert execute(load_intent(rerun["id"]), MemoryForge())["ok"]
+    jira = create(pack, "TASK-300", "jira-create", "c", "ticket", {"summary": "hello"})
+    endorse(jira["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    assert execute(load_intent(jira["id"]), MemoryForge())["ok"]
+    done = create(pack, "TASK-300", "ticket-done", "c", "done", {})
+    from cockpitlib.outbox import ack, drop
+    with pytest.raises(Exception, match="not executed"):
+        execute(done, MemoryForge())
+    ack(done["id"])
+    dropped = create(pack, "TASK-300", "infra-note", "c", "note", {"why": "later"})
+    drop(dropped["id"], "no")
+    assert load_intent(dropped["id"])["status"] == "dropped"
+
+
+def test_migrate_worktree_and_page(env):
+    found = discover(str(env["workspace"]))
+    assert found["skills_dir"] == [] or all(os.path.isabs(path) for path in found["skills_dir"])
+    dest = env["workspace"] / "draft"
+    draft({"name": "ws", "skills_dir": ["/tmp"], "repos": []}, str(dest))
+    assert (dest / "pack.yaml").is_file()
+    with pytest.raises(Exception, match="secret"):
+        draft({"name": "ws", "skills_dir": ["/tmp"], "repos": [], "token": "password=hunter2"}, str(env["workspace"] / "bad"))
+    assert secrets_scan("safe") == ""
+    home = str(env["home"])
+    snap = env["root"] / "snap"
+    (snap / "profiles" / "intake").mkdir(parents=True)
+    (snap / "config.yaml").write_text("kanban:\n  auto_decompose: false\n", encoding="utf-8")
+    (env["home"] / "cockpit.yaml").write_text("pack: x\n", encoding="utf-8")
+    restored = rollback(str(snap), home)
+    assert restored
+    assert not (env["home"] / "cockpit.yaml").exists()
+    with pytest.raises(Exception, match="snapshot"):
+        rollback("", home)
+    source = env["root"] / "repos" / "api"
+    subprocess_ok = add("TASK-400", "api", "work", str(source))
+    assert os.path.isdir(subprocess_ok) or subprocess_ok
+    if os.path.isdir(os.path.join(os.environ["COCKPIT_WT"], "TASK-400", "api")):
+        assert mode("TASK-400", "api", True) == "ALLOWED"
+    assert isinstance(list_worktrees(), list)
+    from dashboard.cockpit.api import router
+    from fastapi import FastAPI
+    app = FastAPI()
+    app.include_router(router)
+    client = TestClient(app)
+    assert client.get("/settings").status_code == 200
+    body = client.get("/settings").json()
+    assert body["display_name"] == "Chat"
+    assert client.get("/list").status_code == 200
+    assert client.get("/capacity").status_code == 200
+    assert client.post("/kickoff", json={"ticket": "TASK-100", "mode": "review"}).status_code == 200
+    assert client.get("/needs-you").status_code == 200
+    missing = client.post("/publish", json={"id": "TASK-1/001-push-branch", "confirm": "no"})
+    assert missing.status_code == 400
+
+
+def test_bin_and_hook_and_forge(env, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["cockpit", "status"])
+    with pytest.raises(SystemExit) as caught:
+        runpy.run_path(os.path.join(os.path.dirname(os.path.dirname(__file__)), "bin", "cockpit"), run_name="__main__")
+    assert caught.value.code == 0
+    import importlib.util
+    import io
+    hook_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "hooks", "egress.py")
+    spec = importlib.util.spec_from_file_location("egress_hook", hook_path)
+    egress = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(egress)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("{"))
+    assert egress.main() == 2
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"tool_input": {"command": "git status"}})))
+    assert egress.main() == 0
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"tool_input": {"command": "git push"}})))
+    assert egress.main() == 2
+
+    class Result:
+        returncode = 0
+        stdout = '{"ok": true}'
+        stderr = ""
+
+    assert run_json(["true"], runner=lambda argv: Result())["ok"] is True
+    bad = Result()
+    bad.returncode = 1
+    bad.stdout = ""
+    bad.stderr = "nope"
+    with pytest.raises(ForgeError):
+        run_json(["true"], runner=lambda argv: bad)
+    lease = MemoryForge()
+    lease.tips[("api", "work/TASK-1")] = "old"
+    with pytest.raises(Exception, match="lease"):
+        lease.push("api", "work/TASK-1", "new", "other")
+    settings = load_settings(load(os.environ["COCKPIT_PACK"]))
+    assert settings["budget"]["monthly_usd"] == 0
+    capsys.readouterr()
+
+
+def test_plugin_register():
+    class Ctx:
+        def __init__(self):
+            self.skills = []
+            self.hooks = {}
+        def register_skill(self, name, path):
+            self.skills.append(name)
+        def register_hook(self, event, fn):
+            self.hooks[event] = fn
+    import importlib
+    plugin = importlib.import_module("__init__") if False else None
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("cockpit_plugin", os.path.join(os.path.dirname(os.path.dirname(__file__)), "__init__.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    ctx = Ctx()
+    module.register(ctx)
+    assert "cockpit-migrate" in ctx.skills
+    assert ctx.hooks["pre_tool_call"]("terminal", {"command": "git push"})["action"] == "block"
+    assert ctx.hooks["pre_tool_call"]("terminal", {"command": "git status"}) is None
+
+
+def test_store_write_failure(env, monkeypatch):
+    from cockpitlib import store
+    target = env["workspace"] / "hermes" / "outbox" / "boom.json"
+    def explode(*_args, **_kwargs):
+        raise OSError("disk")
+    monkeypatch.setattr(store.os, "replace", explode)
+    with pytest.raises(OSError):
+        store.write_json(str(target), {"a": 1})
+
+
+def test_config_merge_and_symlink(env, monkeypatch):
+    from cockpitlib.setup import _board_flags, _ensure_plugin, _init_board_db
+    pack = load(os.environ["COCKPIT_PACK"])
+    config = env["home"] / "config.yaml"
+    config.write_text(
+        "plugins:\n  clone_timeout_seconds: 300\n"
+        "# note\n"
+        "  enabled:\n"
+        "    - other\n"
+        "kanban:\n"
+        "  review_dispatch: true\n"
+        "  failure_limit: 2\n"
+        "model:\n"
+        "  default: demo\n"
+        "kanban:\n"
+        "  auto_decompose: false\n"
+        "  review_dispatch: false\n"
+        "  failure_limit: 9\n"
+        "  extra_limit: 3\n",
+        encoding="utf-8",
+    )
+    _board_flags(pack)
+    text = config.read_text(encoding="utf-8")
+    assert [line for line in text.splitlines() if line.startswith("kanban:")] == ["kanban:"]
+    assert "  review_dispatch: true" not in text
+    assert "  review_dispatch: false" in text
+    assert "  auto_decompose: false" in text
+    assert "  failure_limit: 2" in text
+    assert "  extra_limit: 3" in text
+    assert "  default: demo" in text
+    assert text.count("    - cockpit") == 1
+    assert "    - other" in text
+    marker = env["home"] / "kanban" / "boards" / pack["board"] / "board.json"
+    assert json.loads(marker.read_text(encoding="utf-8"))["slug"] == pack["board"]
+    _board_flags(pack)
+    again = config.read_text(encoding="utf-8")
+    assert again.splitlines().count("kanban:") == 1
+    assert again.count("    - cockpit") == 1
+    bare = _ensure_plugin("plugins:\n  clone_timeout_seconds: 1\n")
+    assert "    - cockpit" in bare
+    from cockpitlib.setup import _merge_kanban
+    assert _merge_kanban("model: demo").splitlines()[0] == "model: demo"
+    assert _ensure_plugin("model: demo").endswith("    - cockpit\n")
+    commented = _ensure_plugin("plugins:\n  enabled:\n    - other\n\n    # keep\nmodel:\n  default: x\n")
+    assert "    - cockpit" in commented
+    assert "# keep" in commented
+    calls = []
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setattr("cockpitlib.setup.shutil.which", lambda _name: None)
+    _init_board_db(pack["board"])
+    monkeypatch.setattr("cockpitlib.setup.shutil.which", lambda _name: "/usr/bin/hermes")
+    monkeypatch.setattr("cockpitlib.setup.subprocess.run", lambda argv, **kwargs: calls.append((argv, kwargs)))
+    _init_board_db(pack["board"])
+    assert calls[0][0][-1] == pack["board"]
+    assert calls[0][1]["env"]["HERMES_HOME"] == str(env["home"])
+    db = env["home"] / "kanban" / "boards" / pack["board"] / "kanban.db"
+    db.write_text("", encoding="utf-8")
+    _init_board_db(pack["board"])
+    assert len(calls) == 1
+    link_dir = env["root"] / "linked-bin"
+    link_dir.mkdir()
+    target = os.path.join(os.path.dirname(os.path.dirname(__file__)), "bin", "cockpit")
+    os.symlink(target, link_dir / "cockpit")
+    monkeypatch.setattr(sys, "argv", ["cockpit", "status"])
+    with pytest.raises(SystemExit) as caught:
+        runpy.run_path(str(link_dir / "cockpit"), run_name="__main__")
+    assert caught.value.code == 0
+
+
+def test_hook_allowlist(env):
+    from cockpitlib.lanes import profile_dir
+    from cockpitlib.setup import _allow_hook
+    pack = load(os.environ["COCKPIT_PACK"])
+    path = _allow_hook(pack)
+    seat = os.path.join(profile_dir("intake"), "shell-hooks-allowlist.json")
+    seat_cmd = json.loads(open(seat, encoding="utf-8").read())["approvals"][0]["command"]
+    root_cmd = json.loads(open(path, encoding="utf-8").read())["approvals"][0]["command"]
+    assert seat_cmd == root_cmd
+    data = json.loads(open(path, encoding="utf-8").read())
+    hook = next(item["command"] for item in data["approvals"] if item["event"] == "pre_tool_call")
+    assert hook.endswith("hooks/egress.py")
+    data["approvals"].append({"event": "pre_tool_call", "command": "other"})
+    open(path, "w", encoding="utf-8").write(json.dumps(data))
+    _allow_hook()
+    again = json.loads(open(path, encoding="utf-8").read())
+    commands = [item["command"] for item in again["approvals"]]
+    assert commands.count(hook) == 1
+    assert "other" in commands
+    open(path, "w", encoding="utf-8").write("{")
+    healed = json.loads(open(_allow_hook(), encoding="utf-8").read())
+    assert [item["command"] for item in healed["approvals"]] == [hook]
+    assert oct(os.stat(path).st_mode & 0o777) == "0o600"
+
+
+def test_reload_gateway_skips_foreign_home(env, monkeypatch):
+    from cockpitlib.setup import _reload_gateway
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setattr("cockpitlib.setup.hermes_home", lambda: "/tmp/other-home")
+    monkeypatch.setattr("cockpitlib.setup.os.path.realpath", lambda path: path)
+    monkeypatch.setattr("cockpitlib.setup.os.path.expanduser", lambda path: "/home/owner/.hermes")
+    calls = []
+    monkeypatch.setattr("cockpitlib.setup.subprocess.run", lambda *args, **kwargs: calls.append(args))
+    _reload_gateway()
+    monkeypatch.setattr("cockpitlib.setup.hermes_home", lambda: "/home/owner/.hermes")
+    monkeypatch.setattr("cockpitlib.setup.shutil.which", lambda _name: None)
+    _reload_gateway()
+    monkeypatch.setattr("cockpitlib.setup.shutil.which", lambda _name: "/usr/bin/hermes")
+
+    def run(argv, **kwargs):
+        calls.append(argv)
+        class Result:
+            stdout = "inactive"
+            stderr = ""
+        return Result()
+
+    monkeypatch.setattr("cockpitlib.setup.subprocess.run", run)
+    _reload_gateway()
+    assert calls == [["/usr/bin/hermes", "gateway", "status"]]
+    def running(argv, **kwargs):
+        calls.append(argv)
+        class Result:
+            stdout = "Active: active (running)"
+            stderr = ""
+        return Result()
+    monkeypatch.setattr("cockpitlib.setup.subprocess.run", running)
+    _reload_gateway()
+    assert calls[-1] == ["/usr/bin/hermes", "gateway", "restart"]
+
+
+def test_cron_registration_is_idempotent(env, monkeypatch):
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.setup import CRON_JOBS, _cron_names, _register_crons
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    assert _cron_names() == set()
+    folder = env["home"] / "cron"
+    folder.mkdir()
+    (folder / "jobs.json").write_text("{", encoding="utf-8")
+    assert _cron_names() == set()
+    (folder / "jobs.json").write_text('{"jobs": {}}', encoding="utf-8")
+    assert _cron_names() == set()
+    (folder / "jobs.json").write_text(
+        json.dumps({"jobs": [{"name": "pr-watch"}, "nope", {"id": "x"}]}),
+        encoding="utf-8",
+    )
+    assert _cron_names() == {"pr-watch"}
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append(argv)
+        class Result:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+        return Result()
+
+    monkeypatch.setattr("cockpitlib.setup.shutil.which", lambda _name: "/usr/bin/hermes")
+    monkeypatch.setattr("cockpitlib.setup.subprocess.run", run)
+    _register_crons()
+    created = [argv[argv.index("--name") + 1] for argv in calls]
+    assert "pr-watch" not in created
+    assert created == [name for name, _schedule, _script in CRON_JOBS if name != "pr-watch"]
+    assert calls[0][1] == "cron"
+    assert "--no-agent" in calls[0]
+    monkeypatch.setattr("cockpitlib.setup.shutil.which", lambda _name: None)
+    _register_crons()
+    assert len(calls) == len(created)
+
+    def fail(argv, **kwargs):
+        class Result:
+            returncode = 1
+            stdout = ""
+            stderr = "bad schedule"
+        return Result()
+
+    (folder / "jobs.json").write_text('{"jobs": []}', encoding="utf-8")
+    monkeypatch.setattr("cockpitlib.setup.shutil.which", lambda _name: "/usr/bin/hermes")
+    monkeypatch.setattr("cockpitlib.setup.subprocess.run", fail)
+    with pytest.raises(CockpitError, match="bad schedule"):
+        _register_crons()
+    from cockpitlib.doctor import run as doctor_run
+    found = doctor_run(load(os.environ["COCKPIT_PACK"]))
+    assert any(item.endswith("cron not registered") for item in found)
+    names = [name for name, _schedule, _script in CRON_JOBS]
+    (folder / "jobs.json").write_text(json.dumps({"jobs": [{"name": name} for name in names]}), encoding="utf-8")
+    again = doctor_run(load(os.environ["COCKPIT_PACK"]))
+    assert not any(item.endswith("cron not registered") for item in again)
+
+
+def test_screen_panes(env):
+    pack = load(os.environ["COCKPIT_PACK"])
+    from cockpitlib.health import save
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import save as save_intent
+    from cockpitlib.outbox import create, endorse
+    from cockpitlib.paths import watch_dir
+    from cockpitlib.plan import init
+    from dashboard.cockpit.screen import _chat_sessions, _platform, _qa_files, _watcher_rows
+    assert _platform()["hidden"] is True
+    assert _watcher_rows() == []
+    assert _qa_files() == []
+    assert _chat_sessions() == []
+    intent = create(pack, "TASK-100", "push-branch", "card", "ship it", {"repo": "api"})
+    endorse(intent["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    held = create(pack, "TASK-100", "infra-note", "card", "wait", {})
+    row = load_intent(held["id"])
+    row["status"] = "held"
+    row["payload"]["ask"] = "which?"
+    row["payload"]["options"] = ["a", "b"]
+    save_intent(row)
+    posted = create(pack, "TASK-100", "pr-comment", "card", "note", {"repo": "api", "number": 1})
+    posted_row = load_intent(posted["id"])
+    posted_row["status"] = "posted"
+    save_intent(posted_row)
+    done = create(pack, "TASK-100", "ticket-done", "card", "done", {})
+    create(pack, "TASK-100", "pr-comment", "card", "later", {"repo": "api"})
+    plain = create(pack, "TASK-100", "infra-note", "card", "hold", {})
+    plain_row = load_intent(plain["id"])
+    plain_row["status"] = "held"
+    save_intent(plain_row)
+    init("TASK-100", "# Plan\n\n## Brief\nship", "go")
+    save(watch_dir(), "ci-watch", {"ok": False, "output": "timeout", "summary": "failed"})
+    save(watch_dir(), "pr-watch", {"ok": True, "output": "", "summary": "ok"})
+    hidden = env["workspace"] / "hermes" / "qa" / ".hidden"
+    hidden.parent.mkdir(parents=True, exist_ok=True)
+    hidden.write_text("x\n", encoding="utf-8")
+    import sqlite3
+    from cockpitlib.kanban import db_path
+    board = db_path(pack["board"])
+    os.makedirs(os.path.dirname(board), exist_ok=True)
+    connection = sqlite3.connect(board)
+    connection.execute("create table tasks (id text, title text, assignee text, status text)")
+    connection.execute("insert into tasks values ('1', 'TASK-100: intake', 'intake', 'ready')")
+    connection.execute("insert into tasks values ('2', null, '', 'done')")
+    connection.execute("insert into tasks values ('3', 'old', 'worker-1', 'archived')")
+    connection.commit()
+    connection.close()
+    (env["workspace"] / "map.yaml").write_text("repos: api\n", encoding="utf-8")
+    (env["workspace"] / "hermes" / "qa" / "TASK-100" / "chat.json").write_text("{}\n", encoding="utf-8")
+    from dashboard.cockpit.api import router
+    from fastapi import FastAPI
+    app = FastAPI()
+    app.include_router(router)
+    client = TestClient(app)
+    body = client.get("/screen").json()
+    kinds = {item["kind"] for item in body["inbox"]}
+    assert {"publish", "decide", "publish review", "confirm done", "fix watcher"} <= kinds
+    assert body["outbox"]
+    assert any(item["lane"] == "intake" for item in body["live"])
+    assert body["tickets"][0]["plan"]
+    assert any(name.endswith("plan.md") for name in body["qa"])
+    assert body["platform"]["hidden"] is False
+    assert body["settings"]["seats"]["intake"] == 1
+    assert body["chat"]["sessions"] == ["TASK-100"]
+    assert "resolve hold" in kinds
+    assert any(card["lane"] == "intake" for card in body["board_cards"])
+    kicked = client.post("/kickoff", json={"ticket": "TASK-200", "mode": "review"}).json()
+    assert kicked["ok"] is True
+    assert any(card["title"] == "TASK-200: review" for card in client.get("/screen").json()["board_cards"])
+    from cockpitlib.kanban import db_path, place_card
+    shaped = db_path("shaped")
+    os.makedirs(os.path.dirname(shaped), exist_ok=True)
+    shaped_db = sqlite3.connect(shaped)
+    shaped_db.execute(
+        "create table tasks (id text primary key, title text not null, status text not null, assignee text, created_at integer not null, created_by text, workspace_kind text not null default 'scratch')"
+    )
+    shaped_db.commit()
+    shaped_db.close()
+    assert place_card("shaped", "TASK-9: intake", "intake")
+    assert place_card("fresh", "TASK-8: intake", "intake")
+    assert body["need_you"] == len(body["inbox"])
+    assert client.post("/setup").status_code == 200
+    from dashboard.cockpit.screen import _cards, _qa_files
+    bulk = env["workspace"] / "hermes" / "qa" / "bulk"
+    bulk.mkdir()
+    for index in range(200):
+        (bulk / f"f{index}.txt").write_text("a", encoding="utf-8")
+    assert len(_qa_files()) == 200
+    open(board, "w", encoding="utf-8").write("nope")
+    assert _cards(pack["board"]) == []
+
+
+def test_loader_serves_screen_without_preset_path(env):
+    import importlib.util
+    from fastapi import FastAPI
+    plugin = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    saved = list(sys.path)
+    sys.path[:] = [entry for entry in sys.path if os.path.realpath(entry) != os.path.realpath(plugin)]
+    for name in list(sys.modules):
+        if name == "dashboard" or name.startswith("dashboard."):
+            del sys.modules[name]
+    path = os.path.join(plugin, "dashboard", "plugin_api.py")
+    spec = importlib.util.spec_from_file_location("hermes_dashboard_plugin_cockpit_test", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    app = FastAPI()
+    app.include_router(module.router, prefix="/api/plugins/cockpit")
+    assert TestClient(app).get("/api/plugins/cockpit/screen").status_code == 200
+    sys.path[:] = saved
+

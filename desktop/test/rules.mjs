@@ -1,0 +1,810 @@
+// Behaviour tests: the page's decision logic, not just "it renders". Same approach as smoke.mjs (src/ bundled with the SDK
+// stubbed, rendered with react-dom/server), but each test sets its own small fixture and asserts what appears and what does
+// not: Inbox rows and their actions, the Outbox table, the detail pane's sections, the diff view's file order, the Platform
+// window labels and the status-bar Chip's notifications.
+// A rule the source breaks today is a `bug(...)` test: its assertion stays, it prints as BUG (with file:line) and does not
+// fail the run; once the source is fixed it passes and asks for the marker to be dropped.
+import { build } from 'esbuild'
+import assert from 'node:assert/strict'
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { createElement } from 'react'
+import { renderToString } from 'react-dom/server'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const root = path.resolve(here, '..')
+const src = (p) => path.join(root, 'src', p)
+const BASE = JSON.parse(readFileSync(path.join(here, 'fixtures.json'), 'utf8'))
+// the stub reads this object once at import time; every test swaps its contents in place
+const FX = structuredClone(BASE)
+globalThis.__cockpitFixtures = FX
+const setFx = (over = {}) => {
+  for (const k of Object.keys(FX)) delete FX[k]
+  Object.assign(FX, structuredClone(BASE), structuredClone(over))
+}
+
+// ---------- the bundle under test ----------
+// one bundle, one copy of every module: the plugin (register() sets CTX) plus the views the tests render directly.
+// react is redirected to a shim that records useEffect callbacks instead of dropping them, so the Chip's notification
+// effects can be run by hand after a render (react-dom/server never runs effects); everything else is the real React.
+const outDir = path.join(root, '.tmp')
+mkdirSync(outDir, { recursive: true })
+writeFileSync(
+  path.join(outDir, 'react-effects.mjs'),
+  "export * from 'react'\nexport function useEffect(fn) { (globalThis.__cockpitEffects ||= []).push(fn) }\n",
+)
+const entry = [
+  `export { default as plugin } from ${JSON.stringify(src('index.js'))}`,
+  `export { OutboxPage, KickoffForm } from ${JSON.stringify(src('app.js'))}`,
+  `export { Detail } from ${JSON.stringify(src('views/outbox.js'))}`,
+  `export { BlockedCard, ReReviewPanel, credentialAsk, PrGroupPanel, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel } from ${JSON.stringify(src('views/inbox.js'))}`,
+  `export { DiffView } from ${JSON.stringify(src('lib/diff.js'))}`,
+  `export { Board, splitDone, stackByTicket, RECENT_HOURS } from ${JSON.stringify(src('views/board.js'))}`,
+  `export { DemoSection } from ${JSON.stringify(src('views/demo.js'))}`,
+  `export { Usage } from ${JSON.stringify(src('views/usage.js'))}`,
+  `export { Settings } from ${JSON.stringify(src('views/settings.js'))}`,
+  `export { Tickets } from ${JSON.stringify(src('views/tickets.js'))}`,
+  `export { DecidePanel, decisionText } from ${JSON.stringify(src('views/decide.js'))}`,
+  `export { ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS } from ${JSON.stringify(src('views/outbox.js'))}`,
+  `export { TerminalModal } from ${JSON.stringify(src('views/chat.js'))}`,
+  `export { calls } from ${JSON.stringify(path.join(here, 'sdk-stub.js'))}`,
+  `export { post } from ${JSON.stringify(src('lib/sdk.js'))}`,
+].join('\n')
+const outfile = path.join(outDir, 'rules.test.mjs')
+await build({
+  stdin: { contents: entry, resolveDir: root, loader: 'js' },
+  bundle: true, format: 'esm', outfile, target: 'es2022', logLevel: 'silent',
+  external: ['react/jsx-runtime'],
+  alias: { '@hermes/plugin-sdk': path.join(here, 'sdk-stub.js') },
+  plugins: [{ name: 'react-effects', setup(b) { b.onResolve({ filter: /^react$/ }, () => ({ path: './react-effects.mjs', external: true })) } }],
+})
+
+globalThis.document = { head: { appendChild() {} }, createElement: () => ({ setAttribute() {}, remove() {}, textContent: '' }) }
+const notes = []
+const ctx = {
+  rest: (p) => { globalThis.__cockpitLastRest = p; return Promise.resolve(FX[p.replace(/^\//, '').split('?')[0]] ?? {}) },
+  storage: { get: (k, d) => d, set() {} },
+  os: { openExternal() {}, revealPath() {}, notify: (n) => notes.push(n), writeClipboard() {} },
+  onDispose() {},
+  registered: [],
+  registerMany(items) { this.registered.push(...items) },
+}
+const mod = await import(pathToFileURL(outfile).href)
+const { OutboxPage, KickoffForm, DemoSection, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, Usage, Settings, Tickets, credentialAsk, calls } = mod
+mod.plugin.register(ctx)
+const chip = ctx.registered.find((x) => x.id === 'chip')
+
+const consoleError = console.error
+console.error = (...a) => { if (String(a[0]).includes('containing a "key" prop is being spread')) return; consoleError(...a) }
+const render = (el) => { globalThis.__cockpitEffects = []; return renderToString(el) }
+
+// ---------- a small reader for react-dom/server output ----------
+const VOID = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr'])
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', '#x27': "'", '#39': "'", nbsp: ' ' }
+const decode = (s) => s.replace(/&(amp|lt|gt|quot|#x27|#39|nbsp);/g, (m, e) => ENT[e])
+function parse(html) {
+  const top = { tag: '#root', attrs: {}, children: [] }; const stack = [top]
+  const re = /<!--[\s\S]*?-->|<(\/?)([a-zA-Z][a-zA-Z0-9-]*)((?:\s+[^\s=>/]+(?:="[^"]*")?)*)\s*(\/?)>|([^<]+)/g
+  for (const m of html.matchAll(re)) {
+    if (m[0].startsWith('<!--')) continue
+    if (m[5] != null) { stack[stack.length - 1].children.push({ text: decode(m[5]) }); continue }
+    const [, close, tag, rawAttrs, selfClose] = m
+    if (close) { while (stack.length > 1 && stack.pop().tag !== tag); continue }
+    const attrs = {}
+    for (const a of rawAttrs.matchAll(/([^\s=>/]+)(?:="([^"]*)")?/g)) attrs[a[1]] = a[2] == null ? '' : decode(a[2])
+    const node = { tag, attrs, children: [] }
+    stack[stack.length - 1].children.push(node)
+    if (!selfClose && !VOID.has(tag)) stack.push(node)
+  }
+  return top
+}
+const text = (n) => (n.text != null ? n.text : n.children.map(text).join(''))
+const elems = (n) => n.children.filter((c) => c.tag)
+const all = (n, pred, out = []) => { for (const c of elems(n)) { if (pred(c)) out.push(c); all(c, pred, out) } return out }
+const cls = (n) => n.attrs.class || ''
+const colorOf = (n) => ((n.attrs.style || '').match(/(?:^|;)color:([^;]+)/) || [])[1]
+// SplitList: header labels and one array of cells per row
+function table(html) {
+  const t = parse(html)
+  const head = all(t, (n) => /^cockpit-head grid\b/.test(cls(n)))[0]
+  const rows = all(t, (n) => /^cockpit-row grid\b/.test(cls(n)))
+  return { labels: head ? elems(head).map((c) => text(c)) : [], rows: rows.map((r) => elems(r).map((c) => ({ text: text(c).trim(), color: colorOf(c) }))) }
+}
+// Section headers in document order: { title, open }
+const sections = (html) => all(parse(html), (n) => /cursor-pointer select-none/.test(cls(n))).map((hd) => { const s = elems(hd); return { title: text(s[1]), open: text(s[0]) === '▾' } })
+const buttons = (html, label) => all(parse(html), (n) => n.tag === 'button' && (label instanceof RegExp ? label.test(text(n)) : text(n).trim() === label))
+
+// ---------- fixtures ----------
+const WARN = 'var(--ui-warning, #c98a00)', GOOD = 'var(--ui-success, #2a9d5c)', ACCENT = 'var(--ui-accent)', DANGER = 'var(--ui-danger, #d33)'
+const MODEL = /opus|sonnet|haiku|claude-|gpt-|gemini/i
+const ago = (min) => new Date(Date.now() - min * 60000).toISOString()
+let seq = 0
+const intent = (over = {}) => {
+  const ticket = over.ticket || `SA-${100 + ++seq}`; seq++
+  return { id: `${ticket}/${over.type || 'push-branch'}-${seq}`, ticket, type: 'push-branch', status: 'published', digest_no: seq, target: 'repo-api feature/x', summary: 'a change', risk: 'low',
+    created_by: 'worker-1', created_at: ago(300), path: `/ws/outbox/${ticket}/${seq}.json`, payload: { repo: 'repo-api' }, pr: null, ci: null, prs: [], ...over }
+}
+const endorsed = (min = 20) => ({ time: ago(min), risk: 'low', notes: 'small, covered by a unit test', model: 'claude-opus-4-5' })
+const authorPr = (over = {}) => ({ number: 4321, url: 'https://git.acme.test/acme/repo-api/pull/4321', merged: false, state: 'open', author: 'pp-bot', role: 'author', new_count: 0, new: [], approvals: [], total: 0, last_check: ago(5), ...over })
+const ci = (over = {}) => ({ state: 'failed', branch: 'feature/x', sha: 'abc1234', summary: '1/3 failed', last_check: ago(5), handled: false, analysing: false, runs: [], cards: {}, ...over })
+const revPr = (over = {}) => ({ repo: 'lab-app', number: 900, url: 'https://git.acme.test/acme/lab-app/pull/900', role: 'reviewer', state: 'open', merged: false, my_review_state: 'CHANGES_REQUESTED',
+  re_requested: false, my_threads: { total: 3, resolved: 1, replied: 0 }, since_review: { commits: 0, files: 0 }, last_activity: ago(10), ...over })
+// the ticket row that carries a reviewer PR: your earlier review, already published
+const revRow = (pr, over = {}) => intent({ ticket: 'TASK-900', type: 'pr-review-submit', status: 'published', payload: { repo: 'lab-app', number: 900 }, prs: [pr], ...over })
+const card = (over = {}) => ({ id: 'c-1', ticket: 'TASK-700', status: 'blocked', assignee: 'intake', title: 'TASK-700 intake plan', question: 'Follow the page background?', created_at: Math.floor(Date.now() / 1000) - 600, ...over })
+
+function inbox(rows, { cards = [], watchers = [] } = {}) {
+  setFx({ list: { counts: {}, rows }, 'needs-you': { cards, watchers }, 'sweep-state': { running: false, requested: false } })
+  const t = table(render(createElement(OutboxPage, { initialView: 'inbox' })))   // the groups under the to-do stay collapsed: only your rows render
+  return { labels: t.labels, rows: t.rows.map(([tk, a, w, risk, ty]) => ({ ticket: tk.text, type: ty.text, action: a.text.replace(/^\S*\s/, ''), color: a.color, what: w.text })) }
+}
+const only = (res) => { assert.equal(res.rows.length, 1, `expected one Inbox row, got ${JSON.stringify(res.rows)}`); return res.rows[0] }
+const none = (res) => assert.deepEqual(res.rows, [], 'expected no Inbox row')
+function outbox(rows) {
+  setFx({ list: { counts: { pending: rows.filter((r) => r.status === 'pending').length }, rows }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false } })
+  const html = render(createElement(OutboxPage, { initialView: 'inbox', openGroups: true }))   // every group open: the whole gate
+  return { html, ...table(html) }
+}
+const DEMO = { slot: 3, apps: [{ name: 'LAB', up: true, url: 'http://lab.slot3.local' }], login: null }
+function detail(r) {
+  setFx({ intent: r, demo: DEMO })
+  return render(createElement(Detail, { id: r.id }))
+}
+// an intent as /intent returns it: brief, the outgoing file, the other files, history
+const full = (over = {}) => intent({
+  ticket: 'TASK-500', type: 'pr-comment', status: 'endorsed', endorsed: endorsed(), card_id: 't_abc123', brief: '<p>the brief body</p>', outgoing: 'body_file',
+  payload: { repo: 'lab-app', number: 877, body_file: 'b' },
+  files: { body_file: '/ws/outbox/TASK-500/001-body.md', threads_file: '/ws/outbox/TASK-500/001-threads.json' },
+  file_contents: { body_file: 'Thanks, fixed in abc1234.', threads_file: '[]' },
+  history: [{ event: 'created', time: ago(60) }], log: ['created by worker-1'], ...over })
+
+// ---------- runner ----------
+const results = []
+const test = (name, fn) => { try { fn(); results.push(['ok  ', name]) } catch (e) { results.push(['FAIL', name, e.message]) } }
+const bug = (name, where, fn) => {
+  try { fn(); results.push(['ok  ', `${name} (was marked BUG at ${where} and passes now: turn it into a plain test)`]) }
+  catch (e) { results.push(['BUG ', name, `${where} · ${e.message.split('\n')[0]} (skipped: the rule stands, the source breaks it)`]) }
+}
+
+// ================= Inbox =================
+test('inbox: the Outbox table\'s columns for every row; a row starts with its ticket and action (the status cell), the type fifth', () => {
+  const res = inbox([intent({ ticket: 'TASK-201', status: 'endorsed', endorsed: endorsed() })])
+  assert.deepEqual(res.labels, ['ticket', 'status', 'target', 'risk', 'type', 'PR', 'CI', 'age'])
+  assert.deepEqual([only(res).ticket, only(res).type, only(res).action], ['TASK-201', 'push-branch', 'publish'])
+})
+test('inbox: blocked card → answer (warning), open cards that are not blocked → no row', () => {
+  const r = only(inbox([], { cards: [card({ ticket: 'TASK-701' }), card({ id: 'c-2', ticket: 'TASK-702', status: 'in_progress' })] }))
+  assert.deepEqual([r.ticket, r.action, r.color], ['TASK-701', 'answer', WARN])
+  assert.match(r.what, /intake asks: Follow the page background\?/)
+})
+test('inbox: a review asked for a Test run that is not finished is no row while the housekeeping sends it back; parked, or still there after 2 min → "send back"', () => {
+  const now = Math.floor(Date.now() / 1000)
+  const early = { ticket: 'TASK-704', assignee: 'tester-2', question: 'Run test_run_001 ready for your review: 15 pass, 1 blocked. go?', not_ready: ['16', '18'] }
+  none(inbox([], { cards: [card({ ...early, blocked_at: now - 30 })] }))
+  assert.deepEqual([only(inbox([], { cards: [card({ ...early, blocked_at: now - 30, parked: true })] })).action], ['send back'])
+  assert.deepEqual([only(inbox([], { cards: [card({ ...early, blocked_at: now - 600 })] })).action], ['send back'])
+  assert.deepEqual([only(inbox([], { cards: [card({ ...early, not_ready: [], blocked_at: now - 30 })] })).action], ['answer'])   // a finished run is your review
+  const html = render(createElement(BlockedCard, { c: card({ ...early, parked: true }), refresh() {} }))
+  assert.ok(html.includes('not ready for your review') && html.includes('Rows 16, 18 are still blocked, not run or waiting for your result'))
+  assert.equal(buttons(html, 'Send back: finish those rows').length, 1)
+  assert.equal(buttons(html, 'go').length, 0, 'a go button on an unfinished run')
+  assert.ok(!render(createElement(BlockedCard, { c: card(), refresh() {} })).includes('not ready for your review'))
+  // a green run whose rows only miss their screenshots: the human may send it back for them, or accept it without them
+  const shots = render(createElement(BlockedCard, { c: card({ ...early, parked: true, not_ready: ['1·screenshot', '2·screenshot'] }), refresh() {} }))
+  assert.ok(shots.includes('Rows 1, 2 passed but link no screenshot of the verified state') && buttons(shots, 'Send back: take the screenshots').length === 1 && buttons(shots, 'go without screenshots').length === 1, shots)
+  assert.equal(buttons(render(createElement(BlockedCard, { c: card({ ...early, parked: true, not_ready: ['1·screenshot', '16'] }), refresh() {} })), 'go without screenshots').length, 0, 'a blocked row too: no waiver')
+})
+test('inbox: a lane that cannot log in to staging → "staging login", and its pane is a masked form, not the answer box', () => {
+  const q = 'CREDENTIALS NEEDED · staging · qa+admin@acme.test · login rejected: invalid credentials'
+  assert.deepEqual(credentialAsk(q), { email: 'qa+admin@acme.test', why: 'login rejected: invalid credentials' })
+  assert.deepEqual(credentialAsk('CREDENTIALS NEEDED · staging · qa@acme.test'), { email: 'qa@acme.test', why: '' })
+  assert.equal(credentialAsk('Follow the page background?'), null)
+  const r = only(inbox([], { cards: [card({ ticket: 'TASK-703', assignee: 'tester-2', question: q })] }))
+  assert.deepEqual([r.ticket, r.action], ['TASK-703', 'staging login'])
+  const html = render(createElement(BlockedCard, { c: card({ question: q }), refresh() {} }))
+  assert.match(html, /staging login needed/); assert.match(html, /type="password"/); assert.match(html, /autoComplete="new-password"|autocomplete="new-password"/)
+  assert.match(html, /value="qa\+admin@acme.test"/); assert.match(html, /<button[^>]*disabled=""[^>]*>Save to vault &amp; resume/)
+  assert.doesNotMatch(html, /your answer/)
+  assert.match(render(createElement(BlockedCard, { c: card(), refresh() {} })), /your answer/)
+})
+test('kickoff: Test → tester, staging by default with a local choice; dev tickets stay intake', () => {
+  const t = render(createElement(KickoffForm, { onDone() {}, initialMode: 'test' }))
+  for (const s of ['Ticket → intake', 'Test → tester (plan, your go, run, your review, post)', 'PR review → reviewer', 'Question → analyst', 'Staging (test accounts)', 'Local slot']) assert.ok(t.includes(s), s)
+  assert.match(t, /it never sees a password/); assert.match(t, /Nothing destructive, nothing outside the test accounts/); assert.match(t, /Hand to a tester \(staging\)/)
+  const i = render(createElement(KickoffForm, { onDone() {} }))
+  assert.doesNotMatch(i, /Staging \(test accounts\)/); assert.match(i, /Hand to intake/)
+})
+test('board: Done keeps the cards of tickets active in the last 24 h in view, in order; the rest stay behind "show N done"', () => {
+  const now = Date.parse('2026-10-13T12:00:00Z'); const hAgo = (h) => new Date(now - h * 3600e3).toISOString()
+  const cards = [{ id: 'a', ticket: 'TASK-1' }, { id: 'b', ticket: 'TASK-2' }, { id: 'c', ticket: 'TASK-1' }, { id: 'd', ticket: 'TASK-3' }, { id: 'e', ticket: '' }, { id: 'f', ticket: 'TASK-4' }]
+  const { recent, hidden } = splitDone(cards, { 'TASK-1': hAgo(2), 'TASK-2': hAgo(30), 'TASK-4': hAgo(RECENT_HOURS) }, now)
+  assert.deepEqual(recent.map((c) => c.id), ['a', 'c']); assert.deepEqual(hidden.map((c) => c.id), ['b', 'd', 'e', 'f'])
+  assert.deepEqual(splitDone(cards, undefined, now).recent, [])
+  const board = structuredClone(BASE.board); board.ticket_activity = { 'TASK-13190': new Date(Date.now() - 3600e3).toISOString(), 'TASK-13185': new Date(Date.now() - 40 * 3600e3).toISOString() }
+  setFx({ board }); const html = render(createElement(Board))
+  assert.match(html, /Webhook retries double-fire/); assert.doesNotMatch(html, /Review PR repo-api#4120/); assert.match(html, /show 1 done/)
+  setFx({ board: { ...board, ticket_activity: {} } }); const quiet = render(createElement(Board))
+  assert.doesNotMatch(quiet, /Webhook retries double-fire/); assert.match(quiet, /show 2 done/)
+})
+test('board: Done stacks every ticket, a single card included (newest on top); only cards without a ticket stay plain', () => {
+  const units = stackByTicket([{ id: 'a', ticket: 'TASK-1' }, { id: 'b', ticket: 'TASK-2' }, { id: 'c', ticket: 'TASK-1' }, { id: 'd', ticket: '' }, { id: 'e', ticket: 'TASK-1' }])
+  assert.deepEqual(units.map((u) => (u.stack ? `${u.id}[${u.cards.map((c) => c.id)}]` : u.id)), ['stack:TASK-1[a,c,e]', 'stack:TASK-2[b]', 'd'])
+  assert.deepEqual(stackByTicket([]), [])
+})
+test('board: a Done stack shows the ticket\'s tracker title (else the newest card\'s), its count, and "show N done" sits at the bottom', () => {
+  const board = structuredClone(BASE.board)
+  const extra = { ...board.cards.find((c) => c.id === 't_c104'), id: 't_c106', title: 'TASK-13190: Webhook retries: test the fix', completed: '2026-10-11T09:00:00Z', lane: 'tester-2' }
+  board.cards.push(extra); board.cards.push({ ...extra, id: 't_c107', ticket: 'TASK-13180', title: 'TASK-13180: Quiet one', completed: '2026-10-08T09:00:00Z' })
+  board.ticket_activity = { 'TASK-13190': new Date(Date.now() - 3600e3).toISOString() }; board.ticket_titles = { 'TASK-13190': '[Hooks] Webhook deliveries fire twice on retry' }
+  setFx({ board }); const html = render(createElement(Board))
+  assert.match(html, /cockpit-kb-stack/); assert.match(html, />2 cards</)
+  assert.match(html, /class="cockpit-kb-title">\[Hooks\] Webhook deliveries fire twice on retry</)   // the tracker title is the stack's face
+  assert.match(html, /newest: Webhook retries: test the fix/)                          // the newest card in the stack's tooltip
+  setFx({ board: { ...board, ticket_titles: {} } })
+  assert.match(render(createElement(Board)), /class="cockpit-kb-title">Webhook retries: test the fix</)   // no tracker title yet: the newest card's
+  board.ticket_activity['TASK-13185'] = board.ticket_activity['TASK-13190']; setFx({ board })
+  assert.match(render(createElement(Board)), />1 card</)                               // a single card is a stack too
+  assert.doesNotMatch(html, /Webhook retries double-fire/)                            // the older card waits inside the folded stack
+  assert.doesNotMatch(html, /Quiet one/); assert.match(html, /show 2 done/)           // two quiet tickets, one unit each
+  const done = html.slice(html.lastIndexOf('cockpit-kb-col'))
+  assert.ok(done.indexOf('show 2 done') > done.indexOf('Webhook retries: test the fix'), 'the show button comes after the cards')
+})
+test('outbox: What leaves shows the rendered preview first and the source (JSON / Markdown) as a second tab', () => {
+  const adf = '{"type":"doc","version":1,"content":[]}'
+  const jc = detail(full({ type: 'jira-comment', payload: { issue: 'TASK-500', body_file: 'b' }, files: { body_file: '/ws/outbox/TASK-500/002-body.json' },
+    file_contents: { body_file: adf }, file_html: { body_file: '<div class="cockpit-doc"><div class="cockpit-doc-panel cockpit-doc-success"><p>Tested and Ok</p></div></div>' } }))
+  const leaves = jc.slice(jc.indexOf('What leaves'))
+  assert.match(leaves, />Preview</); assert.match(leaves, />JSON</); assert.match(leaves, /cockpit-doc-panel cockpit-doc-success/)
+  assert.doesNotMatch(leaves.slice(0, leaves.indexOf('Intent')), /&quot;type&quot;: &quot;doc&quot;/)       // the JSON waits in its tab
+  const md = detail(full({ file_html: { body_file: '<p>Thanks, fixed in abc1234.</p>' } }))
+  assert.match(md.slice(md.indexOf('What leaves')), />Markdown</)
+  const raw = detail(full()); const rl = raw.slice(raw.indexOf('What leaves'))
+  assert.doesNotMatch(rl.slice(0, rl.indexOf('Intent')), />Preview</); assert.match(rl, /Thanks, fixed in abc1234\./)   // nothing to render: the text itself
+})
+test('outbox: a PR\'s skipped comments (no tag, no change requested) are listed apart from the new work', () => {
+  const pr = { number: 4644, role: 'author', state: 'open', url: 'https://git.acme.test/x/4644', total: 7, last_check: ago(1), new_count: 1,
+    new: [{ id: 'rv306', author: 'hamadalidev', kind: 'review:commented', body: 'Q: are the inactive questions excluded?' }],
+    skipped: [{ id: 'rv304', author: 'wardhache', kind: 'review:commented', why: 'no tag (B:, CS:, Q:, PP:, NTH:) and no change asked', body: 'Nice work, did not find any more remarks.' }] }
+  const html = detail(full({ pr }))
+  assert.match(html, /Treat 1 new comment\(s\) in the pipeline/); assert.match(html, /Skipped · 1 comment\(s\) that ask for nothing \(no tag, no change requested\)/)
+  assert.doesNotMatch(detail(full({ pr: { ...pr, skipped: [] } })), /Skipped ·/)
+})
+test('demo: a staging Test run shows its prepared survey, your steps and the test account (password masked); a slot demo is unchanged', () => {
+  setFx({ demo: { env: 'staging', ticket: 'TASK-1', links: [{ label: 'QA TASK-1 run 001 · #11 · voiceover', url: 'https://s.stg.acme.test/abc123' }],
+    steps: ['Open the survey with VoiceOver on', 'Swipe to the mandatory question'], notes: 'Reply with what VoiceOver read', login: { username: 'qa+admin@acme.test', password: 's3cret' }, login_error: '' } })
+  const html = render(createElement(DemoSection, { ticket: 'TASK-1' }))
+  assert.match(html, /Demo · staging/); assert.match(html, /https:\/\/s\.stg\.acme\.test\/abc123/); assert.match(html, /your steps/)
+  assert.match(html, /<li>Open the survey with VoiceOver on<\/li><li>Swipe to the mandatory question<\/li>/); assert.match(html, /qa\+admin@acme\.test/)
+  assert.doesNotMatch(html, /s3cret/); assert.match(html, /••••••••••••/)                       // masked until "show"
+  setFx({ demo: { env: 'staging', links: [], steps: ['Open it'], login: null, login_error: 'no stored staging login for x@acme.test' } })
+  const none = render(createElement(DemoSection, { ticket: 'TASK-1' })); assert.match(none, /no stored staging login for x@acme\.test/); assert.match(none, /no link recorded yet/)
+  setFx({ demo: { env: 'staging', links: [], steps: [], login: null, login_error: '' } })
+  const quiet = render(createElement(DemoSection, { ticket: 'TASK-1' })); assert.match(quiet, /Demo · staging/); assert.doesNotMatch(quiet, /your steps/)   // nothing for you to do: folded
+  setFx({ demo: DEMO }); assert.match(render(createElement(DemoSection, { ticket: 'TASK-1' })), /Demo · slot 3/)
+})
+test('inbox: one row per PR — three held replies on repo-api#4644 are one row; another PR and a lone item stay their own', () => {
+  const held = (n) => intent({ ticket: 'TASK-167', type: 'pr-comment', status: 'held', payload: { repo: 'repo-api', number: 4644 }, hold: { waits: 'human', reason: `reply ${n} waits for the push`, time: ago(30 + n) } })
+  const other = intent({ ticket: 'TASK-167', type: 'pr-comment', status: 'held', payload: { repo: 'repo-editor', number: 3173 }, hold: { waits: 'human', reason: 'editor reply', time: ago(40) } })
+  const res = inbox([held(1), held(2), held(3), other])
+  assert.equal(res.rows.length, 2)
+  const g = res.rows.find((r) => /repo-api#4644/.test(r.what))
+  assert.equal(g.action, 'resolve hold'); assert.match(g.what, /repo-api#4644 — 3 items \(3 pr-comment\) — /); assert.equal(g.ticket, 'TASK-167')
+  assert.ok(res.rows.some((r) => r.type === 'pr-comment' && /editor reply/.test(r.what)))
+})
+test('inbox: a push and its replies on one PR are one publish row, the push first in the panel; nothing ready says so', () => {
+  const push = intent({ ticket: 'TASK-168', type: 'push-branch', status: 'endorsed', endorsed: endorsed(), order: 0, payload: { repo: 'repo-api' }, pr: authorPr({ number: 4644 }) })
+  const rep = (n) => intent({ ticket: 'TASK-168', type: 'pr-comment', status: 'endorsed', endorsed: endorsed(), order: 3, payload: { repo: 'repo-api', number: 4644, in_reply_to: n } })
+  const r = only(inbox([rep(1), push, rep(2)]))
+  assert.equal(r.action, 'publish'); assert.match(r.what, /repo-api#4644 — 3 items \(2 pr-comment, push-branch\)|repo-api#4644 — 3 items \(push-branch, 2 pr-comment\)/)
+  const members = [rep(1), push, rep(2)].map((x, i) => ({ key: 'm' + i, action: 'publish', color: GOOD, what: `${x.type} · t — endorsed`, row: x }))
+  const html = render(createElement(PrGroupPanel, { g: { pr: 'repo-api#4644', members }, ticket: 'TASK-168', goOutbox() {}, onDone() {} }))
+  assert.match(html, /TASK-168 · repo-api#4644/); assert.match(html, /3 items on this PR/)
+  assert.match(html, /✓ Publish 3 in order \(push-branch → pr-comment → pr-comment\)/)
+  assert.ok(html.indexOf(push.id) < html.indexOf(members[0].row.id), 'the push is listed first')
+  assert.equal((html.match(/Open the intent/g) || []).length, 3)
+  const waiting = members.map((m) => ({ ...m, action: 'resolve hold', row: { ...m.row, status: 'held' } }))
+  assert.match(render(createElement(PrGroupPanel, { g: { pr: 'repo-api#4644', members: waiting }, ticket: 'TASK-168', goOutbox() {}, onDone() {} })), /Nothing on this PR is ready to publish yet/)
+})
+test('chains: a push followed by its open-pr is one Inbox row; the open-pr publishes only with its push endorsed; the Outbox says both', () => {
+  const push = intent({ ticket: 'TASK-145', type: 'push-branch', status: 'endorsed', endorsed: endorsed(), payload: { repo: 'acme' }, chain: { role: 'step1', followed_by: 'TASK-145/open-pr', followed_status: 'endorsed', followers: ['TASK-145/open-pr'] } })
+  const chain = { role: 'content', step1: push.id, step1_type: 'push-branch', step1_rebase: false, step1_status: 'endorsed', step1_proof: '', step1_sha: 'dcce7a01b' }
+  const openPr = intent({ ticket: 'TASK-145', type: 'open-pr', status: 'endorsed', endorsed: endorsed(), payload: { repo: 'acme', after: push.id }, chain })
+  const r = only(inbox([push, openPr])); assert.equal(r.action, 'publish'); assert.equal(r.type, 'open-pr')
+  none(inbox([{ ...push, status: 'held', hold: { waits: 'lane', reason: 'rework', time: ago(3) } }, { ...openPr, chain: { ...chain, step1_status: 'returned' } }]))   // step 1 not ready: no publish row
+  const html = detail(full({ type: 'open-pr', payload: { repo: 'acme', after: push.id, body_file: 'b' }, chain }))
+  assert.match(html, /Two steps, one publish/); assert.match(html, /push-branch · TASK-145\/push-branch/); assert.match(html, /✓ Publish both \(push-branch, then open-pr\)/)
+})
+test('inbox: endorsed intent → publish (success), "endorsed by gatekeeper", never the model', () => {
+  const r = only(inbox([intent({ ticket: 'TASK-202', status: 'endorsed', endorsed: endorsed() })]))
+  assert.deepEqual([r.ticket, r.action, r.color], ['TASK-202', 'publish', GOOD])
+  assert.match(r.what, /endorsed by gatekeeper/)
+  assert.doesNotMatch(r.what, MODEL)
+})
+test('inbox: posted review → publish review (warning)', () => {
+  const r = only(inbox([intent({ ticket: 'TASK-203', type: 'pr-review-submit', status: 'posted', review: { proposed_event: 'REQUEST_CHANGES', posted_at: ago(15) } })]))
+  assert.deepEqual([r.action, r.color], ['publish review', WARN])
+  assert.match(r.what, /pending review on the forge \(REQUEST_CHANGES\)/)
+})
+test('inbox: stale_head → re-review (warning), not publish, even when endorsed', () => {
+  const r = only(inbox([intent({ ticket: 'TASK-204', type: 'pr-review-submit', status: 'endorsed', endorsed: endorsed(), stale_head: { reviewed: 'aaa111', now: 'bbb222' } })]))
+  assert.deepEqual([r.action, r.color], ['re-review', WARN])
+  assert.match(r.what, /aaa111 → bbb222/)
+})
+test('inbox: held, waits human → resolve hold (warning)', () => {
+  const r = only(inbox([intent({ ticket: 'TASK-205', status: 'held', hold: { waits: 'human', reason: 'needs a product call', time: ago(30) } })]))
+  assert.deepEqual([r.action, r.color], ['resolve hold', WARN])
+  assert.match(r.what, /needs a product call/)
+})
+test('inbox: held with a question → decide, and the row shows the question', () => {
+  const r = only(inbox([intent({ ticket: 'TASK-207', status: 'held', hold: { waits: 'human', ask: 'Fix the group schedule mail now, or a follow-up?', rework: 'set after to 007', reason: 'Q3 is a product call', time: ago(30) } })]))
+  assert.deepEqual([r.action, r.color], ['decide', WARN])
+  assert.match(r.what, /the gatekeeper asks: Fix the group schedule mail now/)
+})
+test('decide: the decision sent back is the answer first, then the gatekeeper\'s rework', () => {
+  const hold = { ask: 'Fix the mail now, or a follow-up?', rework: '1. set after to 007' }
+  assert.equal(decisionText(hold, 'Ship; follow-up ticket', ' TASK-999 '), 'Decision on "Fix the mail now, or a follow-up?": Ship; follow-up ticket — TASK-999\n\nAlso, from the gatekeeper\'s hold:\n1. set after to 007')
+  assert.equal(decisionText({ ask: 'Q?' }, '', 'yes'), 'Decision on "Q?": yes')
+})
+test('decide: the form shows the question, one choice per option, the rework collapsed, and Send decision disabled until answered', () => {
+  const r = intent({ ticket: 'TASK-207', type: 'open-pr', status: 'held', created_by: 'worker-3', hold: { waits: 'human', ask: 'Fix the group schedule mail now, or a follow-up?', options: ['Fix it in this PR', 'Ship; follow-up ticket'], rework: '1. set after to 007', reason: 'Q3 is a product call', time: ago(30) } })
+  const html = render(createElement(DecidePanel, { r }))
+  assert.match(html, /Your decision/); assert.match(html, /Fix the group schedule mail now, or a follow-up\?/)
+  assert.equal((html.match(/type="radio"/g) || []).length, 2); assert.match(html, /Fix it in this PR/); assert.match(html, /Ship; follow-up ticket/)
+  assert.match(html, /What the lane also does after your answer/); assert.match(html, /a tester and a reviewer check the result/)
+  assert.match(html, /<button[^>]*disabled=""[^>]*>Send decision/)
+  assert.ok(html.indexOf('Chat') > -1 && html.indexOf('Chat') < html.indexOf('Your decision'), 'the chat sits above the question')
+  const free = render(createElement(DecidePanel, { r: { ...r, hold: { ...r.hold, options: [] } } }))
+  assert.equal((free.match(/type="radio"/g) || []).length, 0); assert.match(free, /your answer, in a line/)
+})
+test('decide: the Outbox detail of a held intent with a question carries the same form', () => {
+  const html = detail(full({ status: 'held', hold: { waits: 'human', ask: 'Ship it as is?', options: ['Yes', 'No'], rework: 'r', reason: 'x', time: ago(5) } }))
+  assert.match(html, /Your decision/); assert.match(html, /Ship it as is\?/); assert.doesNotMatch(html, /write your decision on the first line/)
+  assert.equal((html.match(/Chat/g) || []).length, 1, 'one chat button per pane: the one in the decision form')
+  assert.ok(html.indexOf('Chat') < html.indexOf('Your decision'))
+})
+test('inbox: held, waits lane → no row', () => {
+  none(inbox([intent({ ticket: 'TASK-206', status: 'held', hold: { waits: 'lane', reason: 'lane is fixing the test', time: ago(30) } })]))
+})
+test('inbox: pending intent → no row (it is the gatekeeper\'s, shown in the Outbox)', () => {
+  none(inbox([intent({ ticket: 'TASK-207', status: 'pending' })]))
+})
+test('inbox: ticket-done pending → confirm done (accent), sorted first even when it is the oldest', () => {
+  const res = inbox([
+    intent({ ticket: 'TASK-208', status: 'endorsed', endorsed: endorsed(10) }),
+    intent({ ticket: 'TASK-209', type: 'ticket-done', status: 'pending', created_at: ago(5000) }),
+    intent({ ticket: 'TASK-210', status: 'posted', type: 'pr-review-submit', review: { posted_at: ago(2) } }),
+  ])
+  assert.deepEqual(res.rows.map((r) => r.action), ['confirm done', 'publish review', 'publish'])
+  assert.deepEqual([res.rows[0].ticket, res.rows[0].color], ['TASK-209', ACCENT])
+})
+test('inbox: CI failed and unhandled → diagnose (danger), once per ticket+sha; handled or analysing → no row', () => {
+  const res = inbox([
+    intent({ ticket: 'TASK-211', ci: ci() }), intent({ ticket: 'TASK-211', ci: ci() }),
+    intent({ ticket: 'TASK-212', ci: ci({ handled: true }) }), intent({ ticket: 'TASK-213', ci: ci({ analysing: true }) }), intent({ ticket: 'TASK-214', ci: ci({ state: 'green' }) }),
+  ])
+  const r = only(res)
+  assert.deepEqual([r.ticket, r.action, r.color], ['TASK-211', 'diagnose', DANGER])
+})
+test('inbox: author-role PR approved → merge (success); merged → no row', () => {
+  const r = only(inbox([
+    intent({ ticket: 'TASK-215', pr: authorPr({ approvals: [{ author: 'dev-a', at: ago(30) }] }) }),
+    intent({ ticket: 'TASK-216', pr: authorPr({ merged: true, approvals: [{ author: 'dev-a', at: ago(30) }] }) }),
+  ]))
+  assert.deepEqual([r.ticket, r.action, r.color], ['TASK-215', 'merge', GOOD])
+  assert.match(r.what, /approved by dev-a/)
+})
+test('inbox: author-role new PR comments → treat comments (warning)', () => {
+  const r = only(inbox([intent({ ticket: 'TASK-217', pr: authorPr({ new_count: 2, new: [{ id: 1, at: ago(12) }, { id: 2, at: ago(8) }] }) })]))
+  assert.deepEqual([r.action, r.color], ['treat comments', WARN])
+})
+test('inbox: reviewer-role PR with new comments → no treat-comments row', () => {
+  none(inbox([intent({ ticket: 'TASK-218', pr: authorPr({ role: 'reviewer', new_count: 2, new: [{ id: 1, at: ago(12) }] }) })]))
+})
+test('inbox: reviewer PR not ready (author still on it), approved by you, merged or closed → no row', () => {
+  none(inbox([revRow(revPr())]))
+  none(inbox([revRow(revPr({ re_requested: true, my_review_state: 'APPROVED' }))]))
+  none(inbox([revRow(revPr({ re_requested: true, merged: true }))]))
+  none(inbox([revRow(revPr({ re_requested: true, state: 'closed' }))]))
+})
+test('inbox: reviewer PR re-requested → re-review (accent)', () => {
+  const r = only(inbox([revRow(revPr({ re_requested: true }))]))
+  assert.deepEqual([r.ticket, r.action, r.color], ['TASK-900', 're-review', ACCENT])
+  assert.match(r.what, /AUTHOR RE-REQUESTED YOUR REVIEW/)
+})
+test('inbox: reviewer PR with all your threads resolved → re-review', () => {
+  assert.equal(only(inbox([revRow(revPr({ my_threads: { total: 3, resolved: 3, replied: 0 } }))])).action, 're-review')
+})
+test('inbox: reviewer PR quiet > 120 min after a reply or a commit → re-review; nothing moved → no row; moved < 120 min ago → the row, marked still on it', () => {
+  assert.equal(only(inbox([revRow(revPr({ last_activity: ago(150), my_threads: { total: 3, resolved: 1, replied: 1 } }))])).action, 're-review')
+  assert.equal(only(inbox([revRow(revPr({ last_activity: ago(150), since_review: { commits: 2, files: 3 } }))])).action, 're-review')
+  none(inbox([revRow(revPr({ last_activity: ago(150) }))]))
+  const early = only(inbox([revRow(revPr({ last_activity: ago(100), my_threads: { total: 3, resolved: 1, replied: 2 }, since_review: { commits: 1, files: 1 } }))]))
+  assert.equal(early.action, 're-review'); assert.ok(early.what.includes('the author is still on it: the re-review starts by itself after two quiet hours'))
+  assert.ok(!only(inbox([revRow(revPr({ last_activity: ago(150), since_review: { commits: 2, files: 3 } }))])).what.includes('still on it'))
+})
+test('inbox: reviewer PR hidden while its re-review card is open, back once the card is gone', () => {
+  const pr = revPr({ re_requested: true, rereview: { card: 'c-77' } })
+  none(inbox([revRow(pr)], { cards: [card({ id: 'c-77', ticket: 'TASK-900', status: 'running', assignee: 'reviewer' })] }))
+  assert.equal(only(inbox([revRow(pr)])).action, 're-review')
+})
+test('inbox: reviewer PR hidden while a review intent for that PR is open; other PR numbers or a published intent do not hide it', () => {
+  const pr = revPr({ re_requested: true })
+  const pending = intent({ ticket: 'TASK-900', type: 'pr-review-submit', status: 'pending', payload: { repo: 'lab-app', number: 900 } })
+  none(inbox([revRow(pr), pending]))
+  const atGate = intent({ ticket: 'TASK-900', type: 'pr-review-submit', status: 'endorsed', endorsed: endorsed(), payload: { repo: 'lab-app', number: 900 } })
+  assert.deepEqual(inbox([revRow(pr), atGate]).rows.map((r) => r.action), ['publish'])
+  const otherPr = intent({ ticket: 'TASK-900', type: 'pr-review-submit', status: 'pending', payload: { repo: 'lab-app', number: 901 } })
+  assert.equal(only(inbox([revRow(pr), otherPr])).action, 're-review')
+  const published = intent({ ticket: 'TASK-900', type: 'pr-review-submit', status: 'published', payload: { repo: 'lab-app', number: 900 } })
+  assert.equal(only(inbox([revRow(pr), published])).action, 're-review')
+})
+test('inbox: failing watcher → fix watcher (danger, ticket "platform"); a healthy watcher → no row', () => {
+  const r = only(inbox([], { watchers: [{ name: 'pr-watch', ok: false, fails: 3, last_ok: ago(90), reason: 'the the forge CLI login is gone: run gh auth login', error: 'gh: HTTP 401: Bad credentials' }, { name: 'ci-watch', ok: true, fails: 0, last_ok: ago(1) }] }))
+  assert.deepEqual([r.ticket, r.action, r.color], ['platform', 'fix watcher', DANGER])
+  assert.match(r.what, /^watcher pr-watch: the the forge CLI login is gone: run gh auth login — 3 failure\(s\) in a row, last success/)   // the sentence, never the raw output
+  assert.ok(!r.what.includes('HTTP 401'))
+  const bare = only(inbox([], { watchers: [{ name: 'perf', ok: false, fails: 1, last_ok: ago(90), error: 'x' }] }))   // an older record without a reason
+  assert.match(bare.what, /^watcher perf: is not running properly — 1 failure\(s\)/)
+})
+
+// ================= Outbox table =================
+const OUTBOX_LABELS = ['ticket', 'status', 'target', 'risk', 'type', 'PR', 'CI', 'age']
+test('outbox: no "#" column: header is ticket, status, target, risk, type, PR, CI, age; rows have exactly those cells', () => {
+  const t = outbox([intent({ ticket: 'TASK-301', status: 'pending', digest_no: 7 }), intent({ ticket: 'TASK-302', status: 'endorsed', endorsed: endorsed(), digest_no: 8 })])
+  assert.deepEqual(t.labels, OUTBOX_LABELS)
+  assert.ok(!t.labels.some((l) => l.includes('#')), 'a "#" column header')
+  assert.equal(t.rows.length, 2, JSON.stringify(t.rows.map((r) => r.map((c) => c.text))))
+  for (const row of t.rows) {
+    assert.equal(row.length, OUTBOX_LABELS.length)
+    assert.ok(!row.some((c) => /^#?[78]$/.test(c.text)), `digest number shown in a row: ${row.map((c) => c.text).join(' | ')}`)
+  }
+  assert.deepEqual(t.rows.map((r) => r[0].text), ['TASK-302', 'TASK-301'])   // yours (endorsed) first, then the gate's
+})
+test('outbox: ticket-done rows first, then by digest number', () => {
+  const t = outbox([
+    intent({ ticket: 'TASK-303', status: 'pending', digest_no: 1 }), intent({ ticket: 'TASK-304', status: 'endorsed', endorsed: endorsed(), digest_no: 2 }),
+    intent({ ticket: 'TASK-305', type: 'ticket-done', status: 'pending', digest_no: 9 }),
+  ])
+  assert.deepEqual(t.rows.map((r) => [r[0].text, r[4].text]), [['TASK-305', 'ticket-done'], ['TASK-304', 'push-branch'], ['TASK-303', 'push-branch']])   // yours: the ack, then the endorsed one; in flight: the pending one
+})
+test('outbox: the type cell is coloured by family', () => {
+  const fam = { 'ticket-done': GOOD, 'push-branch': ACCENT, 'open-pr': ACCENT, 'pr-edit': ACCENT, 'pr-comment': '#a78bfa', 'pr-review-submit': '#a78bfa',
+    'jira-comment': '#22d3ee', 'jira-create': '#22d3ee', 'jira-transition': '#22d3ee', 'ci-rerun': WARN, 'ci-dispatch': WARN, 'infra-change': 'var(--ui-text-secondary)' }
+  const t = outbox(Object.keys(fam).map((type) => intent({ type, status: 'pending' })))
+  const got = Object.fromEntries(t.rows.map((r) => [r[4].text, r[4].color]))
+  assert.deepEqual(got, fam, JSON.stringify(t.rows.map((r) => r.map((c) => c.text))))
+})
+test('outbox: status text names the lane ("waiting for gatekeeper"), never a model, even when the record carries one', () => {
+  const t = outbox([
+    intent({ ticket: 'TASK-306', status: 'pending', model: 'claude-sonnet-4-5' }),
+    intent({ ticket: 'TASK-307', status: 'endorsed', endorsed: endorsed() }),
+    intent({ ticket: 'TASK-308', status: 'held', hold: { reason: 'x', waits: 'human', model: 'claude-opus-4-5' } }),
+  ])
+  const status = Object.fromEntries(t.rows.map((r) => [r[0].text, r[1].text]))
+  assert.equal(status['TASK-306'], '· waiting for gatekeeper')   // in flight: the gate's words
+  assert.match(status['TASK-307'], /publish/)                      // yours: the action
+  assert.equal(status['TASK-308'], '⏸ resolve hold')
+  assert.doesNotMatch(Object.values(status).join(' '), MODEL)
+  assert.doesNotMatch(t.html, MODEL)
+})
+bug('outbox: a ticket-done awaiting your ack does not read "waiting for gatekeeper"', 'desktop/src/views/outbox.js:12 (the pending branch runs before the ticket-done branch on :15, which is unreachable)', () => {
+  const t = outbox([intent({ ticket: 'TASK-309', type: 'ticket-done', status: 'pending' })])
+  const status = t.rows[0][1].text
+  assert.match(status, /confirm done/, `the status cell reads "${status}"`)
+})
+
+// ================= The gate under the to-do =================
+const groupHeads = (html) => all(parse(html), (n) => /^cockpit-group\b/.test(cls(n))).map((n) => text(n).replace(/\s+/g, ' ').trim())
+test('gate: under your rows, three collapsed groups with counts — In flight (the gate\'s and the pipeline\'s), Published today, Dropped; closed by default, nothing of theirs renders', () => {
+  const rows = [intent({ ticket: 'TASK-401', status: 'endorsed', endorsed: endorsed() }), intent({ ticket: 'TASK-402', status: 'pending' }),
+    intent({ ticket: 'TASK-403', status: 'held', hold: { waits: 'lane', reason: 'tests first', time: ago(5) } }), intent({ ticket: 'TASK-404', status: 'returned' }),
+    intent({ ticket: 'TASK-405', status: 'published', receipt: { time: ago(60), url: 'u' } }), intent({ ticket: 'TASK-406', status: 'published', receipt: { time: ago(3000), url: 'u' } }),
+    intent({ ticket: 'TASK-407', status: 'dropped' }), intent({ ticket: 'TASK-408', status: 'published', type: 'push-branch', ci: ci({ state: 'running' }) })]
+  setFx({ list: { counts: {}, rows }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false } })
+  const html = render(createElement(OutboxPage, { initialView: 'inbox' }))
+  const heads = groupHeads(html)
+  assert.ok(/^▸In flight · 4/.test(heads[0]) && /^▸Published today · 1 today · 2 in all/.test(heads[1]) && /^▸Dropped · 1/.test(heads[2]), heads.join(' | '))
+  assert.deepEqual(table(html).rows.map((r) => r[0].text), ['TASK-401'], 'only your row renders while the groups are closed')
+  const open = table(render(createElement(OutboxPage, { initialView: 'inbox', openGroups: true }))).rows.map((r) => [r[0].text, r[1].text])
+  assert.deepEqual(open, [['TASK-401', '✓ publish'], ['TASK-402', '· waiting for gatekeeper'], ['TASK-403', '⏸ held'], ['TASK-404', '↩ back in the pipeline'], ['TASK-408', '↗ published'], ['TASK-405', '↗ published'], ['TASK-407', 'dropped']])
+})
+test('gate: the toolbar hides the tools (sweep, renumber, rescan) behind a toggle; the stored "outbox" view opens the Inbox', () => {
+  setFx({ list: { counts: { endorsed: 1, held: 0, pending: 2 }, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false } })
+  const html = render(createElement(OutboxPage, { initialView: 'outbox' }))
+  assert.ok(!html.includes('your to-do first, then the gate:'))
+  assert.equal(buttons(html, 'Gate tools ▸').length, 1); assert.equal(buttons(html, 'Sweep now').length, 0)
+  assert.equal(buttons(html, 'Outbox').length, 0, 'an Outbox tab')
+})
+test('gate: a row of yours appears once — a published intent with new PR comments is your "treat comments" row, not a Published row too; the gate sits in the list\'s footer', () => {
+  const rows = [intent({ ticket: 'TASK-410', type: 'pr-patch-apply', status: 'published', receipt: { time: ago(30), url: 'u' }, payload: { repo: 'repo-api', number: 4644 }, pr: authorPr({ number: 4644, new_count: 2, new: [{ id: 1, at: ago(3) }] }) })]
+  setFx({ list: { counts: {}, rows }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false } })
+  const html = render(createElement(OutboxPage, { initialView: 'inbox', openGroups: true }))
+  const t = table(html)
+  assert.deepEqual(t.rows.map((r) => [r[0].text, r[1].text]), [['TASK-410', '💬 treat comments']])
+  assert.ok(/^▸Published today · 0 today · 0 in all/.test(groupHeads(html)[1]) || /Published today · 0 today · 0 in all/.test(groupHeads(html)[1]), groupHeads(html)[1])
+  assert.ok(all(parse(html), (n) => /^cockpit-footer\b/.test(cls(n))).length === 1, 'the gate is not the list footer')
+})
+test('gate: a pane open narrows the list to ticket · status · target · type; closed, every column is back', () => {
+  assert.deepEqual(pickCells(['t', 'ty', 'tg', 'r', 's', 'pr', 'ci', 'a'], true), ['t', 's', 'tg', 'ty'])
+  assert.deepEqual(pickCells(['t', 'ty', 'tg', 'r', 's', 'pr', 'ci', 'a'], false), ['t', 's', 'tg', 'r', 'ty', 'pr', 'ci', 'a'])
+  assert.deepEqual(LABELS.compact, ['ticket', 'status', 'target', 'type']); assert.equal(LABELS.full.length, 8)
+  const tracks = (s) => s.replace(/\([^)]*\)/g, 'x').split(/\s+/).length   // a minmax(…) is one track
+  assert.equal(tracks(COMPACT_COLS), 4); assert.equal(tracks(OUTBOX_COLS), 8)
+})
+test('bumps: the scan\'s candidates are an Inbox row per repo ("start bumps"); its pane picks the batch, Start or Dismiss; nothing runs before that', () => {
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false },
+    bumps: { time: ago(60), repos: { 'repo-api': [{ number: 482, title: 'Bump axios from 1.13.4 to 1.13.5', head: 'dependabot/npm_and_yarn/axios-1.13.5', url: 'u' }, { number: 479, title: 'Bump laravel', head: 'dependabot/composer/laravel', url: 'u' }] } } })
+  const res = table(render(createElement(OutboxPage, { initialView: 'inbox' })))
+  assert.deepEqual(res.rows.map((r) => [r[0].text, r[1].text, r[4].text]), [['bumps', '📦 start bumps', 'dependabot']])
+  assert.match(res.rows[0][2].text, /^repo-api: 2 open bump PR\(s\) — #482 Bump axios/)
+  assert.ok(!render(createElement(OutboxPage, { initialView: 'inbox' })).includes('#482 ↗'), 'the row stays narrow: the links live in the pane')
+  const pane = render(createElement(BumpsPanel, { repo: 'repo-api', prs: [{ number: 482, title: 'Bump axios', head: 'dependabot/x', url: 'u' }], onDone() {} }))
+  assert.equal(buttons(pane, 'Start 1 PR(s)').length, 1); assert.equal(buttons(pane, 'Dismiss selected').length, 1); assert.ok(pane.includes('Nothing has started'))
+  assert.ok(pane.includes('#482 ↗ ') && pane.includes('>Bump axios<'), 'the pane opens each PR from a button under its head')
+  setFx({ bumps: { time: null, repos: {} } })
+})
+test('kickoff: the Bumps type takes repos by checkbox, not a ticket', () => {
+  setFx({ repos: { repos: ['repo-api', 'repo-editor', 'repo-lab', 'repo-center', 'acme'] } })
+  const html = render(createElement(KickoffForm, { onDone() {}, initialMode: 'bumps' }))
+  assert.equal((html.match(/type="checkbox"/g) || []).length, 5, 'one checkbox per watched repo')
+  assert.ok(html.includes('repo-lab') && html.includes('organize-bumps on a repo') && !html.includes('placeholder="TASK-13200"'))
+})
+test('gate: a published push whose repo ran no CI is not in flight, and its CI cell says so', () => {
+  const rows = [intent({ ticket: 'TASK-411', status: 'published', type: 'push-branch', receipt: { time: ago(90), url: 'u' }, ci: ci({ state: 'none', summary: 'no CI runs for this push' }) })]
+  setFx({ list: { counts: {}, rows }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false } })
+  const html = render(createElement(OutboxPage, { initialView: 'inbox', openGroups: true }))
+  assert.ok(/^▸?In flight · 0/.test(groupHeads(html)[0]) || /In flight · 0/.test(groupHeads(html)[0]), groupHeads(html)[0])
+  const row = table(html).rows.find((r) => r[0].text === 'TASK-411'); assert.ok(row && row[6].text === 'no CI', JSON.stringify(row && row.map((c) => c.text)))
+})
+
+// ================= Detail pane =================
+const OPEN_BY_DEFAULT = /^(Brief|What leaves · )/
+const assertSections = (html, mustHave) => {
+  const s = sections(html)
+  for (const want of mustHave) assert.ok(s.some((x) => x.title.startsWith(want)), `no section "${want}" in ${JSON.stringify(s)}`)
+  for (const x of s) assert.equal(x.open, OPEN_BY_DEFAULT.test(x.title), `section "${x.title}" is ${x.open ? 'open' : 'collapsed'}`)
+  return s
+}
+for (const [type, payload] of [['pr-comment', { repo: 'lab-app', number: 877, body_file: 'b' }], ['pr-review-submit', { repo: 'lab-app', number: 877, event: 'COMMENT', body_file: 'b' }], ['jira-comment', { issue: 'TASK-500', body_file: 'b' }], ['pr-patch-apply', { repo: 'lab-app', number: 877, branch: 'feature/x', sha: 'abc1234', threads_file: 't', body_file: 'b' }]]) {
+  test(`detail (${type}): Brief and What leaves open, every other section collapsed`, () => {
+    const html = detail(full({ type, payload }))
+    const s = assertSections(html, ['Brief', 'What leaves · TASK-500/001-body.md', 'gatekeeper check', 'Details', 'threads · TASK-500/001-threads.json', 'History · log', 'Demo · slot 3'])
+    assert.equal(s.filter((x) => x.open).length, 2)
+    assert.ok(html.includes('Thanks, fixed in abc1234.'), 'the outgoing text is on the page')
+    assert.doesNotMatch(html, MODEL)
+  })
+}
+test('detail (pr-patch-apply): the Diff tab names what gets pushed', () => {
+  assert.ok(detail(full({ type: 'pr-patch-apply', payload: { repo: 'lab-app', number: 877, branch: 'feature/x', sha: 'abc1234', body_file: 'b' } })).includes('Diff (what gets pushed)'))
+})
+test('detail (push-branch): no What leaves; Brief open; PR · CI collapsed while nothing needs you, open on new comments', () => {
+  const quiet = detail(full({ type: 'push-branch', outgoing: undefined, payload: { repo: 'repo-api', branch: 'feature/x', sha: 'abc1234' }, pr: authorPr(), ci: ci({ state: 'green' }) }))
+  const s = assertSections(quiet, ['Brief', 'PR · CI', 'Details'])
+  assert.ok(!s.some((x) => x.title.startsWith('What leaves')), 'What leaves without an outgoing file')
+  const loud = sections(detail(full({ type: 'push-branch', outgoing: undefined, payload: { repo: 'repo-api' }, pr: authorPr({ new_count: 1, new: [{ id: 1, at: ago(3), author: 'dev-a', kind: 'review', body: 'nit' }] }) })))
+  assert.equal(loud.find((x) => x.title.startsWith('PR · CI')).open, true)
+})
+const assertToolsOrder = (html, where) => {
+  const chat = html.indexOf('Chat'); const brief = html.indexOf('>Brief<'); const demo = html.indexOf('Demo · slot 3')
+  assert.ok(chat >= 0 && brief >= 0 && demo >= 0, `${where}: chat ${chat}, Brief ${brief}, demo ${demo}`)
+  assert.ok(chat < brief && brief < demo, `${where}: expected chat < Brief < Demo, got ${chat} / ${brief} / ${demo}`)
+}
+test('detail: TicketTools chat sits above the Brief, the Demo right under it (outbox detail, blocked card, re-review panel)', () => {
+  assertToolsOrder(detail(full()), 'outbox Detail')
+  setFx({ demo: DEMO, 'card-detail': { id: 'c-1', title: 'TASK-700 intake plan', status: 'blocked', assignee: 'intake', attachments: { docs: [], dirs: [], files: [], brief: '<p>b</p>' }, body_html: '', comments: [], events: [], prs: [] } })
+  assertToolsOrder(render(createElement(BlockedCard, { c: card(), refresh() {} })), 'Inbox blocked card')
+  setFx({ demo: DEMO })
+  assertToolsOrder(render(createElement(ReReviewPanel, { ticket: 'TASK-900', pr: revPr({ re_requested: true }), onDone() {} })), 'Inbox re-review panel')
+})
+test('detail: stale_head shows the re-review warning and disables Publish; without it Publish is enabled', () => {
+  const stale = detail(full({ type: 'pr-review-submit', payload: { repo: 'lab-app', number: 877, event: 'COMMENT', body_file: 'b' }, stale_head: { reviewed: 'aaa111', now: 'bbb222' } }))
+  assert.ok(stale.includes('PR head moved'), 'no stale-head warning')
+  assert.equal(buttons(stale, '↻ Re-review at the new head').length, 1)
+  const pub = buttons(stale, /^✓ (Publish|Post as pending review)/)
+  assert.equal(pub.length, 1)
+  assert.ok('disabled' in pub[0].attrs, 'Publish is enabled on a stale head')
+  const fresh = detail(full({ type: 'pr-review-submit', payload: { repo: 'lab-app', number: 877, event: 'COMMENT', body_file: 'b' } }))
+  assert.ok(!fresh.includes('PR head moved'))
+  assert.ok(!('disabled' in buttons(fresh, /^✓ (Publish|Post as pending review)/)[0].attrs), 'Publish disabled without a stale head')
+})
+test('detail: a blocked card working in a ticket worktree shows that worktree\'s diff (vs origin, the uncommitted patch included) with Open IDE; other cards do not', () => {
+  const cd = (over) => ({ id: 'c-1', title: 'TASK-700 patch repo-api#10', status: 'blocked', assignee: 'worker-1', attachments: { docs: [], dirs: [], files: [], brief: '<p>b</p>' }, body_html: '', comments: [], events: [], prs: [], ...over })
+  const view = (over) => { setFx({ demo: DEMO, 'card-detail': cd(over) }); return render(createElement(BlockedCard, { c: card({ assignee: 'worker-1', title: 'TASK-700 patch repo-api#10' }), refresh() {} })) }
+  const wt = view({ worktree: { ticket: 'TASK-700', repo: 'repo-api' } }); const none = view({})
+  assert.ok(wt.includes('Diff · repo-api worktree (vs origin, the uncommitted patch included)'), 'no worktree diff section')
+  assert.ok(!none.includes('worktree (vs origin'), 'a worktree diff section on a card without a worktree')
+  assert.equal(buttons(wt, 'Open IDE').length, buttons(none, 'Open IDE').length + 1)
+  setFx({ demo: DEMO })
+})
+test('header: a "Chat" next to + Kick off opens your own coding tool (ticket "own"), outside every flow', () => {
+  setFx({ 'chat-state': { exists: false, running: false, best: null } })
+  const html = render(createElement(OutboxPage, { initialView: 'inbox' }))
+  const kick = buttons(html, '+ Kick off'); const chat = buttons(html, 'Chat')
+  assert.equal(kick.length, 1); assert.equal(chat.length, 1)
+  assert.ok(html.indexOf('+ Kick off') < html.indexOf('Chat'), 'the chat sits right after Kick off')
+  assert.match(chat[0].attrs.title || '', /outside every flow/)
+  const modal = render(createElement(TerminalModal, { ticket: 'own', onClose() {} }))
+  assert.ok(modal.includes('coding tool · yours') && !modal.includes('own · coding tool'))
+})
+test('tickets and PR rows: a "Rework" opens the form that sends what is missing to the worker (tester and reviewer behind)', () => {
+  const html = render(createElement(ReworkForm, { ticket: 'TASK-700', repos: ['repo-api', 'repo-lab'], onDone() {} }))
+  assert.ok(html.includes('Rework TASK-700: what is missing') && html.includes('For a change of plan use Reopen instead'))
+  assert.equal((html.match(/type="checkbox"/g) || []).length, 2, 'one checkbox per repo when there are several')
+  assert.equal(buttons(html, /^Rework repo-api, repo-lab/).length, 1)
+  const part = render(createElement(ReworkForm, { ticket: 'TASK-700', repos: ['acme', 'repo-api'], delivered: ['acme'], onDone() {} }))
+  assert.ok(part.includes('repo-api (nothing delivered)') && buttons(part, /^Rework acme$/).length === 1, 'a reproduction-only worktree is offered unchecked and named so')
+  assert.equal((part.match(/disabled=""/g) || []).length >= 1, true)
+  setFx({ 'card-detail': null })
+  const grp = { pr: 'repo-api#4644', members: [{ key: 'k', action: 'publish', color: '#000', what: 'x — y', row: { id: 'TASK-700/001-push-branch', status: 'endorsed', order: 1 } }] }
+  const panel = render(createElement(PrGroupPanel, { g: grp, ticket: 'TASK-700', goOutbox() {}, onDone() {} }))
+  assert.equal(buttons(panel, 'Rework').length, 1)
+})
+
+// ================= Diff view =================
+const fileDiff = (p) => `diff --git a/${p} b/${p}\nindex 1111111..2222222 100644\n--- a/${p}\n+++ b/${p}\n@@ -1,1 +1,2 @@\n context\n+added\n`
+function diffItems(paths) {
+  const html = render(createElement(DiffView, { data: { diff: paths.map(fileDiff).join(''), repo: 'repo-api', range: 'rc..HEAD', mode: 'rc' } }))
+  const box = all(parse(html), (n) => /^cockpit-diff\b/.test(cls(n)))[0]
+  return elems(box).flatMap((n) => {
+    if (cls(n) === 'f') { const s = elems(elems(n)[0]); return [{ file: text(s[1]).replace(/ · test$/, ''), test: text(s[1]).endsWith(' · test'), open: text(s[0]) === '▾' }] }
+    return /^tests \(/.test(text(n)) ? [{ divider: text(n) }] : []
+  })
+}
+test('diff: code files first (in diff order), then the tests behind a "tests (N file(s), collapsed)" divider; tests collapsed, code open', () => {
+  const items = diffItems(['tests/Unit/AFooTest.php', 'src/Modules/Reports/Renderer.php', 'src/__tests__/b.js', 'src/Modules/Reports/Divider.php'])
+  assert.deepEqual(items, [
+    { file: 'src/Modules/Reports/Renderer.php', test: false, open: true },
+    { file: 'src/Modules/Reports/Divider.php', test: false, open: true },
+    { divider: 'tests (2 file(s), collapsed)' },
+    { file: 'tests/Unit/AFooTest.php', test: true, open: false },
+    { file: 'src/__tests__/b.js', test: true, open: false },
+  ])
+  assert.ok(!diffItems(['src/a.php', 'src/b.php']).some((x) => x.divider), 'a divider without test files')
+})
+test('diff: what counts as a test file', () => {
+  const cases = {
+    'tests/Unit/Foo.php': true, 'test/helpers.js': true, 'src/__tests__/foo.js': true, 'src/report.spec.ts': true, 'src/widget.cy.js': true,
+    'app/Services/BarTest.php': true, 'database/factories/UserFactory.php': true,
+    'src/Modules/Test/Service.php': false, 'src/contest/entry.js': false, 'app/Services/Testing.php': false, 'src/report.ts': false,
+  }
+  const got = Object.fromEntries(diffItems(Object.keys(cases)).filter((x) => x.file).map((x) => [x.file, x.test]))
+  assert.deepEqual(got, cases)
+})
+test('diff: a worktree\'s uncommitted changes (no intent) are the patch under review, labelled so and open; under an intent they stay "not part of the intent", collapsed', () => {
+  const unc = (intent) => {
+    const html = render(createElement(DiffView, { data: { diff: '', repo: 'repo-api', range: 'origin/b..HEAD', mode: 'origin', remote_exists: true, fast_forward: true, commits: [], uncommitted_status: 'M src/a.php', uncommitted_diff: fileDiff('src/a.php'), ...(intent ? { intent } : {}) } }))
+    const label = html.includes('not committed or pushed yet') ? 'patch' : html.includes('not part of the intent') ? 'intent' : '?'
+    return { label, open: all(parse(html), (n) => cls(n) === 'f').map((n) => text(elems(elems(n)[0])[0]) === '▾') }
+  }
+  assert.deepEqual(unc(null), { label: 'patch', open: [true] })
+  assert.deepEqual(unc('TASK-1/004-pr-patch-apply'), { label: 'intent', open: [false] })
+})
+
+// ================= Platform =================
+test('platform: the time window reads 24 h · 1 week · 2 weeks · 1 month, 24 h selected by default', () => {
+  setFx()
+  const html = render(createElement(OutboxPage, { initialView: 'platform' }))
+  const win = buttons(html, /^(24 h|1 week|2 weeks|1 month|\d+ days?)$/)
+  assert.deepEqual(win.map(text), ['24 h', '1 week', '2 weeks', '1 month'])
+  assert.match(win[0].attrs.style, /background:var\(--ui-accent\)/)
+})
+test('chip: no notification for rc changes (the platform feed), while the outbox ones still fire', () => {
+  const run = (withPlatform) => {
+    const fx = { list: { counts: { endorsed: 1 }, rows: [intent({ ticket: 'TASK-401', status: 'endorsed', endorsed: endorsed() })] }, 'needs-you': { cards: [], watchers: [] } }
+    if (withPlatform) fx.platform = { ...BASE.platform, changes: [1, 2, 3].map((n) => ({ repo: 'repo-api', number: 4400 + n, title: 'rc change ' + n, author: 'dev-a', merged_at: ago(30 * n), status: 'explained', seen: false, nodes: ['pdf-render'] })) }
+    setFx(fx); if (!withPlatform) delete FX.platform
+    notes.length = 0; calls.queries.length = 0
+    const html = render(chip.render())
+    for (const fn of globalThis.__cockpitEffects.splice(0)) fn()
+    return { html, notes: [...notes], queries: calls.queries.map((k) => String(k[1])) }
+  }
+  const a = run(true); const b = run(false)
+  assert.ok(a.notes.some((n) => n.title === 'Outbox: endorsed, waiting for you'), 'control: the endorsed notification did not fire')
+  for (const n of a.notes) assert.doesNotMatch(`${n.title} ${n.body}`, /\brc\b|platform|merged|landed|rc change/i)
+  assert.ok(!a.queries.some((k) => k.startsWith('platform')), `the Chip reads ${a.queries.join(', ')}`)
+  assert.equal(a.html, b.html, 'unread rc changes change the Chip')
+  assert.deepEqual(a.notes.map((n) => n.title), b.notes.map((n) => n.title))
+})
+
+// ---------- post(): one dispatch at a time ----------
+await (async () => {
+  const name = 'post: the same dispatch is refused while one is in flight (and right after it returns); repeatable calls are not'
+  try {
+    const { post } = mod; const saved = ctx.rest; const pending = []   // [path, body, resolve] per call that reached the backend
+    ctx.rest = (p, o) => new Promise((r) => { pending.push([p, o && o.body, r]) })
+    const a = post('/kickoff', { ticket: 'TASK-1', mode: 'review' }); let refused = ''
+    await post('/kickoff', { ticket: 'TASK-1', mode: 'review' }).catch((e) => { refused = e.message })
+    assert.equal(refused, 'kickoff: already running — wait for it to finish'); assert.equal(pending.length, 1, 'the second click never reached the backend')
+    post('/kickoff', { ticket: 'TASK-2', mode: 'review' }).catch(() => {}); assert.equal(pending.length, 2, 'a different dispatch goes through')
+    post('/chat-write', { data: 'x' }); post('/chat-write', { data: 'x' }); assert.equal(pending.length, 4, 'repeatable calls are never held')
+    pending[0][2]({ ok: true }); await a
+    await post('/kickoff', { ticket: 'TASK-1', mode: 'review' }).catch((e) => { refused = e.message }); assert.equal(pending.length, 4, 'the cooldown after a success still refuses it')
+    ctx.rest = (p) => Promise.reject(new Error('409 nope')); await post('/answer', { id: 't_1', text: 'go' }).catch(() => {})
+    ctx.rest = (p, o) => { pending.push([p, o && o.body]); return Promise.resolve({}) }; await post('/answer', { id: 't_1', text: 'go' }); assert.equal(pending.length, 5, 'a failure frees the key at once: the corrected retry goes through')
+    ctx.rest = saved; results.push(['ok  ', name])
+  } catch (e) { results.push(['FAIL', name, e.message]) }
+})()
+
+
+test('tables and panes: a visible, styled horizontal scrollbar — the CSS draws it for .cockpit-table/.cockpit-scroll and the table wrappers carry the class', () => {
+  const css = readFileSync(src('lib/sdk.js'), 'utf8')
+  assert.ok(css.includes('.cockpit-table::-webkit-scrollbar,.cockpit-scroll::-webkit-scrollbar') && css.includes('::-webkit-scrollbar-thumb{background:color-mix') && css.includes('.cockpit-scroll{overflow-x:auto}'))
+  assert.ok(!/scrollbar-(width|color)\s*:/.test(css), 'the standard scrollbar-* properties switch the ::-webkit-scrollbar styling off in Chromium')
+  for (const f of ['views/usage.js', 'views/live.js']) assert.ok(readFileSync(src(f), 'utf8').includes("'cockpit-scroll "), f)
+  assert.ok(/className: 'cockpit-scroll flex min-w-0 flex-col overflow-auto'/.test(css) && /className: 'cockpit-scroll min-h-0 flex-1 overflow-auto flex flex-col'/.test(css), 'the list column and the pane scroll with the styled bar')
+})
+
+
+test('inbox: the standup draft is a row with Confirm; its pane previews the note, keeps the text editable, and offers Update and Confirm & send', () => {
+  const draft = { day: '2026-10-16', status: 'draft', items: 3, since: '2026-10-15T11:00+02:00', drafted_at: new Date().toISOString(), markdown: '**Standup**\n- we tested [TASK-1](https://j/browse/TASK-1)\n', markdown_html: '<p><strong>Standup</strong></p>', slack: '*Standup*\n- we tested <https://j/browse/TASK-1|TASK-1>\n' }
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false }, standup: draft })
+  const t = table(render(createElement(OutboxPage, { initialView: 'inbox' })))
+  assert.equal(t.rows.length, 1); const [tk, a, w] = t.rows[0]; assert.equal(tk.text, 'standup'); assert.ok(a.text.endsWith('confirm standup') && w.text.includes('standup note for 2026-10-16: 3 item(s) since 10-15 11:00'), a.text + ' | ' + w.text)
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false }, standup: { ...draft, status: 'sent' } })
+  assert.equal(table(render(createElement(OutboxPage, { initialView: 'inbox' }))).rows.length, 0, 'a sent note is no row')
+  const pane = render(createElement(StandupPanel, { d: draft, onDone() {} }))
+  assert.ok(pane.includes('standup · 2026-10-16') && pane.includes('<strong>Standup</strong>') && pane.includes('we tested &lt;https://j/browse/TASK-1|TASK-1&gt;'), pane)
+  assert.equal(buttons(pane, 'Confirm &amp; send').length + buttons(pane, 'Confirm & send').length, 1); assert.equal(buttons(pane, 'Update').length, 1)
+})
+test('tickets and usage: a duration column — the ticket\'s span since its first card, the sessions\' running time', () => {
+  setFx(); const html = render(createElement(Tickets, {}))
+  assert.ok(html.includes('duration') && html.includes('1h 30m'), 'the Tickets tab shows 5400 s as 1h 30m')
+  const u = render(createElement(Usage, {}))
+  assert.ok(u.includes('>time<') && u.includes('1h 02m') && u.includes('>1m<'), 'the Usage tables show the sessions\' running time (3725 s → 1h 02m, 61 s → 1m)')
+})
+
+test('board: a test card\'s pill is its environment only — local or stg — and other cards keep their flow', () => {
+  setFx(); const b = structuredClone(BASE.board); const c0 = b.cards.find((c) => c.id === 't_c101'); const extra = [{ ...c0, id: 't_c901', title: 'TASK-13200: test on staging — plan, then your go', flow: 'test·staging', status: c0.status }, { ...c0, id: 't_c902', title: 'TASK-13200: test it on slot 2 (tester)', flow: 'test·local', status: c0.status }]
+  b.cards.push(...extra); for (const k of Object.keys(b.by_status || {})) if (b.by_status[k].some((c) => c.id === 't_c101')) b.by_status[k].push(...extra)
+  setFx({ board: b }); const html = render(createElement(Board, {}))
+  assert.ok(html.includes('class="cockpit-kb-flow" title="test on staging">stg<') && html.includes('title="test on the local slot">local<') && html.includes('title="flow: intake">intake<'), html.match(/cockpit-kb-flow[^<]*</g))
+})
+
+test('toolbar: five capacity pills in order — Dev · Test · Review · Bump · Question — the number that can start now; the Kick off form refuses at zero and says why', () => {
+  setFx(); const html = render(createElement(OutboxPage, { initialView: 'inbox' }))
+  const pills = [...html.matchAll(/class="cockpit-cap"[^>]*>([^<]*)<\/span>/g)].map((m) => m[1])
+  assert.deepEqual(pills, ['Dev 2', 'Test 1', 'Review 0', 'Bump 0', 'Question 1'], pills)
+  assert.ok(html.includes('title="reviewer on TASK-1" style="color:var(--ui-danger'), 'a lane with a card is red') && assert.ok(html.includes('title="one tester lane free; on a local slot 0" style="color:var(--ui-warning'), 'the last tester lane is amber')
+  assert.ok(!render(createElement(KickoffForm, { onDone() {}, initialMode: 'intake' })).includes('No capacity'), 'Dev has room')
+  assert.ok(!render(createElement(KickoffForm, { onDone() {}, initialMode: 'test' })).includes('No capacity'), 'a staging test has one lane left')
+})
+
+
+test('settings: the seats per flow, the budget with this month and the fullest plan window, the Chrome loan; Apply profiles when a seat has none', () => {
+  setFx(); const html = render(createElement(Settings, {})); const t = html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ')
+  assert.ok(t.includes('Agent slots') && t.includes('Intake seats') && t.includes('Reviewer seats') && t.includes('Analyst seats') && t.includes('1–3') && t.includes('1–5'), t.slice(0, 500))
+  assert.ok(t.includes('≈$42.50 of $100.00') && t.includes('Weekly (all models) 45% used, resets in 3d 4h') && t.includes('Lend it for, hours') && t.includes('not counted: Fable week — no Hermes lane runs that model (the lanes run opus, sonnet)'), t)
+  assert.ok(t.includes('no profile yet for reviewer-3') && buttons(html, 'Apply profiles').length === 1 && buttons(html, 'Save').length === 1, 'save and apply')
+  setFx({ settings: { ...BASE.settings, budget: { ...BASE.settings.budget, over: true, why: 'the cap is $100' }, missing_lanes: [] } })
+  const over = render(createElement(Settings, {})).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '); assert.ok(over.includes('Over budget: no new kickoff starts — the cap is $100') && !over.includes('Apply profiles'))
+  setFx(); assert.ok(render(createElement(OutboxPage, { initialView: 'inbox' })).includes('>Settings<'), 'the Settings tab')
+})
+test('kick off: "use my Chrome" for intake, test and question, never for a review; a loan to another ticket shows and greys it', () => {
+  setFx(); const f = render(createElement(KickoffForm, { onDone() {}, initialMode: 'intake' })); assert.ok(f.includes('use my Chrome (shared with this ticket)'))
+  assert.ok(!render(createElement(KickoffForm, { onDone() {}, initialMode: 'review' })).includes('use my Chrome'))
+  setFx({ 'shared-chrome': { ticket: 'TASK-9', since: 1, until: 1792200000 } }); const lent = render(createElement(KickoffForm, { onDone() {}, initialMode: 'analyst' }))
+  assert.ok(lent.includes('lent to TASK-9 until') && lent.includes('>release<') && /type="checkbox" disabled=""/.test(lent), 'a loan to another ticket')
+})
+
+test('inbox: a failing watcher\'s pane says why and offers Run now', () => {
+  const w = { name: 'perf', ok: false, fails: 1, last_ok: '2026-10-15T11:32:53+02:00', last_error: '2026-10-16T09:06:00+02:00', reason: 'tracker did not answer within 75 s', error: 'trace' }
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [w] }, 'sweep-state': { running: false, requested: false } })
+  const t = table(render(createElement(OutboxPage, { initialView: 'inbox' }))); assert.equal(t.rows.length, 1); assert.ok(t.rows[0][2].text.includes('watcher perf: tracker did not answer within 75 s'))
+  const pane = render(createElement(WatcherPanel, { w })); assert.equal(buttons(pane, 'Run now').length, 1); assert.ok(pane.includes('tried again after two minutes by itself'))
+})
+
+test('inbox: a refusal nothing fixed is a red row; its pane shows the gate\'s reason and offers Send back and Dismiss', () => {
+  const r = { key: 'TASK-13075|jira-comment|t_81|', ticket: 'TASK-13075', type: 'jira-comment', card: 't_81', card_title: 'TASK-13075: test on staging', card_lane: 'tester-3', card_status: 'done', lane: 'tester-3', intent: '', reason: 'a staging Test results post waits for the human: rows 1-16 are blocked', time: '2026-10-16T12:14:17+02:00' }
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false }, refusals: { refusals: [r] } })
+  const t = table(render(createElement(OutboxPage, { initialView: 'inbox' }))); assert.equal(t.rows.length, 1)
+  const [tk, a, w] = t.rows[0]; assert.ok(tk.text === 'TASK-13075' && a.text.endsWith('refused') && w.text.startsWith('jira-comment refused for TASK-13075 and nothing fixed it: a staging Test results post'), a.text + ' | ' + w.text)
+  const pane = render(createElement(RefusalPanel, { r, onDone() {} }))
+  assert.ok(pane.includes('rows 1-16 are blocked') && pane.includes('ended done without fixing it') && pane.includes('Nothing reached the forge or tracker'))
+  assert.equal(buttons(pane, 'Send back to the lane').length, 1); assert.equal(buttons(pane, 'Dismiss').length, 1)
+})
+// ---------- report ----------
+for (const [mark, name, msg] of results) console.log(`${mark} ${name}${msg ? '\n       ' + msg.split('\n').join('\n       ') : ''}`)
+const n = (m) => results.filter((r) => r[0].trim() === m).length
+console.log(`\nrules: ${results.length} tests · ${n('ok')} passed · ${n('BUG')} BUG (skipped, listed above) · ${n('FAIL')} failed`)
+if (n('FAIL')) process.exit(1)

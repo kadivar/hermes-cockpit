@@ -1,2 +1,113 @@
-# hermes-cockpit
-Hermes Cockpit: lanes, an outbox gate, and a workspace pack.
+# Cockpit
+
+| Word | Meaning |
+|---|---|
+| **Pack** | The files in a workspace that name repos, skills, providers, and slots. The plugin never contains them. |
+| **Workspace** | The directory the pack and the records live in (`outbox/`, `qa/`). |
+| **Lane** | One Hermes profile with a role: intake, worker, tester, reviewer, analyst, gatekeeper, or the concierge. A lane does one kind of work and cannot publish. |
+| **Seat** | One running copy of a lane. Three reviewer seats are three profiles. The least loaded seat gets the next card. |
+| **Role** | The job a seat does. The pack assigns each role a provider. Two roles may use two providers. |
+| **Provider** | A model endpoint Hermes already knows, plus a model id. Opaque strings. The page never prints a vendor name. |
+| **Coding tool** | The process a worker starts inside a worktree to edit files. Configured by the pack as an argv. It is not a lane and not assumed to be any one product. |
+| **Workflow** | The path a ticket is on: intake, test, review, rework, dependency batch, pull-request watch, or CI watch. The board pill and the Tickets column show it. |
+| **Ticket** | The human's unit of work. A key such as `TASK-100`. One plan file, one worktree set, one slot. |
+| **Card** | One lane's assignment on the board, inside a ticket. |
+| **Kickoff** | How a ticket enters: the human starts intake, a test, a review, a question, a rework, or a dependency batch. Intake always waits for `go`. |
+| **Intent** | A file that describes one outward act (push, pull request, comment, tracker write). A lane writes it. Nothing happens until it is endorsed and the human publishes it. |
+| **Outbox** | The folder of intents. Also the page that shows them. |
+| **Gate** | The rule that an intent leaves only after the gatekeeper endorses it and the human clicks publish. |
+| **Endorse** | The gatekeeper's pass. It is not publish. |
+| **Publish** | The human's click. `cockpit publish` runs as the human and reads the result back. |
+| **Slot** | An isolated runtime for one ticket. Owner is `free`, `human`, or `lane:<profile>`. A pack may have zero slots. |
+| **Worktree** | The ticket's checkout of a repo. Lanes cannot push from it. |
+| **Plan** | `qa/<ticket>/plan.md`. Intake writes it at `go`. Every later lane appends a section. |
+| **Skill** | A `SKILL.md` the human already has, anywhere on the machine. The pack stores absolute paths. The plugin does not copy them. |
+| **Watcher** | A scheduled script with no model (CI, pull requests, state commit). A failure is an Inbox row. |
+| **Concierge** | The default Hermes profile. It runs `cockpit` for the human and never publishes. |
+| **Setup** | One idempotent command that creates every seat, the board, the crons, and the gateway. Right after install it is `~/.hermes/plugins/cockpit/bin/cockpit setup`. |
+
+Nothing leaves the machine without a gatekeeper endorsement and a human click. Lanes may read through the human's existing logins. An approvals deny-list survives unattended mode. A fail-closed hook blocks pushes and forge writes. The outbox is the only door.
+
+## Install
+
+The repository is private. An account that can read it installs the git URL:
+
+```sh
+hermes plugins install https://github.com/kadivar/hermes-cockpit
+```
+
+That command does not edit your shell and does not put `cockpit` on `PATH`. After it finishes, the program is this file:
+
+```sh
+~/.hermes/plugins/cockpit/bin/cockpit
+```
+
+Enable **cockpit** in Hermes (`plugins.enabled`). In Desktop, Capabilities → Plugins → Rescan → switch Cockpit on. The web dashboard is a separate surface: refresh `hermes dashboard` and open the **Cockpit** tab. That tab comes from `dashboard/manifest.json`, not from the Desktop switch.
+
+Attach a workspace with one migration, then setup. From that workspace:
+
+```sh
+~/.hermes/plugins/cockpit/bin/cockpit migrate discover
+~/.hermes/plugins/cockpit/bin/cockpit migrate draft
+```
+
+`discover` is read-only. `draft` writes `cockpit-pack/` next to the workspace files. It sets `agent.home` to that workspace, `agent.add_dirs` to the parent that holds sibling repositories, and `skills.router` when `AGENTS.md` or `CLAUDE.md` is present. When `.cursor/mcp.json` exists it adds `--approve-mcps` to `agent.args`, because a headless coding CLI leaves MCP servers unapproved until that flag is set. Fill `staging.yaml` origins, `egress.yaml` production hosts and terminal denies, and `repos.yaml` gates. Then:
+
+```sh
+~/.hermes/plugins/cockpit/bin/cockpit setup
+~/.hermes/plugins/cockpit/bin/cockpit doctor
+```
+
+Replacing an older cockpit is the same call. Keep the workspace. Do not copy the old plugin's scripts or product hosts into this one. `setup` creates the seats, points each coding CLI at `agent.home`, and passes `agent.args`. The ticket checkout is named on the card and stays beside that home, so the lane edits the ticket and still loads the skills, rules, and MCP config that live in the home. `skills.router` is a file in that home. The card tells the lane to follow it and names only the skills for this kickoff mode. The router picks the one extra skill the task needs. A pack with no router and no `agent` block behaves as before: the kickoff list is the whole procedure, and the coding CLI starts in whatever directory the seat process uses.
+
+A red `doctor` means the agent home or the skill router file is missing, staging or egress is empty, a repo has no gate, or the vault key is not sealed. Fix the pack, or run `cockpit vault init`, then `doctor` again. `cockpit migrate rollback <snapshot>` restores the Hermes snapshot and does not delete `hermes/`.
+
+Records for this workspace live in one directory, `hermes/`, so the workspace root stays the pack and the project files:
+
+| Directory | What it holds |
+|---|---|
+| `hermes/qa/<ticket>/` | plan, human notes, session, halt, pull-request notes |
+| `hermes/watch/` | watcher heartbeats the Inbox reads |
+| `hermes/platform/` | map, merged-PR census, bumps, CI and PR summaries, standup |
+| `hermes/chat/` | lane chat transcripts |
+| `hermes/outbox/` | intents |
+
+`~/.hermes` is the installation (seats, crons, the vault). `setup` moves a legacy root `qa/` and `outbox/` into `hermes/`. `_health` becomes `watch`, `_platform` becomes `platform`, `_chat` becomes `chat`. A legacy `qa/_platform/backups` tree moves to `~/.hermes/backups` and is not left where `workspace-watch` can commit it.
+
+Lane logins live in the Hermes vault (`hermes vault add`). The browser fill reads that vault. The file it cannot lose is `~/.hermes/vault/vault.key`. `vault.json.enc` is useless without it. Cockpit does not put that plaintext key in git. It wraps a copy to a GPG **public** key as `~/.hermes/vault/vault.key.gpg`. The matching **private** key is only for unwrap and restore. Init, a later wrap, and `cockpit vault put` encrypt with the public key and do not ask for the private key.
+
+`setup` seals when this machine has one public key, or when `git config --global user.signingkey` names one of them. It does not invent a key. No public key prints `vault init pending` and setup continues. Several public keys need an explicit fingerprint. Import the public key (the private key can stay offline), then:
+
+```sh
+cockpit vault init --key <fingerprint>
+```
+
+The same fingerprint a second time does nothing, except to wrap `vault.key` when Hermes has created or replaced it since the last wrap. A different fingerprint re-wraps. `doctor` is red, and the Friday `export` cron posts a fix-watcher Inbox row, when a public key or a vault file is present and the wrap is missing. That is the reminder before a deleted `vault.key` becomes unrecoverable.
+
+The Friday export (`cockpit export --keep 4`) copies `vault.key.gpg`, `vault.json.enc`, the login entries, and `recipient` into `~/.hermes/backups/vault/<stamp>/`. That directory is outside the workspace, so `workspace-watch` cannot commit a credential. The export never copies the plaintext `vault.key`. Each stamp includes `RESTORE.txt`. Restore the newest stamp, and unwrap when the private key is on this machine:
+
+```sh
+cockpit vault restore
+```
+
+Passwords are not written into the workspace. `cockpit vault list` prints origin and email and never the secret. The agent sees those two fields. Reading a stored secret, or unwrapping `vault.key`, needs the private key.
+
+Or point `~/.hermes/cockpit.yaml` at a pack you already checked. Then run setup by the path above, from any directory:
+
+```sh
+~/.hermes/plugins/cockpit/bin/cockpit setup
+```
+
+`setup` creates every seat, the board, and the gateway. It registers each watcher as a Hermes cron job (`hermes cron list`), records the egress hook on the shell-hook allowlist, and restarts the gateway when that service is already running so the gateway loads both. It also links that same program to `~/.hermes/bin/cockpit` and links the `platform-map` skill onto each seat. It still does not change `PATH`. Add that directory yourself when you want the short name:
+
+```sh
+export PATH="$HOME/.hermes/bin:$PATH"
+```
+
+Put that line in your shell startup file if you want it in new terminals. After that, `cockpit setup` is the same command. Run it again after a seat change. It does not remove a profile.
+
+The Platform page reads `platform/map.yaml` next to the pack. That file is what a person can do, grouped into areas and features, with code anchors that may span several repositories. The `platform-map` skill (`cockpit:platform-map`) writes it. Then `cockpit map build` compiles it and `cockpit map check` reports anchors that match nothing.
+
+`staging.yaml` lists the app, api, and auth origins the lanes open. `egress.yaml` `production_hosts` are regexes the tool hook blocks; the local and staging domains stay off that list. `repos.yaml` `gates` are the test commands for each repo, run from the workspace by `cockpit gate`. `doctor` fails when the production list is empty, staging has no origins, or no repo has a gate. With `slot_provider: none`, `cockpit worktree add` checks the ticket branch out in the repo the running stack already mounts.
+
+This plugin runs `git`, the forge CLI, and the pack's slot provider. It reads and writes the bound workspace's `outbox/` and `qa/`. It does not phone home. Tracker credentials stay in Hermes's secret scope. Forge writes happen only when the human publishes.

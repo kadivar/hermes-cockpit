@@ -1,0 +1,752 @@
+{
+  "list": {
+    "counts": {
+      "pending": 1,
+      "endorsed": 1,
+      "held": 0,
+      "returned": 0,
+      "published": 2
+    },
+    "rows": [
+      {
+        "id": "TASK-13200/push-branch-001",
+        "ticket": "TASK-13200",
+        "type": "push-branch",
+        "status": "endorsed",
+        "digest_no": 1,
+        "target": "repo-api feature/TASK-13200",
+        "summary": "Divider colour follows the page background on PDF page 2",
+        "risk": "low",
+        "created_by": "worker-1",
+        "created_at": "2026-10-11T09:12:00Z",
+        "path": "/ws/outbox/TASK-13200/push-branch-001.json",
+        "endorsed": {
+          "time": "2026-10-11T12:05:00Z",
+          "risk": "low",
+          "notes": "small, covered by a unit test"
+        },
+        "payload": {
+          "repo": "repo-api",
+          "branch": "feature/TASK-13200",
+          "sha": "a1b2c3d",
+          "base": "rc"
+        },
+        "pr": {
+          "number": 4321,
+          "url": "https://git.acme.test/acme/repo-api/pull/4321",
+          "merged": false,
+          "state": "open",
+          "author": "pp-bot",
+          "role": "author",
+          "new_count": 0,
+          "new": [],
+          "approvals": [],
+          "total": 0,
+          "last_check": "2026-10-11T12:00:00Z"
+        },
+        "ci": {
+          "state": "green",
+          "branch": "feature/TASK-13200",
+          "sha": "a1b2c3d",
+          "summary": "3/3 passed",
+          "last_check": "2026-10-11T12:00:00Z",
+          "runs": [],
+          "cards": {}
+        },
+        "prs": [
+          {
+            "repo": "repo-api",
+            "number": 4321,
+            "url": "https://git.acme.test/acme/repo-api/pull/4321",
+            "title": "TASK-13200 divider colour",
+            "merged": false,
+            "state": "open",
+            "approvals": [],
+            "new_count": 0,
+            "role": "author"
+          }
+        ]
+      },
+      {
+        "id": "TASK-13201/pr-comment-001",
+        "ticket": "TASK-13201",
+        "type": "pr-comment",
+        "status": "pending",
+        "digest_no": 2,
+        "target": "lab-app #877",
+        "summary": "Reply to the reviewer about the i18n key",
+        "risk": "low",
+        "created_by": "worker-2",
+        "created_at": "2026-10-11T14:40:00Z",
+        "path": "/ws/outbox/TASK-13201/pr-comment-001.json",
+        "payload": {
+          "repo": "lab-app",
+          "number": 877,
+          "in_reply_to": 991
+        },
+        "pr": null,
+        "ci": null,
+        "prs": []
+      }
+    ]
+  },
+  "needs-you": {
+    "cards": [
+      {
+        "id": "c-101",
+        "ticket": "TASK-13201",
+        "status": "blocked",
+        "assignee": "intake",
+        "title": "TASK-13201 intake plan",
+        "question": "Should the divider follow the page background or stay white?",
+        "created_at": 1760182800
+      },
+      {
+        "id": "c-102",
+        "ticket": "TASK-13200",
+        "status": "in_progress",
+        "assignee": "worker-1",
+        "title": "TASK-13200 implement",
+        "created_at": 1760180000
+      }
+    ],
+    "watchers": [
+      {
+        "name": "pr-watch",
+        "ok": true,
+        "fails": 0,
+        "last_ok": "2026-10-11T15:00:00Z"
+      }
+    ]
+  },
+  "sweep-state": {
+    "running": false,
+    "requested": false
+  },
+  "chat-state": {
+    "has_folder": true,
+    "exists": false,
+    "running": false
+  },
+  "platform": {
+    "root": "/ws/repos",
+    "map": {
+      "built": "2026-10-10T08:00:00Z",
+      "nodes": [
+        {
+          "id": "reports",
+          "kind": "area",
+          "title": "Reports (PDF)",
+          "summary": "Personalised PDF reports",
+          "hld": "report service",
+          "lld": "ReportRenderer",
+          "depends": [],
+          "anchors": [
+            {
+              "repo": "repo-api",
+              "paths": [
+                "src/Modules/Reports/"
+              ],
+              "key": [
+                "ReportRenderer"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "pdf-render",
+          "kind": "feature",
+          "parent": "reports",
+          "title": "Render PDF",
+          "user": "downloads the PDF report",
+          "hld": "render pipeline",
+          "lld": "RenderPdfAction",
+          "depends": [
+            "queue"
+          ],
+          "anchors": []
+        },
+        {
+          "id": "queue",
+          "kind": "component",
+          "title": "Job queue",
+          "summary": "SQS-backed jobs",
+          "hld": "async work",
+          "lld": "Laravel queue",
+          "used_by": [
+            "pdf-render"
+          ],
+          "anchors": []
+        }
+      ]
+    },
+    "counts": {
+      "pdf-render": {
+        "total": 1,
+        "unseen": 1
+      }
+    },
+    "inherited": {
+      "reports": {
+        "total": 1,
+        "unseen": 1
+      }
+    },
+    "changes": [
+      {
+        "repo": "repo-api",
+        "number": 4300,
+        "title": "Fix divider colour on image backgrounds",
+        "author": "dev-a",
+        "merged_at": "2026-10-11T10:00:00Z",
+        "status": "explained",
+        "seen": false,
+        "nodes": [
+          "pdf-render"
+        ],
+        "verdict": {
+          "user_change": "the divider matches the page background",
+          "flow_changed": false,
+          "risk": "low"
+        }
+      }
+    ],
+    "state": {
+      "repo-api": {
+        "last_scan": "2026-10-11T16:00:00Z"
+      }
+    }
+  },
+  "usage": {
+    "totals": {
+      "today": {
+        "total": 120000,
+        "sessions": 2,
+        "cost": 1.1,
+        "output": 8000,
+        "cache_read": 90000,
+        "seconds": 0
+      },
+      "week": {
+        "total": 2400000,
+        "sessions": 31,
+        "cost": 18.4,
+        "output": 160000,
+        "cache_read": 1900000,
+        "seconds": 0
+      },
+      "month": {
+        "total": 9100000,
+        "sessions": 120,
+        "cost": 70.2,
+        "output": 600000,
+        "cache_read": 7200000,
+        "seconds": 0
+      },
+      "all": {
+        "total": 23000000,
+        "sessions": 310,
+        "cost": 180.5,
+        "output": 1500000,
+        "cache_read": 18000000,
+        "seconds": 0
+      }
+    },
+    "split": {
+      "hermes": 2000000,
+      "outside": 400000,
+      "total": 2400000,
+      "hermes_pct": 83.3,
+      "hermes_sessions": 25,
+      "outside_sessions": 6
+    },
+    "windows": [
+      {
+        "name": "5-hour window",
+        "used": 42,
+        "resets_in": "2 h 10 min",
+        "resets_at": "2026-10-12T18:00:00Z"
+      }
+    ],
+    "groups": [
+      {
+        "key": "worker-1",
+        "sessions": 9,
+        "input": 300000,
+        "output": 40000,
+        "cache_read": 700000,
+        "cache_write": 60000,
+        "total": 1100000,
+        "cost": 8.2,
+        "seconds": 3725
+      }
+    ],
+    "recent": [
+      {
+        "when": "2026-10-11T15:30:00Z",
+        "who": "worker-1",
+        "ticket": "TASK-13200",
+        "title": "implement the divider fix",
+        "input": 30000,
+        "output": 4000,
+        "cache_read": 70000,
+        "cache_write": 6000,
+        "cost": 0.8,
+        "estimate": true,
+        "seconds": 61
+      }
+    ],
+    "note": "estimates at list price"
+  },
+  "jobs": {
+    "jobs": [
+      {
+        "ticket": "TASK-13200",
+        "last": "2026-10-11T15:30:00Z"
+      }
+    ]
+  },
+  "lane-runs": {
+    "runs": [
+      {
+        "card": "c-102",
+        "running": true,
+        "assignee": "worker-1",
+        "title": "TASK-13200 implement",
+        "status": "in_progress",
+        "mtime": 1760196600,
+        "path": "/ws/qa/TASK-13200/lane/c-102.log"
+      }
+    ]
+  },
+  "coding-sessions": {
+    "sessions": [
+      {
+        "id": "sess-0001",
+        "running": false,
+        "ticket": "TASK-13200",
+        "dir": "/ws/worktrees/repo-api-TASK-13200",
+        "prompt": "Implement the divider colour fix",
+        "mtime": 1760196600,
+        "path": "/ws/transcripts/sess-0001.jsonl",
+        "subagents": []
+      }
+    ]
+  },
+  "qa": {
+    "tickets": [
+      {
+        "ticket": "TASK-13200",
+        "runs": 1,
+        "last_run": "test_run_001",
+        "date": "2026-10-11",
+        "date_detail": "2026-10-11 15:00",
+        "counts": {
+          "pass": 3,
+          "fail": 0,
+          "warn": 1
+        },
+        "scenarios": 4,
+        "mtime": 1760194800
+      }
+    ]
+  },
+  "tickets": {
+    "tickets": [
+      {
+        "ticket": "TASK-13200",
+        "phase": "at the gate",
+        "cards_total": 2,
+        "cards_open": 1,
+        "cards": {
+          "done": 1,
+          "in_progress": 1
+        },
+        "intents": {
+          "endorsed": 1
+        },
+        "intents_total": 1,
+        "intents_open": 1,
+        "worktrees": [
+          {
+            "repo": "repo-api",
+            "branch": "feature/TASK-13200",
+            "unpushed": 2,
+            "dirty": 0,
+            "dir": "/ws/worktrees/repo-api-TASK-13200"
+          }
+        ],
+        "slot": {
+          "slot": "1",
+          "owner": "lane:worker-1"
+        },
+        "qa": {
+          "runs": 1,
+          "dir": "/ws/qa/TASK-13200"
+        },
+        "last_card": "2026-10-11T15:30:00Z",
+        "started": "2026-10-13T09:00+02:00",
+        "ended": null,
+        "duration_s": 5400,
+        "run_s": 3000
+      }
+    ]
+  },
+  "board": {
+    "columns": [
+      "triage",
+      "todo",
+      "ready",
+      "claimed",
+      "in_progress",
+      "running",
+      "review",
+      "blocked",
+      "done",
+      "archived",
+      "cancelled"
+    ],
+    "cards": [
+      {
+        "id": "t_c101",
+        "title": "TASK-13201: Fix the divider colour on the PDF cover",
+        "status": "blocked",
+        "lane": "intake",
+        "ticket": "TASK-13201",
+        "created": "2026-10-11T12:20:00Z",
+        "started": "2026-10-11T12:21:00Z",
+        "completed": "",
+        "heartbeat": "2026-10-11T12:40:00Z",
+        "alive": false,
+        "question": "Should the divider follow the page background or stay white?",
+        "error": "",
+        "last_comment": {
+          "author": "intake",
+          "text": "Plan posted; waiting for your go.",
+          "at": "2026-10-11T12:40:00Z"
+        },
+        "runs": 1,
+        "skills": "analyze-ticket",
+        "result": "",
+        "flow": "intake"
+      },
+      {
+        "id": "t_c102",
+        "title": "TASK-13200: Report download times out on large surveys",
+        "status": "in_progress",
+        "lane": "worker-1",
+        "ticket": "TASK-13200",
+        "created": "2026-10-11T11:30:00Z",
+        "started": "2026-10-11T15:02:00Z",
+        "completed": "",
+        "heartbeat": "2026-10-11T15:31:00Z",
+        "alive": true,
+        "question": "",
+        "error": "",
+        "last_comment": {
+          "author": "worker-1",
+          "text": "Chunked the export; running the test plan.",
+          "at": "2026-10-11T15:25:00Z"
+        },
+        "runs": 2,
+        "skills": "",
+        "result": ""
+      },
+      {
+        "id": "t_c103",
+        "title": "TASK-13210: Benchmark label overlaps the gauge",
+        "status": "todo",
+        "lane": "",
+        "ticket": "TASK-13210",
+        "created": "2026-10-11T15:10:00Z",
+        "started": "",
+        "completed": "",
+        "heartbeat": "",
+        "alive": false,
+        "question": "",
+        "error": "",
+        "last_comment": null,
+        "runs": 0,
+        "skills": "",
+        "result": ""
+      },
+      {
+        "id": "t_c104",
+        "title": "TASK-13190: Webhook retries double-fire",
+        "status": "done",
+        "lane": "tester-1",
+        "ticket": "TASK-13190",
+        "created": "2026-10-10T09:00:00Z",
+        "started": "2026-10-10T09:05:00Z",
+        "completed": "2026-10-10T16:40:00Z",
+        "heartbeat": "2026-10-10T16:39:00Z",
+        "alive": false,
+        "question": "",
+        "error": "",
+        "last_comment": {
+          "author": "tester-1",
+          "text": "5/5 scenarios pass; evidence under qa/TASK-13190.",
+          "at": "2026-10-10T16:40:00Z"
+        },
+        "runs": 1,
+        "skills": "test",
+        "result": "all green"
+      },
+      {
+        "id": "t_c105",
+        "title": "TASK-13185: Review PR repo-api#4120",
+        "status": "done",
+        "lane": "reviewer",
+        "ticket": "TASK-13185",
+        "created": "2026-10-09T13:00:00Z",
+        "started": "2026-10-09T13:02:00Z",
+        "completed": "2026-10-09T14:10:00Z",
+        "heartbeat": "",
+        "alive": false,
+        "question": "",
+        "error": "",
+        "last_comment": null,
+        "runs": 1,
+        "skills": "pr-review",
+        "result": "2 findings, 1 intent in the outbox"
+      }
+    ],
+    "counts": {
+      "blocked": 1,
+      "in_progress": 1,
+      "todo": 1,
+      "done": 2
+    },
+    "lanes": [
+      "intake",
+      "reviewer",
+      "tester-1",
+      "worker-1"
+    ],
+    "by_status": {
+      "blocked": [
+        {
+          "id": "t_c101",
+          "title": "TASK-13201: Fix the divider colour on the PDF cover",
+          "status": "blocked",
+          "lane": "intake",
+          "ticket": "TASK-13201",
+          "created": "2026-10-11T12:20:00Z",
+          "started": "2026-10-11T12:21:00Z",
+          "completed": "",
+          "heartbeat": "2026-10-11T12:40:00Z",
+          "alive": false,
+          "question": "Should the divider follow the page background or stay white?",
+          "error": "",
+          "last_comment": {
+            "author": "intake",
+            "text": "Plan posted; waiting for your go.",
+            "at": "2026-10-11T12:40:00Z"
+          },
+          "runs": 1,
+          "skills": "analyze-ticket",
+          "result": ""
+        }
+      ],
+      "in_progress": [
+        {
+          "id": "t_c102",
+          "title": "TASK-13200: Report download times out on large surveys",
+          "status": "in_progress",
+          "lane": "worker-1",
+          "ticket": "TASK-13200",
+          "created": "2026-10-11T11:30:00Z",
+          "started": "2026-10-11T15:02:00Z",
+          "completed": "",
+          "heartbeat": "2026-10-11T15:31:00Z",
+          "alive": true,
+          "question": "",
+          "error": "",
+          "last_comment": {
+            "author": "worker-1",
+            "text": "Chunked the export; running the test plan.",
+            "at": "2026-10-11T15:25:00Z"
+          },
+          "runs": 2,
+          "skills": "",
+          "result": ""
+        }
+      ],
+      "todo": [
+        {
+          "id": "t_c103",
+          "title": "TASK-13210: Benchmark label overlaps the gauge",
+          "status": "todo",
+          "lane": "",
+          "ticket": "TASK-13210",
+          "created": "2026-10-11T15:10:00Z",
+          "started": "",
+          "completed": "",
+          "heartbeat": "",
+          "alive": false,
+          "question": "",
+          "error": "",
+          "last_comment": null,
+          "runs": 0,
+          "skills": "",
+          "result": ""
+        }
+      ],
+      "done": [
+        {
+          "id": "t_c104",
+          "title": "TASK-13190: Webhook retries double-fire",
+          "status": "done",
+          "lane": "tester-1",
+          "ticket": "TASK-13190",
+          "created": "2026-10-10T09:00:00Z",
+          "started": "2026-10-10T09:05:00Z",
+          "completed": "2026-10-10T16:40:00Z",
+          "heartbeat": "2026-10-10T16:39:00Z",
+          "alive": false,
+          "question": "",
+          "error": "",
+          "last_comment": {
+            "author": "tester-1",
+            "text": "5/5 scenarios pass; evidence under qa/TASK-13190.",
+            "at": "2026-10-10T16:40:00Z"
+          },
+          "runs": 1,
+          "skills": "test",
+          "result": "all green"
+        },
+        {
+          "id": "t_c105",
+          "title": "TASK-13185: Review PR repo-api#4120",
+          "status": "done",
+          "lane": "reviewer",
+          "ticket": "TASK-13185",
+          "created": "2026-10-09T13:00:00Z",
+          "started": "2026-10-09T13:02:00Z",
+          "completed": "2026-10-09T14:10:00Z",
+          "heartbeat": "",
+          "alive": false,
+          "question": "",
+          "error": "",
+          "last_comment": null,
+          "runs": 1,
+          "skills": "pr-review",
+          "result": "2 findings, 1 intent in the outbox"
+        }
+      ]
+    }
+  },
+  "standup": {},
+  "capacity": {
+    "time": "t",
+    "flows": [
+      {
+        "key": "dev",
+        "label": "Dev",
+        "free": 2,
+        "of": 3,
+        "tone": "ok",
+        "why": "slots"
+      },
+      {
+        "key": "test",
+        "label": "Test",
+        "free": 1,
+        "of": 3,
+        "tone": "warn",
+        "staging": 1,
+        "local": 0,
+        "why": "one tester lane free; on a local slot 0"
+      },
+      {
+        "key": "review",
+        "label": "Review",
+        "free": 0,
+        "of": 1,
+        "tone": "danger",
+        "why": "reviewer on TASK-1"
+      },
+      {
+        "key": "bump",
+        "label": "Bump",
+        "free": 0,
+        "of": 1,
+        "tone": "danger",
+        "why": "reviewer on TASK-1"
+      },
+      {
+        "key": "question",
+        "label": "Question",
+        "free": 1,
+        "of": 1,
+        "tone": "ok",
+        "why": "analyst free"
+      }
+    ]
+  },
+  "settings": {
+    "settings": {
+      "seats": {
+        "slots": 3,
+        "intake": 3,
+        "reviewer": 3,
+        "analyst": 3
+      },
+      "budget": {
+        "monthly_usd": 100,
+        "plan_window_max_pct": 90
+      },
+      "shared_chrome_hours": 4
+    },
+    "limits": {
+      "slots": [
+        1,
+        3
+      ],
+      "intake": [
+        1,
+        5
+      ],
+      "reviewer": [
+        1,
+        5
+      ],
+      "analyst": [
+        1,
+        5
+      ]
+    },
+    "budget": {
+      "over": false,
+      "why": "",
+      "month_usd": 42.5,
+      "cap_usd": 100,
+      "window": {
+        "name": "Weekly (all models)",
+        "used": 45,
+        "resets_in": "3d 4h"
+      },
+      "max_pct": 90,
+      "ignored": [
+        "Fable week"
+      ],
+      "families": [
+        "opus",
+        "sonnet"
+      ]
+    },
+    "missing_lanes": [
+      "reviewer-3"
+    ],
+    "apply": {
+      "running": false,
+      "started": null,
+      "rc": null,
+      "log": ""
+    }
+  },
+  "shared-chrome": {},
+  "refusals": {
+    "refusals": []
+  }
+}

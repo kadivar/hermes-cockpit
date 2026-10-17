@@ -1,0 +1,11 @@
+repos:
+  - name: api
+    path: repos/api
+    base: main
+    gates: ["true"]
+    copy: []
+  - name: web
+    path: repos/web
+    base: main
+    gates: ["true"]
+    copy: []
