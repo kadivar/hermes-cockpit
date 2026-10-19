@@ -117,11 +117,11 @@ def setup(pack) -> list:
     return written
 
 
-def _profile(pack, lane, kind) -> str:
-    folder = profile_dir(lane)
-    os.makedirs(os.path.join(folder, "memories"), exist_ok=True)
-    os.makedirs(os.path.join(folder, "skills"), exist_ok=True)
+def _config_text(pack, lane: str, kind: str) -> str:
+    """The profile a seat gets from the pack. A missing model is an error, not an empty file."""
     provider = role_provider(pack, kind)
+    if not isinstance(provider, dict) or not provider.get("model") or not provider.get("hermes_provider"):
+        raise ValueError(f"missing model for {lane}")
     model = provider["model"]
     hermes_provider = provider["hermes_provider"]
     hook = os.path.join(plugin_root(), "hooks", "egress.py")
@@ -161,7 +161,14 @@ def _profile(pack, lane, kind) -> str:
             "  mcp: false",
             "",
         ]
-    config = "\n".join(lines)
+    return "\n".join(lines)
+
+
+def _profile(pack, lane, kind) -> str:
+    folder = profile_dir(lane)
+    os.makedirs(os.path.join(folder, "memories"), exist_ok=True)
+    os.makedirs(os.path.join(folder, "skills"), exist_ok=True)
+    config = _config_text(pack, lane, kind)
     _write(os.path.join(folder, "config.yaml"), config)
     _write(os.path.join(folder, "SOUL.md"), _soul(lane, kind))
     env_path = os.path.join(folder, ".env")
@@ -197,23 +204,22 @@ def _link_map_skill(folder) -> None:
     os.symlink(source, link)
 
 
-def _render_seat(pack, lane: str, kind: str) -> str:
-    """Render one seat from the pack. A broken pack value raises instead of returning an empty file."""
-    provider = role_provider(pack, kind)
-    if not isinstance(provider, dict) or not provider.get("model") or not provider.get("hermes_provider"):
-        raise ValueError(f"missing model for {lane}")
+def _render_seat(pack, lane: str, kind: str) -> dict:
+    """Render one seat from the pack into a temporary file. A broken value raises instead of returning empty."""
     import tempfile
-    rendered = _soul(lane, kind)
-    if not rendered.strip():
+    config = _config_text(pack, lane, kind)
+    soul = _soul(lane, kind)
+    if not config.strip() or not soul.strip():
         raise ValueError(f"empty render for {lane}")
     handle = tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False)
     try:
-        handle.write(rendered)
+        handle.write(config + "\n---\n" + soul)
         handle.close()
-        return open(handle.name, encoding="utf-8").read()
+        config_text, soul_text = open(handle.name, encoding="utf-8").read().split("\n---\n", 1)
     finally:
         if os.path.isfile(handle.name):
             os.remove(handle.name)
+    return {"config": config_text, "soul": soul_text}
 
 
 def seat_drift(pack) -> list:
@@ -231,11 +237,13 @@ def seat_drift(pack) -> list:
             except Exception as exc:
                 problems.append(f"seat render failed {lane}: {exc}")
                 continue
-            path = os.path.join(profile_dir(lane), "SOUL.md")
-            if not os.path.isfile(path):
+            folder = profile_dir(lane)
+            soul_path = os.path.join(folder, "SOUL.md")
+            config_path = os.path.join(folder, "config.yaml")
+            if os.path.isfile(soul_path) and open(soul_path, encoding="utf-8").read() != rendered["soul"]:
+                problems.append(f"seat drift {lane}")
                 continue
-            live = open(path, encoding="utf-8").read()
-            if live != rendered:
+            if os.path.isfile(config_path) and open(config_path, encoding="utf-8").read() != rendered["config"]:
                 problems.append(f"seat drift {lane}")
     return problems
 

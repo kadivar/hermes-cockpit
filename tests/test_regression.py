@@ -2516,3 +2516,44 @@ def test_stage_two_submits_or_discards_a_pending_review(env, pack_file, monkeypa
     assert finished["payload"]["body"] == verdict
     assert ("review", repo, 7, "REQUEST_CHANGES", verdict, False) in seen
     assert not any(item[0] == "discard" and item[1] != repo for item in seen)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_doctor_lists_every_seat_whose_profile_differs(env, pack_file, monkeypatch):
+    import copy
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    from cockpitlib.lanes import profile_dir
+    from cockpitlib.setup import _render_seat, seat_drift
+    changed = copy.deepcopy(pack)
+    changed["providers"]["judgment"]["model"] = f"model-{pack['name']}"
+    changed["providers"]["judgment"]["context_length"] = 4096
+    changed["providers"]["judgment"]["reasoning_effort"] = pack["name"]
+    other_model = f"model-{other['name']}"
+    assert changed["providers"]["judgment"]["model"] != other_model
+    rendered = _render_seat(changed, "intake", "intake")
+    assert f"model-{pack['name']}" in rendered["config"]
+    assert other_model not in rendered["config"]
+    assert "4096" in rendered["config"] and pack["name"] in rendered["config"]
+    folder = profile_dir("intake")
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, "SOUL.md"), "w", encoding="utf-8").write(rendered["soul"])
+    open(os.path.join(folder, "config.yaml"), "w", encoding="utf-8").write(rendered["config"].replace(f"model-{pack['name']}", other_model))
+    review = _render_seat(changed, "reviewer", "reviewer")
+    reviewer = profile_dir("reviewer")
+    os.makedirs(reviewer, exist_ok=True)
+    open(os.path.join(reviewer, "SOUL.md"), "w", encoding="utf-8").write("other soul\n")
+    open(os.path.join(reviewer, "config.yaml"), "w", encoding="utf-8").write(review["config"])
+    drifted = seat_drift(changed)
+    assert "seat drift intake" in drifted and "seat drift reviewer" in drifted
+    open(os.path.join(folder, "config.yaml"), "w", encoding="utf-8").write(rendered["config"])
+    fixed = seat_drift(changed)
+    assert "seat drift intake" not in fixed and "seat drift reviewer" in fixed
+    broken = copy.deepcopy(changed)
+    broken["providers"]["judgment"] = "nope"
+    failed = seat_drift(broken)
+    assert any(item.startswith("seat render failed intake: missing model") for item in failed)
+    assert all("default:" not in item for item in failed)
+    monkeypatch.setattr("cockpitlib.setup._soul", lambda *_args, **_kwargs: " ")
+    assert any("empty render" in item for item in seat_drift(changed))
