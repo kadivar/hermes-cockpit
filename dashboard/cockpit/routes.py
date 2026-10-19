@@ -865,6 +865,12 @@ def mount(router):
             record.pop(key, None)
         account = record.get("account") or ""
         origins = _staging(pack)["origins"]
+        recorded = record.get("up")
+        if isinstance(recorded, dict):
+            up = {str(name): bool(recorded.get(name)) for name in origins}
+        else:
+            from cockpitlib.acts import origins_up
+            up = origins_up(origins)
         login = record.get("login")
         origin = origins.get("app") or ""
         if account and origin:
@@ -885,6 +891,7 @@ def mount(router):
             "steps": record.get("steps") or [],
             "login": login,
             "origins": origins,
+            "up": up,
         }
 
     @router.post("/demo-login")

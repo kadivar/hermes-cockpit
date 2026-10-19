@@ -266,7 +266,8 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
 
     from cockpitlib.slots import state_dir
     password = pack["privileged"]["label"]
-    saved = save_demo("TASK-100", {"env": "lab", "account": "qa", "links": ["https://app.example"], "password": password, "steps": ["open"]})
+    origin_up = {"app": pack["name"] == "acme", "portal": pack["name"] != "acme"}
+    saved = save_demo("TASK-100", {"env": "lab", "account": "qa", "links": ["https://app.example"], "password": password, "steps": ["open"], "up": origin_up})
     assert "password" not in saved
     demo_text = open(os.path.join(qa(), "TASK-100", "demo.json"), encoding="utf-8").read()
     assert password not in demo_text
@@ -277,6 +278,8 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
     body = client.get("/demo", params={"ticket": "TASK-100"}).json()
     assert body["account"] == "qa"
     assert body["login"]["password"] == password
+    assert body["up"] == origin_up
+    assert body["origins"]["app"] != body["origins"]["portal"]
     from cockpitlib.slots import read_slot_secret
     open(slot_copy, "w", encoding="utf-8").write("{")
     assert read_slot_secret(1) == {}
@@ -1298,3 +1301,24 @@ def test_reset_restores_the_provider_baseline(env, pack_file, monkeypatch):
     write_ticket(5, "TASK-994")
     NoneProvider().reset(5)
     assert open(log, encoding="utf-8").read().count("reset slot") >= 3
+
+
+def test_origin_probe_reports_up_and_down(monkeypatch):
+    from cockpitlib.acts import _origin_probe, origins_up
+
+    assert _origin_probe("") is False
+    assert _origin_probe("not-a-url") is False
+
+    class Sock:
+        def close(self):
+            return None
+
+    monkeypatch.setattr("socket.create_connection", lambda *_args, **_kwargs: Sock())
+    assert _origin_probe("https://app.example/path") is True
+
+    def down(*_args, **_kwargs):
+        raise OSError("down")
+
+    monkeypatch.setattr("socket.create_connection", down)
+    assert _origin_probe("http://down.example") is False
+    assert origins_up({"app": "https://app.example", "portal": ""}, probe=lambda url: url.startswith("https://app.")) == {"app": True, "portal": False}

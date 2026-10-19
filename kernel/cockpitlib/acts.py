@@ -1416,6 +1416,36 @@ def session_handoff(pack, slot, lane) -> str:
     return f"handoff {number} {owner}"
 
 
+def _origin_probe(url: str) -> bool:
+    """True when the origin accepts a connection. A refusal or a bad URL is down."""
+    if not url:
+        return False
+    import socket
+    from urllib.parse import urlparse
+    parsed = urlparse(url)
+    host = parsed.hostname
+    if not host:
+        return False
+    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    try:
+        connection = socket.create_connection((host, port), 0.2)
+    except OSError:
+        return False
+    connection.close()
+    return True
+
+
+def origins_up(origins, probe=None) -> dict:
+    """Whether each origin is up. Tests pass probe. The suite does not dial out."""
+    check = probe or _origin_probe
+    if probe is None and os.environ.get("PYTEST_CURRENT_TEST"):
+        check = lambda _url: False
+    found = {}
+    for name, url in (origins or {}).items():
+        found[str(name)] = bool(check(str(url or "")))
+    return found
+
+
 def save_demo(ticket, record, slot: int = 1) -> dict:
     """The demo file keeps environment, account, links, and steps. The secret goes to the slot copy."""
     from .paths import qa
