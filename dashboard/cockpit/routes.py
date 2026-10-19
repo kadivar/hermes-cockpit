@@ -354,6 +354,8 @@ def mount(router):
         text = body.get("text") or ""
         if len(text.encode("utf-8")) > MAX_BYTES:
             raise HTTPException(400, "file is over 40 MB")
+        if _secret(text):
+            raise HTTPException(400, "file contains a secret")
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(text)
         return {"ok": True, "path": path, "pack": pack["name"]}
@@ -577,7 +579,7 @@ def mount(router):
         if os.path.getsize(real) > MAX_BYTES:
             raise HTTPException(400, "file is over 40 MB")
         with open(real, encoding="utf-8", errors="replace") as handle:
-            text = handle.read(40000)
+            text = handle.read()
         if _secret(text):
             raise HTTPException(400, "file contains a secret")
         return {"path": real, "text": text}

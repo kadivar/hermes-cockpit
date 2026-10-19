@@ -19,6 +19,41 @@ def _lock_path() -> str:
     return os.path.join(watch_dir(), "gate.lock")
 
 
+def _is_gate(argv, command: str) -> bool:
+    """The process is that gate command, not a process that merely mentions it."""
+    if not argv:
+        return False
+    program = os.path.basename(argv[0])
+    if program in ("bash", "sh") and "-c" in argv:
+        index = argv.index("-c") + 1
+        if index < len(argv) and argv[index] == command:
+            return True
+    if argv[0] == command:
+        return True
+    parts = command.split()
+    if parts and argv[:len(parts)] == parts:
+        return True
+    return False
+
+
+def _outside(command: str) -> bool:
+    """A gate command already running, including one that did not go through this runner."""
+    if not command or not os.path.isdir("/proc"):
+        return False
+    me = os.getpid()
+    for name in os.listdir("/proc"):
+        if not name.isdigit() or int(name) == me:
+            continue
+        try:
+            raw = open(os.path.join("/proc", name, "cmdline"), "rb").read()
+        except OSError:
+            continue
+        argv = [part.decode("utf-8", "replace") for part in raw.split(b"\0") if part]
+        if _is_gate(argv, command):
+            return True
+    return False
+
+
 def _claim_gate() -> str:
     path = _lock_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -52,6 +87,10 @@ def run_gates(pack, repo_name: str = "") -> tuple:
         repos = [repo for repo in repos if repo.get("name") == repo_name]
     if repo_name and not repos:
         return 2, [f"unknown repo {repo_name}"]
+    for repo in repos:
+        for command in repo.get("gates") or []:
+            if _outside(command):
+                return 1, ["gate already running"]
     busy = _claim_gate()
     if busy:
         return 1, [busy]

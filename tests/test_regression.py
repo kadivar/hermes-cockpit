@@ -1764,3 +1764,65 @@ def test_a_second_ticket_does_not_attach_to_the_first_chat(env, pack_file, monke
     assert _coding_command() == []
     monkeypatch.setattr("cockpitlib.pack.load", lambda *_args, **_kwargs: {"providers": {"coding": {"command": [""]}}})
     assert _coding_command() == []
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_evidence_refuses_a_secret_past_the_old_window(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.paths import outbox, qa
+    folder = os.path.join(qa(), "TASK-100")
+    os.makedirs(folder, exist_ok=True)
+    os.makedirs(outbox(), exist_ok=True)
+    secret = os.path.join(folder, "shot.txt")
+    open(secret, "w", encoding="utf-8").write(("pad\n" * 20000) + f"password={pack['name']}\n")
+    client = _client()
+    refused = client.get("/qa-file", params={"path": secret})
+    assert refused.status_code == 400
+    assert "secret" in refused.text
+    uploaded = client.post("/upload", json={"ticket": "TASK-100", "name": "leak.txt", "text": f"otp={pack['name']}"})
+    assert uploaded.status_code == 400
+    assert not os.path.isfile(os.path.join(folder, "leak.txt"))
+    body = ("y" * 50000) + pack["name"]
+    clean = os.path.join(outbox(), f"{pack['name']}-note.txt")
+    open(clean, "w", encoding="utf-8").write(body)
+    served = client.get("/qa-file", params={"path": clean}).json()
+    assert served["text"] == body
+    huge = os.path.join(folder, "huge.bin")
+    with open(huge, "wb") as handle:
+        handle.seek(40 * 1024 * 1024)
+        handle.write(b"x")
+    assert client.get("/qa-file", params={"path": huge}).status_code == 400
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_gate_started_outside_the_runner_blocks_the_next_run(env, pack_file, monkeypatch):
+    import shlex
+    import subprocess
+    import time
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.gates import _outside, run_gates
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    command = pack["repos"]["repos"][0]["gates"][0]
+    other_command = other["repos"]["repos"][0]["gates"][0]
+    assert command != other_command
+    assert _outside("") is False
+    shell = subprocess.Popen(["bash", "-c", "sleep 30"])
+    held = subprocess.Popen(["bash", "-c", "exec -a " + shlex.quote(command) + " sleep 30"])
+    try:
+        assert _outside("sleep 30") is True
+        deadline = time.time() + 2
+        while time.time() < deadline and not _outside(command):
+            time.sleep(0.05)
+        code, lines = run_gates(pack)
+        assert code == 1 and lines == ["gate already running"]
+    finally:
+        held.kill()
+        shell.kill()
+        held.wait(timeout=5)
+        shell.wait(timeout=5)
+    code, lines = run_gates(pack)
+    assert code == 0
+    assert any(command in line for line in lines)
+    assert all(other_command not in line for line in lines)
