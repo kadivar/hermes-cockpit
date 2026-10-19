@@ -88,24 +88,48 @@ def frozen() -> set:
     return {str(item) for item in data}
 
 
+def _named(kind: str, count: int, per_slot: bool) -> list:
+    from .lanes import lanes_of
+    if count <= 0:
+        return []
+    return lanes_of(kind, count, per_slot)
+
+
+def _mark(names: set, kind: str, per_slot: bool, old: int, new: int) -> None:
+    if new < old:
+        names.update(_named(kind, old, per_slot)[new:])
+    names.difference_update(_named(kind, new, per_slot))
+
+
 def _freeze(previous, record) -> None:
     """A seat removed from the overlay keeps its profile and receives no new cards."""
-    from .lanes import lanes_of
     names = set(frozen())
-    for key, per_slot in (("intake", False), ("reviewer", False), ("analyst", False)):
-        old = int(previous["seats"].get(key) or 0)
-        new = int(record["seats"][key])
-        if new < old:
-            names.update(lanes_of(key, old, per_slot)[new:])
+    for key in ("intake", "reviewer", "analyst"):
+        _mark(names, key, False, int(previous["seats"].get(key) or 0), int(record["seats"][key]))
     old_slots = int(previous["seats"].get("slots") or 0)
     new_slots = int(record["seats"]["slots"])
-    if new_slots < old_slots:
-        names.update(lanes_of("worker", old_slots, True)[new_slots:])
-        names.update(lanes_of("tester", old_slots, True)[new_slots:])
+    _mark(names, "worker", True, old_slots, new_slots)
+    _mark(names, "tester", True, old_slots, new_slots)
     path = frozen_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(sorted(names), handle)
+
+
+def ensure_seat_profiles(pack) -> list:
+    """Create a profile for each overlay seat that does not have one. A removed seat keeps its profile."""
+    from .lanes import profile_dir, seats_from
+    from .setup import _profile
+    shaped = dict(pack)
+    shaped["seats"] = load(pack)["seats"]
+    created = []
+    for kind, lanes in seats_from(shaped).items():
+        for lane in lanes:
+            if os.path.isdir(profile_dir(lane)):
+                continue
+            _profile(shaped, lane, kind)
+            created.append(lane)
+    return created
 
 
 def over_budget(spent: float, cap: float, windows: list, max_pct: int, providers_in_use: set) -> str:

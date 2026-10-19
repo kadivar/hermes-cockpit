@@ -1550,6 +1550,44 @@ def test_origin_probe_reports_up_and_down(monkeypatch):
     assert origins_up({"app": "https://app.example", "portal": ""}, probe=lambda url: url.startswith("https://app.")) == {"app": True, "portal": False}
 
 
+@pytest.mark.parametrize("pack_file,key,kind,raised", (
+    (PACKS[0], "slots", "worker", "worker-2"),
+    (PACKS[1], "reviewer", "reviewer", "reviewer-2"),
+))
+def test_lowering_a_seat_keeps_the_profile_and_assigns_no_card(env, pack_file, key, kind, raised, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.kanban import open_cards, place_card
+    from cockpitlib.lanes import free_lane, profile_dir
+    from cockpitlib.settings import frozen
+    from cockpitlib.setup import setup
+    setup(pack)
+    client = _client()
+    seats = {"slots": 1, "intake": 1, "reviewer": 1, "analyst": 1}
+    seats[key] = 2
+    assert client.post("/settings", json={"seats": seats}).status_code == 200
+    created = client.post("/settings-apply").json()["created"]
+    if raised == "worker-2":
+        assert created == ["worker-2", "tester-2"]
+    if raised == "reviewer-2":
+        assert created == ["reviewer-2"]
+    profile = os.path.join(profile_dir(raised), "config.yaml")
+    assert os.path.isfile(profile)
+    seats[key] = 1
+    assert client.post("/settings", json={"seats": seats}).status_code == 200
+    assert raised not in client.post("/settings-apply").json()["created"]
+    assert os.path.isfile(profile)
+    assert raised in frozen()
+    lane = free_lane(kind, pack, {})
+    assert lane != raised
+    place_card(pack["board"], "TASK-100: keep", lane, "ready")
+    assert open_cards(pack["board"]).get(raised, 0) == 0
+    seats[key] = 2
+    assert client.post("/settings", json={"seats": seats}).status_code == 200
+    assert raised not in frozen()
+    assert free_lane(kind, pack, {lane: 1}) == raised
+
+
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_second_ticket_does_not_attach_to_the_first_chat(env, pack_file, monkeypatch):
     from cockpitlib.chat import end_chat, open_chat

@@ -773,9 +773,9 @@ def mount(router):
     @router.post("/settings-apply")
     def settings_apply():
         pack = _guard()
-        from cockpitlib.setup import setup
-        setup(pack)
-        return {"ok": True, "out": "setup ok", "name": pack["name"]}
+        from cockpitlib.settings import ensure_seat_profiles
+        created = _act(lambda: ensure_seat_profiles(pack))
+        return {"ok": True, "out": "setup ok", "name": pack["name"], "created": created}
 
     @router.post("/card-archive")
     def card_archive(body: dict):
