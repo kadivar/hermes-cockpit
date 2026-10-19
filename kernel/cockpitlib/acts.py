@@ -401,6 +401,28 @@ def archive_card(pack, card_id) -> dict:
     return {"ok": True, "id": card_id, "out": f"archived {card_id}"}
 
 
+def begin_change(pack, ticket: str, text: str, lane: str) -> dict:
+    """Read the ticket, warm one free slot, then start the trace."""
+    ticket = (ticket or "").strip()
+    if not ticket:
+        raise CockpitError("no ticket")
+    from .paths import qa
+    from .slots import free_slots, warm_slot
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    read = os.path.join(folder, "ticket.md")
+    open(read, "w", encoding="utf-8").write((text or ticket).strip() + "\n")
+    count = int((pack.get("seats") or {}).get("slots") or 0)
+    free = free_slots(count)
+    if not free:
+        raise CockpitError("no free slot")
+    slot = free[0]
+    warm = warm_slot(slot, ticket, lane)
+    trace = os.path.join(folder, "trace.md")
+    open(trace, "w", encoding="utf-8").write(f"trace after slot {slot}\n")
+    return {"read": read, "slot": slot, "warm": warm, "trace": trace}
+
+
 def finish_intake(pack, card_id, proposal) -> dict:
     """Write the proposal and block the intake card for go. Product files and publish stay untouched."""
     text = (proposal or "").strip()

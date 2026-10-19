@@ -171,6 +171,13 @@ def kickoff(body: dict):
             raise
     kind = {"intake": "intake", "rework": "worker", "test": "tester", "review": "reviewer", "bumps": "reviewer", "analyst": "analyst"}.get(mode, "intake")
     lane = free_lane(kind, pack, open_cards(pack["board"]))
+    if mode == "intake" and pack["seats"]["slots"]:
+        from cockpitlib.acts import begin_change
+        from cockpitlib.errors import CockpitError
+        try:
+            begin_change(pack, ticket, body.get("prompt") or "", lane)
+        except CockpitError as exc:
+            raise HTTPException(409, str(exc)) from exc
     card_id = place_card(pack["board"], title, lane, "ready")
     from cockpitlib.acts import kickoff_text, note_card, take_bumps
     import os
@@ -182,9 +189,6 @@ def kickoff(body: dict):
         handle.write(body_text)
     skills = ((pack.get("skills") or {}).get("kickoff") or {}).get(mode) or []
     note_card(pack["board"], card_id, body_text, skills)
-    if mode == "intake" and pack["seats"]["slots"]:
-        from cockpitlib.slots import warm_slot
-        warm_slot(1, ticket, lane)
     if mode == "bumps":
         take_bumps(pack, body.get("repo") or "", card_id, body.get("prs") or [])
     return {"ok": True, "title": title, "card_id": card_id, "lane": lane, "display_name": pack["providers"]["coding"].get("display_name") or "Chat"}

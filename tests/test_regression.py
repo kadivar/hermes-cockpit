@@ -1033,3 +1033,41 @@ def test_intake_finish_writes_the_proposal_and_blocks_for_go(env, pack_file, mon
     assert all_intents(ticket) == []
     assert open(product, encoding="utf-8").read() == "product\n"
     assert client.post("/intake-finish", json={"id": "missing", "proposal": "a plan"}).status_code == 409
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_change_kickoff_warms_after_the_read_and_before_the_trace(env, pack_file, monkeypatch):
+    from cockpitlib.acts import begin_change
+    from cockpitlib.paths import qa
+    from cockpitlib.slots import warm_slot, write_owner
+
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    ticket = "TASK-991"
+    seen = []
+
+    def spy(slot, bound, owner):
+        folder = os.path.join(qa(), bound)
+        assert os.path.isfile(os.path.join(folder, "ticket.md"))
+        assert not os.path.isfile(os.path.join(folder, "trace.md"))
+        seen.append(slot)
+        return warm_slot(slot, bound, owner)
+
+    monkeypatch.setattr("cockpitlib.slots.warm_slot", spy)
+    blank = _client().post("/kickoff", json={"mode": "intake"})
+    assert blank.status_code == 409 and "no ticket" in blank.text
+    with pytest.raises(CockpitError, match="no ticket"):
+        begin_change(pack, "  ", "text", "intake")
+    with pytest.raises(CockpitError, match="no free slot"):
+        begin_change({"seats": {"slots": 0}}, ticket, "text", "intake")
+    opened = _client().post("/kickoff", json={"ticket": ticket, "mode": "intake", "prompt": "the report is wrong"})
+    assert opened.status_code == 200
+    assert seen == [1]
+    folder = os.path.join(qa(), ticket)
+    assert open(os.path.join(folder, "ticket.md"), encoding="utf-8").read() == "the report is wrong\n"
+    assert open(os.path.join(folder, "trace.md"), encoding="utf-8").read() == "trace after slot 1\n"
+    write_owner(1, "human")
+    with pytest.raises(CockpitError, match="no free slot"):
+        begin_change(pack, "TASK-992", "again", "intake")
+    assert os.path.isfile(os.path.join(qa(), "TASK-992", "ticket.md"))
+    assert not os.path.isfile(os.path.join(qa(), "TASK-992", "trace.md"))
