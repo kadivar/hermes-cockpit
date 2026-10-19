@@ -1877,6 +1877,68 @@ def test_a_gate_started_outside_the_runner_blocks_the_next_run(env, pack_file, m
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_gate_runs_in_the_background_and_the_next_start_is_refused(env, pack_file, monkeypatch):
+    import shlex
+    import signal
+    import threading
+    import time
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.gates import _alive, _outside, run_gates
+    from cockpitlib.paths import watch_dir
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]
+    command = repo["gates"][0]
+    other_command = other["repos"]["repos"][0]["gates"][0]
+    assert command != other_command
+    code, lines = run_gates(pack, repo["name"])
+    assert code == 0 and command in lines[0]
+    assert all(other_command not in line for line in lines)
+    piped = run_gates({"repos": {"repos": [{"name": repo["name"], "gates": ["false | true"]}]}})
+    assert piped[0] == 1 and "failed" in piped[1][0]
+    slow = f"printf %s {shlex.quote(pack['name'])}; sleep 30"
+    box = {}
+
+    def worker():
+        box["result"] = run_gates({"repos": {"repos": [{"name": repo["name"], "gates": [slow]}]}}, repo["name"])
+
+    thread = threading.Thread(target=worker)
+    thread.start()
+    lock = os.path.join(watch_dir(), "gate.lock")
+    pid = 0
+    try:
+        deadline = time.time() + 3
+        while time.time() < deadline:
+            if os.path.isfile(lock):
+                try:
+                    pid = int(open(lock, encoding="utf-8").read().strip() or "0")
+                except ValueError:
+                    pid = 0
+            if pid and pid != os.getpid() and _alive(pid) and _outside(command) is False:
+                raw = open(os.path.join("/proc", str(pid), "cmdline"), "rb").read().replace(b"\0", b" ")
+                if slow.encode() in raw:
+                    break
+            time.sleep(0.02)
+        assert pid and pid != os.getpid() and _alive(pid)
+        assert _outside(command) is False
+        assert run_gates(pack, repo["name"]) == (1, ["gate already running"])
+    finally:
+        if pid:
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except OSError:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+        thread.join(timeout=5)
+    assert not thread.is_alive()
+    assert box["result"][0] == 1
+    again, again_lines = run_gates(pack, repo["name"])
+    assert again == 0 and command in again_lines[0]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_flaky_reruns_and_real_reopens_intake(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

@@ -54,18 +54,33 @@ def _outside(command: str) -> bool:
     return False
 
 
-def _claim_gate() -> str:
+def _read_lock() -> int:
+    path = _lock_path()
+    if not os.path.isfile(path):
+        return 0
+    try:
+        return int(open(path, encoding="utf-8").read().strip() or "0")
+    except ValueError:
+        return 0
+
+
+def _note(pid: int) -> None:
     path = _lock_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    if os.path.isfile(path):
-        try:
-            pid = int(open(path, encoding="utf-8").read().strip() or "0")
-        except ValueError:
-            pid = 0
-        if _alive(pid) and pid != os.getpid():
-            return "gate already running"
-    open(path, "w", encoding="utf-8").write(str(os.getpid()))
-    return ""
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(str(pid))
+
+
+def _spawn(command: str, folder: str) -> subprocess.Popen:
+    """Start the gate in its own session and return the process the runner waits on."""
+    return subprocess.Popen(
+        ["bash", "-o", "pipefail", "-c", command],
+        cwd=folder,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
 
 
 def _release_gate() -> None:
@@ -91,9 +106,9 @@ def run_gates(pack, repo_name: str = "") -> tuple:
         for command in repo.get("gates") or []:
             if _outside(command):
                 return 1, ["gate already running"]
-    busy = _claim_gate()
-    if busy:
-        return 1, [busy]
+    held = _read_lock()
+    if _alive(held) and held != os.getpid():
+        return 1, ["gate already running"]
     try:
         return _run(repos, workspace(), _baseline())
     finally:
@@ -111,21 +126,18 @@ def _run(repos, folder, known) -> tuple:
             continue
         for command in gates:
             ran = True
-            done = subprocess.run(
-                ["bash", "-o", "pipefail", "-c", command],
-                cwd=folder,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            detail = (done.stdout or done.stderr or "").strip().splitlines()
+            proc = _spawn(command, folder)
+            _note(proc.pid)
+            stdout, stderr = proc.communicate()
+            detail = (stdout or stderr or "").strip().splitlines()
+            code = proc.returncode if proc.returncode is not None else 1
             tail = detail[-1] if detail else ""
             fresh.append(tail)
-            if done.returncode != 0 and tail in known:
+            if code != 0 and tail in known:
                 lines.append(f"{repo.get('name')}: known {command}" + (f" — {tail}" if tail else ""))
                 continue
-            status = "ok" if done.returncode == 0 else "failed"
-            if done.returncode != 0:
+            status = "ok" if code == 0 else "failed"
+            if code != 0:
                 failed = True
             lines.append(f"{repo.get('name')}: {status} {command}" + (f" — {tail}" if tail else ""))
     if not ran:
