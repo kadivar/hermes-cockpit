@@ -1588,6 +1588,57 @@ def test_lowering_a_seat_keeps_the_profile_and_assigns_no_card(env, pack_file, k
     assert free_lane(kind, pack, {lane: 1}) == raised
 
 
+@pytest.mark.parametrize("pack_file,hours,seat_key,missing", (
+    (PACKS[0], 6, "slots", "worker-2"),
+    (PACKS[1], 3, "reviewer", "reviewer-2"),
+))
+def test_the_page_loan_duration_is_the_browser_timer(env, pack_file, hours, seat_key, missing, monkeypatch):
+    import time
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.egress import check_bound
+    from cockpitlib.paths import qa, watch_dir
+    from cockpitlib.setup import setup
+    setup(pack)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert hours != int(pack["shared_chrome_hours"])
+    assert hours != int(other["shared_chrome_hours"])
+    seats = {"slots": 1, "intake": 1, "reviewer": 1, "analyst": 1}
+    seats[seat_key] = 2
+    client = _client()
+    saved = client.post("/settings", json={"settings": {
+        "seats": seats,
+        "budget": {"monthly_usd": 12, "plan_window_max_pct": 70},
+        "shared_chrome_hours": hours,
+    }}).json()
+    assert saved["out"] == "saved"
+    assert saved["seats"][seat_key] == 2
+    shown = client.get("/settings").json()
+    assert shown["settings"]["shared_chrome_hours"] == hours
+    assert shown["settings"]["budget"]["monthly_usd"] == 12
+    assert missing in shown["missing_lanes"]
+    assert "intake" not in shown["missing_lanes"]
+    caps = client.get("/capacity").json()
+    if seat_key == "slots":
+        assert caps["test"] == 2
+    if seat_key == "reviewer":
+        assert caps["review"] == 2
+    kicked = client.post("/kickoff", json={"ticket": "TASK-100", "mode": "analyst", "prompt": "why", "chrome": True})
+    assert kicked.status_code == 200
+    note = open(os.path.join(qa(), "TASK-100", "human", "analyst.md"), encoding="utf-8").read()
+    assert f"browser lent for {hours}" in note
+    record = json.load(open(os.path.join(watch_dir(), "shared-chrome.json"), encoding="utf-8"))
+    assert record["ticket"] == "TASK-100"
+    assert record["hours"] == hours
+    assert abs(record["until"] - time.time() - hours * 3600) < 5
+    monkeypatch.setenv("COCKPIT_LANE", "analyst")
+    port = pack["human_browser_port"]
+    assert check_bound(f"curl http://127.0.0.1:{port}") == ""
+    record["until"] = 1
+    json.dump(record, open(os.path.join(watch_dir(), "shared-chrome.json"), "w", encoding="utf-8"))
+    assert check_bound(f"curl http://127.0.0.1:{port}") == "blocked"
+
+
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_second_setup_fills_a_missing_seat_and_a_changed_schedule(env, pack_file, monkeypatch):
     import shutil

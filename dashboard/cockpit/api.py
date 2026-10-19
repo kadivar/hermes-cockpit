@@ -83,8 +83,9 @@ def capacity():
     from cockpitlib.capacity import compute
     from cockpitlib.kanban import open_cards
     from cockpitlib.slots import free_slots
-    caps = compute(len(free_slots(pack["seats"]["slots"])), open_cards(pack["board"]), pack["seats"])
-    seats = pack["seats"]
+    from cockpitlib.settings import load as load_settings
+    seats = load_settings(pack)["seats"]
+    caps = compute(len(free_slots(seats["slots"])), open_cards(pack["board"]), seats)
     spec = (
         ("dev", "Dev", caps["dev"], max(seats["intake"], 1)),
         ("test", "Test", caps["test"], max(seats["slots"], seats["intake"])),
@@ -117,7 +118,8 @@ def settings():
         "shared_chrome_hours": data["shared_chrome_hours"],
     }
     data["limits"] = {"slots": [0, 8], "intake": [1, 8], "reviewer": [1, 8], "analyst": [1, 8]}
-    data["missing_lanes"] = []
+    from cockpitlib.settings import missing_lanes
+    data["missing_lanes"] = missing_lanes(pack)
     data["apply"] = {"running": False}
     return data
 
@@ -145,7 +147,9 @@ def kickoff(body: dict):
             tester_slot(pack, ticket)
         except CockpitError as exc:
             raise HTTPException(409, str(exc)) from exc
-    caps = compute(len(free_slots(pack["seats"]["slots"])), open_cards(pack["board"]), pack["seats"])
+    from cockpitlib.settings import load as load_settings
+    seats = load_settings(pack)["seats"]
+    caps = compute(len(free_slots(seats["slots"])), open_cards(pack["board"]), seats)
     why = refusal(mode, caps)
     if why:
         raise HTTPException(409, why)
@@ -171,11 +175,13 @@ def kickoff(body: dict):
             raise
     kind = {"intake": "intake", "rework": "worker", "test": "tester", "review": "reviewer", "bumps": "reviewer", "analyst": "analyst"}.get(mode, "intake")
     lane = free_lane(kind, pack, open_cards(pack["board"]))
-    if mode == "intake" and pack["seats"]["slots"]:
+    if mode == "intake" and seats["slots"]:
         from cockpitlib.acts import begin_change
         from cockpitlib.errors import CockpitError
+        shaped = dict(pack)
+        shaped["seats"] = seats
         try:
-            begin_change(pack, ticket, body.get("prompt") or "", lane)
+            begin_change(shaped, ticket, body.get("prompt") or "", lane)
         except CockpitError as exc:
             raise HTTPException(409, str(exc)) from exc
     card_id = place_card(pack["board"], title, lane, "ready")
@@ -183,6 +189,10 @@ def kickoff(body: dict):
     import os
     from cockpitlib.paths import platform_dir, qa
     body_text = kickoff_text(pack, ticket, mode, body.get("prompt") or "")
+    if body.get("chrome"):
+        from cockpitlib.settings import lend_chrome
+        loan = lend_chrome(pack, ticket)
+        body_text += f"browser lent for {loan['hours']}h\n"
     folder = os.path.join(qa(), ticket, "human") if ticket else os.path.join(platform_dir(), "human")
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, f"{mode}.md"), "w", encoding="utf-8") as handle:

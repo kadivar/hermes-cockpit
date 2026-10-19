@@ -768,7 +768,7 @@ def mount(router):
         pack = _guard()
         from cockpitlib.settings import save
         record = _act(lambda: save(pack, body or {}))
-        return {"ok": True, "seats": record["seats"], "saved": True}
+        return {"ok": True, "seats": record["seats"], "saved": True, "out": "saved"}
 
     @router.post("/settings-apply")
     def settings_apply():

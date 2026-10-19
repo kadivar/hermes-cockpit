@@ -45,6 +45,9 @@ def load(pack) -> dict:
 def save(pack, body) -> dict:
     """Persist seats, budget, and the browser-loan duration. The pack file stays the source a migrate wrote."""
     current = load(pack)
+    nested = body.get("settings") if isinstance(body, dict) else None
+    if isinstance(nested, dict):
+        body = {**body, **nested}
     seats = body.get("seats") if isinstance(body.get("seats"), dict) else current["seats"]
     budget = body.get("budget") if isinstance(body.get("budget"), dict) else current["budget"]
     try:
@@ -114,6 +117,38 @@ def _freeze(previous, record) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(sorted(names), handle)
+
+
+def missing_lanes(pack) -> list:
+    """Overlay seats that do not have a profile yet. Apply creates those and leaves the rest."""
+    from .lanes import profile_dir, seats_from
+    shaped = dict(pack)
+    shaped["seats"] = load(pack)["seats"]
+    missing = []
+    for names in seats_from(shaped).values():
+        for lane in names:
+            if os.path.isfile(os.path.join(profile_dir(lane), "config.yaml")):
+                continue
+            missing.append(lane)
+    return missing
+
+
+def lend_chrome(pack, ticket: str) -> dict:
+    """The saved loan duration is the timer. The card is lent until that many hours pass."""
+    import time
+    from .paths import watch_dir
+    hours = float(load(pack)["shared_chrome_hours"])
+    record = {
+        "ticket": ticket,
+        "until": int(time.time() + hours * 3600),
+        "hours": hours,
+        "tabs": [],
+    }
+    path = os.path.join(watch_dir(), "shared-chrome.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(record, handle)
+    return record
 
 
 def ensure_seat_profiles(pack) -> list:
