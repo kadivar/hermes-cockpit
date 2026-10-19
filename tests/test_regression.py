@@ -264,12 +264,25 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
     open(os.path.join(qa(), "TASK-100", "evidences", "row.png"), "wb").write(b"png")
     assert complete([{"n": 1, "result": "✅ Pass", "evidence": shot}]) == "Tested and Ok"
 
-    saved = save_demo("TASK-100", {"env": "lab", "account": "qa", "links": ["https://app.example"], "password": "nope", "steps": ["open"]})
+    from cockpitlib.slots import state_dir
+    password = pack["privileged"]["label"]
+    saved = save_demo("TASK-100", {"env": "lab", "account": "qa", "links": ["https://app.example"], "password": password, "steps": ["open"]})
     assert "password" not in saved
-    assert "password" not in open(os.path.join(qa(), "TASK-100", "demo.json"), encoding="utf-8").read()
+    demo_text = open(os.path.join(qa(), "TASK-100", "demo.json"), encoding="utf-8").read()
+    assert password not in demo_text
+    slot_copy = os.path.join(state_dir(1), "data", "login.json")
+    assert password in open(slot_copy, encoding="utf-8").read()
+    assert os.path.realpath(slot_copy).startswith(os.path.realpath(os.environ["COCKPIT_VOLUMES"]))
+    assert not os.path.realpath(slot_copy).startswith(os.path.realpath(os.environ["COCKPIT_WORKSPACE"]))
     body = client.get("/demo", params={"ticket": "TASK-100"}).json()
     assert body["account"] == "qa"
-    assert body["login"] is None
+    assert body["login"]["password"] == password
+    from cockpitlib.slots import read_slot_secret
+    open(slot_copy, "w", encoding="utf-8").write("{")
+    assert read_slot_secret(1) == {}
+    open(slot_copy, "w", encoding="utf-8").write("[]")
+    assert read_slot_secret(1) == {}
+    save_demo("TASK-100", {"env": "lab", "account": "qa", "password": ""})
     assert unblock_once("card-1") == "unblocked"
     with pytest.raises(CockpitError, match="already"):
         unblock_once("card-1")

@@ -1416,17 +1416,23 @@ def session_handoff(pack, slot, lane) -> str:
     return f"handoff {number} {owner}"
 
 
-def save_demo(ticket, record) -> dict:
-    """The demo file keeps environment, account, links, and steps. It never keeps a secret."""
+def save_demo(ticket, record, slot: int = 1) -> dict:
+    """The demo file keeps environment, account, links, and steps. The secret goes to the slot copy."""
     from .paths import qa
+    from .slots import write_slot_secret
     clean = {}
+    secret = {}
     for key, value in (record or {}).items():
         if key in ("password", "secret", "otp", "seed"):
+            if value:
+                secret[key] = value
             continue
         clean[key] = value
     folder = os.path.join(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
     _write(os.path.join(folder, "demo.json"), clean)
+    if secret:
+        write_slot_secret((record or {}).get("slot") or slot, secret)
     return clean
 
 

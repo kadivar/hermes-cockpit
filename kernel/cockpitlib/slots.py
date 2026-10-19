@@ -137,6 +137,35 @@ def stop_slot_runtime(slot: int) -> dict:
     return {"browser": record.get("browser"), "servers": list(record.get("servers") or [])}
 
 
+def _slot_secret_path(slot: int) -> str:
+    return os.path.join(state_dir(int(slot or 1)), "data", "login.json")
+
+
+def write_slot_secret(slot: int, secret) -> str:
+    """The slot's own data copy. This is not the main runtime and not the demo file."""
+    path = _slot_secret_path(slot)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, json.dumps(secret).encode())
+    finally:
+        os.close(fd)
+    return path
+
+
+def read_slot_secret(slot: int) -> dict:
+    path = _slot_secret_path(slot)
+    if not os.path.isfile(path):
+        return {}
+    try:
+        loaded = json.load(open(path, encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(loaded, dict):
+        return {}
+    return loaded
+
+
 def read_ticket(slot: int) -> str:
     path = os.path.join(state_dir(slot), "ticket")
     if not os.path.isfile(path):

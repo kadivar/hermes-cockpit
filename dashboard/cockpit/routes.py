@@ -872,6 +872,11 @@ def mount(router):
             secret = human_secret(origin, account)
             if secret:
                 login = {"email": account, "password": secret}
+        if not login and account:
+            from cockpitlib.slots import read_slot_secret
+            stored = read_slot_secret(record.get("slot") or 1)
+            if stored.get("password"):
+                login = {"email": account, "password": stored["password"]}
         return {
             "env": record.get("env") or "staging",
             "ticket": ticket,
