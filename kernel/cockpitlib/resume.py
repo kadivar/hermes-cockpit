@@ -44,6 +44,43 @@ def unfinished(runs) -> list:
     return pending
 
 
+def events_from_transcript(path: str) -> list:
+    """Narration, notes, and commands from a transcript. A finished run contributes nothing."""
+    if not path or not os.path.isfile(path):
+        return []
+    events = []
+    outcome = ""
+    for line in open(path, encoding="utf-8"):
+        text = line.strip()
+        if not text:
+            continue
+        try:
+            import json
+            row = json.loads(text)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(row, dict):
+            continue
+        if row.get("outcome"):
+            outcome = row.get("outcome") or ""
+        if row.get("output") or row.get("type") == "tool_result":
+            events.append({"output": row.get("output") or "tool"})
+            continue
+        if row.get("command"):
+            events.append({"command": row.get("command"), "exit": row.get("exit")})
+            continue
+        note = row.get("text") or row.get("note") or ""
+        if note:
+            events.append({"text": note})
+    if outcome in NORMAL:
+        return []
+    return events
+
+
+def note_from_transcript(path: str) -> str:
+    return progress_note(events_from_transcript(path))
+
+
 def progress_note(events, max_chars: int = MAX_CHARS) -> str:
     """Narration, notes, and commands with exit status. A tool result's text is dropped."""
     lines = []

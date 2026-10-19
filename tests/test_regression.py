@@ -1,6 +1,8 @@
 """Both fixture packs reach the same outcomes with different pack values."""
+import io
 import json
 import os
+import sys
 
 import pytest
 from fastapi import FastAPI
@@ -228,14 +230,14 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
 
 def test_remaining_branches(env, monkeypatch):
     import sqlite3
-    from cockpitlib.acts import _noise_only, audit_bumps, forget_pr, mark_unseen, pr_diff_text, quiet_rereview, scan_prs
+    from cockpitlib.acts import _noise_only, audit_bumps, forget_pr, mark_unseen, pr_diff_text, quiet_rereview, save_demo, scan_prs
     from cockpitlib.acts import _write, bumps_path
     from cockpitlib.cli import main
     from cockpitlib.egress import check_bound
     from cockpitlib.housekeeping import run
     from cockpitlib.kanban import db_path
     from cockpitlib.lanes import free_lane
-    from cockpitlib.ops import bumps_scan, standup_draft, state_commit, watch_base, with_retry
+    from cockpitlib.ops import bumps_scan, standup_draft, state_commit, watch_base, watch_ci, with_retry
     from cockpitlib.outbox import create, endorse
     from cockpitlib.pack import load
     from cockpitlib.paths import platform_dir, qa, watch_dir
@@ -253,6 +255,8 @@ def test_remaining_branches(env, monkeypatch):
     assert scan_prs(pack, runner=lambda _argv: type("R", (), {"returncode": 0, "stdout": "[]", "stderr": ""})()).endswith("0")
     assert forget_pr("TASK-100", "missing", 1)["ok"]
     assert pr_diff_text("acme", "api", 1, runner=lambda *_a: "patch") == "patch"
+    import subprocess as _subprocess
+    real_run = _subprocess.run
     monkeypatch.delenv("PYTEST_CURRENT_TEST")
     monkeypatch.setattr("cockpitlib.acts.subprocess.run", lambda *_a, **_k: type("R", (), {"returncode": 1, "stdout": "", "stderr": "no"})())
     assert pr_diff_text("acme", "api", 9) == ""
@@ -335,6 +339,143 @@ def test_remaining_branches(env, monkeypatch):
     open(os.path.join(watch, "admin-lends.json"), "w", encoding="utf-8").write(json.dumps([{"card": "gone", "lane": "tester-1", "at": 1}]))
     detail = run(pack)
     assert "own-session: 1" in detail
+    from cockpitlib.slots import _bringup_if_warming, state_dir, warm_slot
+    from cockpitlib.kanban import open_same, place_card
+    from cockpitlib.acts import answer_card
+    from cockpitlib.plan import append
+    from cockpitlib.resume import note_from_transcript
+    from cockpitlib.usage import collect
+    from cockpitlib.vault import human_secret
+    folder = state_dir(4)
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, "state"), "w", encoding="utf-8").write("warming\n")
+    open(os.path.join(folder, "lock"), "w", encoding="utf-8").write("1\n")
+    assert _bringup_if_warming(folder) == "ready"
+    assert _bringup_if_warming(folder) == ""
+    held = state_dir(5)
+    os.makedirs(held, exist_ok=True)
+    open(os.path.join(held, "state"), "w", encoding="utf-8").write("warming\n")
+    open(os.path.join(held, "down"), "w", encoding="utf-8").write("1\n")
+    assert _bringup_if_warming(held) == "down"
+    assert warm_slot(6, "TASK-100", "lane:worker-1") == "warming"
+    assert os.path.isfile(os.path.join(state_dir(6), "bringup.log"))
+
+    open(os.path.join(watch, "frozen-seats.json"), "w", encoding="utf-8").write("[]")
+
+    def failed_check(_pack):
+        return [{"ticket": "TASK-100", "sha": "fff", "conclusion": "failure"}]
+
+    watch_ci(pack, runner=failed_check)
+    watch_ci(pack, runner=failed_check)
+    assert open_same(pack["board"], "TASK-100: diagnose CI fff")
+    watch_ci(pack, runner=lambda _pack: [{"ticket": "TASK-100", "sha": "ggg", "conclusion": "success"}])
+    watch_ci(pack, runner=lambda _pack: [{"ticket": "TASK-100", "sha": "ggg", "conclusion": "success"}])
+    from cockpitlib.intents import save
+    from cockpitlib.ops import forge_checks
+    published = create(pack, "TASK-100", "push-branch", "c", "ship", {"repo": "api", "sha": "abc"})
+    published["status"] = "published"
+    save(published)
+
+    class _Checks:
+        returncode = 0
+        stdout = json.dumps([{"conclusion": "failure", "headSha": "abc", "name": "tests"}, "nope"])
+        stderr = ""
+
+    assert forge_checks(pack, runner=lambda *_a, **_k: _Checks())
+
+    class _Failed:
+        returncode = 1
+        stdout = ""
+        stderr = "no"
+
+    class _Junk:
+        returncode = 0
+        stdout = "not-json"
+        stderr = ""
+
+    class _Object:
+        returncode = 0
+        stdout = "{}"
+        stderr = ""
+
+    assert forge_checks(pack, runner=lambda *_a, **_k: _Failed()) == []
+    assert forge_checks(pack, runner=lambda *_a, **_k: _Junk()) == []
+    assert forge_checks(pack, runner=lambda *_a, **_k: _Object()) == []
+
+    def _down(*_a, **_k):
+        raise OSError("down")
+
+    assert forge_checks(pack, runner=_down) == []
+    import subprocess
+
+    def _timeout(*_a, **_k):
+        raise subprocess.TimeoutExpired("gh", 8)
+
+    assert forge_checks(pack, runner=_timeout) == []
+    bare = create(pack, "TASK-100", "push-branch", "c", "ship", {"repo": "api"})
+    bare["status"] = "published"
+    bare["payload"] = {"repo": ""}
+    save(bare)
+    assert isinstance(forge_checks(pack, runner=lambda *_a, **_k: _Checks()), list)
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setattr("cockpitlib.ops.forge_checks", lambda _pack: [{"ticket": "TASK-100", "sha": "hhh", "conclusion": "failure"}])
+    assert watch_ci(pack).startswith("ci-watch")
+    monkeypatch.setenv("PYTEST_CURRENT_TEST", "1")
+
+    transcript = env["workspace"] / "run.jsonl"
+    transcript.write_text(
+        '{"command": "make check", "exit": 1}\n{"type": "tool_result", "output": "secret tool text"}\n{"text": "still going"}\n',
+        encoding="utf-8",
+    )
+    note = note_from_transcript(str(transcript))
+    assert "make check exit 1" in note
+    assert "secret tool text" not in note
+    done = env["workspace"] / "done.jsonl"
+    done.write_text('{"command": "make check", "exit": 1}\n{"outcome": "completed"}\n', encoding="utf-8")
+    assert note_from_transcript(str(done)) == ""
+    from cockpitlib.resume import events_from_transcript
+    assert events_from_transcript("") == []
+    blank = env["workspace"] / "blank.jsonl"
+    blank.write_text('\nnot-json\n1\n{"note": "kept"}\n', encoding="utf-8")
+    assert events_from_transcript(str(blank)) == [{"text": "kept"}]
+    missing = state_dir(7)
+    assert _bringup_if_warming(missing) == ""
+    blocked = state_dir(8)
+    os.makedirs(blocked, exist_ok=True)
+    secret = os.path.join(blocked, "state")
+    open(secret, "w", encoding="utf-8").write("warming\n")
+    os.chmod(secret, 0)
+    assert _bringup_if_warming(blocked) == ""
+    os.chmod(secret, 0o644)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"transcript": str(transcript)})))
+    assert main(["resume-context"]) == 0
+
+    monkeypatch.setattr("cockpitlib.acts.subprocess.run", real_run)
+    monkeypatch.setenv("PYTEST_CURRENT_TEST", "1")
+    from tests.test_vault import seal_ephemeral
+    seal_ephemeral(monkeypatch, str(env["home"]))
+    origins = client.get("/demo", params={"ticket": "TASK-100"}).json()["origins"]
+    from cockpitlib.vault import store_login
+    store_login(origins["app"], "qa@example.test", "page-secret")
+    assert human_secret(origins["app"], "qa@example.test") == "page-secret"
+    save_demo("TASK-100", {"env": "lab", "account": "qa@example.test", "links": [], "steps": [], "password": "nope"})
+    shown = client.get("/demo", params={"ticket": "TASK-100"}).json()
+    assert shown["login"]["password"] == "page-secret"
+    assert "page-secret" not in open(os.path.join(qa(), "TASK-100", "demo.json"), encoding="utf-8").read()
+    labels = {row["provider"] for row in collect(pack)["providers"]}
+    assert "fixture-a" in labels and "fixture-b" in labels
+
+    card = place_card(pack["board"], "TASK-800: work", "worker-1", "blocked")
+    with pytest.raises(CockpitError, match="missing section"):
+        answer_card(pack, card, "complete")
+    append("TASK-800", "Delivered", "shipped")
+    assert answer_card(pack, card, "complete")["ok"]
+    vague = place_card(pack["board"], "TASK-800: test", "tester-1", "blocked")
+    with pytest.raises(CockpitError, match="what is missing"):
+        answer_card(pack, vague, "block the row")
+    with pytest.raises(CockpitError, match="unread"):
+        create(pack, "TASK-800", "pr-review-submit", "c", "review", {"repo": "api", "number": 1, "event": "COMMENT", "cites": ["src/a.py:3"], "read": []})
+
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     assert check_bound("echo plain") == ""
     assert check_bound("curl http://127.0.0.1:9222") == "blocked"

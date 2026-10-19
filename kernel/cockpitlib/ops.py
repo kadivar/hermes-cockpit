@@ -58,10 +58,66 @@ def watch_pr(pack=None):
     return message
 
 
-def watch_ci(pack=None):
+def forge_checks(pack, runner=None):
+    """Read check runs for published pushes. The watcher does not write to the forge."""
+    import subprocess
+    rows = []
+    org = pack.get("github_org") or ""
+    run = runner or subprocess.run
+    for intent in all_intents():
+        if intent.get("status") != "published":
+            continue
+        payload = intent.get("payload") or {}
+        repo = payload.get("repo") or ""
+        sha = (intent.get("ci") or {}).get("sha") or payload.get("sha") or ""
+        if not repo or not sha:
+            continue
+        try:
+            done = run(
+                ["gh", "run", "list", "--repo", f"{org}/{repo}", "--commit", sha, "--json", "conclusion,headSha,name"],
+                capture_output=True, text=True, timeout=8, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if getattr(done, "returncode", 1) != 0:
+            continue
+        try:
+            listed = json.loads(done.stdout or "[]")
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(listed, list):
+            continue
+        for item in listed:
+            if not isinstance(item, dict):
+                continue
+            rows.append({
+                "ticket": intent.get("ticket") or "",
+                "sha": item.get("headSha") or sha,
+                "conclusion": item.get("conclusion") or "",
+            })
+    return rows
+
+
+def watch_ci(pack=None, runner=None):
     from .acts import note_green, open_analyst
     failed = []
     announced = []
+    if runner is not None:
+        checks = runner(pack) or []
+    elif pack is not None and not os.environ.get("PYTEST_CURRENT_TEST"):
+        checks = forge_checks(pack)
+    else:
+        checks = []
+    for check in checks or []:
+        conclusion = check.get("conclusion") or ""
+        ticket = check.get("ticket") or ""
+        sha = check.get("sha") or ""
+        if conclusion in ("failure", "failed"):
+            failed.append({"ticket": ticket, "sha": sha})
+            if pack is not None and ticket:
+                open_analyst(pack, f"{ticket}: diagnose CI {sha}")
+        if conclusion in ("success", "green") and sha and note_green(ticket, sha):
+            announced.append(sha)
     for intent in all_intents():
         ci = intent.get("ci") or {}
         ticket = intent.get("ticket") or ""

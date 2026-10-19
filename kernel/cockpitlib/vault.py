@@ -318,6 +318,14 @@ def store_login(origin: str, email: str, password: str = "", org: str = "", otp=
     return "vault stored"
 
 
+def human_secret(origin: str, email: str) -> str:
+    """The secret for the human page. Callers must not write it into a demo file or a tool result."""
+    item = _previous(origin, email)
+    if not item:
+        return ""
+    return str(item.get("secret") or "")
+
+
 def login_metadata(lane: str = "") -> list:
     path = _index_path()
     if os.path.isfile(path):

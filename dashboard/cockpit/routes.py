@@ -863,14 +863,23 @@ def mount(router):
             record = {}
         for key in ("password", "secret", "otp", "seed"):
             record.pop(key, None)
+        account = record.get("account") or ""
+        origins = _staging(pack)["origins"]
+        login = record.get("login")
+        origin = origins.get("app") or ""
+        if account and origin:
+            from cockpitlib.vault import human_secret
+            secret = human_secret(origin, account)
+            if secret:
+                login = {"email": account, "password": secret}
         return {
             "env": record.get("env") or "staging",
             "ticket": ticket,
-            "account": record.get("account") or "",
+            "account": account,
             "links": record.get("links") or [],
             "steps": record.get("steps") or [],
-            "login": record.get("login"),
-            "origins": _staging(pack)["origins"],
+            "login": login,
+            "origins": origins,
         }
 
     @router.post("/demo-login")
@@ -896,7 +905,7 @@ def mount(router):
         from cockpitlib.settings import load
         from cockpitlib.usage import collect
         budget = load(pack)["budget"]
-        gathered = collect()
+        gathered = collect(pack)
         sessions = gathered["totals"]["all"]["sessions"]
         return {
             "totals": gathered["totals"],

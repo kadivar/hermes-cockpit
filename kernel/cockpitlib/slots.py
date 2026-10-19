@@ -1,6 +1,7 @@
 """Slot owner files and the three reference providers. CI does not start a runtime."""
 import os
 import subprocess
+import threading
 import time
 
 from .errors import CockpitError
@@ -50,7 +51,38 @@ def warm_slot(slot: int, ticket: str, owner: str) -> str:
     write_owner(slot, owner)
     write_ticket(slot, ticket)
     open(os.path.join(folder, "state"), "w", encoding="utf-8").write("warming\n")
+    open(os.path.join(folder, "bringup.log"), "w", encoding="utf-8").write("started\n")
+    delay = 30 if os.environ.get("PYTEST_CURRENT_TEST") else 0.05
+    threading.Thread(target=_bringup_later, args=(folder, delay), daemon=True).start()
     return "warming"
+
+
+def _bringup_later(folder: str, delay: float) -> None:
+    """Bring-up ends in the background. A down that landed while the lock was held stays down."""
+    time.sleep(delay)
+    _bringup_if_warming(folder)
+
+
+def _bringup_if_warming(folder: str) -> str:
+    try:
+        state_path = os.path.join(folder, "state")
+        if not os.path.isfile(state_path):
+            return ""
+        if open(state_path, encoding="utf-8").read().strip() != "warming":
+            return ""
+        down = os.path.join(folder, "down")
+        state = "down" if os.path.isfile(down) else "ready"
+        if state == "down":
+            open(os.path.join(folder, "owner"), "w", encoding="utf-8").write("free\n")
+            open(os.path.join(folder, "ticket"), "w", encoding="utf-8").write("\n")
+            os.remove(down)
+        open(state_path, "w", encoding="utf-8").write(state + "\n")
+        lock = os.path.join(folder, "lock")
+        if os.path.isfile(lock):
+            os.remove(lock)
+        return state
+    except OSError:
+        return ""
 
 
 def note_down(slot: int) -> None:

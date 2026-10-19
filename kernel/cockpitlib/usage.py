@@ -59,7 +59,7 @@ def _add(bucket, row) -> None:
     bucket["cost"] += float(row.get("actual_cost_usd") or row.get("estimated_cost_usd") or 0)
 
 
-def collect() -> dict:
+def collect(pack=None) -> dict:
     now = time.time()
     midnight = now - (now % 86400)
     windows = {"today": midnight, "week": now - 7 * 86400, "month": now - 30 * 86400, "all": 0}
@@ -88,4 +88,11 @@ def collect() -> dict:
         bucket["cost"] += float(item.get("cost") or 0)
         bucket["total"] += int(item.get("output") or 0)
     providers = [{"provider": name, "turns": row["sessions"], "output": row["output"], "cost": row["cost"], "approximate": True} for name, row in sorted(grouped.items())]
+    for name, entry in ((pack or {}).get("providers") or {}).items():
+        if name == "coding" or not isinstance(entry, dict):
+            continue
+        label = str(entry.get("hermes_provider") or name)
+        if any(row["provider"] == label for row in providers):
+            continue
+        providers.append({"provider": label, "turns": 0, "output": 0, "cost": 0, "approximate": True})
     return {"totals": totals, "recent": recent[:12], "providers": providers}

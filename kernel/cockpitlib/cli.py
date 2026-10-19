@@ -355,6 +355,10 @@ def cmd_resume(_argv) -> int:
         data = json.loads(raw)
     except json.JSONDecodeError:
         return 0
+    if isinstance(data, dict) and data.get("transcript"):
+        from .resume import note_from_transcript
+        print(note_from_transcript(data["transcript"]))
+        return 0
     events = data if isinstance(data, list) else (data.get("events") if isinstance(data, dict) else [])
     print(progress_note(events or []))
     return 0

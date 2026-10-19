@@ -438,8 +438,11 @@ def _register_crons(pack=None) -> None:
         schedule = cron_schedule(pack, name, schedule)
         if name in existing:
             continue
+        argv = [hermes, "cron", "create", schedule, "--name", name, "--script", script, "--deliver", "local"]
+        if name != "morning-digest":
+            argv.insert(-2, "--no-agent")
         completed = subprocess.run(
-            [hermes, "cron", "create", schedule, "--name", name, "--script", script, "--no-agent", "--deliver", "local"],
+            argv,
             env=env,
             check=False,
             capture_output=True,

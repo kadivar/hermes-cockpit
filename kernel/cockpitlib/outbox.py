@@ -38,6 +38,11 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
     if hits:
         record(ticket, kind, card, created_by, hits[0])
         raise CockpitError(f"local reference: {hits[0]}")
+    if kind == "pr-review-submit":
+        from .testflow import keep_finding
+        read = set((payload or {}).get("read") or [])
+        for line in (payload or {}).get("cites") or []:
+            keep_finding(str(line), read)
     payload = dict(payload or {})
     payload["after"] = implied_after(ticket, kind, payload) or payload.get("after") or ""
     seq = next_seq(ticket)

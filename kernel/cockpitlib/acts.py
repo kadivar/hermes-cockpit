@@ -142,6 +142,16 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         row = _task(connection, card_id)
         if row is None:
             raise CockpitError(f"no card {card_id}")
+        if text.lower().startswith("block"):
+            from .testflow import accept_block
+            accept_block(text)
+        if text.lower().startswith("complete") and "title" in row.keys():
+            from .kanban import ticket_of
+            from .plan import require_section
+            ticket = ticket_of(row["title"] or "")
+            section = text.split(":", 1)[1].strip() if ":" in text else "Delivered"
+            if ticket:
+                require_section(ticket, section or "Delivered")
         status = row["status"] if "status" in row.keys() else ""
         if status not in ("blocked", "triage"):
             raise Conflict(f"card {card_id} is {status}: not waiting for an answer")
