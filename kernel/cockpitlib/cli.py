@@ -84,7 +84,7 @@ def main(argv=None) -> int:
             argv[0] = "workspace-watch"
         handler = COMMANDS.get(argv[0])
         if handler is None:
-            print(f"unknown command {argv[0]}\ncockpit {argv[0]}\nExamples:\n  cockpit doctor", file=sys.stderr)
+            _header("unknown command " + argv[0], "cockpit doctor")
             return 2
         flag = _unknown_flag(argv[0], argv[1:])
         if flag:
@@ -167,6 +167,7 @@ def cmd_status(_argv) -> int:
 def cmd_outbox(argv) -> int:
     from .outbox import ack, create, drop, endorse, hold, verify
     if not argv:
+        _header("missing argument", EXAMPLES["outbox"])
         return 2
     data = _pack()
     action = argv[0]
@@ -199,7 +200,7 @@ def cmd_outbox(argv) -> int:
         ack(argv[1])
         print("acknowledged")
         return 0
-    print("cockpit outbox <new|list|endorse|hold|drop|verify|ack>")
+    _header("invalid value", EXAMPLES["outbox"])
     return 2
 
 
@@ -222,23 +223,36 @@ def cmd_publish(argv) -> int:
 
 def cmd_plan(argv) -> int:
     from .plan import append, init, sections, show
+    if not argv or argv[0] not in ("init", "append", "show", "sections"):
+        _header("invalid value", EXAMPLES["plan"])
+        return 2
     if argv[0] == "init":
+        if not _need(argv, 3, EXAMPLES["plan"]):
+            return 2
         print(init(argv[1], argv[2], argv[3] if len(argv) > 3 else "go"))
         return 0
     if argv[0] == "append":
+        if not _need(argv, 4, EXAMPLES["plan"]):
+            return 2
         print(append(argv[1], argv[2], argv[3]))
         return 0
     if argv[0] == "show":
+        if not _need(argv, 2, EXAMPLES["plan"]):
+            return 2
         print(show(argv[1]))
         return 0
     if argv[0] == "sections":
+        if not _need(argv, 2, EXAMPLES["plan"]):
+            return 2
         print("\n".join(sections(argv[1])))
         return 0
-    return 2
 
 
 def cmd_migrate(argv) -> int:
     from .migrate import discover, draft, rollback
+    if not argv or argv[0] not in ("discover", "draft", "rollback"):
+        _header("invalid value", EXAMPLES["migrate"])
+        return 2
     if argv[0] == "discover":
         print(json.dumps(discover(workspace())))
         return 0
@@ -248,9 +262,10 @@ def cmd_migrate(argv) -> int:
         print("\n".join(written))
         return 0
     if argv[0] == "rollback":
+        if not _need(argv, 2, EXAMPLES["migrate"]):
+            return 2
         print("\n".join(rollback(argv[1])))
         return 0
-    return 2
 
 
 def cmd_slot(argv) -> int:
@@ -262,7 +277,7 @@ def cmd_slot(argv) -> int:
         print(slot_gc(data))
         return 0
     if not argv:
-        print("cockpit slot <free|status|up|gc>", file=sys.stderr)
+        _header("missing argument", EXAMPLES["slot"])
         return 2
     if argv[0] == "free":
         print(" ".join(str(slot) for slot in free_slots(data["seats"]["slots"])))
@@ -271,9 +286,13 @@ def cmd_slot(argv) -> int:
         print(json.dumps(provider.status(count=max(1, data["seats"]["slots"]))))
         return 0
     if argv[0] == "up":
+        if len(argv) < 3 or not str(argv[1]).isdigit():
+            _header("invalid value", EXAMPLES["slot"])
+            return 2
         provider.up(int(argv[1]), argv[2])
         print("up")
         return 0
+    _header("invalid value", EXAMPLES["slot"])
     return 2
 
 
@@ -341,7 +360,7 @@ def cmd_watch_base(_argv) -> int:
 def cmd_bumps(argv) -> int:
     from .ops import bumps_scan
     if argv and argv[0] not in ("scan",):
-        print("cockpit bumps scan", file=sys.stderr)
+        _header("invalid value", EXAMPLES["bumps"])
         return 2
     print(bumps_scan(_pack()))
     return 0
@@ -350,7 +369,7 @@ def cmd_bumps(argv) -> int:
 def cmd_standup(argv) -> int:
     from .ops import standup_draft
     if argv and argv[0] not in ("draft",):
-        print("cockpit standup draft", file=sys.stderr)
+        _header("invalid value", EXAMPLES["standup"])
         return 2
     print(standup_draft(_pack()))
     return 0
@@ -388,7 +407,7 @@ def cmd_vault(argv) -> int:
     from .ops import vault_put
     from .vault import init_vault, login_metadata
     if not argv:
-        print("missing command\ncockpit vault <init|put|list|restore>\nExamples:\n  cockpit vault init --key <fingerprint>", file=sys.stderr)
+        _header("missing argument", EXAMPLES["vault"])
         return 2
     if argv[0] == "restore":
         from .vault import restore_vault
@@ -406,7 +425,7 @@ def cmd_vault(argv) -> int:
             print(f"{item['origin']} {item['email']}")
         return 0
     if argv[0] != "put":
-        print("cockpit vault <init|put|list|restore>", file=sys.stderr)
+        _header("invalid value", EXAMPLES["vault"])
         return 2
     if not _need(argv, 3, "cockpit vault put <origin> <email>"):
         return 2
@@ -417,7 +436,7 @@ def cmd_vault(argv) -> int:
 def cmd_session(argv) -> int:
     from .acts import session_close, session_handoff, session_open
     if not argv:
-        print("cockpit session <open|close|handoff>", file=sys.stderr)
+        _header("missing argument", EXAMPLES["session"])
         return 2
     data = _pack()
     if argv[0] == "open":
@@ -435,7 +454,7 @@ def cmd_session(argv) -> int:
             return 2
         print(session_handoff(data, argv[1], argv[2]))
         return 0
-    print("cockpit session <open|close|handoff>", file=sys.stderr)
+    _header("invalid value", EXAMPLES["session"])
     return 2
 
 
@@ -444,7 +463,7 @@ def cmd_worktree(argv) -> int:
     if not _need(argv, 2, "cockpit worktree add <ticket> [repo]"):
         return 2
     if argv[0] != "add":
-        print("cockpit worktree add <ticket> [repo]", file=sys.stderr)
+        _header("invalid value", EXAMPLES["worktree"])
         return 2
     repo = argv[2] if len(argv) > 2 else ""
     print("\n".join(worktree_add(_pack(), argv[1], repo)))
@@ -456,7 +475,7 @@ def cmd_ide(argv) -> int:
     if not _need(argv, 2, "cockpit ide open <ticket>"):
         return 2
     if argv[0] != "open":
-        print("cockpit ide open <ticket>", file=sys.stderr)
+        _header("invalid value", EXAMPLES["ide"])
         return 2
     print(ide_open(_pack(), argv[1]))
     return 0
@@ -479,7 +498,7 @@ def cmd_map(argv) -> int:
     if argv[0] == "nodes":
         print(map_nodes_text(pack))
         return 0
-    print("cockpit map build|check|nodes", file=sys.stderr)
+    _header("invalid value", EXAMPLES["map"])
     return 2
 
 

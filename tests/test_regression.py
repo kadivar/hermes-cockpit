@@ -652,3 +652,9 @@ def test_test_kickoff_stops_and_stray_arguments(env, monkeypatch, capsys):
     assert main(["export", "--keep", "no"]) == 2
     invalid = capsys.readouterr().err
     assert "invalid value" in invalid and "Examples:" in invalid
+    for name in ("outbox", "plan", "migrate", "slot", "bumps", "standup", "vault", "session", "worktree", "ide", "map"):
+        assert main([name, "nope"]) == 2
+        assert "Examples:" in capsys.readouterr().err
+    for argv in (["plan", "init"], ["plan", "append", "T"], ["plan", "show"], ["plan", "sections"], ["migrate", "rollback"], ["slot", "up", "no"]):
+        assert main(argv) == 2
+        assert "Examples:" in capsys.readouterr().err
