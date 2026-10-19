@@ -691,3 +691,39 @@ def test_lifted_rule_and_two_factor_stay_out_of_the_tool(env, monkeypatch):
         submit_code(origin, "missing@example.test")
     store_login(origin, "bad@example.test", "secret", otp="!!!!")
     assert current_code(origin, "bad@example.test") == ""
+
+
+def test_each_lane_fills_only_its_own_origin(env, monkeypatch):
+    import yaml
+    from cockpitlib.acts import answer_card
+    from cockpitlib.kanban import place_card
+    from cockpitlib.pack import load
+    from cockpitlib.slots import state_dir
+    from cockpitlib.vault import fill_login, lane_logins, logout, scrub_tool, store_login
+    from tests.test_vault import seal_ephemeral
+
+    seal_ephemeral(monkeypatch, str(env["home"]))
+    origins = {}
+    for pack_file in PACKS:
+        data = load(pack_file)
+        staging = yaml.safe_load(open(os.path.join(data["_dir"], "staging.yaml"), encoding="utf-8"))
+        origins[data["name"]] = staging["origins"]["app"]
+    assert origins["acme"] != origins["bravo"]
+    store_login(origins["acme"], "acme@example.test", "acme-secret", lane="tester-1")
+    store_login(origins["bravo"], "bravo@example.test", "bravo-secret", lane="reviewer")
+    seen = lane_logins("tester-1", origins["acme"])
+    assert [row["email"] for row in seen] == ["acme@example.test"]
+    assert lane_logins("tester-1", origins["bravo"]) == []
+    with pytest.raises(CockpitError, match="no login"):
+        fill_login("tester-1", origins["bravo"], "bravo@example.test", 1)
+    filled = fill_login("tester-1", origins["acme"], "acme@example.test", 1)
+    visible = json.dumps(filled)
+    assert "acme-secret" not in visible
+    slot_copy = open(os.path.join(state_dir(1), "login.json"), encoding="utf-8").read()
+    assert "acme-secret" in slot_copy
+    assert "acme-secret" not in scrub_tool("saw acme-secret", origins["acme"], "acme@example.test")
+    assert logout(1) == "logged out"
+    assert not os.path.isfile(os.path.join(state_dir(1), "login.json"))
+    pack = load(PACKS[0])
+    card = place_card(pack["board"], "TASK-960: test", "tester-1", "blocked")
+    assert answer_card(pack, card, "block missing the row. who: the human")["ok"]

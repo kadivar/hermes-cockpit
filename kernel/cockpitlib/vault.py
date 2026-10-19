@@ -350,11 +350,45 @@ def submit_code(origin: str, email: str) -> dict:
 
 
 def scrub_tool(text: str, origin: str, email: str) -> str:
-    """A tool result never carries the current code."""
+    """A tool result never carries the current code or the password."""
+    cleaned = text or ""
     code = current_code(origin, email)
-    if not code:
-        return text or ""
-    return (text or "").replace(code, "")
+    if code:
+        cleaned = cleaned.replace(code, "")
+    secret = human_secret(origin, email)
+    if secret:
+        cleaned = cleaned.replace(secret, "")
+    return cleaned
+
+
+def lane_logins(lane: str, origin: str) -> list:
+    """The logins this lane may use on this origin. Another lane's logins are absent."""
+    return [row for row in login_metadata(lane) if row.get("origin") == origin]
+
+
+def fill_login(lane: str, origin: str, email: str, slot: int) -> dict:
+    """The lane typed the identifier. The secret is written on the slot, not returned."""
+    if not any(row.get("email") == email for row in lane_logins(lane, origin)):
+        raise CockpitError("no login for this lane")
+    from .slots import state_dir
+    folder = state_dir(int(slot))
+    os.makedirs(folder, exist_ok=True)
+    record = {"origin": origin, "email": email, "secret": human_secret(origin, email)}
+    fd = os.open(os.path.join(folder, "login.json"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, json.dumps(record).encode())
+    finally:
+        os.close(fd)
+    return {"ok": True, "origin": origin, "email": email, "filled": True}
+
+
+def logout(slot: int) -> str:
+    """Drop the slot's login copy. Called before a block that ends the run and before complete."""
+    from .slots import state_dir
+    path = os.path.join(state_dir(int(slot)), "login.json")
+    if os.path.isfile(path):
+        os.remove(path)
+    return "logged out"
 
 
 def human_secret(origin: str, email: str) -> str:

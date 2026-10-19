@@ -148,6 +148,9 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         if text.lower().startswith("go with changes") and "rerun" not in text.lower():
             from .testflow import require_restatement
             require_restatement(text, text)
+        if text.lower().startswith("block") or text.lower().startswith("complete"):
+            from .vault import logout
+            logout(1)
         if text.lower().startswith("complete") and "title" in row.keys():
             from .kanban import ticket_of
             from .plan import require_section
