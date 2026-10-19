@@ -324,6 +324,7 @@ class NoneProvider:
                 continue
             if claimed_recently(slot, window):
                 continue
+            stop_slot_runtime(slot)
             self.down(slot)
             write_owner(slot, "free")
             write_ticket(slot, "")

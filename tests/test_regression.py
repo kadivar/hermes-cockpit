@@ -1197,3 +1197,40 @@ def test_stop_clears_a_bad_runtime_record(env, monkeypatch):
 
     monkeypatch.setattr("cockpitlib.slots.os.waitpid", _gone)
     _stop_pid(1)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_garbage_collection_stops_an_idle_slot_runtime(env, pack_file):
+    import signal
+    from cockpitlib.slots import claim, provider_for, read_owner, start_slot_runtime, state_dir, write_owner
+
+    pack = load(pack_file)
+    seconds = str(int(pack["hours"]["standup"]))
+    pack["slot_browser"] = ["sleep", seconds]
+    write_owner(1, "human")
+    human = start_slot_runtime(pack, 1)
+    write_owner(2, "lane:worker-1")
+    claim(2)
+    fresh = start_slot_runtime(pack, 2)
+    write_owner(3, "lane:worker-1")
+    idle = start_slot_runtime(pack, 3)
+    pids = [human["browser"], fresh["browser"], idle["browser"]]
+    try:
+        assert human["browser_command"] == ["sleep", seconds]
+        collected = provider_for(pack.get("slot_provider") or "none").gc(60, 3)
+        assert collected == [3]
+        assert read_owner(1) == "human"
+        assert read_owner(2).startswith("lane:")
+        assert read_owner(3) == "free"
+        assert not os.path.isfile(os.path.join(state_dir(3), "runtime.json"))
+        os.kill(human["browser"], 0)
+        os.kill(fresh["browser"], 0)
+        with pytest.raises(OSError):
+            os.kill(idle["browser"], 0)
+    finally:
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGTERM)
+                os.waitpid(pid, 0)
+            except OSError:
+                pass
