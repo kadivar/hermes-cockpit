@@ -1181,14 +1181,16 @@ def test_standup_update_replaces_an_edit_with_a_fresh_draft(env, pack_file, monk
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_second_approval_removes_the_previous_lend(env, pack_file, monkeypatch):
+    import time
     import yaml
-    from cockpitlib.lend import approve, deny
+    from cockpitlib.lend import _drop_previous_lend, approve, deny, take_back
     from cockpitlib.vault import _items, login_metadata, store_login
     from tests.test_vault import seal_ephemeral
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     seal_ephemeral(monkeypatch, str(env["home"]))
+    _drop_previous_lend("none")
     staging = yaml.safe_load(open(os.path.join(os.path.dirname(pack_file), "staging.yaml"), encoding="utf-8"))
     origin = staging["origins"]["app"]
     other_origin = yaml.safe_load(open(os.path.join(os.path.dirname(PACKS[0] if pack["name"] == "bravo" else PACKS[1]), "staging.yaml"), encoding="utf-8"))["origins"]["app"]
@@ -1203,11 +1205,38 @@ def test_a_second_approval_removes_the_previous_lend(env, pack_file, monkeypatch
     assert len(lent) == 1
     assert lent[0]["lane"] == "worker-1"
     assert lent[0]["origin"] == origin
+    returned = take_back(now=time.time(), status_of=lambda _card: (None, 0))
+    assert any(row[2] == "the card is gone" for row in returned)
     assert all(row.get("email") != email for row in login_metadata("worker-1"))
     assert all(row.get("email") != email for row in login_metadata("tester-1"))
     before = len(_items())
     assert deny(card) == "denied"
     assert len(_items()) == before
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_unseen_relevant_changes_are_listed_first(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    other_repo = other["repos"]["repos"][0]["name"]
+    assert repo != other_repo
+    from cockpitlib.paths import platform_dir
+    folder = os.path.join(platform_dir(), "changes")
+    os.makedirs(folder, exist_ok=True)
+
+    def write(name, row):
+        json.dump(row, open(os.path.join(folder, name), "w", encoding="utf-8"))
+
+    write("a-seen.json", {"repo": repo, "number": 1, "status": "relevant", "seen": True, "merged_at": "2026-10-20T00:00:00Z", "title": "old"})
+    write("b-skip.json", {"repo": repo, "number": "nope", "status": "skipped", "seen": False, "merged_at": "2026-10-20T03:00:00Z", "title": "tests only"})
+    write("c-new.json", {"repo": repo, "number": 3, "status": "relevant", "seen": False, "merged_at": "2026-10-20T01:00:00Z", "title": f"landed {pack['name']}"})
+    write("d-other.json", {"repo": other_repo, "number": 4, "status": "unmapped", "seen": False, "merged_at": "2026-10-20T02:00:00Z", "title": "elsewhere"})
+    listed = _client().get("/platform").json()["changes"]
+    assert listed[0]["repo"] == repo and listed[0]["number"] == 3
+    assert listed[0]["title"] == f"landed {pack['name']}"
+    assert [row["number"] for row in listed] == [3, 4, 1, "nope"]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

@@ -462,7 +462,9 @@ def mount(router):
         state = stored.get("state") if isinstance(stored.get("state"), dict) else {}
         counts = stored.get("counts") if isinstance(stored.get("counts"), dict) else {}
         inherited = stored.get("inherited") if isinstance(stored.get("inherited"), dict) else {}
-        changes = stored.get("changes") if isinstance(stored.get("changes"), list) else []
+        from cockpitlib.acts import ordered_changes
+        fallback = stored.get("changes") if isinstance(stored.get("changes"), list) else []
+        changes = ordered_changes(fallback)
         return {
             "root": stored.get("root") or pack["name"],
             "map": tree,

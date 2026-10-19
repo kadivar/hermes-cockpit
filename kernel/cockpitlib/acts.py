@@ -1048,6 +1048,40 @@ def attribute(pack, repo_name, files) -> list:
     return sorted(set(found))
 
 
+def ordered_changes(fallback=None) -> list:
+    """Unseen relevant changes come first. The page reads this order."""
+    folder = changes_dir()
+    rows = []
+    if os.path.isdir(folder):
+        for name in sorted(os.listdir(folder)):
+            if not name.endswith(".json"):
+                continue
+            row = _read(os.path.join(folder, name))
+            if isinstance(row, dict) and row.get("repo"):
+                rows.append(row)
+    if not rows:
+        rows = [row for row in (fallback or []) if isinstance(row, dict)]
+
+    def rank(row):
+        seen = bool(row.get("seen"))
+        status = row.get("status") or ""
+        if not seen and status == "relevant":
+            group = 0
+        elif not seen and status != "skipped":
+            group = 1
+        elif status == "relevant":
+            group = 2
+        else:
+            group = 3
+        try:
+            number = int(row.get("number") or 0)
+        except (TypeError, ValueError):
+            number = 0
+        return (group, str(row.get("merged_at") or ""), str(row.get("repo") or ""), number)
+
+    return sorted(rows, key=rank)
+
+
 def changes_dir() -> str:
     return os.path.join(platform_dir(), "changes")
 
