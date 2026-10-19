@@ -83,6 +83,14 @@ def _running(pack, ticket) -> list:
     return [card["id"] for card in board_cards(pack["board"]) if card["ticket"] == ticket and card["status"] in RUNNING]
 
 
+def _record_subject(concern: str, paths) -> str:
+    """A platform commit names the records it includes."""
+    if concern != "platform":
+        return "pipeline: receipt log"
+    names = ", ".join(os.path.basename(path) for path in sorted(paths))
+    return f"platform: {names}"
+
+
 def _commit(root, paths, subject) -> str:
     _git(root, ["add", "-A", "--", *paths])
     _git(root, ["commit", "--only", "-m", subject[:160], "--", *paths])
@@ -139,6 +147,5 @@ def state_commit(pack, now=None, quiet_seconds=300) -> str:
         if concern == "receipts" and moment - _last_commit(root, paths) < 3600:
             lines.append("receipts: committed within the hour")
             continue
-        subject = "platform: base-branch watch" if concern == "platform" else "pipeline: receipt log"
-        lines.append(_commit(root, paths, subject))
+        lines.append(_commit(root, paths, _record_subject(concern, paths)))
     return "workspace-watch: " + "; ".join(lines)

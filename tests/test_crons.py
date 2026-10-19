@@ -67,9 +67,9 @@ def test_state_commit_is_local_and_quiet(env):
     open(receipt, "w", encoding="utf-8").write("one\n")
     _old(receipt)
     made = state_commit(pack, quiet_seconds=0)
-    assert "TASK-200" in made and "base-branch watch" in made and "receipt log" in made
+    assert "TASK-200" in made and "api-1.json" in made and "receipt log" in made
     logged = subprocess.run(["git", "-C", root, "log", "--oneline"], check=True, capture_output=True, text=True).stdout
-    assert "TASK-200" in logged
+    assert "TASK-200" in logged and "api-1.json" in logged
     assert "origin" not in subprocess.run(["git", "-C", root, "remote"], check=True, capture_output=True, text=True).stdout
     open(receipt, "a", encoding="utf-8").write("two\n")
     _old(receipt)
