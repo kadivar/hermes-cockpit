@@ -1180,6 +1180,37 @@ def test_standup_update_replaces_an_edit_with_a_fresh_draft(env, pack_file, monk
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_second_approval_removes_the_previous_lend(env, pack_file, monkeypatch):
+    import yaml
+    from cockpitlib.lend import approve, deny
+    from cockpitlib.vault import _items, login_metadata, store_login
+    from tests.test_vault import seal_ephemeral
+
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    seal_ephemeral(monkeypatch, str(env["home"]))
+    staging = yaml.safe_load(open(os.path.join(os.path.dirname(pack_file), "staging.yaml"), encoding="utf-8"))
+    origin = staging["origins"]["app"]
+    other_origin = yaml.safe_load(open(os.path.join(os.path.dirname(PACKS[0] if pack["name"] == "bravo" else PACKS[1]), "staging.yaml"), encoding="utf-8"))["origins"]["app"]
+    assert origin != other_origin
+    email = f"admin@{pack['name']}.test"
+    assert store_login(origin, email, f"secret-{pack['privileged']['label']}", otp="JBSWY3DPEHPK3PXP", privileged=True) == "vault stored"
+    card = "card-lend"
+    assert approve(card, "tester-1") == "lent"
+    assert sum(1 for item in _items() if item.get("lent") == card) == 1
+    assert approve(card, "worker-1") == "lent"
+    lent = [item for item in _items() if item.get("lent") == card]
+    assert len(lent) == 1
+    assert lent[0]["lane"] == "worker-1"
+    assert lent[0]["origin"] == origin
+    assert all(row.get("email") != email for row in login_metadata("worker-1"))
+    assert all(row.get("email") != email for row in login_metadata("tester-1"))
+    before = len(_items())
+    assert deny(card) == "denied"
+    assert len(_items()) == before
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_unfinished_review_returns_to_the_tester(env, pack_file):
     import sqlite3
     from cockpitlib.housekeeping import return_unfinished

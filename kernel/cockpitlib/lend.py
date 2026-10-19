@@ -82,6 +82,17 @@ def inbox_rows() -> list:
     return rows
 
 
+def _drop_previous_lend(card: str) -> None:
+    """One lend per card. The previous vault copy is removed before the next approval."""
+    from .vault import _entry_paths, _items
+    paths = _entry_paths()
+    if not paths:
+        return
+    for item, path in zip(_items(), paths):
+        if item.get("lent") == card and os.path.isfile(path):
+            os.remove(path)
+
+
 def approve(card: str, lane: str) -> str:
     """Copy the privileged login into the lane vault for this card."""
     from .vault import _items, sealed_to, store_login
@@ -93,6 +104,7 @@ def approve(card: str, lane: str) -> str:
             source = item
     if not source:
         raise CockpitError("no privileged login stored")
+    _drop_previous_lend(card)
     store_login(
         source.get("origin") or "",
         source.get("email") or "",
