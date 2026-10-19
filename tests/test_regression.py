@@ -1234,3 +1234,54 @@ def test_garbage_collection_stops_an_idle_slot_runtime(env, pack_file):
                 os.waitpid(pid, 0)
             except OSError:
                 pass
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_reset_restores_the_provider_baseline(env, pack_file, monkeypatch):
+    import signal
+    from cockpitlib.acts import cleanup_settings, session_open
+    from cockpitlib.paths import qa
+    from cockpitlib.slots import NoneProvider, start_slot_runtime, state_dir, write_ticket
+
+    pack = load(pack_file)
+    monkeypatch.setattr("cockpitlib.ops.worktree_add", lambda *_args, **_kwargs: [])
+    session_open(pack, 1, "TASK-994")
+    stores_path = os.path.join(state_dir(1), "stores.json")
+    stores = json.load(open(stores_path, encoding="utf-8"))
+    assert stores[0]["name"] == pack["stores"][0]["name"]
+    stores[0]["present"] = False
+    stores[0]["capacity"] = 0
+    json.dump(stores, open(stores_path, "w", encoding="utf-8"))
+    open(os.path.join(state_dir(1), "state"), "w", encoding="utf-8").write("failed\n")
+    seconds = str(int(pack["hours"]["standup"]))
+    pack["slot_browser"] = ["sleep", seconds]
+    started = start_slot_runtime(pack, 1)
+    try:
+        assert NoneProvider().reset(1) is None
+    finally:
+        try:
+            os.kill(started["browser"], signal.SIGTERM)
+            os.waitpid(started["browser"], 0)
+        except OSError:
+            pass
+    restored = json.load(open(stores_path, encoding="utf-8"))
+    assert restored[0]["name"] == pack["stores"][0]["name"]
+    assert restored[0]["present"] is True
+    assert restored[0]["capacity"] == pack["stores"][0]["capacity"]
+    assert open(os.path.join(state_dir(1), "state"), encoding="utf-8").read().strip() == "ready"
+    log = os.path.join(qa(), "TASK-994", "reset.log")
+    text = open(log, encoding="utf-8").read()
+    assert "reset slot 1" in text
+    with pytest.raises(OSError):
+        os.kill(started["browser"], 0)
+    cleanup_settings("TASK-994")
+    assert open(log, encoding="utf-8").read() == text
+    write_ticket(4, "TASK-994")
+    os.makedirs(state_dir(4), exist_ok=True)
+    open(os.path.join(state_dir(4), "baseline.json"), "w", encoding="utf-8").write("{")
+    NoneProvider().reset(4)
+    open(os.path.join(state_dir(4), "baseline.json"), "w", encoding="utf-8").write("[]")
+    NoneProvider().reset(4)
+    write_ticket(5, "TASK-994")
+    NoneProvider().reset(5)
+    assert open(log, encoding="utf-8").read().count("reset slot") >= 3

@@ -1384,8 +1384,9 @@ def session_open(pack, slot, ticket) -> str:
     provider.up(number, ticket)
     if (pack.get("slot_provider") or "none") in ("none", "", "pack"):
         worktree_add(pack, ticket)
-    from .slots import start_slot_runtime
+    from .slots import capture_baseline, start_slot_runtime
     start_slot_runtime(pack, number)
+    capture_baseline(pack, number)
     record = {"slot": number, "ticket": ticket, "org": pack["github_org"], "action": "open"}
     _write(os.path.join(qa(), ticket, "session.json"), record)
     return f"session {ticket}"

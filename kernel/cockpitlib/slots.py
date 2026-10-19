@@ -79,6 +79,52 @@ def start_slot_runtime(pack, slot: int) -> dict:
     return record
 
 
+def _baseline_path(slot: int) -> str:
+    return os.path.join(state_dir(slot), "baseline.json")
+
+
+def _stores_path(slot: int) -> str:
+    return os.path.join(state_dir(slot), "stores.json")
+
+
+def capture_baseline(pack, slot: int) -> dict:
+    """Remember the provider's store snapshot. Reset puts this copy back."""
+    stores = []
+    for item in (pack or {}).get("stores") or []:
+        stores.append({
+            "name": str(item.get("name") or ""),
+            "present": bool(item.get("present")),
+            "capacity": item.get("capacity"),
+            "have": [str(label) for label in (item.get("have") or [])],
+        })
+    record = {"provider": str((pack or {}).get("slot_provider") or "none"), "stores": stores}
+    os.makedirs(state_dir(slot), exist_ok=True)
+    json.dump(record, open(_baseline_path(slot), "w", encoding="utf-8"))
+    json.dump(stores, open(_stores_path(slot), "w", encoding="utf-8"))
+    return record
+
+
+def restore_baseline(slot: int) -> dict:
+    """Put the captured stores back and stop processes that were started later."""
+    path = _baseline_path(slot)
+    if not os.path.isfile(path):
+        stop_slot_runtime(slot)
+        return {}
+    try:
+        record = json.load(open(path, encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        stop_slot_runtime(slot)
+        return {}
+    if not isinstance(record, dict):
+        stop_slot_runtime(slot)
+        return {}
+    stop_slot_runtime(slot)
+    stores = record.get("stores") or []
+    json.dump(stores, open(_stores_path(slot), "w", encoding="utf-8"))
+    open(os.path.join(state_dir(slot), "state"), "w", encoding="utf-8").write("ready\n")
+    return record
+
+
 def stop_slot_runtime(slot: int) -> dict:
     """Stop the slot browser and dev servers. A pid that has already exited is cleared too."""
     record = _read_runtime(slot)
@@ -301,6 +347,7 @@ class NoneProvider:
         return None
 
     def reset(self, slot):
+        restore_baseline(slot)
         _record_reset(slot)
         return None
 
@@ -411,6 +458,7 @@ class ParseOnly:
         return {"provider": self.name, "verb": "down", "slot": slot, "stopped": stopped["stopped"]}
 
     def reset(self, slot):
+        restore_baseline(slot)
         _record_reset(slot)
         return {"provider": self.name, "verb": "reset", "slot": slot}
 
