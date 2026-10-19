@@ -26,10 +26,20 @@ CRON_JOBS = (
 )
 
 
+HOUR_KEYS = {
+    "morning-digest": ("digest",),
+    "perf-sync": ("perf",),
+}
+
+
 def cron_schedule(pack, name: str, default: str) -> str:
     """Hours and working days come from the pack. The kernel does not hardcode an adopter hour."""
     hours = (pack or {}).get("hours") or {}
-    hour = hours.get(name)
+    hour = None
+    for key in (name, *HOUR_KEYS.get(name, ())):
+        if key in hours and hours.get(key) is not None:
+            hour = hours.get(key)
+            break
     if hour is None and name == "standup":
         hour = (pack or {}).get("standup_hour")
     if hour is None:

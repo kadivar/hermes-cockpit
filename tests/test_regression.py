@@ -58,6 +58,14 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     assert pack["working_days"] != other["working_days"]
     assert pack["notify"]["standup"] != other["notify"]["standup"]
     assert cron_schedule(pack, "standup", "0 9 * * *") != cron_schedule(other, "standup", "0 9 * * *")
+    digest = cron_schedule(pack, "morning-digest", "0 9 * * 1-5")
+    other_digest = cron_schedule(other, "morning-digest", "0 9 * * 1-5")
+    assert digest != other_digest
+    assert digest != "0 9 * * 1-5"
+    assert str(pack["hours"]["digest"]) in digest.split()
+    perf = cron_schedule(pack, "perf-sync", "0 9 * * 1-5")
+    assert str(pack["hours"]["perf"]) in perf.split()
+    assert perf != cron_schedule(other, "perf-sync", "0 9 * * 1-5")
 
     unmet = json.loads(json.dumps(pack))
     unmet["stores"][0]["present"] = False
