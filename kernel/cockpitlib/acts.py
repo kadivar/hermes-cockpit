@@ -1344,9 +1344,23 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
     twin = open_same(pack["board"], title)
     if twin:
         raise Conflict(f"already open: card {twin}")
+    from .ops import worktree_add
+    kept = worktree_add(pack, ticket, repo)
     lane = free_lane("worker", pack, open_cards(pack["board"]))
+    from .intents import all_intents
+    from .outbox import amend
+    amended = []
+    for intent in all_intents(ticket):
+        if intent.get("type") not in ("push-branch", "open-pr", "pr-edit", "pr-comment", "pr-patch-apply", "pr-review-submit"):
+            continue
+        if intent.get("status") not in ("pending", "endorsed", "returned"):
+            continue
+        amend(intent["id"], summary=f"amend for {repo}#{number}", created_by=lane)
+        amended.append(intent["id"])
     card_id = place_card(pack["board"], title, lane, "ready")
-    lines = [f"New comments on {repo}#{number}."]
+    lines = [f"New comments on {repo}#{number}. Keep the checkout. Amend the existing intents. Do not open new ones."]
+    if amended:
+        lines.append("Amend: " + ", ".join(amended))
     for comment in comments:
         if isinstance(comment, str):
             lines.append(comment)
@@ -1362,7 +1376,7 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
     with open(path, "w", encoding="utf-8") as handle:
         handle.write(body + "\n")
     note_card(pack["board"], card_id, body, [])
-    return {"ok": True, "card_id": card_id, "out": body, "path": path}
+    return {"ok": True, "card_id": card_id, "out": body, "path": path, "amended": amended, "checkout": kept}
 
 
 def dismiss_ci(pack, ticket, repo, sha) -> dict:

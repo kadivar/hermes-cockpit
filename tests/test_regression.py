@@ -2741,3 +2741,45 @@ def test_a_forge_read_error_turns_ci_watch_red(env, pack_file, monkeypatch):
     assert watch_ci(pack).startswith("ci-watch")
     cleared = json.load(open(os.path.join(watch_dir(), "ci-watch.json"), encoding="utf-8"))
     assert cleared["ok"] is True
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_treat_keeps_the_checkout_and_amends_existing_intents(env, pack_file, monkeypatch):
+    import subprocess
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    name = pack["repos"]["repos"][0]["name"]
+    assert name != other["repos"]["repos"][0]["name"]
+    from cockpitlib.acts import treat_pr
+    from cockpitlib.intents import all_intents, load as load_intent
+    from cockpitlib.outbox import create, endorse
+    source = env["root"] / "repos" / name
+    if not (source / ".git").exists():
+        source.mkdir(parents=True)
+        subprocess.run(["git", "init", str(source)], check=True, capture_output=True)
+        git_env = os.environ.copy()
+        git_env["GIT_AUTHOR_NAME"] = "Dev"
+        git_env["GIT_AUTHOR_EMAIL"] = "dev@example.test"
+        git_env["GIT_COMMITTER_NAME"] = "Dev"
+        git_env["GIT_COMMITTER_EMAIL"] = "dev@example.test"
+        (source / "README").write_text("hello\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(source), "add", "README"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(source), "commit", "-m", "init"], check=True, capture_output=True, env=git_env)
+    made = create(pack, "TASK-1010", "pr-comment", "c", "note", {"repo": name, "number": 8, "body": "first"})
+    made = endorse(made["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    before = len(all_intents("TASK-1010"))
+    treated = treat_pr(pack, "TASK-1010", name, 8, f"comment from {pack['name']}")
+    assert made["id"] in treated["amended"]
+    assert "Amend the existing intents" in treated["out"]
+    assert f"comment from {pack['name']}" in treated["out"]
+    assert other["name"] not in treated["out"]
+    assert len(all_intents("TASK-1010")) == before
+    amended = load_intent(made["id"])
+    assert amended["status"] == "pending"
+    assert f"amend for {name}#8" in amended["agent_summary"]
+    checkout = source if pack["runtime"] == "mounted" else env["root"] / "wt" / "TASK-1010" / name
+    assert os.path.isdir(checkout)
+    assert str(checkout) in treated["checkout"]
+    branch = subprocess.check_output(["git", "-C", str(checkout), "branch", "--show-current"], text=True).strip()
+    assert branch == f"{pack['branch_prefix']}/TASK-1010"
