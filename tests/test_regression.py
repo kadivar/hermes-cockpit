@@ -1130,6 +1130,56 @@ def test_continue_opens_a_new_card_and_leaves_closed_cards_closed(env, pack_file
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_standup_update_replaces_an_edit_with_a_fresh_draft(env, pack_file, monkeypatch):
+    from cockpitlib.ops import standup_draft
+    from cockpitlib.paths import platform_dir
+
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert int(pack["hours"]["standup"]) != int(other["hours"]["standup"])
+    assert pack["working_days"] != other["working_days"]
+    assert pack["notify"]["standup"] != other["notify"]["standup"]
+    standup_draft(pack)
+    note = os.path.join(platform_dir(), "standup.md")
+    open(note, "a", encoding="utf-8").write(f"EDIT {pack['name']}\n")
+    assert _client().post("/standup-update", json={}).status_code == 200
+    fresh = open(note, encoding="utf-8").read()
+    assert f"EDIT {pack['name']}" not in fresh
+    hour = f"T{int(pack['hours']['standup']):02d}:00:00"
+    other_hour = f"T{int(other['hours']['standup']):02d}:00:00"
+    assert hour in fresh and other_hour not in fresh
+    calls = []
+
+    def _sent(argv, **_kwargs):
+        calls.append(list(argv))
+
+        class Result:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+
+        return Result()
+
+    monkeypatch.setattr("cockpitlib.acts.subprocess.run", _sent)
+    assert _client().post("/standup-confirm", json={}).status_code == 200
+    assert calls[0][:-1] == list(pack["notify"]["standup"])
+    body = _client().get("/standup").json()
+    assert body["status"] == "sent" and body["since"] and hour in body["since"]
+    from cockpitlib.intents import save
+    from cockpitlib.outbox import create
+    published = create(pack, "TASK-1012", "push-branch", "c", "ship", {"repo": pack["repos"]["repos"][0]["name"], "sha": "abc"})
+    published["status"] = "published"
+    save(published)
+    assert _client().post("/standup-update", json={}).status_code == 200
+    again = _client().get("/standup").json()
+    assert again["status"] == "draft"
+    assert "TASK-1012 push-branch" in again["draft"]
+    assert os.path.isfile(os.path.join(platform_dir(), "standup.sent"))
+    assert "TASK-1012" not in open(os.path.join(platform_dir(), "standup.sent"), encoding="utf-8").read()
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_unfinished_review_returns_to_the_tester(env, pack_file):
     import sqlite3
     from cockpitlib.housekeeping import return_unfinished

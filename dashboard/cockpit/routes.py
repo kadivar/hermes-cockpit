@@ -709,16 +709,25 @@ def mount(router):
         text = ""
         if os.path.isfile(path):
             text = open(path, encoding="utf-8").read()
-        sent = os.path.isfile(os.path.join(platform_dir(), "standup.sent"))
+        sent_path = os.path.join(platform_dir(), "standup.sent")
+        sent_body = open(sent_path, encoding="utf-8").read() if os.path.isfile(sent_path) else ""
+        status = ""
+        if text.strip():
+            status = "sent" if sent_body.strip() == text.strip() else "draft"
+        since = ""
+        for line in text.splitlines():
+            if line.startswith("Since "):
+                since = line[len("Since "):].strip()
+                break
         return {
             "draft": text,
-            "sent": sent,
-            "status": "sent" if sent else ("draft" if text.strip() else ""),
+            "sent": bool(sent_body.strip()) and status == "sent",
+            "status": status,
             "slack": text,
             "markdown_html": text,
             "items": text.count("\n- "),
             "day": text.split("\n", 1)[0].replace("# Standup ", "").strip(),
-            "since": "",
+            "since": since,
         }
 
     @router.post("/standup-update")
