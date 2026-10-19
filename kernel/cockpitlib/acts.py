@@ -258,6 +258,20 @@ def post_test_plan(pack, ticket: str, body: str) -> dict:
     return {"card": card, "intent": intent["id"], "blocked": True}
 
 
+def handover_human_rows(ticket: str, rows, slot: int = 1) -> dict:
+    """Prepare human-only rows last, after the lane has logged out."""
+    from .paths import qa
+    from .testflow import order_human_rows
+    from .vault import logout
+    logout(int(slot))
+    ordered = order_human_rows(rows)
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "human-rows.json")
+    open(path, "w", encoding="utf-8").write(json.dumps(ordered))
+    return {"logged_out": True, "path": path, "rows": ordered}
+
+
 def run_listed(ticket: str, request: str) -> str:
     from .paths import qa
     from .testflow import scripted_line

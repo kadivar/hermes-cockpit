@@ -636,6 +636,21 @@ def test_test_kickoff_stops_and_stray_arguments(env, monkeypatch, capsys):
         run_listed("TASK-940", "create user bob")
     assert run_listed("TASK-940", "create user ada") == "create user ada"
     assert rerun_rows("go with changes: rerun 2, 4") == ["2", "4"]
+    from cockpitlib.acts import handover_human_rows
+    from cockpitlib.slots import state_dir
+    os.makedirs(state_dir(1), exist_ok=True)
+    open(os.path.join(state_dir(1), "login.json"), "w", encoding="utf-8").write("{}\n")
+    handed = handover_human_rows("TASK-940", [
+        {"n": 1},
+        {"n": 2, "human": True, "links": ["https://app.example/row"], "steps": ["sign in", "read the total"]},
+        {"n": 3},
+    ])
+    assert handed["logged_out"] is True
+    assert [row["n"] for row in handed["rows"]] == [1, 3, 2]
+    assert handed["rows"][-1]["human"] is True
+    assert handed["rows"][-1]["logged_out"] is True
+    assert handed["rows"][-1]["links"] == ["https://app.example/row"]
+    assert not os.path.isfile(os.path.join(state_dir(1), "login.json"))
     assert rerun_rows("go") == []
     folder = os.path.join(qa(), "TASK-940")
     os.makedirs(folder, exist_ok=True)

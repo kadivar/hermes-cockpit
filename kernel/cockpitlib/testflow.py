@@ -70,6 +70,24 @@ def rerun_rows(decision: str) -> list:
     return re.findall(r"\d+", rest.split("rerun", 1)[1])
 
 
+def order_human_rows(rows) -> list:
+    """A row only a person can run is marked and placed after every lane row."""
+    lane = []
+    human = []
+    for row in rows or []:
+        if row.get("human"):
+            human.append({
+                "n": row.get("n"),
+                "human": True,
+                "links": list(row.get("links") or []),
+                "steps": list(row.get("steps") or []),
+                "logged_out": True,
+            })
+            continue
+        lane.append({"n": row.get("n"), "human": False})
+    return lane + human
+
+
 def plain_go(decision: str) -> bool:
     """Only a plain go creates the publish intent. A go with changes does not."""
     return (decision or "").strip() == "go"
