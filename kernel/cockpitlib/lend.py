@@ -43,6 +43,12 @@ def _log(line: str) -> None:
         handle.write(line + "\n")
 
 
+def request_line(pack, step: str, why: str) -> str:
+    """The block line. The environment word comes from the pack."""
+    environment = str(((pack or {}).get("privileged") or {}).get("environment") or "")
+    return f"{MARK} · {environment} · {step} · {why}"
+
+
 def ask(text: str):
     """(environment, step, why) when the block is a privileged-login request."""
     parts = [part.strip() for part in (text or "").split("·")]

@@ -923,7 +923,10 @@ def test_lifted_rule_and_two_factor_stay_out_of_the_tool(env, monkeypatch):
     with pytest.raises(CockpitError, match="restatement"):
         answer_card(pack, card, "go with changes: allow the row")
     assert any(item["id"] == card and item["status"] == "blocked" for item in board_cards(pack["board"]))
-    assert answer_card(pack, card, "go with changes: path /orders read 1")["ok"]
+    asked = answer_card(pack, card, "go with changes: path /orders read 1")
+    assert asked["ok"] is False and asked["blocked"] is True
+    assert asked["text"].startswith("PRIVILEGED LOGIN NEEDED · lab ·")
+    assert any(item["id"] == card and item["status"] == "blocked" for item in board_cards(pack["board"]))
 
     seal_ephemeral(monkeypatch, str(env["home"]))
     origin = "https://app.example.test"
@@ -1764,6 +1767,51 @@ def test_a_second_ticket_does_not_attach_to_the_first_chat(env, pack_file, monke
     assert _coding_command() == []
     monkeypatch.setattr("cockpitlib.pack.load", lambda *_args, **_kwargs: {"providers": {"coding": {"command": [""]}}})
     assert _coding_command() == []
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_an_unreachable_lift_asks_for_the_privileged_login(env, pack_file, monkeypatch):
+    import time
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.acts import answer_card
+    from cockpitlib.kanban import board_cards, place_card
+    from cockpitlib.lend import inbox_rows
+    from cockpitlib.paths import qa
+    from cockpitlib.testflow import accept_block, lane_reaches, named_path
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    environment = pack["privileged"]["environment"]
+    assert environment and environment != other["privileged"]["environment"]
+    assert pack["privileged"]["label"] != other["privileged"]["label"]
+    with pytest.raises(CockpitError, match="undo"):
+        accept_block("missing the switch. who: the human step: open it")
+    assert "undo:" in accept_block("missing the switch. who: the human step: open it undo: close it")
+    assert named_path("go with changes: path: qa/TASK-970/state read open") == "qa/TASK-970/state"
+    assert named_path("go with changes: path, read 1") == ""
+    scratch = str(env["root"] / "scratch")
+    os.makedirs(scratch, exist_ok=True)
+    copied = dict(pack)
+    copied["scratch"] = scratch
+    assert lane_reaches(copied, os.path.join(scratch, "value")) is True
+    assert lane_reaches(pack, "") is False
+    card = place_card(pack["board"], "TASK-970: test", "tester-1", "blocked")
+    asked = answer_card(pack, card, "go with changes: path /orders read 1")
+    assert asked["ok"] is False and environment in asked["text"]
+    assert any(row.get("card") == card for row in inbox_rows())
+    assert any(item["id"] == card and item["status"] == "blocked" for item in board_cards(pack["board"]))
+    time.sleep(0.01)
+    bare = place_card(pack["board"], "TASK-972: test", "tester-1", "blocked")
+    bare_ask = answer_card(pack, bare, "go with changes: path, read 1")
+    assert "no path to the value" in bare_ask["text"]
+    time.sleep(0.01)
+    reached = place_card(pack["board"], "TASK-971: test", "tester-1", "blocked")
+    folder = os.path.join(qa(), "TASK-971")
+    os.makedirs(folder, exist_ok=True)
+    target = os.path.join(folder, "state")
+    open(target, "w", encoding="utf-8").write("open\n")
+    done = answer_card(pack, reached, f"go with changes: path: {target} read open")
+    assert done["ok"] is True
+    assert any(item["id"] == reached and item["status"] == "ready" for item in board_cards(pack["board"]))
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

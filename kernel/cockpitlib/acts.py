@@ -145,7 +145,8 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         if text.lower().startswith("block"):
             from .testflow import accept_block
             accept_block(text)
-        if text.lower().startswith("go with changes") and "rerun" not in text.lower():
+        lifted = text.lower().startswith("go with changes") and "rerun" not in text.lower()
+        if lifted:
             from .testflow import require_restatement
             require_restatement(text, text)
         if text.lower().startswith("block") or text.lower().startswith("complete"):
@@ -165,6 +166,19 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         status = row["status"] if "status" in row.keys() else ""
         if status not in ("blocked", "triage"):
             raise Conflict(f"card {card_id} is {status}: not waiting for an answer")
+        if lifted:
+            from .lend import note_block, request_line
+            from .testflow import lane_reaches, named_path
+            target = named_path(text)
+            if not lane_reaches(pack, target):
+                why = f"no path to {target or 'the value'}"
+                line = request_line(pack, "read the value", why)
+                _comment(connection, card_id, "human", f"Human: {text}")
+                _event(connection, card_id, "comment", text)
+                _status(connection, card_id, "blocked", line)
+                note_block(line, card_id)
+                connection.commit()
+                return {"ok": False, "blocked": True, "text": line, "id": card_id}
         _comment(connection, card_id, "human", f"Human: {text}")
         _event(connection, card_id, "comment", text)
         if STOP.match(text):

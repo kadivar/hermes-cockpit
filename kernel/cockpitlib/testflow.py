@@ -102,13 +102,44 @@ def complete(rows) -> str:
     return banner(rows)
 
 
+def named_path(text: str) -> str:
+    """The path a lifted rule says it will read."""
+    match = re.search(r"\bpath:\s*(\S+)", text or "", re.I)
+    if match:
+        return match.group(1)
+    match = re.search(r"\bpath\s+(\S+)", text or "", re.I)
+    if match:
+        return match.group(1)
+    return ""
+
+
+def lane_reaches(pack, target: str) -> bool:
+    """True when the path sits in the lane's record tree, scratch, or ticket checkout."""
+    if not target:
+        return False
+    from .paths import outbox, qa, workspace, wt
+    roots = [qa(), outbox(), wt()]
+    scratch = str((pack or {}).get("scratch") or "")
+    if scratch:
+        roots.append(scratch)
+    candidate = target if os.path.isabs(target) else os.path.join(workspace(), target)
+    real = os.path.realpath(candidate)
+    for root in roots:
+        base = os.path.realpath(root)
+        if real == base or real.startswith(base + os.sep):
+            return True
+    return False
+
+
 def accept_block(text: str) -> str:
-    """A block names what is missing and who can supply it."""
+    """A block names what is missing and who can supply it. One unblocking step also names the undo."""
     from .errors import CockpitError
     body = text or ""
     lowered = body.lower()
     if "missing" not in lowered or "who:" not in lowered:
         raise CockpitError("a block must name what is missing and who can supply it")
+    if "step:" in lowered and "undo:" not in lowered:
+        raise CockpitError("a block must name the step and how to undo it")
     return body
 
 
