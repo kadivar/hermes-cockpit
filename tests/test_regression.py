@@ -782,7 +782,7 @@ def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
     write_ticket(1, "")
     open(os.path.join(os.environ["COCKPIT_VOLUMES"], "slot-1", "state"), "w", encoding="utf-8").write("warming\n")
     warming = client.post("/kickoff", json={"ticket": "TASK-930", "mode": "test"})
-    assert warming.status_code == 409 and "not ready" in warming.text
+    assert warming.status_code == 409 and "still warming" in warming.text
     os.remove(os.path.join(os.environ["COCKPIT_VOLUMES"], "slot-1", "state"))
     write_owner(1, "lane:worker-1")
     write_ticket(1, "TASK-1")
@@ -2232,3 +2232,29 @@ def test_up_reset_and_down_share_the_slot_lock(env, pack_file, monkeypatch):
     assert read_owner(1) != "free"
     assert not os.path.isfile(lock)
     assert provider.reset(1) is None
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_ready_answers_the_log_tail_when_bringup_failed(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    store = pack["stores"][0]["name"]
+    assert store != other["stores"][0]["name"]
+    from cockpitlib.slots import ready_answer, state_dir
+    folder = state_dir(1)
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, "state"), "w", encoding="utf-8").write("warming\n")
+    assert ready_answer(1) == "still warming"
+    open(os.path.join(folder, "state"), "w", encoding="utf-8").write("failed\n")
+    assert ready_answer(1) == "failed"
+    lines = [f"line {index}" for index in range(1, 7)]
+    lines.append(f"store {store} missing")
+    open(os.path.join(folder, "bringup.log"), "w", encoding="utf-8").write("\n".join(lines) + "\n")
+    answer = ready_answer(1)
+    assert f"store {store} missing" in answer
+    assert "line 1" not in answer
+    assert "line 3" in answer
+    client = _client()
+    body = client.get("/slots").json()["slots"]
+    assert body[0]["ready"] == answer

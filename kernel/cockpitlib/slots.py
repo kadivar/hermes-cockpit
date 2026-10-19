@@ -331,8 +331,9 @@ def tester_slot(pack, ticket: str, slot: int = 1) -> None:
     ready = data_ready(pack)
     if ready != "ready":
         raise CockpitError(ready)
-    if slot_ready(slot) != 0:
-        raise CockpitError(f"slot {slot} is not ready")
+    answer = ready_answer(slot)
+    if answer != "ready":
+        raise CockpitError(answer)
     bound = read_ticket(slot)
     if bound and bound != ticket and owner not in ("free", ""):
         raise CockpitError(f"slot {slot} is bound to {bound}")
@@ -365,15 +366,31 @@ def data_ready(pack) -> str:
 
 def slot_ready(slot: int) -> int:
     """0 ready, 1 failed, 2 still warming."""
+    answer = ready_answer(slot)
+    if answer == "still warming":
+        return 2
+    if answer != "ready":
+        return 1
+    return 0
+
+
+def ready_answer(slot: int) -> str:
+    """Ready, the bring-up log tail when the slot failed, or still warming."""
     path = os.path.join(state_dir(slot), "state")
     if not os.path.isfile(path):
-        return 0
+        return "ready"
     state = open(path, encoding="utf-8").read().strip()
-    if state == "failed":
-        return 1
     if state == "warming":
-        return 2
-    return 0
+        return "still warming"
+    if state != "failed":
+        return "ready"
+    log = os.path.join(state_dir(slot), "bringup.log")
+    if not os.path.isfile(log):
+        return "failed"
+    lines = [line.strip() for line in open(log, encoding="utf-8").read().splitlines() if line.strip()]
+    if not lines:
+        return "failed"
+    return " ".join(lines[-5:])
 
 
 def claim(slot: int) -> None:
@@ -450,7 +467,7 @@ class NoneProvider:
 
     def status(self, slot=None, count=1):
         slots = [slot] if slot else list(range(1, count + 1))
-        return [{"slot": item, "owner": read_owner(item), "ticket": read_ticket(item)} for item in slots]
+        return [{"slot": item, "owner": read_owner(item), "ticket": read_ticket(item), "ready": ready_answer(item)} for item in slots]
 
     def exec(self, slot, argv):
         forbidden = " ".join(argv)
