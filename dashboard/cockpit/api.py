@@ -151,6 +151,11 @@ def kickoff(body: dict):
             if mode in ("reviewer", "review"):
                 from cockpitlib.acts import reviewer_ready
                 reviewer_ready(pack, ticket)
+            if mode in ("tester", "test"):
+                from cockpitlib.gates import run_gates
+                code, lines = run_gates(pack)
+                if code != 0:
+                    raise HTTPException(409, "gate is red: " + "; ".join(lines))
         except Exception as exc:
             from cockpitlib.errors import CockpitError
             if isinstance(exc, CockpitError):

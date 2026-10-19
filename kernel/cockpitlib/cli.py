@@ -100,7 +100,7 @@ def _pack():
 
 def cmd_pack(argv) -> int:
     if not argv or argv[0] != "check":
-        print("cockpit pack check")
+        _header("missing argument", "cockpit pack check")
         return 2
     data = _pack()
     if os.environ.get("COCKPIT_ROOT") or os.environ.get("COCKPIT_WORKSPACE"):
@@ -269,9 +269,13 @@ def cmd_slot(argv) -> int:
     return 2
 
 
+def _header(reason: str, usage: str) -> None:
+    print(f"{reason}\n{usage}\nExamples:\n  {usage}", file=sys.stderr)
+
+
 def _need(argv, count, usage):
     if len(argv) < count:
-        print(usage, file=sys.stderr)
+        _header("missing argument", usage)
         return False
     return True
 

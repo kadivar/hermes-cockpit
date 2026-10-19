@@ -46,6 +46,11 @@ def banner(rows) -> str:
     return "Tested and Ok"
 
 
+def plain_go(decision: str) -> bool:
+    """Only a plain go creates the publish intent. A go with changes does not."""
+    return (decision or "").strip() == "go"
+
+
 def complete(rows) -> str:
     """Complete is refused while a row is open or a pass/fail has no screenshot."""
     from .errors import CockpitError

@@ -572,3 +572,41 @@ def test_resume_reviewer_and_shared_tabs(env, monkeypatch):
     app.include_router(api_router)
     kicked = TestClient(app).post("/kickoff", json={"ticket": "TASK-910", "mode": "review"})
     assert kicked.status_code == 200
+
+
+def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
+    from cockpitlib.acts import answer_card
+    from cockpitlib.cli import main
+    from cockpitlib.intents import all_intents
+    from cockpitlib.kanban import open_same, place_card
+    from cockpitlib.pack import load
+    from cockpitlib.plan import init
+    from cockpitlib.testflow import plain_go
+    from dashboard.cockpit.api import router as api_router
+
+    pack = load(os.environ["COCKPIT_PACK"])
+    init("TASK-930", "plan", "go")
+    app = FastAPI()
+    app.include_router(api_router)
+    client = TestClient(app)
+    monkeypatch.setattr("cockpitlib.gates.run_gates", lambda *_a, **_k: (1, ["api: failed true"]))
+    red = client.post("/kickoff", json={"ticket": "TASK-930", "mode": "test"})
+    assert red.status_code == 409
+    assert "gate is red" in red.text
+    assert open_same(pack["board"], "TASK-930: test") == ""
+    monkeypatch.setattr("cockpitlib.gates.run_gates", lambda *_a, **_k: (0, ["api: ok true"]))
+    assert client.post("/kickoff", json={"ticket": "TASK-930", "mode": "test"}).status_code == 200
+
+    card = place_card(pack["board"], "TASK-930: test run", "tester-1", "blocked")
+    assert plain_go("go with changes: rerun") is False
+    changed = answer_card(pack, card, "go with changes: rerun")
+    assert changed["published"] == ""
+    assert not any(row["type"] == "ticket-done" for row in all_intents("TASK-930"))
+    # the card is no longer blocked; park another one for the plain go
+    again = place_card(pack["board"], "TASK-930: test pass", "tester-1", "blocked")
+    gone = answer_card(pack, again, "go")
+    assert gone["published"]
+    assert any(row["type"] == "ticket-done" and row["ticket"] == "TASK-930" for row in all_intents())
+    assert main(["ticket"]) == 2
+    err = capsys.readouterr().err
+    assert "missing argument" in err and "Examples:" in err

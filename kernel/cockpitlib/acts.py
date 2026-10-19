@@ -173,10 +173,21 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
             out = "unblocked"
         else:
             out = "noted"
+        published = ""
+        title = row["title"] if "title" in row.keys() else ""
+        ticket = ""
+        if "title" in row.keys():
+            from .kanban import ticket_of
+            ticket = ticket_of(row["title"] or "")
+        if ticket and ": test" in title and text.strip() == "go":
+            from .testflow import plain_go
+            if plain_go(text):
+                from .outbox import create
+                published = create(pack, ticket, "ticket-done", card_id, "test run finished", {})["id"]
         connection.commit()
     finally:
         connection.close()
-    return {"ok": True, "out": out, "id": card_id}
+    return {"ok": True, "out": out, "id": card_id, "published": published}
 
 
 def _require_test_table(ticket: str) -> None:
