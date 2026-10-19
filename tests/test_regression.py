@@ -2196,3 +2196,39 @@ def test_the_resume_hook_is_the_pre_model_call(env, pack_file, monkeypatch):
     assert "resume hook not registered" not in doctor_run(pack)
     setup(pack)
     assert open(path, encoding="utf-8").read().count("pre_llm_call:") == 1
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_up_reset_and_down_share_the_slot_lock(env, pack_file, monkeypatch):
+    import subprocess
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["runtime"] != other["runtime"]
+    from cockpitlib.slots import NoneProvider, lock_busy, read_owner, state_dir
+    provider = NoneProvider()
+    folder = state_dir(1)
+    os.makedirs(folder, exist_ok=True)
+    lock = os.path.join(folder, "lock")
+    open(lock, "w", encoding="utf-8").write("nope")
+    assert lock_busy(1) is False
+    sleeper = subprocess.Popen(["sleep", "30"])
+    open(lock, "w", encoding="utf-8").write(str(sleeper.pid))
+    try:
+        assert lock_busy(1) is True
+        assert provider.down(1) == "down held"
+        assert os.path.isfile(os.path.join(folder, "down"))
+        with pytest.raises(CockpitError, match="lock is held"):
+            provider.up(1, "TASK-999")
+        with pytest.raises(CockpitError, match="lock is held"):
+            provider.reset(1)
+        assert read_owner(1) == "free"
+    finally:
+        sleeper.kill()
+        sleeper.wait(timeout=5)
+    os.remove(lock)
+    os.remove(os.path.join(folder, "down"))
+    provider.up(1, "TASK-999")
+    assert read_owner(1) != "free"
+    assert not os.path.isfile(lock)
+    assert provider.reset(1) is None

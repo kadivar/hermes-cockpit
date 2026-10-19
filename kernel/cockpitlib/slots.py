@@ -221,6 +221,82 @@ def _bringup_if_warming(folder: str) -> str:
         return ""
 
 
+def _lock_path(slot: int) -> str:
+    return os.path.join(state_dir(slot), "lock")
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def lock_busy(slot: int) -> bool:
+    """Another live process holds the slot lock. Up, reset, and down share it."""
+    path = _lock_path(slot)
+    if not os.path.isfile(path):
+        return False
+    try:
+        pid = int(open(path, encoding="utf-8").read().strip() or "0")
+    except ValueError:
+        return False
+    return pid != os.getpid() and _pid_alive(pid)
+
+
+class _held:
+    """Hold the slot lock for one up, reset, or down. A lock this process already holds stays."""
+
+    def __init__(self, slot: int):
+        self.path = _lock_path(slot)
+        self.took = False
+
+    def __enter__(self):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        if not os.path.isfile(self.path):
+            open(self.path, "w", encoding="utf-8").write(str(os.getpid()))
+            self.took = True
+        return self
+
+    def __exit__(self, *_exc):
+        if self.took and os.path.isfile(self.path):
+            os.remove(self.path)
+        return False
+
+
+def slot_up(slot: int, ticket: str) -> None:
+    if lock_busy(slot):
+        raise CockpitError(f"slot {slot} lock is held")
+    with _held(slot):
+        check_access(slot, ticket)
+        write_owner(slot, caller())
+        write_ticket(slot, ticket)
+
+
+def slot_down(slot: int):
+    if lock_busy(slot):
+        note_down(slot)
+        return "down held"
+    with _held(slot):
+        path = os.path.join(state_dir(slot), "state")
+        if os.path.isfile(path) and open(path, encoding="utf-8").read().strip() == "warming":
+            note_down(slot)
+            return "down held"
+        return None
+
+
+def slot_reset(slot: int):
+    if lock_busy(slot):
+        raise CockpitError(f"slot {slot} lock is held")
+    with _held(slot):
+        restore_baseline(slot)
+        _record_reset(slot)
+        return None
+
+
 def note_down(slot: int) -> None:
     """A down that arrives while warm holds the lock. Bring-up must not turn the slot back on."""
     os.makedirs(state_dir(slot), exist_ok=True)
@@ -364,21 +440,13 @@ class NoneProvider:
     name = "none"
 
     def up(self, slot, ticket):
-        check_access(slot, ticket)
-        write_owner(slot, caller())
-        write_ticket(slot, ticket)
+        slot_up(slot, ticket)
 
     def down(self, slot):
-        path = os.path.join(state_dir(slot), "state")
-        if os.path.isfile(path) and open(path, encoding="utf-8").read().strip() == "warming":
-            note_down(slot)
-            return "down held"
-        return None
+        return slot_down(slot)
 
     def reset(self, slot):
-        restore_baseline(slot)
-        _record_reset(slot)
-        return None
+        return slot_reset(slot)
 
     def status(self, slot=None, count=1):
         slots = [slot] if slot else list(range(1, count + 1))
@@ -476,19 +544,19 @@ class ParseOnly:
         self.runner = runner
 
     def up(self, slot, ticket):
-        check_access(slot, ticket)
-        write_owner(slot, caller())
-        write_ticket(slot, ticket)
+        slot_up(slot, ticket)
         started = start_runtime(self.name, slot, self.spec, runner=self.runner)
         return {"provider": self.name, "verb": "up", "slot": slot, "ticket": ticket, "started": started["started"], "out": started["out"]}
 
     def down(self, slot):
+        held = slot_down(slot)
+        if held:
+            return {"provider": self.name, "verb": "down", "slot": slot, "stopped": False, "held": held}
         stopped = stop_runtime(self.name, slot, self.spec, runner=self.runner)
         return {"provider": self.name, "verb": "down", "slot": slot, "stopped": stopped["stopped"]}
 
     def reset(self, slot):
-        restore_baseline(slot)
-        _record_reset(slot)
+        slot_reset(slot)
         return {"provider": self.name, "verb": "reset", "slot": slot}
 
     def status(self, slot=None, count=1):
