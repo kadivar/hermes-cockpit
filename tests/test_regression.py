@@ -2123,3 +2123,32 @@ def test_a_worker_edits_only_the_ticket_checkout(env, pack_file, monkeypatch):
     assert os.path.realpath(source) in _checkout_roots(fallback)
     monkeypatch.setattr("cockpitlib.egress.subprocess.run", lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("down")))
     assert os.path.realpath(source) not in _checkout_roots(copied)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_tester_run_without_complete_or_block_is_failed(env, pack_file, monkeypatch):
+    import time
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.acts import session_close
+    from cockpitlib.kanban import board_cards, place_card
+    from cockpitlib.paths import qa
+    from cockpitlib.slots import write_owner, write_ticket
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    running = place_card(pack["board"], "TASK-997: test", "tester-1", "running")
+    time.sleep(0.01)
+    blocked = place_card(pack["board"], "TASK-997: test blocked", "tester-1", "blocked")
+    time.sleep(0.01)
+    done = place_card(pack["board"], "TASK-997: test done", "tester-1", "done")
+    write_owner(1, "lane:tester-1")
+    write_ticket(1, "TASK-997")
+    assert session_close(pack, 1).startswith("closed")
+    cards = {item["id"]: item["status"] for item in board_cards(pack["board"])}
+    assert cards[running] == "failed"
+    assert cards[blocked] == "blocked"
+    assert cards[done] == "done"
+    record = json.load(open(os.path.join(qa(), "TASK-997", "run-ended.json"), encoding="utf-8"))
+    assert record["pack"] == pack["name"] and record["failed"] == [running]
+    assert session_close(pack, 1).startswith("closed")
+    assert json.load(open(os.path.join(qa(), "TASK-997", "run-ended.json"), encoding="utf-8"))["failed"] == [running]

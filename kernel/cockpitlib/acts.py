@@ -1547,10 +1547,41 @@ def session_open(pack, slot, ticket) -> str:
     return f"session {ticket}"
 
 
+def finish_open_runs(pack, ticket: str) -> list:
+    """A tester run that ends without complete or block is failed."""
+    from .kanban import board_cards
+    failed = []
+    connection = _open(pack["board"])
+    if connection is None:
+        return failed
+    try:
+        for card in board_cards(pack["board"]):
+            if card.get("ticket") != ticket:
+                continue
+            assignee = str(card.get("assignee") or "")
+            title = str(card.get("title") or "")
+            if not assignee.startswith("tester") and ": test" not in title:
+                continue
+            if card.get("status") not in ("running", "in_progress", "claimed"):
+                continue
+            _status(connection, card["id"], "failed", f"failed {pack.get('name') or ''}")
+            failed.append(card["id"])
+        if failed:
+            folder = os.path.join(qa(), ticket)
+            os.makedirs(folder, exist_ok=True)
+            _write(os.path.join(folder, "run-ended.json"), {"failed": failed, "pack": pack.get("name") or ""})
+        connection.commit()
+    finally:
+        connection.close()
+    return failed
+
+
 def session_close(pack, slot) -> str:
     from .slots import read_owner, read_ticket, stop_slot_runtime, write_owner, write_ticket
     number = int(slot)
     previous = read_ticket(number) or "free"
+    if previous and previous != "free":
+        finish_open_runs(pack, previous)
     stopped = stop_slot_runtime(number)
     provider = _provider(pack)
     provider.down(number)
