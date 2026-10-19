@@ -1415,16 +1415,36 @@ def test_a_timeout_is_retried_once_before_it_is_recorded(env, pack_file, monkeyp
 
     def bumps(_pack):
         calls["bumps"] += 1
-        return "forge timeout"
+        return "forge 503"
 
     monkeypatch.setattr("cockpitlib.acts.scan_base", base)
     monkeypatch.setattr("cockpitlib.acts.scan_bumps", bumps)
     assert watch_base(pack) == f"base {pack['name']}"
     assert calls["base"] == 2
     assert json.load(open(os.path.join(watch_dir(), "base-watch.json"), encoding="utf-8"))["ok"] is True
-    assert bumps_scan(pack) == "forge timeout"
+    assert bumps_scan(pack) == "forge 503"
     assert calls["bumps"] == 2
     assert json.load(open(os.path.join(watch_dir(), "bumps.json"), encoding="utf-8"))["ok"] is False
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    from dashboard.cockpit.api import router as api_router
+    from dashboard.cockpit.screen import build
+    app = FastAPI()
+    app.include_router(api_router)
+    client = TestClient(app)
+    failed = next(row for row in client.get("/needs-you").json()["watchers"] if row["name"] == "bumps")
+    assert failed["reason"] == "the forge returned an error"
+    assert "503" in failed["error"]
+    shown = next(row for row in build(pack, {})["inbox"] if row.get("id") == "bumps")
+    assert shown["summary"] == "the forge returned an error"
+    assert shown["output"] == "forge 503"
+
+    def cleared(_pack):
+        return f"bumps {pack['name']}"
+
+    monkeypatch.setattr("cockpitlib.acts.scan_bumps", cleared)
+    assert bumps_scan(pack) == f"bumps {pack['name']}"
+    assert all(row["name"] != "bumps" for row in client.get("/needs-you").json()["watchers"])
+    assert all(row.get("id") != "bumps" for row in build(pack, {})["inbox"])
 
     def boom(_keep=4):
         calls["export"] += 1

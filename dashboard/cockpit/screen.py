@@ -94,7 +94,7 @@ def _watcher_rows() -> list:
         text = reason(record)
         if not text:
             continue
-        rows.append({"kind": "fix watcher", "id": name[:-5], "ticket": "", "lane": "", "summary": text, "ask": "", "options": []})
+        rows.append({"kind": "fix watcher", "id": name[:-5], "ticket": "", "lane": "", "summary": text, "output": record.get("output") or "", "ask": "", "options": []})
     return rows
 
 

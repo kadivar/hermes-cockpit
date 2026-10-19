@@ -15,6 +15,8 @@ def reason(record) -> str:
         return "the run timed out"
     if "401" in text or "403" in text or "token" in text:
         return "the forge rejected the token"
+    if any(code in text for code in ("429", "502", "503", "504")):
+        return "the forge returned an error"
     if record.get("trace"):
         return "the watcher crashed"
     return record.get("summary") or "the watcher failed"
