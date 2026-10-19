@@ -557,11 +557,13 @@ def mount(router):
         return state
 
     @router.get("/pr-diff")
-    def pr_diff(repo: str = "", number: int = 0):
+    def pr_diff(repo: str = "", number: int = 0, ticket: str = ""):
         pack = _guard()
-        from cockpitlib.acts import pr_diff_text
+        from cockpitlib.acts import checkout_diff, pr_diff_text
         text = pr_diff_text(pack["github_org"], repo, number)
-        return {"repo": repo, "number": number, "diff": text, "files": []}
+        if not text:
+            text = checkout_diff(pack, ticket, repo)
+        return {"repo": repo, "number": number, "ticket": ticket, "diff": text, "files": []}
 
     @router.get("/qa")
     def qa_index(ticket: str = ""):

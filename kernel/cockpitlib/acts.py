@@ -1279,6 +1279,22 @@ def pr_diff_text(org, repo, number, runner=None) -> str:
     return done.stdout or ""
 
 
+def checkout_diff(pack, ticket: str, repo: str) -> str:
+    """The diff the forge would show for this checkout. Empty only when there is no checkout."""
+    from .worktree import _checkout
+    try:
+        folder = _checkout(ticket, repo)
+    except CockpitError:
+        return ""
+    base = (pack or {}).get("base_branch") or "main"
+    probe = subprocess.run(["git", "-C", folder, "rev-parse", "--verify", "--quiet", base], check=False, capture_output=True, text=True)
+    spec = [f"{base}...HEAD"] if probe.returncode == 0 else ["HEAD~1", "HEAD"]
+    done = subprocess.run(["git", "-C", folder, "diff", *spec], check=False, capture_output=True, text=True)
+    if done.returncode != 0:
+        return ""
+    return done.stdout or ""
+
+
 def quiet_rereview(pack, ticket, repo, number, now=None) -> dict:
     """One re-review per head, after two quiet hours, when threads are resolved or the branch moved."""
     state = pr_state(ticket, repo, number)

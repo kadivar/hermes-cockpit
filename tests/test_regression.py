@@ -2614,3 +2614,59 @@ def test_a_sha_mismatch_does_not_publish(env, pack_file, monkeypatch):
     subprocess.run(["git", "init", str(empty)], check=True, capture_output=True)
     _remember("TASK-1005", name, str(empty))
     assert head_of("TASK-1005", name) == ""
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_diff_route_returns_the_forge_diff(env, pack_file, monkeypatch):
+    import subprocess
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    name = pack["repos"]["repos"][0]["name"]
+    assert name != other["repos"]["repos"][0]["name"]
+    assert pack["github_org"] != other["github_org"]
+    from cockpitlib.acts import checkout_diff
+    from cockpitlib.ops import worktree_add
+    from cockpitlib.paths import platform_dir
+    from cockpitlib.worktree import _remember
+    source = env["root"] / "repos" / name
+    if not (source / ".git").exists():
+        source.mkdir(parents=True)
+        subprocess.run(["git", "init", str(source)], check=True, capture_output=True)
+        git_env = os.environ.copy()
+        git_env["GIT_AUTHOR_NAME"] = "Dev"
+        git_env["GIT_AUTHOR_EMAIL"] = "dev@example.test"
+        git_env["GIT_COMMITTER_NAME"] = "Dev"
+        git_env["GIT_COMMITTER_EMAIL"] = "dev@example.test"
+        (source / "README").write_text("hello\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(source), "add", "README"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(source), "commit", "-m", "init"], check=True, capture_output=True, env=git_env)
+    worktree_add(pack, "TASK-1007", name)
+    checkout = source if pack["runtime"] == "mounted" else env["root"] / "wt" / "TASK-1007" / name
+    git_env = os.environ.copy()
+    git_env["GIT_AUTHOR_NAME"] = "Dev"
+    git_env["GIT_AUTHOR_EMAIL"] = "dev@example.test"
+    git_env["GIT_COMMITTER_NAME"] = "Dev"
+    git_env["GIT_COMMITTER_EMAIL"] = "dev@example.test"
+    marker = f"line {pack['name']}"
+    (checkout / "note.txt").write_text(marker + "\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(checkout), "add", "note.txt"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(checkout), "commit", "-m", "note"], check=True, capture_output=True, env=git_env)
+    body = _client().get("/pr-diff", params={"ticket": "TASK-1007", "repo": name, "number": 4}).json()
+    assert marker in body["diff"]
+    assert other["name"] not in body["diff"]
+    assert checkout_diff(pack, "TASK-missing", name) == ""
+    parent = subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD~1"], text=True).strip()
+    subprocess.run(["git", "-C", str(checkout), "branch", "-f", pack.get("base_branch") or "main", parent], check=True, capture_output=True)
+    ranged = checkout_diff(pack, "TASK-1007", name)
+    assert marker in ranged
+    stored = os.path.join(platform_dir(), f"pr-{name}-4.diff")
+    os.makedirs(os.path.dirname(stored), exist_ok=True)
+    open(stored, "w", encoding="utf-8").write(f"forge {pack['github_org']}\n")
+    forged = _client().get("/pr-diff", params={"ticket": "TASK-1007", "repo": name, "number": 4}).json()
+    assert forged["diff"] == f"forge {pack['github_org']}\n"
+    empty = env["root"] / "empty-diff"
+    empty.mkdir()
+    subprocess.run(["git", "init", str(empty)], check=True, capture_output=True)
+    _remember("TASK-1008", name, str(empty))
+    assert checkout_diff(pack, "TASK-1008", name) == ""
