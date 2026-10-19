@@ -662,6 +662,17 @@ def test_test_kickoff_stops_and_stray_arguments(env, monkeypatch, capsys):
     open(extra, "w", encoding="utf-8").write("extra\n")
     assert record_fail("TASK-940", 2, "only this")["recordings"] == 1
     assert not os.path.isfile(extra)
+    from cockpitlib.acts import cleanup_settings, keep_created, snapshot_settings
+    with pytest.raises(CockpitError, match="needs a name"):
+        keep_created("TASK-940", "  ", {"id": 1})
+    created = keep_created("TASK-940", "ada the account", {"id": 1})
+    assert created["name"] == "ada the account"
+    snapshot_settings("TASK-940", {"theme": "light"})
+    restored = cleanup_settings("TASK-940")
+    assert restored == {"theme": "light"}
+    assert "newflag" not in restored
+    assert os.path.isfile(created["path"])
+    assert cleanup_settings("TASK-941") == {}
     assert rerun_rows("go") == []
     folder = os.path.join(qa(), "TASK-940")
     os.makedirs(folder, exist_ok=True)

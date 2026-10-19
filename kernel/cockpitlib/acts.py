@@ -258,6 +258,47 @@ def post_test_plan(pack, ticket: str, body: str) -> dict:
     return {"card": card, "intent": intent["id"], "blocked": True}
 
 
+def keep_created(ticket: str, name: str, body) -> dict:
+    """Created test data stays, under the name the lane gave it."""
+    label = (name or "").strip()
+    if not label:
+        raise CockpitError("created data needs a name")
+    from .paths import qa
+    folder = os.path.join(qa(), ticket, "created")
+    os.makedirs(folder, exist_ok=True)
+    safe = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in label)
+    path = os.path.join(folder, safe + ".json")
+    open(path, "w", encoding="utf-8").write(json.dumps({"name": label, "body": body}))
+    return {"name": label, "path": path}
+
+
+def snapshot_settings(ticket: str, settings: dict) -> dict:
+    """Remember the settings that already existed before the run."""
+    from .paths import qa
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "settings-before.json")
+    open(path, "w", encoding="utf-8").write(json.dumps(settings or {}))
+    return dict(settings or {})
+
+
+def cleanup_settings(ticket: str) -> dict:
+    """Put back only settings that already existed. Created data is left in place."""
+    from .paths import qa
+    path = os.path.join(qa(), ticket, "settings-before.json")
+    if not os.path.isfile(path):
+        return {}
+    try:
+        before = json.loads(open(path, encoding="utf-8").read() or "{}")
+    except json.JSONDecodeError:
+        before = {}
+    if not isinstance(before, dict):
+        before = {}
+    restored = dict(before)
+    open(os.path.join(qa(), ticket, "settings.json"), "w", encoding="utf-8").write(json.dumps(restored))
+    return restored
+
+
 def record_fail(ticket: str, n, note: str) -> dict:
     """A failed row keeps exactly one recording. A later note replaces it."""
     text = (note or "").strip()
