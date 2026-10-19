@@ -2670,3 +2670,74 @@ def test_the_diff_route_returns_the_forge_diff(env, pack_file, monkeypatch):
     subprocess.run(["git", "init", str(empty)], check=True, capture_output=True)
     _remember("TASK-1008", name, str(empty))
     assert checkout_diff(pack, "TASK-1008", name) == ""
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_forge_read_error_turns_ci_watch_red(env, pack_file, monkeypatch):
+    import subprocess
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    name = pack["repos"]["repos"][0]["name"]
+    org = pack["github_org"]
+    assert name != other["repos"]["repos"][0]["name"]
+    assert org != other["github_org"]
+    from cockpitlib.intents import save
+    from cockpitlib.ops import _Checks, forge_checks, watch_ci
+    from cockpitlib.outbox import create
+    from cockpitlib.paths import watch_dir
+    row = create(pack, "TASK-1009", "push-branch", "c", "ship", {"repo": name, "sha": "abc"})
+    row["status"] = "published"
+    save(row)
+
+    class Failed:
+        returncode = 1
+        stdout = ""
+        stderr = "unavailable"
+
+    checks = forge_checks(pack, runner=lambda *_args, **_kwargs: Failed())
+    assert checks == []
+    assert checks.errors == [f"{org}/{name}: unavailable"]
+
+    def down(*_args, **_kwargs):
+        raise OSError("down")
+
+    assert f"{org}/{name}: down" in forge_checks(pack, runner=down).errors
+
+    def timed_out(*_args, **_kwargs):
+        raise subprocess.TimeoutExpired("gh", 8)
+
+    assert org in forge_checks(pack, runner=timed_out).errors[0]
+
+    class Junk:
+        returncode = 0
+        stdout = "not-json"
+        stderr = ""
+
+    assert f"{org}/{name}: forge read failed" in forge_checks(pack, runner=lambda *_args, **_kwargs: Junk()).errors
+
+    class Object:
+        returncode = 0
+        stdout = "{}"
+        stderr = ""
+
+    assert forge_checks(pack, runner=lambda *_args, **_kwargs: Object()).errors
+
+    class Ok:
+        returncode = 0
+        stdout = json.dumps([{"conclusion": "success", "headSha": "abc"}])
+        stderr = ""
+
+    good = forge_checks(pack, runner=lambda *_args, **_kwargs: Ok())
+    assert good.errors == [] and good[0]["ticket"] == "TASK-1009" and good[0]["conclusion"] == "success"
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setattr("cockpitlib.ops.forge_checks", lambda _pack: _Checks([], [f"{org}/{name}: unavailable"]))
+    message = watch_ci(pack)
+    assert message.startswith("forge") and f"{org}/{name}: unavailable" in message
+    record = json.load(open(os.path.join(watch_dir(), "ci-watch.json"), encoding="utf-8"))
+    assert record["ok"] is False and org in record["summary"]
+    assert os.path.isfile(os.path.join(watch_dir(), "housekeeping.json"))
+    monkeypatch.setattr("cockpitlib.ops.forge_checks", lambda _pack: _Checks([], []))
+    assert watch_ci(pack).startswith("ci-watch")
+    cleared = json.load(open(os.path.join(watch_dir(), "ci-watch.json"), encoding="utf-8"))
+    assert cleared["ok"] is True

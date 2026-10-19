@@ -58,10 +58,19 @@ def watch_pr(pack=None):
     return message
 
 
+class _Checks(list):
+    """Check rows plus any forge read errors. An empty row list still compares equal to []."""
+
+    def __init__(self, rows=None, errors=None):
+        super().__init__(rows or [])
+        self.errors = list(errors or [])
+
+
 def forge_checks(pack, runner=None):
-    """Read check runs for published pushes. The watcher does not write to the forge."""
+    """Read check runs for published pushes. A forge read error is kept. Nothing is written to the forge."""
     import subprocess
     rows = []
+    errors = []
     org = pack.get("github_org") or ""
     run = runner or subprocess.run
     for intent in all_intents():
@@ -77,15 +86,20 @@ def forge_checks(pack, runner=None):
                 ["gh", "run", "list", "--repo", f"{org}/{repo}", "--commit", sha, "--json", "conclusion,headSha,name"],
                 capture_output=True, text=True, timeout=8, check=False,
             )
-        except (OSError, subprocess.TimeoutExpired):
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            errors.append(f"{org}/{repo}: {exc}")
             continue
         if getattr(done, "returncode", 1) != 0:
+            detail = (getattr(done, "stderr", "") or getattr(done, "stdout", "") or "forge read failed").strip()
+            errors.append(f"{org}/{repo}: {detail}")
             continue
         try:
-            listed = json.loads(done.stdout or "[]")
+            listed = json.loads(getattr(done, "stdout", "") or "[]")
         except json.JSONDecodeError:
+            errors.append(f"{org}/{repo}: forge read failed")
             continue
         if not isinstance(listed, list):
+            errors.append(f"{org}/{repo}: forge read failed")
             continue
         for item in listed:
             if not isinstance(item, dict):
@@ -95,17 +109,19 @@ def forge_checks(pack, runner=None):
                 "sha": item.get("headSha") or sha,
                 "conclusion": item.get("conclusion") or "",
             })
-    return rows
+    return _Checks(rows, errors)
 
 
 def watch_ci(pack=None, runner=None):
     from .acts import note_green, open_analyst
     failed = []
     announced = []
+    errors = []
     if runner is not None:
         checks = runner(pack) or []
     elif pack is not None and not os.environ.get("PYTEST_CURRENT_TEST"):
         checks = forge_checks(pack)
+        errors = list(getattr(checks, "errors", []) or [])
     else:
         checks = []
     for check in checks or []:
@@ -128,11 +144,15 @@ def watch_ci(pack=None, runner=None):
                 open_analyst(pack, f"{ticket}: diagnose CI {sha}")
         if ci.get("state") == "success" and sha and note_green(ticket, sha):
             announced.append(sha)
-    _write(os.path.join(platform_dir(), "ci-watch.json"), {"failed": failed, "announced": announced})
-    _health("ci-watch", f"{len(failed)} failures")
+    _write(os.path.join(platform_dir(), "ci-watch.json"), {"failed": failed, "announced": announced, "errors": errors})
     if pack is not None:
         from .housekeeping import run as house
         house(pack)
+    if errors:
+        detail = "forge " + "; ".join(errors)
+        _health_hold("ci-watch", detail)
+        return detail
+    _health("ci-watch", f"{len(failed)} failures")
     return f"ci-watch {len(failed)}"
 
 
