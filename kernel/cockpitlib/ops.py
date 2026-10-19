@@ -84,7 +84,9 @@ def bumps_scan(pack):
 
 
 def standup_draft(pack):
-    lines = [f"# Standup {pack['name']}", ""]
+    from .window import window_start
+    start = window_start(hour=int(pack.get("standup_hour") or 11))
+    lines = [f"# Standup {pack['name']}", "", f"Since {start.isoformat()}", ""]
     for intent in all_intents():
         if intent.get("status") == "published":
             lines.append(f"- {intent.get('ticket')} {intent.get('type')}")
@@ -94,9 +96,9 @@ def standup_draft(pack):
     return "standup draft"
 
 
-def vault_put(pack, origin, email, password=""):
+def vault_put(pack, origin, email, password="", otp=None):
     from .vault import store_login
-    return store_login(origin, email, password, pack.get("github_org") or "")
+    return store_login(origin, email, password, pack.get("github_org") or "", otp=otp)
 
 
 def session_open(pack, slot, ticket):

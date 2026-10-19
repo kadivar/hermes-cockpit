@@ -82,6 +82,9 @@ def run(pack) -> list:
     from .vault import needs_seal
     if needs_seal():
         problems.append("vault key not sealed")
+    from .resume import hook_installed
+    if not hook_installed():
+        problems.append("resume hook missing")
     if gateway_status() not in ("running", "stopped"):
         problems.append("gateway state unreadable")
     scripts = os.path.join(hermes_home(), "scripts")

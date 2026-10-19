@@ -1,0 +1,142 @@
+"""A privileged login lent to one card. The normal list never shows it."""
+import json
+import os
+import time
+
+from .errors import CockpitError
+from .paths import watch_dir
+
+MARK = "PRIVILEGED LOGIN NEEDED"
+LEND_MINUTES = 30
+
+
+def _path(name: str) -> str:
+    return os.path.join(watch_dir(), name)
+
+
+def _read(name: str):
+    path = _path(name)
+    if not os.path.isfile(path):
+        return []
+    try:
+        data = json.loads(open(path, encoding="utf-8").read() or "[]")
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(data, list):
+        return []
+    return data
+
+
+def _write(name: str, rows) -> None:
+    os.makedirs(watch_dir(), mode=0o700, exist_ok=True)
+    path = _path(name)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, json.dumps(rows).encode())
+    finally:
+        os.close(fd)
+
+
+def _log(line: str) -> None:
+    os.makedirs(watch_dir(), mode=0o700, exist_ok=True)
+    with open(_path("admin-lends.log"), "a", encoding="utf-8") as handle:
+        handle.write(line + "\n")
+
+
+def ask(text: str):
+    """(environment, step, why) when the block is a privileged-login request."""
+    parts = [part.strip() for part in (text or "").split("·")]
+    if len(parts) < 4 or parts[0] != MARK:
+        return None
+    return parts[1], parts[2], parts[3]
+
+
+def note_block(text: str, card: str = "") -> str:
+    parsed = ask(text)
+    if not parsed:
+        return ""
+    environment, step, why = parsed
+    rows = [row for row in _read("blocks.json") if row.get("card") != card]
+    rows.append({"card": card, "text": text, "environment": environment, "step": step, "why": why})
+    _write("blocks.json", rows)
+    return "asked"
+
+
+def inbox_rows() -> list:
+    rows = []
+    for row in _read("blocks.json"):
+        rows.append({
+            "name": "privileged",
+            "ok": False,
+            "reason": row.get("text") or "",
+            "summary": row.get("step") or "",
+            "card": row.get("card") or "",
+            "options": ["Approve this step", "Deny"],
+        })
+    return rows
+
+
+def approve(card: str, lane: str) -> str:
+    """Copy the privileged login into the lane vault for this card."""
+    from .vault import _items, sealed_to, store_login
+    if not sealed_to():
+        raise CockpitError("vault is not sealed. cockpit vault init --key <fingerprint>")
+    source = None
+    for item in _items():
+        if item.get("privileged") and not item.get("lent"):
+            source = item
+    if not source:
+        raise CockpitError("no privileged login stored")
+    store_login(
+        source.get("origin") or "",
+        source.get("email") or "",
+        source.get("secret") or "",
+        source.get("org") or "",
+        otp=source.get("otp") or "",
+        lane=lane,
+        lent=card,
+    )
+    rows = [row for row in _read("admin-lends.json") if row.get("card") != card]
+    rows.append({"card": card, "lane": lane, "email": source.get("email") or "", "at": int(time.time())})
+    _write("admin-lends.json", rows)
+    _log(f"LEND {card} → {lane}")
+    _write("blocks.json", [row for row in _read("blocks.json") if row.get("card") != card])
+    return "lent"
+
+
+def deny(card: str) -> str:
+    _write("blocks.json", [row for row in _read("blocks.json") if row.get("card") != card])
+    _log(f"DENY {card}")
+    return "denied"
+
+
+def take_back(now=None, status_of=None) -> list:
+    """Return lends whose card ended, blocked again, or aged out. A lend with no record is dropped."""
+    from .vault import _entry_paths, _items
+    moment = int(now or time.time())
+    keep = []
+    returned = []
+    for row in _read("admin-lends.json"):
+        reason = ""
+        if status_of:
+            status, blocked_at = status_of(row.get("card") or "")
+            if moment - int(row.get("at") or 0) > LEND_MINUTES * 60:
+                reason = f"{LEND_MINUTES} minutes passed"
+            elif status in (None, "done", "archived"):
+                reason = f"the card is {status or 'gone'}"
+            elif status in ("blocked", "triage") and int(blocked_at or 0) > int(row.get("at") or 0):
+                reason = "the card blocked again"
+        if reason:
+            returned.append((row.get("card"), row.get("lane"), reason))
+            _log(f"RETURN {row.get('card')} ← {row.get('lane')}: {reason}")
+            continue
+        keep.append(row)
+    if returned:
+        _write("admin-lends.json", keep)
+    held = {row.get("card") for row in keep}
+    for item, path in zip(_items() if _entry_paths() else [], _entry_paths()):
+        if item.get("lent") and item.get("lent") not in held and os.path.isfile(path):
+            os.remove(path)
+            returned.append((item.get("lent"), item.get("lane"), "no lend record"))
+            _log(f"RETURN {item.get('lent')} ← {item.get('lane')}: no lend record")
+    return returned

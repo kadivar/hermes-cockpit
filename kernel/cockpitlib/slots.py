@@ -36,6 +36,55 @@ def read_ticket(slot: int) -> str:
     return open(path, encoding="utf-8").read().strip()
 
 
+def warm_slot(slot: int, ticket: str, owner: str) -> str:
+    """Claim the slot and hold its lock before bring-up returns."""
+    folder = state_dir(slot)
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "lock")
+    if os.path.isfile(path):
+        age = time.time() - os.path.getmtime(path)
+        if age < 3600:
+            return "warming"
+        os.remove(path)
+    open(path, "w", encoding="utf-8").write(str(os.getpid()))
+    write_owner(slot, owner)
+    write_ticket(slot, ticket)
+    open(os.path.join(folder, "state"), "w", encoding="utf-8").write("warming\n")
+    return "warming"
+
+
+def mark_ready(slot: int, state: str) -> None:
+    os.makedirs(state_dir(slot), exist_ok=True)
+    open(os.path.join(state_dir(slot), "state"), "w", encoding="utf-8").write(state + "\n")
+    lock = os.path.join(state_dir(slot), "lock")
+    if os.path.isfile(lock):
+        os.remove(lock)
+
+
+def data_ready(pack) -> str:
+    """Empty or missing stores leave the slot unmarked. The pack names each store."""
+    stores = pack.get("stores") or []
+    if not stores:
+        return "ready"
+    missing = [str(item.get("name") or "?") for item in stores if not item.get("present")]
+    if missing:
+        return "not ready " + ",".join(missing)
+    return "ready"
+
+
+def slot_ready(slot: int) -> int:
+    """0 ready, 1 failed, 2 still warming."""
+    path = os.path.join(state_dir(slot), "state")
+    if not os.path.isfile(path):
+        return 0
+    state = open(path, encoding="utf-8").read().strip()
+    if state == "failed":
+        return 1
+    if state == "warming":
+        return 2
+    return 0
+
+
 def claim(slot: int) -> None:
     os.makedirs(state_dir(slot), exist_ok=True)
     open(os.path.join(state_dir(slot), "claim"), "w", encoding="utf-8").write(str(time.time()))

@@ -257,7 +257,7 @@ def _save(items: list) -> None:
     _encrypt(fingerprint, json.dumps(items).encode())
 
 
-def _remember(origin: str, email: str) -> None:
+def _remember(origin: str, email: str, two_factor: bool = False) -> None:
     path = _index_path()
     rows = []
     if os.path.isfile(path):
@@ -266,8 +266,8 @@ def _remember(origin: str, email: str) -> None:
         except json.JSONDecodeError:
             loaded = []
         if isinstance(loaded, list):
-            rows = [row for row in loaded if isinstance(row, dict)]
-    rows.append({"origin": origin, "email": email})
+            rows = [row for row in loaded if isinstance(row, dict) and not (row.get("origin") == origin and row.get("email") == email)]
+    rows.append({"origin": origin, "email": email, "two_factor": bool(two_factor)})
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         os.write(fd, json.dumps(rows).encode())
@@ -275,17 +275,44 @@ def _remember(origin: str, email: str) -> None:
         os.close(fd)
 
 
-def store_login(origin: str, email: str, password: str = "", org: str = "") -> str:
-    """Append one login. Encryption uses the public key, so this does not unlock the private key."""
+def _previous(origin: str, email: str):
+    """The latest item for this origin and email. None when the private key cannot read it."""
+    try:
+        found = None
+        for item in _items():
+            if item.get("origin") == origin and item.get("email") == email and not item.get("lent"):
+                found = item
+        return found
+    except CockpitError:
+        return None
+
+
+def store_login(origin: str, email: str, password: str = "", org: str = "", otp=None, privileged: bool = False, lane: str = "", lent: str = "") -> str:
+    """Append one login. Encryption uses the public key. A missing otp keeps the seed already stored."""
     fingerprint = sealed_to()
     if not fingerprint:
         raise CockpitError("vault is not sealed. cockpit vault init --key <fingerprint>")
-    item = {"origin": origin, "email": email, "org": org}
+    previous = _previous(origin, email)
+    seed = otp
+    if seed is None and previous:
+        seed = previous.get("otp") or ""
+    if seed is None:
+        seed = ""
+    item = {"origin": origin, "email": email, "org": org, "lane": lane}
     if password:
         item["secret"] = password
+    elif previous and previous.get("secret"):
+        item["secret"] = previous["secret"]
+    if seed:
+        item["otp"] = seed
+    if privileged:
+        item["privileged"] = True
+    if lent:
+        item["lent"] = lent
     os.makedirs(_entry_dir(), mode=0o700, exist_ok=True)
     _encrypt(fingerprint, json.dumps(item).encode(), os.path.join(_entry_dir(), f"{len(_entry_paths()):04d}.gpg"))
-    _remember(origin, email)
+    if not privileged and not lent:
+        _remember(origin, email, bool(seed))
     if not os.path.isfile(_blob_path()):
         _encrypt(fingerprint, b"[]")
     return "vault stored"
@@ -299,8 +326,9 @@ def login_metadata() -> list:
         except json.JSONDecodeError:
             loaded = None
         if isinstance(loaded, list):
-            return [{"origin": (row.get("origin") or "") if isinstance(row, dict) else "", "email": (row.get("email") or "") if isinstance(row, dict) else ""} for row in loaded]
-    return [{"origin": item.get("origin") or "", "email": item.get("email") or ""} for item in _items()]
+            return [{"origin": (row.get("origin") or "") if isinstance(row, dict) else "", "email": (row.get("email") or "") if isinstance(row, dict) else "", "two_factor": bool(row.get("two_factor")) if isinstance(row, dict) else False} for row in loaded]
+    visible = [item for item in _items() if not item.get("lent") and not item.get("privileged")]
+    return [{"origin": item.get("origin") or "", "email": item.get("email") or "", "two_factor": bool(item.get("otp"))} for item in visible]
 
 
 def _backup_root() -> str:

@@ -13,7 +13,7 @@ from .setup import gateway_down, gateway_status, gateway_up, setup as do_setup
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] in ("-h", "--help", "help"):
-        print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export>")
+        print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context>")
         return 0 if argv else 2
     try:
         if argv[0] == "watch-rc":
@@ -283,11 +283,27 @@ def cmd_standup(argv) -> int:
     return 0
 
 
+def cmd_resume(_argv) -> int:
+    """Print progress for a respawned card. Empty or unreadable stdin prints nothing."""
+    import json
+    from .resume import progress_note
+    raw = sys.stdin.read()
+    if not raw.strip():
+        return 0
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return 0
+    events = data if isinstance(data, list) else (data.get("events") if isinstance(data, dict) else [])
+    print(progress_note(events or []))
+    return 0
+
+
 def cmd_vault(argv) -> int:
     from .ops import vault_put
     from .vault import init_vault, login_metadata
     if not argv:
-        print("cockpit vault <init|put|list|restore>", file=sys.stderr)
+        print("missing command\ncockpit vault <init|put|list|restore>\nExamples:\n  cockpit vault init --key <fingerprint>", file=sys.stderr)
         return 2
     if argv[0] == "restore":
         from .vault import restore_vault
@@ -439,4 +455,5 @@ COMMANDS = {
     "gate": cmd_gate,
     "workspace-watch": cmd_workspace_watch,
     "export": cmd_export,
+    "resume-context": cmd_resume,
 }

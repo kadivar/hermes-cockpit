@@ -203,6 +203,8 @@ def needs_you():
                     "last_error": record.get("last_error"),
                     "error": record.get("output") or "",
                 })
+    from cockpitlib.lend import inbox_rows
+    rows.extend(inbox_rows())
     return {"rows": rows, "cards": [], "watchers": rows}
 
 

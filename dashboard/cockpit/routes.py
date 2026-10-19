@@ -638,7 +638,7 @@ def mount(router):
         origin = (staging.get("origins") or {}).get("app") or body.get("origin") or ""
         from cockpitlib.ops import vault_put
         def go():
-            vault_put(pack, origin, body.get("email") or "", body.get("password") or "")
+            vault_put(pack, origin, body.get("email") or "", body.get("password") or "", otp=body.get("otp") or None)
             return {"ok": True, "out": f"stored for {origin}", "origin": origin}
         return _act(go)
 
