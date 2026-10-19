@@ -229,7 +229,7 @@ def test_housekeeping_runs_every_step_and_bumps_do_not_double_start(env):
     connection = sqlite3.connect(path)
     connection.execute("create table tasks (id text, title text, status text, result text, assignee text)")
     connection.execute("insert into tasks values ('1', 'TASK-100: review', 'review', 'report', 'reviewer')")
-    connection.execute("insert into tasks values ('2', 'TASK-100: test', 'blocked', '', 'tester-1')")
+    connection.execute("insert into tasks values ('2', 'TASK-100: review', 'blocked', '', 'reviewer')")
     connection.execute("insert into tasks values ('3', 'TASK-100: work', 'ready', '', 'worker-1')")
     connection.commit()
     connection.close()
@@ -239,6 +239,10 @@ def test_housekeeping_runs_every_step_and_bumps_do_not_double_start(env):
     detail = run(pack)
     assert "settle-reviews: 1" in detail
     assert "unfinished-runs: 1" in detail
+    connection = sqlite3.connect(path)
+    returned = connection.execute("select assignee, status from tasks where id = '2'").fetchone()
+    connection.close()
+    assert returned == ("tester-1", "ready")
     assert "warm-waiting: 1" in detail
     assert _noise_only(["docs/readme.md"])
     assert not _noise_only(["src/app.ts"])

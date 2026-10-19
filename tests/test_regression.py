@@ -882,3 +882,47 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file)
     assert not os.path.isdir(checkout)
     assert os.path.isfile(path_of(intent["id"]))
     assert os.path.isfile(evidence)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_unfinished_review_returns_to_the_tester(env, pack_file):
+    import sqlite3
+    from cockpitlib.housekeeping import return_unfinished
+    from cockpitlib.kanban import db_path
+    from cockpitlib.paths import qa
+
+    pack = load(pack_file)
+    path = db_path(pack["board"])
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    bare = sqlite3.connect(path)
+    bare.execute("create table tasks (id text, title text, status text)")
+    bare.commit()
+    bare.close()
+    assert return_unfinished(pack) == "0"
+    os.remove(path)
+    connection = sqlite3.connect(path)
+    connection.execute("create table tasks (id text, title text, status text, assignee text)")
+    connection.execute("insert into tasks values ('noise', 'note', 'ready', 'worker-1')")
+    connection.execute("insert into tasks values ('missing', 'TASK-982: review', 'blocked', 'reviewer')")
+    connection.execute("insert into tasks values ('review', 'TASK-980: review', 'blocked', 'reviewer')")
+    connection.execute("insert into tasks values ('tester', 'TASK-980: test', 'blocked', 'tester-1')")
+    connection.execute("insert into tasks values ('done-review', 'TASK-981: review', 'blocked', 'reviewer')")
+    connection.commit()
+    connection.close()
+    open_rows = os.path.join(qa(), "TASK-980")
+    os.makedirs(open_rows, exist_ok=True)
+    open(os.path.join(open_rows, "test-results.md"), "w", encoding="utf-8").write("1 Not run\n")
+    finished = os.path.join(qa(), "TASK-981")
+    os.makedirs(finished, exist_ok=True)
+    open(os.path.join(finished, "test-results.md"), "w", encoding="utf-8").write("1 ✅ evidences/a.png\n")
+    assert return_unfinished(pack) == "1"
+    connection = sqlite3.connect(path)
+    review = connection.execute("select assignee, status from tasks where id = 'review'").fetchone()
+    tester = connection.execute("select assignee, status from tasks where id = 'tester'").fetchone()
+    stayed = connection.execute("select assignee, status from tasks where id = 'done-review'").fetchone()
+    missing = connection.execute("select assignee, status from tasks where id = 'missing'").fetchone()
+    connection.close()
+    assert review == ("tester-1", "ready")
+    assert tester == ("tester-1", "blocked")
+    assert stayed == ("reviewer", "blocked")
+    assert missing == ("reviewer", "blocked")

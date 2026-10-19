@@ -36,19 +36,37 @@ def settle_reviews(pack) -> str:
         connection.close()
 
 
+def _tester_lane(connection, ticket: str, pack) -> str:
+    """The tester already on this ticket, or the next free tester seat."""
+    for assignee, title in connection.execute("select assignee, title from tasks"):
+        if not str(title or "").startswith(f"{ticket}:"):
+            continue
+        if str(assignee or "").startswith("tester"):
+            return str(assignee)
+    from .lanes import free_lane
+    return free_lane("tester", pack, {})
+
+
 def return_unfinished(pack) -> str:
-    """Send a blocked review back when the ticket still has an open test row."""
+    """Send an unfinished review request back to the tester when a test row is still open."""
     connection = _db(pack)
     if connection is None:
         return "0"
     from .paths import qa
     try:
-        rows = connection.execute("select id, title from tasks where status = 'blocked'").fetchall()
+        columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
+        if "assignee" not in columns:
+            connection.close()
+            return "0"
+        rows = connection.execute("select id, title, assignee from tasks where status = 'blocked'").fetchall()
     except sqlite3.Error as exc:
         connection.close()
         raise RuntimeError(str(exc)) from exc
     sent = 0
-    for card_id, title in rows:
+    for card_id, title, assignee in rows:
+        review = str(assignee or "").startswith("reviewer") or ": review" in str(title or "")
+        if not review:
+            continue
         ticket = (title or "").split(":", 1)[0].strip()
         results = os.path.join(qa(), ticket, "test-results.md")
         if not os.path.isfile(results):
@@ -56,7 +74,8 @@ def return_unfinished(pack) -> str:
         text = open(results, encoding="utf-8").read()
         if "Not run" not in text and "Blocked" not in text:
             continue
-        connection.execute("update tasks set status = 'ready' where id = ?", (card_id,))
+        tester = _tester_lane(connection, ticket, pack)
+        connection.execute("update tasks set status = 'ready', assignee = ? where id = ?", (tester, card_id))
         sent += 1
     connection.commit()
     connection.close()
