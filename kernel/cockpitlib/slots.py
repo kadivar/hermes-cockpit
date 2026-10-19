@@ -1,5 +1,7 @@
 """Slot owner files and the three reference providers. CI does not start a runtime."""
+import json
 import os
+import signal
 import subprocess
 import threading
 import time
@@ -28,6 +30,65 @@ def write_owner(slot: int, owner: str) -> None:
 def write_ticket(slot: int, ticket: str) -> None:
     os.makedirs(state_dir(slot), exist_ok=True)
     open(os.path.join(state_dir(slot), "ticket"), "w", encoding="utf-8").write(ticket + "\n")
+
+
+def _runtime_path(slot: int) -> str:
+    return os.path.join(state_dir(slot), "runtime.json")
+
+
+def _read_runtime(slot: int) -> dict:
+    path = _runtime_path(slot)
+    if not os.path.isfile(path):
+        return {}
+    try:
+        loaded = json.load(open(path, encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(loaded, dict):
+        return {}
+    return loaded
+
+
+def _stop_pid(pid) -> None:
+    if not pid:
+        return
+    try:
+        os.kill(int(pid), signal.SIGTERM)
+    except OSError:
+        return
+    try:
+        os.waitpid(int(pid), 0)
+    except OSError:
+        return
+
+
+def start_slot_runtime(pack, slot: int) -> dict:
+    """Start the pack's slot browser and dev servers, and remember their pids."""
+    browser = [str(part) for part in (pack.get("slot_browser") or [])]
+    servers = [[str(part) for part in command] for command in (pack.get("dev_servers") or [])]
+    record = {"browser": None, "browser_command": browser, "servers": [], "server_commands": servers}
+    if browser:
+        record["browser"] = subprocess.Popen(browser, start_new_session=True).pid
+    for command in servers:
+        if not command:
+            continue
+        record["servers"].append(subprocess.Popen(command, start_new_session=True).pid)
+    if record["browser"] or record["servers"]:
+        os.makedirs(state_dir(slot), exist_ok=True)
+        json.dump(record, open(_runtime_path(slot), "w", encoding="utf-8"))
+    return record
+
+
+def stop_slot_runtime(slot: int) -> dict:
+    """Stop the slot browser and dev servers. A pid that has already exited is cleared too."""
+    record = _read_runtime(slot)
+    _stop_pid(record.get("browser"))
+    for pid in record.get("servers") or []:
+        _stop_pid(pid)
+    path = _runtime_path(slot)
+    if os.path.isfile(path):
+        os.remove(path)
+    return {"browser": record.get("browser"), "servers": list(record.get("servers") or [])}
 
 
 def read_ticket(slot: int) -> str:

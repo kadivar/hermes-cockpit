@@ -1384,20 +1384,23 @@ def session_open(pack, slot, ticket) -> str:
     provider.up(number, ticket)
     if (pack.get("slot_provider") or "none") in ("none", "", "pack"):
         worktree_add(pack, ticket)
+    from .slots import start_slot_runtime
+    start_slot_runtime(pack, number)
     record = {"slot": number, "ticket": ticket, "org": pack["github_org"], "action": "open"}
     _write(os.path.join(qa(), ticket, "session.json"), record)
     return f"session {ticket}"
 
 
 def session_close(pack, slot) -> str:
-    from .slots import read_ticket, write_owner, write_ticket
+    from .slots import read_owner, read_ticket, stop_slot_runtime, write_owner, write_ticket
     number = int(slot)
     previous = read_ticket(number) or "free"
+    stopped = stop_slot_runtime(number)
     provider = _provider(pack)
     provider.down(number)
     write_owner(number, "free")
     write_ticket(number, "")
-    return f"closed {number} was {previous}"
+    return f"closed {number} was {previous} owner {read_owner(number)} stopped {int(bool(stopped.get('browser'))) + len(stopped.get('servers') or [])}"
 
 
 def session_handoff(pack, slot, lane) -> str:

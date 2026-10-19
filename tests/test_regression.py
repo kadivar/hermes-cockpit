@@ -62,6 +62,30 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     assert workspace_watch(pack) == "no git workspace"
     record = json.load(open(os.path.join(watch_dir(), "workspace-watch.json"), encoding="utf-8"))
     assert record["ok"] is False and record["summary"] == "no git workspace"
+    from cockpitlib.acts import session_close, session_open
+    from cockpitlib.slots import read_owner, state_dir
+    seconds = str(int(pack["hours"]["standup"]))
+    pack["slot_browser"] = ["sleep", seconds]
+    pack["dev_servers"] = [["true"], [], ["sleep", seconds]]
+    monkeypatch.setattr("cockpitlib.ops.worktree_add", lambda *_args, **_kwargs: [])
+    session_open(pack, 1, "TASK-993")
+    runtime_path = os.path.join(state_dir(1), "runtime.json")
+    runtime = json.load(open(runtime_path, encoding="utf-8"))
+    assert runtime["browser_command"] == ["sleep", seconds]
+    assert runtime["server_commands"][0] == ["true"]
+    assert runtime["servers"] and len(runtime["servers"]) == 2
+    os.kill(runtime["browser"], 0)
+    closed = session_close(pack, 1)
+    assert closed.startswith("closed 1")
+    assert read_owner(1) == "free"
+    assert not os.path.isfile(runtime_path)
+    for pid in [runtime["browser"], *runtime["servers"]]:
+        try:
+            os.kill(pid, 0)
+            alive = True
+        except OSError:
+            alive = False
+        assert alive is False
     from cockpitlib.statecommit import _record_subject
     assert _record_subject("platform", ["hermes/platform/changes/api-1.json", "hermes/platform/map.json"]) == "platform: api-1.json, map.json"
     assert _record_subject("receipts", ["hermes/outbox/_published.log"]) == "pipeline: receipt log"
@@ -1153,3 +1177,23 @@ def test_change_kickoff_warms_after_the_read_and_before_the_trace(env, pack_file
         begin_change(pack, "TASK-992", "again", "intake")
     assert os.path.isfile(os.path.join(qa(), "TASK-992", "ticket.md"))
     assert not os.path.isfile(os.path.join(qa(), "TASK-992", "trace.md"))
+
+
+def test_stop_clears_a_bad_runtime_record(env, monkeypatch):
+    from cockpitlib.slots import _stop_pid, state_dir, stop_slot_runtime
+    folder = state_dir(2)
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "runtime.json")
+    open(path, "w", encoding="utf-8").write("{")
+    assert stop_slot_runtime(2) == {"browser": None, "servers": []}
+    open(path, "w", encoding="utf-8").write("[]")
+    assert stop_slot_runtime(2)["servers"] == []
+    _stop_pid(None)
+    _stop_pid(999999)
+    monkeypatch.setattr("cockpitlib.slots.os.kill", lambda *_args, **_kwargs: None)
+
+    def _gone(*_args, **_kwargs):
+        raise OSError("gone")
+
+    monkeypatch.setattr("cockpitlib.slots.os.waitpid", _gone)
+    _stop_pid(1)
