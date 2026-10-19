@@ -258,6 +258,24 @@ def post_test_plan(pack, ticket: str, body: str) -> dict:
     return {"card": card, "intent": intent["id"], "blocked": True}
 
 
+def record_fail(ticket: str, n, note: str) -> dict:
+    """A failed row keeps exactly one recording. A later note replaces it."""
+    text = (note or "").strip()
+    if not text:
+        raise CockpitError("a fail needs one recording")
+    from .paths import qa
+    folder = os.path.join(qa(), ticket, "recordings")
+    os.makedirs(folder, exist_ok=True)
+    prefix = f"{n}"
+    for name in os.listdir(folder):
+        if name == f"{prefix}.txt" or name.startswith(prefix + "-"):
+            os.remove(os.path.join(folder, name))
+    path = os.path.join(folder, f"{prefix}.txt")
+    open(path, "w", encoding="utf-8").write(text + "\n")
+    kept = [name for name in os.listdir(folder) if name == f"{prefix}.txt" or name.startswith(prefix + "-")]
+    return {"n": n, "recordings": len(kept), "path": path}
+
+
 def handover_human_rows(ticket: str, rows, slot: int = 1) -> dict:
     """Prepare human-only rows last, after the lane has logged out."""
     from .paths import qa

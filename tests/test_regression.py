@@ -651,6 +651,17 @@ def test_test_kickoff_stops_and_stray_arguments(env, monkeypatch, capsys):
     assert handed["rows"][-1]["logged_out"] is True
     assert handed["rows"][-1]["links"] == ["https://app.example/row"]
     assert not os.path.isfile(os.path.join(state_dir(1), "login.json"))
+    from cockpitlib.acts import record_fail
+    with pytest.raises(CockpitError, match="one recording"):
+        record_fail("TASK-940", 2, "  ")
+    first = record_fail("TASK-940", 2, "first take")
+    second = record_fail("TASK-940", 2, "the failure")
+    assert first["recordings"] == 1 and second["recordings"] == 1
+    assert open(second["path"], encoding="utf-8").read().strip() == "the failure"
+    extra = os.path.join(os.path.dirname(second["path"]), "2-extra.txt")
+    open(extra, "w", encoding="utf-8").write("extra\n")
+    assert record_fail("TASK-940", 2, "only this")["recordings"] == 1
+    assert not os.path.isfile(extra)
     assert rerun_rows("go") == []
     folder = os.path.join(qa(), "TASK-940")
     os.makedirs(folder, exist_ok=True)
