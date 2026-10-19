@@ -154,4 +154,16 @@ def _shared_browser(command: str, pack) -> str:
     until = int(record.get("until") or 0)
     if until and int(time.time()) > until:
         return "blocked"
+    closing = re.search(r"\bclose-tab\s+(\S+)", str(command or ""))
+    opening = re.search(r"\bopen-tab\s+(\S+)", str(command or ""))
+    tabs = [str(item) for item in (record.get("tabs") or [])]
+    if closing and closing.group(1) not in tabs:
+        return "blocked"
+    if opening and opening.group(1) not in tabs:
+        tabs.append(opening.group(1))
+        record["tabs"] = tabs
+        try:
+            json.dump(record, open(path, "w", encoding="utf-8"))
+        except OSError:
+            return "blocked"
     return ""

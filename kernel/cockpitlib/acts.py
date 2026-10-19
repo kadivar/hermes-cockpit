@@ -152,6 +152,10 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
             section = text.split(":", 1)[1].strip() if ":" in text else "Delivered"
             if ticket:
                 require_section(ticket, section or "Delivered")
+            assignee = row["assignee"] if "assignee" in row.keys() else ""
+            title = row["title"] if "title" in row.keys() else ""
+            if str(assignee).startswith("tester") or ": test" in title:
+                _require_test_table(ticket)
         status = row["status"] if "status" in row.keys() else ""
         if status not in ("blocked", "triage"):
             raise Conflict(f"card {card_id} is {status}: not waiting for an answer")
@@ -173,6 +177,28 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
     finally:
         connection.close()
     return {"ok": True, "out": out, "id": card_id}
+
+
+def _require_test_table(ticket: str) -> None:
+    """A tester complete needs a pass or fail and a screenshot. A missing one stays unfinished."""
+    from .paths import qa
+    path = os.path.join(qa(), ticket, "test-results.md")
+    text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
+    if "Not run" in text or "Blocked" in text or ".png" not in text:
+        raise CockpitError("unfinished screenshot")
+
+
+def reviewer_ready(pack, ticket: str) -> None:
+    """A reviewer card waits while this ticket still has an open tester card."""
+    from .kanban import board_cards
+    for card in board_cards(pack["board"]):
+        if card.get("ticket") != ticket:
+            continue
+        if not str(card.get("assignee") or "").startswith("tester"):
+            continue
+        if card.get("status") in ("done", "archived"):
+            continue
+        raise CockpitError("reviewer waits for the tester")
 
 
 def archive_card(pack, card_id) -> dict:

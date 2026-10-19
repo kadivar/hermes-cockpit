@@ -81,6 +81,42 @@ def note_from_transcript(path: str) -> str:
     return progress_note(events_from_transcript(path))
 
 
+def latest_transcript() -> str:
+    """The newest transcript under the workspace. Empty when the lane has none."""
+    from .paths import workspace
+    roots = (
+        os.path.join(workspace(), "hermes", "watch", "transcripts"),
+        os.path.join(workspace(), "transcripts"),
+    )
+    newest = ""
+    stamp = -1.0
+    for root in roots:
+        if not os.path.isdir(root):
+            continue
+        for dirpath, _dirs, names in os.walk(root):
+            for name in names:
+                if not name.endswith(".jsonl"):
+                    continue
+                path = os.path.join(dirpath, name)
+                try:
+                    mtime = os.path.getmtime(path)
+                except OSError:
+                    continue
+                if mtime >= stamp:
+                    stamp = mtime
+                    newest = path
+    return newest
+
+
+def write_resume_log(note: str) -> None:
+    """The resume log lives under the workspace, never in the plugin tree."""
+    from .paths import watch_dir
+    folder = watch_dir()
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "resume.log"), "a", encoding="utf-8") as handle:
+        handle.write((note or "") + "\n")
+
+
 def progress_note(events, max_chars: int = MAX_CHARS) -> str:
     """Narration, notes, and commands with exit status. A tool result's text is dropped."""
     lines = []

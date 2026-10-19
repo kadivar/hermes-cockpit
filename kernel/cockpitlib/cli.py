@@ -350,6 +350,14 @@ def cmd_resume(_argv) -> int:
     from .resume import progress_note
     raw = sys.stdin.read()
     if not raw.strip():
+        from .resume import latest_transcript, note_from_transcript, write_resume_log
+        path = latest_transcript()
+        if not path:
+            return 0
+        note = note_from_transcript(path)
+        write_resume_log(note)
+        if note:
+            print(note)
         return 0
     try:
         data = json.loads(raw)

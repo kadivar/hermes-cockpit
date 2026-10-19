@@ -512,3 +512,63 @@ def test_remaining_branches(env, monkeypatch):
     write_ticket(1, "")
     failed = run(pack)
     assert "settle-reviews:" in failed
+
+
+def test_resume_reviewer_and_shared_tabs(env, monkeypatch):
+    import sqlite3
+    from cockpitlib.acts import answer_card, reviewer_ready
+    from cockpitlib.cli import main
+    from cockpitlib.egress import check_bound
+    from cockpitlib.kanban import db_path, place_card
+    from cockpitlib.pack import load
+    from cockpitlib.paths import qa, watch_dir
+    from cockpitlib.plan import append, init
+    from cockpitlib.resume import latest_transcript
+    from dashboard.cockpit.api import router as api_router
+
+    pack = load(os.environ["COCKPIT_PACK"])
+    assert latest_transcript() == ""
+    folder = env["workspace"] / "hermes" / "watch" / "transcripts"
+    folder.mkdir(parents=True)
+    crashed = folder / "dead.jsonl"
+    crashed.write_text('{"command": "make check", "exit": 2}\n{"output": "tool dump"}\n', encoding="utf-8")
+    (folder / "notes.txt").write_text("skip\n", encoding="utf-8")
+    os.symlink("/no/such/transcript.jsonl", folder / "missing.jsonl")
+    assert latest_transcript() == str(crashed)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    assert main(["resume-context"]) == 0
+    logged = open(os.path.join(watch_dir(), "resume.log"), encoding="utf-8").read()
+    assert "make check exit 2" in logged
+    assert "tool dump" not in logged
+
+    monkeypatch.setenv("COCKPIT_LANE", "tester-1")
+    loan = {"ticket": "TASK-910", "until": 9_999_999_999, "tabs": []}
+    open(os.path.join(watch_dir(), "shared-chrome.json"), "w", encoding="utf-8").write(json.dumps(loan))
+    assert check_bound("curl http://127.0.0.1:9222 close-tab other") == "blocked"
+    locked = os.path.join(watch_dir(), "shared-chrome.json")
+    os.chmod(locked, 0o444)
+    assert check_bound("curl http://127.0.0.1:9222 open-tab mine") == "blocked"
+    os.chmod(locked, 0o644)
+    assert check_bound("curl http://127.0.0.1:9222 open-tab mine") == ""
+    assert check_bound("curl http://127.0.0.1:9222 close-tab mine") == ""
+
+    init("TASK-910", "plan", "go")
+    place_card(pack["board"], "TASK-910: work", "worker-1", "ready")
+    tester = place_card(pack["board"], "TASK-910: test", "tester-1", "blocked")
+    with pytest.raises(CockpitError, match="reviewer waits"):
+        reviewer_ready(pack, "TASK-910")
+    append("TASK-910", "Delivered", "tested")
+    with pytest.raises(CockpitError, match="unfinished"):
+        answer_card(pack, tester, "complete")
+    os.makedirs(os.path.join(qa(), "TASK-910"), exist_ok=True)
+    open(os.path.join(qa(), "TASK-910", "test-results.md"), "w", encoding="utf-8").write("row ✅ evidences/row.png\n")
+    assert answer_card(pack, tester, "complete")["ok"]
+    connection = sqlite3.connect(db_path(pack["board"]))
+    connection.execute("update tasks set status = 'done' where id = ?", (tester,))
+    connection.commit()
+    connection.close()
+    reviewer_ready(pack, "TASK-910")
+    app = FastAPI()
+    app.include_router(api_router)
+    kicked = TestClient(app).post("/kickoff", json={"ticket": "TASK-910", "mode": "review"})
+    assert kicked.status_code == 200

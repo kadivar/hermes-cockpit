@@ -148,6 +148,9 @@ def kickoff(body: dict):
         from cockpitlib.plan import require_decision
         try:
             require_decision(ticket)
+            if mode in ("reviewer", "review"):
+                from cockpitlib.acts import reviewer_ready
+                reviewer_ready(pack, ticket)
         except Exception as exc:
             from cockpitlib.errors import CockpitError
             if isinstance(exc, CockpitError):
