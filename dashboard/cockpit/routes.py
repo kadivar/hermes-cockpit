@@ -934,9 +934,17 @@ def mount(router):
     @router.post("/demo-login")
     def demo_login(body: dict):
         pack = _guard()
-        from cockpitlib.slots import provider_for
-        login = provider_for(pack.get("slot_provider"), pack).login(body.get("ticket") or "", body.get("user") or "")
-        return {"ok": True, "user": login["user"], "password": login["password"]}
+        from cockpitlib.slots import provider_for, write_slot_secret
+        ticket = body.get("ticket") or ""
+        user = body.get("user") or ""
+        login = provider_for(pack.get("slot_provider"), pack).login(ticket, user)
+        slot = int(body.get("slot") or 1)
+        write_slot_secret(slot, {
+            "email": login.get("user") or user,
+            "username": login.get("user") or user,
+            "password": login.get("password") or "",
+        })
+        return {"ok": True, "user": login.get("user") or user, "slot": slot, "out": "set on the slot"}
 
     @router.post("/demo-start")
     def demo_start(body: dict):

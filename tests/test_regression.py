@@ -1240,6 +1240,36 @@ def test_unseen_relevant_changes_are_listed_first(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_demo_password_is_set_on_the_slot_copy(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.paths import qa
+    from cockpitlib.slots import read_slot_secret
+    ticket = "TASK-1013"
+    user = f"qa@{pack['name']}.test"
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    demo = os.path.join(folder, "demo.json")
+    json.dump({"account": user, "slot": 1, "env": pack["name"], "links": [], "steps": ["sign in"]}, open(demo, "w", encoding="utf-8"))
+    posted = _client().post("/demo-login", json={"ticket": ticket, "user": user, "slot": 1})
+    assert posted.status_code == 200
+    body = posted.json()
+    assert body["out"] == "set on the slot"
+    assert "password" not in body
+    assert "slot-local" not in json.dumps(body)
+    stored = read_slot_secret(1)
+    assert stored["password"] == "slot-local"
+    assert stored["email"] == user
+    assert other["name"] not in stored["email"]
+    assert "slot-local" not in open(demo, encoding="utf-8").read()
+    page = _client().get("/demo", params={"ticket": ticket}).json()
+    assert page["login"]["password"] == "slot-local"
+    assert page["account"] == user
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_unfinished_review_returns_to_the_tester(env, pack_file):
     import sqlite3
     from cockpitlib.housekeeping import return_unfinished
