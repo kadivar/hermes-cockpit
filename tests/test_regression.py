@@ -57,6 +57,20 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     assert pack["stores"][0]["name"] != other["stores"][0]["name"]
     assert pack["working_days"] != other["working_days"]
     assert pack["workspace_branch"] and pack["workspace_branch"] != other["workspace_branch"]
+    import copy
+    from cockpitlib.lanes import profile_dir
+    from cockpitlib.setup import seat_drift
+    for lane in ("intake", "reviewer"):
+        os.makedirs(profile_dir(lane), exist_ok=True)
+        open(os.path.join(profile_dir(lane), "SOUL.md"), "w", encoding="utf-8").write(f"other {pack['name']}\n")
+    drifted = seat_drift(pack)
+    assert "seat drift intake" in drifted and "seat drift reviewer" in drifted
+    broken = copy.deepcopy(pack)
+    del broken["roles"]["intake"]
+    failed = seat_drift(broken)
+    assert any(item.startswith("seat render failed intake:") for item in failed)
+    assert "seat drift reviewer" in failed
+    assert all("other " not in item for item in failed)
     from cockpitlib.ops import workspace_watch
     from cockpitlib.paths import watch_dir
     assert workspace_watch(pack) == "no git workspace"

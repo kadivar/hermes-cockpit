@@ -181,8 +181,27 @@ def _link_map_skill(folder) -> None:
     os.symlink(source, link)
 
 
+def _render_seat(pack, lane: str, kind: str) -> str:
+    """Render one seat from the pack. A broken pack value raises instead of returning an empty file."""
+    provider = role_provider(pack, kind)
+    if not isinstance(provider, dict) or not provider.get("model") or not provider.get("hermes_provider"):
+        raise ValueError(f"missing model for {lane}")
+    import tempfile
+    rendered = _soul(lane, kind)
+    if not rendered.strip():
+        raise ValueError(f"empty render for {lane}")
+    handle = tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False)
+    try:
+        handle.write(rendered)
+        handle.close()
+        return open(handle.name, encoding="utf-8").read()
+    finally:
+        if os.path.isfile(handle.name):
+            os.remove(handle.name)
+
+
 def seat_drift(pack) -> list:
-    """Render every seat. A failed render is an error. Every differing live soul is listed."""
+    """Render every seat into a temporary file. A failed render is an error. Every drift is listed."""
     from .lanes import profile_dir, seats_from
     problems = []
     try:
@@ -192,8 +211,8 @@ def seat_drift(pack) -> list:
     for kind, names in seats.items():
         for lane in names:
             try:
-                rendered = _soul(lane, kind)
-            except OSError as exc:
+                rendered = _render_seat(pack, lane, kind)
+            except Exception as exc:
                 problems.append(f"seat render failed {lane}: {exc}")
                 continue
             path = os.path.join(profile_dir(lane), "SOUL.md")
