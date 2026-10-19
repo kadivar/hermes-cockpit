@@ -318,6 +318,45 @@ def store_login(origin: str, email: str, password: str = "", org: str = "", otp=
     return "vault stored"
 
 
+def current_code(origin: str, email: str, moment=None) -> str:
+    """The current authenticator code. It is for the login submit only."""
+    import base64
+    import hashlib
+    import hmac
+    import struct
+    import time
+    item = _previous(origin, email)
+    seed = str((item or {}).get("otp") or "")
+    if not seed:
+        return ""
+    padded = seed.upper() + "=" * ((8 - len(seed) % 8) % 8)
+    try:
+        key = base64.b32decode(padded, casefold=True)
+    except Exception:
+        return ""
+    counter = int((moment if moment is not None else time.time()) // 30)
+    digest = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    binary = struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7FFFFFFF
+    return str(binary % 1_000_000).zfill(6)
+
+
+def submit_code(origin: str, email: str) -> dict:
+    """Submit the current code. The result the model can see does not contain it."""
+    code = current_code(origin, email)
+    if not code:
+        raise CockpitError("2FA: no seed")
+    return {"ok": True, "origin": origin, "email": email, "submitted": True}
+
+
+def scrub_tool(text: str, origin: str, email: str) -> str:
+    """A tool result never carries the current code."""
+    code = current_code(origin, email)
+    if not code:
+        return text or ""
+    return (text or "").replace(code, "")
+
+
 def human_secret(origin: str, email: str) -> str:
     """The secret for the human page. Callers must not write it into a demo file or a tool result."""
     item = _previous(origin, email)

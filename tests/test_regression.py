@@ -145,8 +145,9 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
         accept_block("nope")
     assert "missing" in accept_block("missing the row. who: the human")
     with pytest.raises(CockpitError, match="restatement"):
-        require_restatement("go", "")
-    assert require_restatement("go", "path reads 1")
+        require_restatement("go with changes: allow", "")
+    assert require_restatement("go", "") == ""
+    assert "path" in require_restatement("go with changes: path /orders read 1", "")
     with pytest.raises(CockpitError, match="unread"):
         keep_finding("src/a.py:1", set())
     assert keep_finding("src/a.py:1", {"src/a.py:1"})
@@ -658,3 +659,35 @@ def test_test_kickoff_stops_and_stray_arguments(env, monkeypatch, capsys):
     for argv in (["plan", "init"], ["plan", "append", "T"], ["plan", "show"], ["plan", "sections"], ["migrate", "rollback"], ["slot", "up", "no"]):
         assert main(argv) == 2
         assert "Examples:" in capsys.readouterr().err
+
+
+def test_lifted_rule_and_two_factor_stay_out_of_the_tool(env, monkeypatch):
+    from cockpitlib.acts import answer_card
+    from cockpitlib.kanban import board_cards, place_card
+    from cockpitlib.pack import load
+    from cockpitlib.vault import current_code, scrub_tool, store_login, submit_code
+    from tests.test_vault import seal_ephemeral
+
+    pack = load(os.environ["COCKPIT_PACK"])
+    card = place_card(pack["board"], "TASK-950: test", "tester-1", "blocked")
+    with pytest.raises(CockpitError, match="restatement"):
+        answer_card(pack, card, "go with changes: allow the row")
+    assert any(item["id"] == card and item["status"] == "blocked" for item in board_cards(pack["board"]))
+    assert answer_card(pack, card, "go with changes: path /orders read 1")["ok"]
+
+    seal_ephemeral(monkeypatch, str(env["home"]))
+    origin = "https://app.example.test"
+    email = "qa@example.test"
+    store_login(origin, email, "secret", otp="JBSWY3DPEHPK3PXP")
+    code = current_code(origin, email, moment=1_700_000_000)
+    assert code.isdigit() and len(code) == 6
+    live = current_code(origin, email)
+    submitted = submit_code(origin, email)
+    visible = json.dumps(submitted)
+    assert live not in visible
+    assert "submitted" in visible
+    assert live not in scrub_tool(f"tool said {live}", origin, email)
+    with pytest.raises(CockpitError, match="2FA:"):
+        submit_code(origin, "missing@example.test")
+    store_login(origin, "bad@example.test", "secret", otp="!!!!")
+    assert current_code(origin, "bad@example.test") == ""

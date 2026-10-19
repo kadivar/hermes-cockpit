@@ -103,8 +103,14 @@ def keep_finding(line: str, read: set) -> str:
 
 
 def require_restatement(decision: str, comment: str) -> str:
-    """A go that lifts a rule writes the path and the value it expects before it acts."""
+    """A go that lifts a rule names the path and the value it expects to read back before it acts."""
     from .errors import CockpitError
-    if str(decision).startswith("go") and not (comment or "").strip():
+    text = (decision or "").strip()
+    if not text.lower().startswith("go with changes"):
+        return comment or ""
+    if "rerun" in text.lower():
+        return comment or ""
+    body = (comment or text).lower()
+    if "path" not in body or "read" not in body:
         raise CockpitError("restatement comment")
-    return comment or ""
+    return comment or text
