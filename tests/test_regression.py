@@ -727,3 +727,18 @@ def test_each_lane_fills_only_its_own_origin(env, monkeypatch):
     pack = load(PACKS[0])
     card = place_card(pack["board"], "TASK-960: test", "tester-1", "blocked")
     assert answer_card(pack, card, "block missing the row. who: the human")["ok"]
+    from cockpitlib.acts import fail_login
+    from cockpitlib.kanban import board_cards
+    missing = place_card(pack["board"], "TASK-961: test", "tester-1", "ready")
+    first = fill_login("tester-1", origins["bravo"], "bravo@example.test", 1, pack=pack, card=missing)
+    assert first["blocked"] is True and first["reason"] == "no login for this lane"
+    assert any(item["id"] == missing and item["status"] == "blocked" for item in board_cards(pack["board"]))
+    again = fill_login("tester-1", origins["bravo"], "bravo@example.test", 1, pack=pack, card=missing)
+    assert again["blocked"] is False
+    seed = place_card(pack["board"], "TASK-962: test", "tester-1", "ready")
+    blocked_seed = fail_login(pack, seed, "2FA: no seed")
+    assert blocked_seed["blocked"] is True and blocked_seed["reason"].startswith("2FA:")
+    assert fail_login(pack, seed, "2FA: no seed")["blocked"] is False
+    rejected = place_card(pack["board"], "TASK-963: test", "tester-1", "ready")
+    assert fail_login(pack, rejected, "login rejected")["blocked"] is True
+    assert fail_login(pack, rejected, "login rejected")["blocked"] is False

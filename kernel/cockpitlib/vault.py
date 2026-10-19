@@ -366,9 +366,12 @@ def lane_logins(lane: str, origin: str) -> list:
     return [row for row in login_metadata(lane) if row.get("origin") == origin]
 
 
-def fill_login(lane: str, origin: str, email: str, slot: int) -> dict:
+def fill_login(lane: str, origin: str, email: str, slot: int, pack=None, card: str = "") -> dict:
     """The lane typed the identifier. The secret is written on the slot, not returned."""
     if not any(row.get("email") == email for row in lane_logins(lane, origin)):
+        if pack and card:
+            from .acts import fail_login
+            return fail_login(pack, card, "no login for this lane")
         raise CockpitError("no login for this lane")
     from .slots import state_dir
     folder = state_dir(int(slot))

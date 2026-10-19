@@ -196,6 +196,40 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
     return {"ok": True, "out": out, "id": card_id, "published": published}
 
 
+def fail_login(pack, card: str, reason: str) -> dict:
+    """Block the card once and record the reason. A second failure does not block again."""
+    from .paths import watch_dir
+    folder = watch_dir()
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "login-blocks.json")
+    seen = []
+    if os.path.isfile(path):
+        try:
+            loaded = json.loads(open(path, encoding="utf-8").read() or "[]")
+        except json.JSONDecodeError:
+            loaded = []
+        if isinstance(loaded, list):
+            seen = [str(item) for item in loaded]
+    if card in seen:
+        return {"ok": True, "blocked": False, "reason": reason, "card": card}
+    seen.append(card)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, json.dumps(seen).encode())
+    finally:
+        os.close(fd)
+    connection = _open(pack["board"])
+    if connection is None:
+        return {"ok": True, "blocked": False, "reason": reason, "card": card}
+    try:
+        _status(connection, card, "blocked", reason)
+        _comment(connection, card, "cockpit", reason)
+        connection.commit()
+    finally:
+        connection.close()
+    return {"ok": True, "blocked": True, "reason": reason, "card": card}
+
+
 def _require_test_table(ticket: str) -> None:
     """A tester complete needs a pass or fail and a screenshot. A missing one stays unfinished."""
     from .paths import qa
