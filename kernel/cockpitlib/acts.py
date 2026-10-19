@@ -915,8 +915,8 @@ def release_bumps(repo, numbers) -> dict:
 
 
 def audit_bumps(pack) -> dict:
-    """Report grooming acts that are missing. This does not open a card."""
-    required = ("push", "retarget", "rename", "labels", "approval", "ticket")
+    """Report grooming acts that are missing. The names come from the pack. This does not open a card."""
+    required = list((pack or {}).get("grooming") or [])
     data = _read(bumps_path())
     missing = []
     for key, row in (data.get("started") or {}).items():
@@ -1186,6 +1186,34 @@ def scan_prs(pack, runner=None) -> str:
             _write(_pr_path(intent["ticket"], repo, number), record)
         if record["new_comments"]:
             rows.append({"ticket": intent.get("ticket"), "repo": repo, "number": number, "new": len(record["new_comments"])})
+    seen = {(row["repo"], row["number"]) for row in rows}
+    for item in _read(_graduated_path()).get("prs") or []:
+        repo = item.get("repo") or ""
+        number = item.get("number") or 0
+        if not repo or not number or (repo, number) in seen:
+            continue
+        path = os.path.join(platform_dir(), "pr", f"{repo}-{number}.json")
+        previous = _read(path)
+        record = {"ticket": "", "repo": repo, "number": number, "comments": [], "head_sha": "", "flow": "pr-watch"}
+        try:
+            viewed = run_json(["gh", "pr", "view", str(number), "--repo", f"{org}/{repo}", "--json", "comments,headRefOid,url,state"], runner=runner)
+        except (ForgeError, json.JSONDecodeError):
+            viewed = None
+        if isinstance(viewed, dict):
+            record["comments"] = viewed.get("comments") or []
+            record["head_sha"] = viewed.get("headRefOid") or ""
+        comments = record["comments"]
+        ids = [_comment_id(comment, index) for index, comment in enumerate(comments)]
+        baseline = previous.get("baseline")
+        if baseline is None:
+            record["new_comments"] = []
+            record["baseline"] = ids
+        else:
+            record["baseline"] = list(baseline)
+            record["new_comments"] = [comment for comment, ident in zip(comments, ids) if ident not in baseline]
+        _write(path, record)
+        if record["new_comments"]:
+            rows.append({"ticket": "", "repo": repo, "number": number, "new": len(record["new_comments"])})
     acknowledged = acknowledge_closed(pack)
     _write(os.path.join(platform_dir(), "pr-watch.json"), {"rows": rows, "acknowledged": acknowledged})
     return f"pr-watch {len(rows)}"
@@ -1592,11 +1620,18 @@ def unblock_once(card: str, pack=None) -> str:
     return "unblocked"
 
 
+def _graduated_path() -> str:
+    return os.path.join(platform_dir(), "graduated-prs.json")
+
+
 def graduate_bumps(pack) -> list:
-    """A pull request whose grooming acts are all present leaves this flow. The audit opens no card."""
+    """A pull request whose pack grooming checks all pass leaves this flow and is only under pull-request watch."""
     report = audit_bumps(pack)
     blocked = {row.get("pr") for row in report.get("missing") or []}
     data = _read(bumps_path())
+    graduated = _read(_graduated_path())
+    graduated.setdefault("prs", [])
+    known = {(item.get("repo"), item.get("number")) for item in graduated["prs"]}
     left = []
     for key in list((data.get("started") or {}).keys()):
         if key in blocked:
@@ -1607,7 +1642,15 @@ def graduate_bumps(pack) -> list:
         rows = [item for item in (data.get("repos") or {}).get(repo) or [] if str(item.get("number")) != number]
         if repo in (data.get("repos") or {}):
             data["repos"][repo] = rows
+        try:
+            parsed = int(number)
+        except ValueError:
+            parsed = 0
+        if parsed and (repo, parsed) not in known:
+            graduated["prs"].append({"repo": repo, "number": parsed, "pack": (pack or {}).get("name") or ""})
+            known.add((repo, parsed))
     _write(bumps_path(), data)
+    _write(_graduated_path(), graduated)
     return left
 
 

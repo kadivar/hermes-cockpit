@@ -13,7 +13,7 @@ KNOWN = {
     "seats", "budget", "shared_chrome_hours", "skills_dir", "providers", "roles",
     "slot_provider", "finding_labels", "agent",
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
-    "hours", "standup_hour",
+    "hours", "standup_hour", "grooming",
 }
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 BUNDLED = ("outbox", "cockpit-ops", "cockpit-migrate")
@@ -81,6 +81,7 @@ def load(path: str) -> dict:
     _require(data)
     _ticket_pattern(data)
     data["skills_dir"] = _skills(data)
+    _grooming(data)
     _providers(data)
     _seats(data)
     _companions(data)
@@ -107,6 +108,13 @@ def _ticket_pattern(data) -> None:
             raise PackError(f"ticket_pattern is looser than the kernel ({sample})")
     data["ticket_pattern"] = pattern
     data["workspace_branch"] = str(data.get("workspace_branch") or "").strip()
+
+
+def _grooming(data) -> None:
+    raw = data.get("grooming") or []
+    if not isinstance(raw, list) or not all(isinstance(item, str) and item.strip() for item in raw):
+        raise PackError("grooming")
+    data["grooming"] = [item.strip() for item in raw]
 
 
 def _fixture(data) -> bool:

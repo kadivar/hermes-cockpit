@@ -319,7 +319,7 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
     open(secret, "w", encoding="utf-8").write("password=hidden\n")
     assert client.get("/qa-file", params={"path": secret}).status_code == 400
 
-    _write(bumps_path(), {"repos": {"api": [{"number": 4, "sha": "abc"}]}, "started": {"api#4": {"sha": "abc", "card": "c", "acts": ["push", "retarget", "rename", "labels", "approval", "ticket"]}}, "dismissed": {}})
+    _write(bumps_path(), {"repos": {"api": [{"number": 4, "sha": "abc"}]}, "started": {"api#4": {"sha": "abc", "card": "c", "acts": list(pack["grooming"])}}, "dismissed": {}})
     assert graduate_bumps(pack) == ["api#4"]
     take_bumps(pack, "api", "c2", [])
 
@@ -1954,3 +1954,67 @@ def test_a_finished_ticket_without_a_pull_request_is_acknowledged(env, pack_file
     second = json.load(open(os.path.join(platform_dir(), "pr-watch.json"), encoding="utf-8"))
     assert ended["id"] not in second["acknowledged"]
     assert load_intent(ended["id"])["status"] == "acknowledged"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_grooming_checks_come_from_the_pack(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.acts import audit_bumps, bumps_path, graduate_bumps, scan_prs
+    from cockpitlib.acts import _write
+    from cockpitlib.errors import PackError
+    from cockpitlib.kanban import board_cards
+    from cockpitlib.pack import _grooming
+    from cockpitlib.paths import platform_dir
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    checks = list(pack["grooming"])
+    assert checks and checks != list(other["grooming"])
+    with pytest.raises(PackError, match="grooming"):
+        _grooming({"grooming": "push"})
+    repo = pack["repos"]["repos"][0]["name"]
+    key = f"{repo}#7"
+    before = board_cards(pack["board"])
+    _write(bumps_path(), {"started": {key: {"acts": checks[:-1], "card": "c", "sha": "abc"}, "repo#x": {"acts": []}}, "repos": {}})
+    missing = audit_bumps(pack)
+    assert missing["missing"][0]["pr"] == key and missing["missing"][0]["missing"] == [checks[-1]]
+    assert graduate_bumps(pack) == []
+    assert board_cards(pack["board"]) == before
+    stored = json.load(open(bumps_path(), encoding="utf-8"))
+    stored["started"][key]["acts"] = checks
+    _write(bumps_path(), stored)
+    assert graduate_bumps(pack) == [key]
+    assert key not in (json.load(open(bumps_path(), encoding="utf-8")).get("started") or {})
+    graduated = json.load(open(os.path.join(platform_dir(), "graduated-prs.json"), encoding="utf-8"))
+    assert {"repo": repo, "number": 7, "pack": pack["name"]} in graduated["prs"]
+
+    class View:
+        returncode = 0
+        stdout = json.dumps({"comments": [{"id": "c1", "body": "hi"}], "headRefOid": "abc", "url": "", "state": "OPEN"})
+        stderr = ""
+
+    assert scan_prs(pack, runner=lambda *_args, **_kwargs: View()).endswith("0")
+    watched = json.load(open(os.path.join(platform_dir(), "pr", f"{repo}-7.json"), encoding="utf-8"))
+    assert watched["flow"] == "pr-watch" and watched["baseline"] == ["c1"]
+
+    class Later(View):
+        stdout = json.dumps({"comments": [{"id": "c1", "body": "hi"}, {"id": "c2", "body": "more"}], "headRefOid": "abc"})
+
+    assert scan_prs(pack, runner=lambda *_args, **_kwargs: Later()).endswith("1")
+    _write(bumps_path(), {"started": {f"{repo}#nope": {"acts": checks}}, "repos": {repo: [{"number": 9}]}})
+    assert graduate_bumps(pack) == [f"{repo}#nope"]
+    graduated = json.load(open(os.path.join(platform_dir(), "graduated-prs.json"), encoding="utf-8"))
+    graduated["prs"].append({"repo": "", "number": 1})
+    graduated["prs"].append({"repo": repo, "number": 8})
+    _write(os.path.join(platform_dir(), "graduated-prs.json"), graduated)
+
+    class Broken:
+        returncode = 0
+        stdout = "{"
+        stderr = ""
+
+    assert scan_prs(pack, runner=lambda *_args, **_kwargs: Broken()).startswith("pr-watch")
+    from cockpitlib.acts import unblock_once
+    from cockpitlib.paths import watch_dir
+    os.makedirs(watch_dir(), exist_ok=True)
+    open(os.path.join(watch_dir(), "demo-unblocked.json"), "w", encoding="utf-8").write('{"cards": {}}\n')
+    assert unblock_once("card-x") == "unblocked"
