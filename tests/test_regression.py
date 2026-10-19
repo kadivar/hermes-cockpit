@@ -996,3 +996,40 @@ def test_intake_delegates_are_three_file_line_asks(env, pack_file, monkeypatch, 
     assert blocked["action"] == "block" and "file and a line" in blocked["reason"]
     assert ctx.fn("subagent", {"file": "src/i.py", "line": 9}) is None
     assert ctx.fn("terminal", {"command": "git status"}) is None
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_intake_finish_writes_the_proposal_and_blocks_for_go(env, pack_file, monkeypatch):
+    from cockpitlib.intents import all_intents
+    from cockpitlib.kanban import board_cards, place_card
+    from cockpitlib.paths import qa
+    from cockpitlib.slots import read_owner, read_ticket
+    from cockpitlib.worktree import dest
+
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    ticket = "TASK-990"
+    product = os.path.join(dest(ticket, "api"), "README")
+    os.makedirs(os.path.dirname(product), exist_ok=True)
+    open(product, "w", encoding="utf-8").write("product\n")
+    client = _client()
+    opened = client.post("/kickoff", json={"ticket": ticket, "mode": "intake"})
+    assert opened.status_code == 200
+    card = opened.json()["card_id"]
+    assert read_ticket(1) == ticket and read_owner(1) == "intake"
+    empty = client.post("/intake-finish", json={"id": card, "proposal": "  "})
+    assert empty.status_code == 409 and "empty" in empty.text
+    worker = place_card(pack["board"], f"{ticket}: worker", "worker-1", "ready")
+    refused = client.post("/intake-finish", json={"id": worker, "proposal": "ship it"})
+    assert refused.status_code == 409 and "not an intake" in refused.text
+    nameless = place_card(pack["board"], "intake notes", "intake", "ready")
+    assert client.post("/intake-finish", json={"id": nameless, "proposal": "a plan"}).status_code == 409
+    done = client.post("/intake-finish", json={"id": card, "proposal": "change the report"})
+    assert done.status_code == 200
+    body = done.json()
+    assert body["blocked"] is True and body["published"] == ""
+    assert open(os.path.join(qa(), ticket, "proposal.md"), encoding="utf-8").read() == "change the report\n"
+    assert any(item["id"] == card and item["status"] == "blocked" for item in board_cards(pack["board"]))
+    assert all_intents(ticket) == []
+    assert open(product, encoding="utf-8").read() == "product\n"
+    assert client.post("/intake-finish", json={"id": "missing", "proposal": "a plan"}).status_code == 409

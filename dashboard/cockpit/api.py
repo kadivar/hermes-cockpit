@@ -190,6 +190,17 @@ def kickoff(body: dict):
     return {"ok": True, "title": title, "card_id": card_id, "lane": lane, "display_name": pack["providers"]["coding"].get("display_name") or "Chat"}
 
 
+@router.post("/intake-finish")
+def intake_finish(body: dict):
+    pack = _guard()
+    from cockpitlib.acts import finish_intake
+    from cockpitlib.errors import CockpitError
+    try:
+        return finish_intake(pack, body.get("id") or "", body.get("proposal") or "")
+    except CockpitError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @router.get("/screen")
 def screen():
     pack = _guard()

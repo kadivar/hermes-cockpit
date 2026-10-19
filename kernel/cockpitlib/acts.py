@@ -401,6 +401,41 @@ def archive_card(pack, card_id) -> dict:
     return {"ok": True, "id": card_id, "out": f"archived {card_id}"}
 
 
+def finish_intake(pack, card_id, proposal) -> dict:
+    """Write the proposal and block the intake card for go. Product files and publish stay untouched."""
+    text = (proposal or "").strip()
+    if not text:
+        raise CockpitError("the proposal is empty")
+    card_id = (card_id or "").strip()
+    connection = _open(pack["board"])
+    if connection is None:
+        raise CockpitError(f"no card {card_id}")
+    try:
+        row = _task(connection, card_id)
+        if row is None:
+            raise CockpitError(f"no card {card_id}")
+        title = row["title"] if "title" in row.keys() else ""
+        assignee = row["assignee"] if "assignee" in row.keys() else ""
+        if not str(assignee).startswith("intake") and ": intake" not in str(title):
+            raise CockpitError("not an intake card")
+        from .kanban import ticket_of
+        ticket = ticket_of(title or "")
+        if not ticket:
+            raise CockpitError("no ticket")
+        from .paths import qa
+        folder = os.path.join(qa(), ticket)
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, "proposal.md")
+        open(path, "w", encoding="utf-8").write(text + "\n")
+        _comment(connection, card_id, "intake", "waiting for go")
+        _status(connection, card_id, "blocked", "waiting for go")
+        _event(connection, card_id, "blocked", "waiting for go")
+        connection.commit()
+    finally:
+        connection.close()
+    return {"ok": True, "blocked": True, "proposal": path, "published": ""}
+
+
 def note_card(slug, card_id, body, skills) -> None:
     connection = _open(slug)
     if connection is None:
