@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import subprocess
 
 KERNEL_DENY = (
     r"\bgit\s+push\b",
@@ -130,7 +131,65 @@ def check_bound(command: str) -> str:
     shared = _shared_browser(command, pack)
     if shared:
         return shared
+    worker = _worker_write(command, pack)
+    if worker:
+        return worker
     return _readonly_write(command, pack)
+
+
+def _checkout_roots(pack) -> list:
+    """Ticket checkouts a worker may edit. A mounted runtime counts only while it is on a ticket branch."""
+    from .paths import wt
+    found = []
+    base = wt()
+    if os.path.isdir(base):
+        for ticket in os.listdir(base):
+            folder = os.path.join(base, ticket)
+            if not os.path.isdir(folder):
+                continue
+            for name in os.listdir(folder):
+                path = os.path.join(folder, name)
+                if os.path.isdir(path):
+                    found.append(os.path.realpath(path))
+    runtime = str((pack or {}).get("runtime") or "")
+    mounted = runtime == "mounted"
+    if not runtime:
+        mounted = ((pack or {}).get("slot_provider") or "none") in ("none", "")
+    if not mounted:
+        return found
+    prefix = str((pack or {}).get("branch_prefix") or "work") + "/"
+    root_dir = os.environ.get("COCKPIT_ROOT") or ""
+    for repo in ((pack or {}).get("repos") or {}).get("repos") or []:
+        source = repo.get("path") or ""
+        if source and not os.path.isabs(source) and root_dir:
+            source = os.path.join(root_dir, source)
+        git_dir = os.path.join(source, ".git") if source else ""
+        if not source or not (os.path.isdir(git_dir) or os.path.isfile(git_dir)):
+            continue
+        try:
+            done = subprocess.run(["git", "-C", source, "branch", "--show-current"], capture_output=True, text=True, check=False)
+        except OSError:
+            continue
+        if (done.stdout or "").strip().startswith(prefix):
+            found.append(os.path.realpath(source))
+    return found
+
+
+def _worker_write(command: str, pack) -> str:
+    """A worker edit lands in a ticket checkout. Anywhere else is refused."""
+    lane = os.environ.get("COCKPIT_LANE") or ""
+    if lane.split("-")[0] != "worker":
+        return ""
+    targets = _write_targets(command)
+    if not targets:
+        return ""
+    roots = _checkout_roots(pack)
+    for target in targets:
+        real = os.path.realpath(os.path.abspath(target))
+        if any(real == root or real.startswith(root + os.sep) for root in roots):
+            continue
+        return "blocked"
+    return ""
 
 
 def _shared_browser(command: str, pack) -> str:

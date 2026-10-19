@@ -2084,3 +2084,42 @@ def test_a_mounted_runtime_checks_out_the_ticket_branch(env, pack_file, monkeypa
         assert current == before
         assert os.path.isdir(side)
         assert side in made
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_worker_edits_only_the_ticket_checkout(env, pack_file, monkeypatch):
+    import subprocess
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    pack = load(pack_file)
+    from cockpitlib.acts import kickoff_text
+    from cockpitlib.egress import check_bound
+    from cockpitlib.pack import agent_launch
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert agent_launch(pack)["router"] != agent_launch(other)["router"]
+    text = kickoff_text(pack, "TASK-996", "worker", "")
+    assert "one skill" in text and agent_launch(pack)["router"] in text
+    assert check_bound("echo hi") == ""
+    assert check_bound("echo hi > /tmp/cockpit-not-a-checkout") == "blocked"
+    name = pack["repos"]["repos"][0]["name"]
+    if pack["runtime"] == "mounted":
+        source = env["root"] / "repos" / name
+        subprocess.run(["git", "-C", str(source), "checkout", "-B", f"{pack['branch_prefix']}/TASK-996"], check=True, capture_output=True)
+        assert check_bound(f"echo hi > {source / 'note'}") == ""
+    if pack["runtime"] == "worktree":
+        side = env["root"] / "wt" / "TASK-996" / name
+        side.mkdir(parents=True)
+        assert check_bound(f"echo hi > {side / 'note'}") == ""
+        assert check_bound(f"echo hi > {env['root'] / 'repos' / 'api' / 'note'}") == "blocked"
+    from cockpitlib.egress import _checkout_roots
+    wt = env["root"] / "wt"
+    wt.mkdir(exist_ok=True)
+    (wt / "note").write_text("x", encoding="utf-8")
+    source = env["root"] / "repos" / "api"
+    subprocess.run(["git", "-C", str(source), "checkout", "-B", "work/TASK-996"], check=True, capture_output=True)
+    copied = {"runtime": "mounted", "branch_prefix": "work", "repos": {"repos": [{"name": "api", "path": "repos/api"}, {"name": "gone", "path": "repos/gone"}]}}
+    assert os.path.realpath(source) in _checkout_roots(copied)
+    fallback = {"slot_provider": "none", "branch_prefix": "work", "repos": copied["repos"]}
+    assert os.path.realpath(source) in _checkout_roots(fallback)
+    monkeypatch.setattr("cockpitlib.egress.subprocess.run", lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("down")))
+    assert os.path.realpath(source) not in _checkout_roots(copied)
