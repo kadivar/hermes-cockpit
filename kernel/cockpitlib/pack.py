@@ -13,7 +13,7 @@ KNOWN = {
     "seats", "budget", "shared_chrome_hours", "skills_dir", "providers", "roles",
     "slot_provider", "finding_labels", "agent",
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
-    "hours", "standup_hour", "grooming",
+    "hours", "standup_hour", "grooming", "runtime",
 }
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 BUNDLED = ("outbox", "cockpit-ops", "cockpit-migrate")
@@ -82,6 +82,7 @@ def load(path: str) -> dict:
     _ticket_pattern(data)
     data["skills_dir"] = _skills(data)
     _grooming(data)
+    _runtime(data)
     _providers(data)
     _seats(data)
     _companions(data)
@@ -108,6 +109,14 @@ def _ticket_pattern(data) -> None:
             raise PackError(f"ticket_pattern is looser than the kernel ({sample})")
     data["ticket_pattern"] = pattern
     data["workspace_branch"] = str(data.get("workspace_branch") or "").strip()
+
+
+def _runtime(data) -> None:
+    raw = data.get("runtime") or ""
+    if raw not in ("", "mounted", "worktree"):
+        raise PackError("runtime")
+    if raw:
+        data["runtime"] = raw
 
 
 def _grooming(data) -> None:

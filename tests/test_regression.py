@@ -2042,3 +2042,45 @@ def test_created_data_is_linked_on_the_public_origin(env, pack_file, monkeypatch
     assert _public_origin({"_dir": str(bare)}) == ""
     (bare / "staging.yaml").write_text(yaml.safe_dump({"origins": ["app"]}), encoding="utf-8")
     assert _public_origin({"_dir": str(bare)}) == ""
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_mounted_runtime_checks_out_the_ticket_branch(env, pack_file, monkeypatch):
+    import subprocess
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.errors import PackError
+    from cockpitlib.ops import _mounted, worktree_add
+    from cockpitlib.pack import _runtime
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["runtime"] != other["runtime"]
+    assert _mounted(pack) is (pack["runtime"] == "mounted")
+    assert _mounted({"slot_provider": "none"}) is True
+    assert _mounted({"slot_provider": "compose"}) is False
+    with pytest.raises(PackError, match="runtime"):
+        _runtime({"runtime": "side"})
+    name = pack["repos"]["repos"][0]["name"]
+    source = env["root"] / "repos" / name
+    if not (source / ".git").exists():
+        source.mkdir(parents=True)
+        subprocess.run(["git", "init", str(source)], check=True, capture_output=True)
+        git_env = os.environ.copy()
+        git_env["GIT_AUTHOR_NAME"] = "Dev"
+        git_env["GIT_AUTHOR_EMAIL"] = "dev@example.test"
+        git_env["GIT_COMMITTER_NAME"] = "Dev"
+        git_env["GIT_COMMITTER_EMAIL"] = "dev@example.test"
+        (source / "README").write_text("hello\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(source), "add", "README"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(source), "commit", "-m", "init"], check=True, capture_output=True, env=git_env)
+    before = subprocess.check_output(["git", "-C", str(source), "branch", "--show-current"], text=True).strip()
+    made = worktree_add(pack, "TASK-995", name)
+    side = os.path.join(os.environ["COCKPIT_WT"], "TASK-995", name)
+    current = subprocess.check_output(["git", "-C", str(source), "branch", "--show-current"], text=True).strip()
+    if pack["runtime"] == "mounted":
+        assert current == f"{pack['branch_prefix']}/TASK-995"
+        assert str(source) in made
+        assert not os.path.isdir(side)
+    if pack["runtime"] == "worktree":
+        assert current == before
+        assert os.path.isdir(side)
+        assert side in made

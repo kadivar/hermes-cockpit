@@ -50,6 +50,7 @@ notify:
   standup: ["true"]
 skills_dir: "@skills"
 slot_provider: none
+runtime: mounted
 providers:
   judgment:
     hermes_provider: fixture-a

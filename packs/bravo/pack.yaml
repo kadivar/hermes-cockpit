@@ -50,6 +50,7 @@ notify:
   standup: ["north-notify"]
 skills_dir: '@skills'
 slot_provider: none
+runtime: worktree
 providers:
   judgment:
     hermes_provider: fixture-a

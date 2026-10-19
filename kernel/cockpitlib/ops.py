@@ -203,6 +203,16 @@ def session_open(pack, slot, ticket):
     return open_session(pack, slot, ticket)
 
 
+def _mounted(pack) -> bool:
+    """The pack says the runtime is already mounted, so the ticket branch is checked out there."""
+    runtime = str((pack or {}).get("runtime") or "")
+    if runtime == "mounted":
+        return True
+    if runtime == "worktree":
+        return False
+    return (pack.get("slot_provider") or "none") in ("none", "")
+
+
 def worktree_add(pack, ticket, repo=""):
     names = [repo] if repo else [item["name"] for item in _repos(pack)]
     made = []
@@ -215,8 +225,7 @@ def worktree_add(pack, ticket, repo=""):
                 if source and not os.path.isabs(source):
                     source = os.path.join(root, source)
         if source:
-            in_place = (pack.get("slot_provider") or "none") in ("none", "")
-            made.append(add(ticket, name, pack.get("branch_prefix") or "work", source, in_place=in_place, base=pack.get("base_branch") or ""))
+            made.append(add(ticket, name, pack.get("branch_prefix") or "work", source, in_place=_mounted(pack), base=pack.get("base_branch") or ""))
     return made or list_worktrees(ticket)
 
 
