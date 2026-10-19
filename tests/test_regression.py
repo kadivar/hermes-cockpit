@@ -695,6 +695,16 @@ def test_test_kickoff_stops_and_stray_arguments(env, monkeypatch, capsys):
     assert "newflag" not in restored
     assert os.path.isfile(created["path"])
     assert cleanup_settings("TASK-941") == {}
+    from cockpitlib.acts import _require_test_table, missing_plan_rows
+    assert missing_plan_rows("TASK-941") == []
+    plan = os.path.join(qa(), "TASK-940", "test-kickoff.md")
+    os.makedirs(os.path.dirname(plan), exist_ok=True)
+    open(plan, "w", encoding="utf-8").write("create user ada\nopen the report\n")
+    open(os.path.join(qa(), "TASK-940", "test-results.md"), "w", encoding="utf-8").write("1 ✅ evidences/a.png\n")
+    with pytest.raises(CockpitError, match="missing plan row 2"):
+        _require_test_table("TASK-940")
+    open(os.path.join(qa(), "TASK-940", "test-results.md"), "w", encoding="utf-8").write("1 ✅ evidences/a.png\n2 ✅ evidences/b.png\n")
+    _require_test_table("TASK-940")
     assert rerun_rows("go") == []
     folder = os.path.join(qa(), "TASK-940")
     os.makedirs(folder, exist_ok=True)
