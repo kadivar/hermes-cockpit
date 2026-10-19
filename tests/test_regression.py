@@ -92,6 +92,45 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
         standup_draft({"name": "nodays", "standup_hour": 6})
     standup_draft({"name": "legacy", "standup_hour": 6, "working_days": [1]})
     assert "T06:00:00" in open(note, encoding="utf-8").read()
+    calls = []
+    real_run = __import__("subprocess").run
+
+    def _sent(argv, **_kwargs):
+        calls.append(list(argv))
+
+        class Result:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+
+        return Result()
+
+    monkeypatch.setattr("cockpitlib.acts.subprocess.run", _sent)
+    confirmed = _client().post("/standup-confirm", json={})
+    assert confirmed.status_code == 200
+    assert calls[0][:-1] == list(pack["notify"]["standup"])
+    assert "Standup" in calls[0][-1]
+    assert _client().get("/standup").json()["status"] == "sent"
+    sent_path = os.path.join(platform_dir(), "standup.sent")
+    os.remove(sent_path)
+
+    def _fail(_argv, **_kwargs):
+        class Result:
+            returncode = 1
+            stdout = ""
+            stderr = "nope"
+
+        return Result()
+
+    monkeypatch.setattr("cockpitlib.acts.subprocess.run", _fail)
+    refused = _client().post("/standup-confirm", json={"text": "hello"})
+    assert refused.status_code == 400
+    assert not os.path.isfile(sent_path)
+    monkeypatch.setattr("cockpitlib.acts.subprocess.run", real_run)
+    os.remove(note)
+    from cockpitlib.acts import standup_send
+    with pytest.raises(CockpitError, match="empty"):
+        standup_send({"name": "bare", "notify": {}}, "")
 
     unmet = json.loads(json.dumps(pack))
     unmet["stores"][0]["present"] = False

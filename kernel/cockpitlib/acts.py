@@ -1460,6 +1460,10 @@ def graduate_bumps(pack) -> list:
 def standup_send(pack, text) -> dict:
     body = (text or "").strip()
     if not body:
+        draft = os.path.join(platform_dir(), "standup.md")
+        if os.path.isfile(draft):
+            body = open(draft, encoding="utf-8").read().strip()
+    if not body:
         raise CockpitError("the note is empty")
     command = (pack.get("notify") or {}).get("standup") or []
     sent_by = ""
