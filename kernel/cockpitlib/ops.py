@@ -136,24 +136,32 @@ def watch_ci(pack=None, runner=None):
     return f"ci-watch {len(failed)}"
 
 
+def _once(action):
+    """A timeout or a 5xx gets one more try. Any other result is returned as it is."""
+    from .health import transient
+    message = action()
+    if transient(str(message)):
+        return action()
+    return message
+
+
+def _finish(name, message) -> str:
+    from .health import transient
+    if str(message).startswith("forge ") or transient(str(message)):
+        _health_hold(name, message)
+        return message
+    _health(name, message)
+    return message
+
+
 def watch_base(pack):
     from .acts import scan_base
-    message = scan_base(pack)
-    if message.startswith("forge "):
-        _health_hold("base-watch", message)
-        return message
-    _health("base-watch", message)
-    return message
+    return _finish("base-watch", _once(lambda: scan_base(pack)))
 
 
 def bumps_scan(pack):
     from .acts import scan_bumps
-    message = scan_bumps(pack)
-    if message.startswith("forge "):
-        _health_hold("bumps", message)
-        return message
-    _health("bumps", message)
-    return message
+    return _finish("bumps", _once(lambda: scan_bumps(pack)))
 
 
 def standup_draft(pack):
@@ -302,10 +310,19 @@ def perf_sync(pack) -> str:
 
 
 def export_keep(pack, keep=4):
-    record = {"keep": keep, "name": pack["name"], "org": pack["github_org"]}
-    _write(os.path.join(platform_dir(), "export.json"), record)
     from .vault import backup_vault, needs_seal
-    backup_vault(keep)
+
+    def go():
+        record = {"keep": keep, "name": pack["name"], "org": pack["github_org"]}
+        _write(os.path.join(platform_dir(), "export.json"), record)
+        backup_vault(keep)
+        return "export"
+
+    try:
+        with_retry(go)
+    except OSError as exc:
+        _health_hold("export", str(exc))
+        return "export"
     if needs_seal():
         _health_hold("export", "vault key not sealed")
         return "export"

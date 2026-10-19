@@ -1399,6 +1399,68 @@ def test_vault_export_keeps_four_copies_for_both_fixtures(env, pack_file, monkey
     assert current_code(origin, email, moment=1_700_000_000) == code
 
 
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_timeout_is_retried_once_before_it_is_recorded(env, pack_file, monkeypatch):
+    from cockpitlib.ops import bumps_scan, export_keep, watch_base
+    from cockpitlib.paths import watch_dir
+
+    pack = load(pack_file)
+    calls = {"base": 0, "bumps": 0, "export": 0}
+
+    def base(_pack):
+        calls["base"] += 1
+        if calls["base"] == 1:
+            return "forge 503"
+        return f"base {pack['name']}"
+
+    def bumps(_pack):
+        calls["bumps"] += 1
+        return "forge timeout"
+
+    monkeypatch.setattr("cockpitlib.acts.scan_base", base)
+    monkeypatch.setattr("cockpitlib.acts.scan_bumps", bumps)
+    assert watch_base(pack) == f"base {pack['name']}"
+    assert calls["base"] == 2
+    assert json.load(open(os.path.join(watch_dir(), "base-watch.json"), encoding="utf-8"))["ok"] is True
+    assert bumps_scan(pack) == "forge timeout"
+    assert calls["bumps"] == 2
+    assert json.load(open(os.path.join(watch_dir(), "bumps.json"), encoding="utf-8"))["ok"] is False
+
+    def boom(_keep=4):
+        calls["export"] += 1
+        if calls["export"] == 1:
+            raise OSError("503")
+        return "vault backup 1"
+
+    monkeypatch.setattr("cockpitlib.vault.backup_vault", boom)
+    monkeypatch.setattr("cockpitlib.vault.needs_seal", lambda: False)
+    assert export_keep(pack) == "export"
+    assert calls["export"] == 2
+    assert json.load(open(os.path.join(watch_dir(), "export.json"), encoding="utf-8"))["ok"] is True
+
+    def denied(_pack):
+        calls["base"] += 1
+        return "forge 401"
+
+    monkeypatch.setattr("cockpitlib.acts.scan_base", denied)
+    before = calls["base"]
+    assert watch_base(pack) == "forge 401"
+    assert calls["base"] == before + 1
+
+    def disk(_keep=4):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("cockpitlib.vault.backup_vault", disk)
+    assert export_keep(pack) == "export"
+    assert json.load(open(os.path.join(watch_dir(), "export.json"), encoding="utf-8"))["ok"] is False
+    from cockpitlib.ops import standup_draft
+    from cockpitlib.paths import platform_dir
+    changes = os.path.join(platform_dir(), "changes")
+    os.makedirs(changes, exist_ok=True)
+    open(os.path.join(changes, "note.txt"), "w", encoding="utf-8").write("x\n")
+    assert standup_draft(pack) == "standup draft"
+
+
 def test_origin_probe_reports_up_and_down(monkeypatch):
     from cockpitlib.acts import _origin_probe, origins_up
 
