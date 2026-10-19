@@ -2258,3 +2258,38 @@ def test_ready_answers_the_log_tail_when_bringup_failed(env, pack_file, monkeypa
     client = _client()
     body = client.get("/slots").json()["slots"]
     assert body[0]["ready"] == answer
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_capacity_change_applies_on_the_next_up(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    store = pack["stores"][0]
+    assert store["name"] != other["stores"][0]["name"]
+    assert store["capacity"] != other["stores"][0]["capacity"]
+    from cockpitlib.slots import NoneProvider, _stores_path, data_ready
+    path = _stores_path(4)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    json.dump([], open(path, "w", encoding="utf-8"))
+    assert data_ready(pack, 4) == "not ready empty copy"
+    provider = NoneProvider(pack)
+    provider.up(4, "TASK-100")
+    copied = json.load(open(path, encoding="utf-8"))
+    assert copied[0]["name"] == store["name"] and copied[0]["capacity"] == store["capacity"]
+    copied[0]["capacity"] = 0
+    copied[0]["minimum"] = 1
+    json.dump(copied, open(path, "w", encoding="utf-8"))
+    assert data_ready(pack, 4).startswith("not ready")
+    provider.up(4, "TASK-100")
+    assert json.load(open(path, encoding="utf-8"))[0]["capacity"] == store["capacity"]
+    assert data_ready(pack, 4) == "ready"
+    open(path, "w", encoding="utf-8").write("{")
+    assert data_ready(pack, 4) == "ready"
+    from cockpitlib.slots import apply_capacity, ready_answer
+    apply_capacity(pack, 4)
+    state = os.path.join(os.path.dirname(path), "state")
+    log = os.path.join(os.path.dirname(path), "bringup.log")
+    open(state, "w", encoding="utf-8").write("failed\n")
+    open(log, "w", encoding="utf-8").write("\n")
+    assert ready_answer(4) == "failed"

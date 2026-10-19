@@ -267,13 +267,44 @@ class _held:
         return False
 
 
-def slot_up(slot: int, ticket: str) -> None:
+def apply_capacity(pack, slot: int) -> list:
+    """Write the pack's current store capacities onto the slot copy. An empty copy is filled here."""
+    path = _stores_path(slot)
+    existing = []
+    if os.path.isfile(path):
+        try:
+            loaded = json.load(open(path, encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            loaded = []
+        if isinstance(loaded, list):
+            existing = [dict(item) for item in loaded if isinstance(item, dict)]
+    by_name = {str(item.get("name") or ""): item for item in existing}
+    written = []
+    for item in (pack or {}).get("stores") or []:
+        name = str(item.get("name") or "")
+        row = by_name.get(name) or {
+            "name": name,
+            "present": bool(item.get("present")),
+            "have": [str(label) for label in (item.get("have") or [])],
+            "minimum": item.get("minimum") or 0,
+        }
+        row["name"] = name
+        row["capacity"] = item.get("capacity")
+        written.append(row)
+    os.makedirs(state_dir(slot), exist_ok=True)
+    json.dump(written, open(path, "w", encoding="utf-8"))
+    return written
+
+
+def slot_up(slot: int, ticket: str, pack=None) -> None:
     if lock_busy(slot):
         raise CockpitError(f"slot {slot} lock is held")
     with _held(slot):
         check_access(slot, ticket)
         write_owner(slot, caller())
         write_ticket(slot, ticket)
+        if pack is not None:
+            apply_capacity(pack, slot)
 
 
 def slot_down(slot: int):
@@ -328,7 +359,7 @@ def tester_slot(pack, ticket: str, slot: int = 1) -> None:
     owner = read_owner(slot)
     if owner == "human":
         raise CockpitError(f"slot {slot} is a manual session")
-    ready = data_ready(pack)
+    ready = data_ready(pack, slot)
     if ready != "ready":
         raise CockpitError(ready)
     answer = ready_answer(slot)
@@ -339,9 +370,20 @@ def tester_slot(pack, ticket: str, slot: int = 1) -> None:
         raise CockpitError(f"slot {slot} is bound to {bound}")
 
 
-def data_ready(pack) -> str:
+def data_ready(pack, slot: int = 0) -> str:
     """A store is ready when it is present, at its minimum capacity, with its required names."""
     stores = pack.get("stores") or []
+    if slot:
+        path = _stores_path(slot)
+        if os.path.isfile(path):
+            try:
+                copied = json.load(open(path, encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                copied = None
+            if copied == []:
+                return "not ready empty copy"
+            if isinstance(copied, list) and copied and all(isinstance(item, dict) for item in copied):
+                stores = copied
     if not stores:
         return "ready"
     missing = []
@@ -456,8 +498,11 @@ class NoneProvider:
 
     name = "none"
 
+    def __init__(self, pack=None):
+        self.pack = pack
+
     def up(self, slot, ticket):
-        slot_up(slot, ticket)
+        slot_up(slot, ticket, self.pack)
 
     def down(self, slot):
         return slot_down(slot)
@@ -542,13 +587,13 @@ def stop_runtime(kind: str, slot: int, spec: str, runner=None) -> dict:
 
 def provider_for(name: str, pack=None):
     if name in ("none", "", None):
-        return NoneProvider()
+        return NoneProvider(pack)
     if name == "compose":
         return ParseOnly("compose", pack)
     if name == "kubernetes":
         return ParseOnly("kubernetes", pack)
     if name == "pack":
-        return NoneProvider()
+        return NoneProvider(pack)
     raise CockpitError(f"unknown slot provider {name}")
 
 
@@ -557,11 +602,12 @@ class ParseOnly:
 
     def __init__(self, name, pack=None, runner=None):
         self.name = name
+        self.pack = pack
         self.spec = runtime_spec(pack)
         self.runner = runner
 
     def up(self, slot, ticket):
-        slot_up(slot, ticket)
+        slot_up(slot, ticket, getattr(self, "pack", None))
         started = start_runtime(self.name, slot, self.spec, runner=self.runner)
         return {"provider": self.name, "verb": "up", "slot": slot, "ticket": ticket, "started": started["started"], "out": started["out"]}
 
