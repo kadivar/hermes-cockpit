@@ -15,13 +15,35 @@ def hook_installed() -> bool:
     return os.path.isfile(hook_path())
 
 
+def resume_registered(text: str) -> bool:
+    """True only when the resume hook is the host pre-model call, not a mention elsewhere."""
+    in_hooks = False
+    in_pre = False
+    for line in (text or "").splitlines():
+        if line.startswith("hooks:"):
+            in_hooks = True
+            in_pre = False
+            continue
+        if in_hooks and line and not line[0].isspace():
+            in_hooks = False
+            in_pre = False
+        if not in_hooks:
+            continue
+        if line.startswith("  ") and not line.startswith("   ") and line.strip().endswith(":"):
+            in_pre = line.strip() == "pre_llm_call:"
+            continue
+        if in_pre and "resume-context.sh" in line:
+            return True
+    return False
+
+
 def hook_registered() -> bool:
     """The host pre-model call lists the resume hook. A file on disk is not registration."""
     from .paths import hermes_home
     path = os.path.join(hermes_home(), "config.yaml")
     if not os.path.isfile(path):
         return False
-    return "resume-context.sh" in open(path, encoding="utf-8").read()
+    return resume_registered(open(path, encoding="utf-8").read())
 
 
 def _clip(text, limit) -> str:

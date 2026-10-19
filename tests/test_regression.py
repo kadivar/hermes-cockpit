@@ -2174,3 +2174,25 @@ def test_a_red_gate_does_not_start_the_manual_plan(env, pack_file, monkeypatch):
     posted = post_test_plan(pack, "TASK-998", "row one\n")
     assert posted["blocked"] is True
     assert "row one" in open(os.path.join(qa(), "TASK-998", "test-kickoff.md"), encoding="utf-8").read()
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_resume_hook_is_the_pre_model_call(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.doctor import run as doctor_run
+    from cockpitlib.paths import hermes_home
+    from cockpitlib.resume import hook_registered
+    from cockpitlib.setup import setup
+    path = os.path.join(hermes_home(), "config.yaml")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, "w", encoding="utf-8").write("hooks:\n  pre_tool_call:\n    - command: /tmp/resume-context.sh\n")
+    assert hook_registered() is False
+    assert "resume hook not registered" in doctor_run(pack)
+    setup(pack)
+    text = open(path, encoding="utf-8").read()
+    assert hook_registered() is True
+    assert text.count("pre_llm_call:") == 1
+    assert "resume hook not registered" not in doctor_run(pack)
+    setup(pack)
+    assert open(path, encoding="utf-8").read().count("pre_llm_call:") == 1

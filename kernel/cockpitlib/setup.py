@@ -326,12 +326,28 @@ def _merge_kanban(text) -> str:
 
 
 def _ensure_resume(text) -> str:
+    """Register the resume hook on the pre-model call. A mention anywhere else is not registration."""
+    from .resume import resume_registered
+    if resume_registered(text):
+        if text and not text.endswith("\n"):
+            return text + "\n"
+        return text
     hook = os.path.join(plugin_root(), "hooks", "resume-context.sh")
-    if "resume-context.sh" in text:
-        return text if text.endswith("\n") or not text else text + "\n"
-    if text and not text.endswith("\n"):
-        text += "\n"
-    return text + "hooks:\n  pre_llm_call:\n" + f"    - command: {hook}\n"
+    lines = text.splitlines()
+    spans = [span for span in _top_level_spans(lines) if span[0] == "hooks"]
+    entry = ["  pre_llm_call:", f"    - command: {hook}"]
+    if not spans:
+        if text and not text.endswith("\n"):
+            text += "\n"
+        return text + "hooks:\n" + "\n".join(entry) + "\n"
+    _name, start, end = spans[0]
+    block = lines[start:end]
+    block.extend(entry)
+    lines[start:end] = block
+    merged = "\n".join(lines)
+    if not merged.endswith("\n"):
+        merged += "\n"
+    return merged
 
 
 def _ensure_plugin(text) -> str:
