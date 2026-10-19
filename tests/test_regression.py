@@ -2557,3 +2557,60 @@ def test_doctor_lists_every_seat_whose_profile_differs(env, pack_file, monkeypat
     assert all("default:" not in item for item in failed)
     monkeypatch.setattr("cockpitlib.setup._soul", lambda *_args, **_kwargs: " ")
     assert any("empty render" in item for item in seat_drift(changed))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_sha_mismatch_does_not_publish(env, pack_file, monkeypatch):
+    import subprocess
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    name = pack["repos"]["repos"][0]["name"]
+    assert name != other["repos"]["repos"][0]["name"]
+    from cockpitlib.ops import worktree_add
+    from cockpitlib.outbox import create, endorse
+    from cockpitlib.publish import MemoryForge, execute
+    from cockpitlib.worktree import _remember, head_of
+    source = env["root"] / "repos" / name
+    if not (source / ".git").exists():
+        source.mkdir(parents=True)
+        subprocess.run(["git", "init", str(source)], check=True, capture_output=True)
+        git_env = os.environ.copy()
+        git_env["GIT_AUTHOR_NAME"] = "Dev"
+        git_env["GIT_AUTHOR_EMAIL"] = "dev@example.test"
+        git_env["GIT_COMMITTER_NAME"] = "Dev"
+        git_env["GIT_COMMITTER_EMAIL"] = "dev@example.test"
+        (source / "README").write_text("hello\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(source), "add", "README"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(source), "commit", "-m", "init"], check=True, capture_output=True, env=git_env)
+    worktree_add(pack, "TASK-1004", name)
+    checkout = source if pack["runtime"] == "mounted" else env["root"] / "wt" / "TASK-1004" / name
+    head = subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip()
+    assert head_of("TASK-1004", name) == head
+    row = create(pack, "TASK-1004", "push-branch", "c", "ship", {"repo": name, "sha": "abc", "publish_as": "b", "remote_sha": ""})
+    row = endorse(row["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+
+    class Forge:
+        def push(self, *_args, **_kwargs):
+            raise AssertionError("published")
+
+    with pytest.raises(CockpitError, match="sha does not match"):
+        execute(row, Forge())
+    assert row["status"] == "endorsed"
+    checked = _client().post("/verify", json={"id": row["id"]})
+    assert checked.status_code == 200
+    assert checked.json()["ok"] is False
+    assert "sha does not match" in checked.json()["problems"][0]
+    row["payload"]["sha"] = head
+    from cockpitlib.intents import save
+    save(row)
+    forge = MemoryForge()
+    receipt = execute(row, forge)
+    assert receipt["ok"] is True and row["status"] == "published"
+    assert forge.pushes[-1]["repo"] == name and forge.pushes[-1]["sha"] == head
+    empty = env["root"] / "empty-git"
+    empty.mkdir()
+    subprocess.run(["git", "init", str(empty)], check=True, capture_output=True)
+    _remember("TASK-1005", name, str(empty))
+    assert head_of("TASK-1005", name) == ""

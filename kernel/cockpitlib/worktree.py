@@ -111,6 +111,18 @@ def add(ticket: str, repo: str, prefix: str, source: str, branch_from: str = "",
     return target
 
 
+def head_of(ticket: str, repo: str) -> str:
+    """The checkout HEAD, or empty when this ticket has no checkout."""
+    try:
+        folder = _checkout(ticket, repo)
+    except CockpitError:
+        return ""
+    done = subprocess.run(["git", "-C", folder, "rev-parse", "HEAD"], check=False, capture_output=True, text=True)
+    if done.returncode != 0:
+        return ""
+    return (done.stdout or "").strip()
+
+
 def mode(ticket: str, repo: str, human: bool) -> str:
     """Lane mode cannot push. Human mode can. The mounted checkout is found from the ticket record."""
     target = _checkout(ticket, repo)

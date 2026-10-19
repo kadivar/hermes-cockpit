@@ -126,12 +126,16 @@ def drop(iid, note="") -> dict:
     return intent
 
 
-def verify(iid, head_sha=None, remote_tip=None) -> list:
+def verify(iid=None, head_sha=None, remote_tip=None, intent=None) -> list:
     """Return a list of problems. Empty means the intent may be endorsed."""
-    intent = load(iid)
+    if intent is None:
+        intent = load(iid)
     problems = []
     payload = intent.get("payload") or {}
-    if head_sha is not None and payload.get("sha") and payload["sha"] != head_sha:
+    if head_sha is None and payload.get("sha") and payload.get("repo"):
+        from .worktree import head_of
+        head_sha = head_of(intent.get("ticket") or "", payload.get("repo") or "")
+    if head_sha and payload.get("sha") and payload["sha"] != head_sha:
         problems.append("sha does not match worktree HEAD")
     if remote_tip is not None and payload.get("remote_sha") and payload["remote_sha"] != remote_tip:
         problems.append("lease moved")

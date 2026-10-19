@@ -105,6 +105,10 @@ def execute(intent, forge, dry_run=False, by_id=None, explicit_approve=False):
         raise CockpitError(f"{intent['type']} is not executed")
     if intent.get("status") not in ("endorsed", "posted"):
         raise CockpitError("not endorsed")
+    from .outbox import verify
+    mismatch = [item for item in verify(intent=intent) if item.startswith("sha does not match")]
+    if mismatch:
+        raise CockpitError(mismatch[0])
     if intent["type"] == "pr-review-submit" and intent.get("status") == "posted" and not explicit_approve and (intent.get("payload") or {}).get("event") == "APPROVE":
         raise CockpitError("APPROVE must be named by the human")
     parent = _chain_first(intent, by_id or {})
