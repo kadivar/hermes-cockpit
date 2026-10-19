@@ -610,8 +610,42 @@ def test_remaining_branches(env, monkeypatch):
     shown = client.get("/demo", params={"ticket": "TASK-100"}).json()
     assert shown["login"]["password"] == "page-secret"
     assert "page-secret" not in open(os.path.join(qa(), "TASK-100", "demo.json"), encoding="utf-8").read()
-    labels = {row["provider"] for row in collect(pack)["providers"]}
-    assert "fixture-a" in labels and "fixture-b" in labels
+    import copy
+    import sqlite3
+    import time
+    usage_db = os.path.join(str(env["home"]), "profiles", "worker-1", "state.db")
+    os.makedirs(os.path.dirname(usage_db), exist_ok=True)
+    connection = sqlite3.connect(usage_db)
+    connection.execute(
+        "create table sessions (title text, model text, started_at real, output_tokens int, "
+        "estimated_cost_usd real, actual_cost_usd real, duration_seconds int)"
+    )
+    connection.execute(
+        "insert into sessions values ('one', 'fixture-fast', ?, 4, null, 1.5, 12)",
+        (time.time(),),
+    )
+    connection.execute(
+        "insert into sessions values ('two', 'fixture-large', ?, 1, 2, null, 3)",
+        (time.time(),),
+    )
+    connection.commit()
+    connection.close()
+    rows = collect(pack)["providers"]
+    assert len(rows) == 2
+    assert {row["provider"] for row in rows} == {"fixture-a", "fixture-b"}
+    fast = next(row for row in rows if row["provider"] == "fixture-b")
+    large = next(row for row in rows if row["provider"] == "fixture-a")
+    assert fast["turns"] == 1 and fast["time"] == 12 and fast["cost"] == 1.5 and fast["approximate"] is False
+    assert large["turns"] == 1 and large["time"] == 3 and large["cost"] == 2 and large["approximate"] is True
+    assert "plan_window" not in fast and "plan_window" not in large
+    priced = copy.deepcopy(pack)
+    window = str(pack["hours"]["standup"])
+    priced["providers"]["worker"]["plan_window"] = window
+    priced["providers"]["spare"] = {"hermes_provider": f"spare-{pack['name']}", "model": "spare", "plan_window": "unused"}
+    priced_rows = collect(priced)["providers"]
+    assert next(row for row in priced_rows if row["provider"] == "fixture-b")["plan_window"] == window
+    spare = next(row for row in priced_rows if row["provider"] == f"spare-{pack['name']}")
+    assert spare["turns"] == 0 and spare["time"] == 0 and "plan_window" not in spare and "cost" not in spare
 
     card = place_card(pack["board"], "TASK-800: work", "worker-1", "blocked")
     with pytest.raises(CockpitError, match="missing section"):

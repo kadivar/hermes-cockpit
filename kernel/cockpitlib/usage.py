@@ -33,6 +33,7 @@ def _rows(path: str) -> list:
         picked = [name for name in (
             "title", "model", "started_at", "input_tokens", "output_tokens",
             "cache_read_tokens", "cache_write_tokens", "estimated_cost_usd", "actual_cost_usd",
+            "duration_seconds",
         ) if name in columns]
         query = "select " + ", ".join(picked) + " from sessions where started_at is not null"
         rows = [dict(row) for row in connection.execute(query)]
@@ -79,20 +80,68 @@ def collect(pack=None) -> dict:
                 "cost": float(row.get("actual_cost_usd") or row.get("estimated_cost_usd") or 0),
             })
     recent.sort(key=lambda item: item["started_at"], reverse=True)
-    grouped = {}
-    for item in recent:
-        provider = item.get("model") or "unassigned"
-        bucket = grouped.setdefault(provider, _blank())
-        bucket["sessions"] += 1
-        bucket["output"] += int(item.get("output") or 0)
-        bucket["cost"] += float(item.get("cost") or 0)
-        bucket["total"] += int(item.get("output") or 0)
-    providers = [{"provider": name, "turns": row["sessions"], "output": row["output"], "cost": row["cost"], "approximate": True} for name, row in sorted(grouped.items())]
-    for name, entry in ((pack or {}).get("providers") or {}).items():
+    providers = _provider_rows(pack, _databases())
+    return {"totals": totals, "recent": recent[:12], "providers": providers}
+
+
+def _configured(pack) -> dict:
+    """One entry per Hermes provider named by the pack. Coding is not a usage row."""
+    providers = (pack or {}).get("providers") or {}
+    roles = (pack or {}).get("roles") or {}
+    used = set()
+    for key in roles.values():
+        entry = providers.get(key)
+        if isinstance(entry, dict):
+            used.add(str(entry.get("hermes_provider") or key))
+    found = {}
+    for name, entry in providers.items():
         if name == "coding" or not isinstance(entry, dict):
             continue
         label = str(entry.get("hermes_provider") or name)
-        if any(row["provider"] == label for row in providers):
-            continue
-        providers.append({"provider": label, "turns": 0, "output": 0, "cost": 0, "approximate": True})
-    return {"totals": totals, "recent": recent[:12], "providers": providers}
+        slot = found.setdefault(label, {"entries": [], "used": False})
+        slot["entries"].append(entry)
+        if label in used:
+            slot["used"] = True
+    return found
+
+
+def _provider_rows(pack, databases) -> list:
+    """Turns and time for every configured provider. Cost and a plan window only when they apply."""
+    sessions = []
+    for path in databases:
+        for row in _rows(path):
+            sessions.append(row)
+    rows = []
+    for label, info in sorted(_configured(pack).items()):
+        models = {label}
+        window = None
+        for entry in info["entries"]:
+            if entry.get("model"):
+                models.add(str(entry["model"]))
+            if info["used"] and entry.get("plan_window") and window is None:
+                window = entry.get("plan_window")
+        turns = 0
+        seconds = 0
+        reported = None
+        estimated = None
+        for row in sessions:
+            if str(row.get("model") or "") not in models:
+                continue
+            turns += 1
+            seconds += int(row.get("duration_seconds") or 0)
+            if row.get("actual_cost_usd") is not None:
+                reported = float(reported or 0) + float(row["actual_cost_usd"])
+                continue
+            if row.get("estimated_cost_usd") is not None:
+                estimated = float(estimated or 0) + float(row["estimated_cost_usd"])
+        item = {"provider": label, "turns": turns, "time": seconds}
+        if reported is not None:
+            item["cost"] = reported
+            item["approximate"] = False
+        elif estimated is not None:
+            item["cost"] = estimated
+            item["approximate"] = True
+        if window is not None:
+            item["plan_window"] = window
+        rows.append(item)
+    return rows
