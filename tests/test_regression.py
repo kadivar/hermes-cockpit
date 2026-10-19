@@ -1914,3 +1914,43 @@ def test_flaky_reruns_and_real_reopens_intake(env, pack_file, monkeypatch):
     assert client.post("/ci-mark", json={"ticket": "TASK-981", "sha": "def", "verdict": "real"}).json()["created"] is False
     assert answer_card(pack, card, "go")["ok"] is True
     assert intake_waiting(pack, "TASK-981") == ""
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_finished_ticket_without_a_pull_request_is_acknowledged(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.acts import scan_prs
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import save
+    from cockpitlib.outbox import create
+    from cockpitlib.paths import platform_dir, qa
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    ended = create(pack, "TASK-990", "ticket-done", "c", "finished", {})
+    ended["status"] = "published"
+    save(ended)
+    numbered = create(pack, "TASK-991", "pr-comment", "c", "note", {"repo": pack["repos"]["repos"][0]["name"], "number": 4, "body": "hi"})
+    numbered["status"] = "published"
+    save(numbered)
+    kept = create(pack, "TASK-991", "ticket-done", "c", "finished", {})
+    kept["status"] = "published"
+    save(kept)
+
+    class Failed:
+        returncode = 1
+        stdout = ""
+        stderr = "no"
+
+    assert scan_prs(pack, runner=lambda *_args, **_kwargs: Failed()).startswith("pr-watch")
+    acked = load_intent(ended["id"])
+    assert acked["status"] == "acknowledged"
+    record = json.load(open(os.path.join(qa(), "TASK-990", "acknowledged.json"), encoding="utf-8"))
+    assert record["pack"] == pack["name"] and record["why"] == "ended without a pull request"
+    assert load_intent(kept["id"])["status"] == "published"
+    again = json.load(open(os.path.join(platform_dir(), "pr-watch.json"), encoding="utf-8"))
+    assert ended["id"] in again["acknowledged"]
+    scan_prs(pack, runner=lambda *_args, **_kwargs: Failed())
+    second = json.load(open(os.path.join(platform_dir(), "pr-watch.json"), encoding="utf-8"))
+    assert ended["id"] not in second["acknowledged"]
+    assert load_intent(ended["id"])["status"] == "acknowledged"

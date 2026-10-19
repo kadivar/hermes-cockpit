@@ -1120,6 +1120,34 @@ def _pr_path(ticket, repo, number) -> str:
     return os.path.join(qa(), ticket, "pr", f"{repo}-{number}.json")
 
 
+def acknowledge_closed(pack) -> list:
+    """A published end with no pull request is acknowledged once. A ticket that has a pull request is left."""
+    from .intents import all_intents
+    from .outbox import ack
+    grouped = {}
+    for intent in all_intents():
+        ticket = intent.get("ticket") or ""
+        if not ticket:
+            continue
+        grouped.setdefault(ticket, []).append(intent)
+    done = []
+    for ticket, intents in grouped.items():
+        if any((item.get("payload") or {}).get("number") for item in intents):
+            continue
+        for intent in intents:
+            if intent.get("type") != "ticket-done":
+                continue
+            if intent.get("status") != "published":
+                continue
+            ack(intent["id"])
+            record = {"id": intent["id"], "pack": pack.get("name") or "", "why": "ended without a pull request"}
+            folder = os.path.join(qa(), ticket)
+            os.makedirs(folder, exist_ok=True)
+            _write(os.path.join(folder, "acknowledged.json"), record)
+            done.append(intent["id"])
+    return done
+
+
 def scan_prs(pack, runner=None) -> str:
     from .intents import all_intents
     rows = []
@@ -1158,7 +1186,8 @@ def scan_prs(pack, runner=None) -> str:
             _write(_pr_path(intent["ticket"], repo, number), record)
         if record["new_comments"]:
             rows.append({"ticket": intent.get("ticket"), "repo": repo, "number": number, "new": len(record["new_comments"])})
-    _write(os.path.join(platform_dir(), "pr-watch.json"), {"rows": rows})
+    acknowledged = acknowledge_closed(pack)
+    _write(os.path.join(platform_dir(), "pr-watch.json"), {"rows": rows, "acknowledged": acknowledged})
     return f"pr-watch {len(rows)}"
 
 
