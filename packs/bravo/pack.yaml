@@ -16,7 +16,36 @@ seats:
 budget:
   monthly_usd: 0
   plan_window_max_pct: 90
-shared_chrome_hours: 4
+shared_chrome_hours: 2
+standup_hour: 8
+working_days: [0, 1, 2, 3]
+hours:
+  standup: 8
+  bumps: 8
+  digest: 8
+  perf: 8
+  export: 15
+refused:
+  hosts: ["secret.north.test"]
+  commands: []
+allowed:
+  reads: ["git diff"]
+stores:
+  - name: north-cache
+    kind: copy
+    minimum: 1
+    names: [site]
+    present: true
+    capacity: 2
+    have: [site]
+privileged:
+  environment: desk
+  label: north-admin
+  scope: human
+logins:
+  scope: lane
+notify:
+  standup: ["north-notify"]
 skills_dir: '@skills'
 slot_provider: none
 providers:

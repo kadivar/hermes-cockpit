@@ -34,11 +34,10 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
     check_ticket(ticket, pack.get("ticket_pattern"))
     if kind not in TYPES:
         raise CockpitError(f"unknown type {kind}")
-    if kind in ("jira-comment", "jira-create"):
-        hits = find_local_refs(_payload_text(payload))
-        if hits:
-            record(ticket, kind, card, created_by, hits[0])
-            raise CockpitError(f"local reference: {hits[0]}")
+    hits = find_local_refs(_payload_text(payload))
+    if hits:
+        record(ticket, kind, card, created_by, hits[0])
+        raise CockpitError(f"local reference: {hits[0]}")
     payload = dict(payload or {})
     payload["after"] = implied_after(ticket, kind, payload) or payload.get("after") or ""
     seq = next_seq(ticket)
@@ -56,7 +55,7 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
     }
     save(intent)
     _request_sweep(ticket)
-    return intent
+    return _maybe_hold_skills(pack, intent)
 
 
 def _request_sweep(ticket: str) -> None:
@@ -131,11 +130,23 @@ def verify(iid, head_sha=None, remote_tip=None) -> list:
         problems.append("sha does not match worktree HEAD")
     if remote_tip is not None and payload.get("remote_sha") and payload["remote_sha"] != remote_tip:
         problems.append("lease moved")
-    if intent["type"] in ("jira-comment", "jira-create"):
-        problems.extend(f"local reference: {hit}" for hit in find_local_refs(_payload_text(payload)))
+    problems.extend(f"local reference: {hit}" for hit in find_local_refs(_payload_text(payload)))
     if payload.get("rebase_only") and payload.get("content_changed"):
         problems.append("rebase mixed with content")
     return problems
+
+
+def _maybe_hold_skills(pack, intent) -> dict:
+    from .paths import qa
+    required = ((pack.get("skills") or {}).get("intent") or {}).get(intent["type"]) or []
+    if not required:
+        return intent
+    path = os.path.join(qa(), intent["ticket"], "skills.log")
+    if not os.path.isfile(path):
+        return intent
+    if skills_exit(open(path, encoding="utf-8").read(), required) == 0:
+        return intent
+    return hold(intent["id"], "missing skill", waits="lane")
 
 
 def skills_exit(log_text, required) -> int:

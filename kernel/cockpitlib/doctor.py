@@ -82,9 +82,11 @@ def run(pack) -> list:
     from .vault import needs_seal
     if needs_seal():
         problems.append("vault key not sealed")
-    from .resume import hook_installed
+    from .resume import hook_installed, hook_registered
     if not hook_installed():
         problems.append("resume hook missing")
+    if not hook_registered():
+        problems.append("resume hook not registered")
     from .setup import seat_drift
     problems.extend(seat_drift(pack))
     if gateway_status() not in ("running", "stopped"):

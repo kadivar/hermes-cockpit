@@ -19,9 +19,28 @@ CRON_JOBS = (
     ("slot-gc", "1h", "slot-gc.sh"),
     ("base-watch", "2h", "base-watch.sh"),
     ("standup", "0 9 * * *", "standup.sh"),
-    ("bumps", "weekdays at 9am", "bumps.sh"),
+    ("bumps", "0 9 * * 1-5", "bumps.sh"),
     ("export", "0 12 * * 5", "export.sh"),
+    ("morning-digest", "0 9 * * 1-5", "morning-digest.sh"),
+    ("perf-sync", "0 9 * * 1-5", "perf-sync.sh"),
 )
+
+
+def cron_schedule(pack, name: str, default: str) -> str:
+    """Hours and working days come from the pack. The kernel does not hardcode an adopter hour."""
+    hours = (pack or {}).get("hours") or {}
+    hour = hours.get(name)
+    if hour is None and name == "standup":
+        hour = (pack or {}).get("standup_hour")
+    if hour is None:
+        return default
+    days = (pack or {}).get("working_days") or [0, 1, 2, 3, 4]
+    span = ",".join(str((int(day) + 1) % 7) for day in days)
+    if name == "standup":
+        return f"0 {int(hour)} * * *"
+    if name == "export":
+        return f"0 {int(hour)} * * 5"
+    return f"0 {int(hour)} * * {span}"
 
 
 def setup(pack) -> list:
@@ -39,7 +58,7 @@ def setup(pack) -> list:
     written.append(_gateway_marker())
     written.append(_allow_hook(pack))
     _bin_link()
-    _register_crons()
+    _register_crons(pack)
     _reload_gateway()
     return written
 
@@ -155,7 +174,7 @@ def _board_flags(pack) -> str:
     text = ""
     if os.path.isfile(path):
         text = open(path, encoding="utf-8").read()
-    text = _ensure_plugin(_merge_kanban(text))
+    text = _ensure_resume(_ensure_plugin(_merge_kanban(text)))
     _write(path, text)
     _ensure_board(pack)
     return path
@@ -220,6 +239,15 @@ def _merge_kanban(text) -> str:
     if not merged.endswith("\n"):
         merged += "\n"
     return merged
+
+
+def _ensure_resume(text) -> str:
+    hook = os.path.join(plugin_root(), "hooks", "resume-context.sh")
+    if "resume-context.sh" in text:
+        return text if text.endswith("\n") or not text else text + "\n"
+    if text and not text.endswith("\n"):
+        text += "\n"
+    return text + "hooks:\n  pre_llm_call:\n" + f"    - command: {hook}\n"
 
 
 def _ensure_plugin(text) -> str:
@@ -396,7 +424,7 @@ def _retire_crons() -> None:
     retire_named(hermes_home(), runner)
 
 
-def _register_crons() -> None:
+def _register_crons(pack=None) -> None:
     """Create each watcher in Hermes cron. A second setup leaves an existing name alone."""
     if os.environ.get("PYTEST_CURRENT_TEST"):
         return
@@ -407,6 +435,7 @@ def _register_crons() -> None:
     env = os.environ.copy()
     env["HERMES_HOME"] = hermes_home()
     for name, schedule, script in CRON_JOBS:
+        schedule = cron_schedule(pack, name, schedule)
         if name in existing:
             continue
         completed = subprocess.run(

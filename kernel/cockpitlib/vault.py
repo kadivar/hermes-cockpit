@@ -257,7 +257,7 @@ def _save(items: list) -> None:
     _encrypt(fingerprint, json.dumps(items).encode())
 
 
-def _remember(origin: str, email: str, two_factor: bool = False) -> None:
+def _remember(origin: str, email: str, two_factor: bool = False, lane: str = "") -> None:
     path = _index_path()
     rows = []
     if os.path.isfile(path):
@@ -267,7 +267,7 @@ def _remember(origin: str, email: str, two_factor: bool = False) -> None:
             loaded = []
         if isinstance(loaded, list):
             rows = [row for row in loaded if isinstance(row, dict) and not (row.get("origin") == origin and row.get("email") == email)]
-    rows.append({"origin": origin, "email": email, "two_factor": bool(two_factor)})
+    rows.append({"origin": origin, "email": email, "two_factor": bool(two_factor), "lane": lane or ""})
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
         os.write(fd, json.dumps(rows).encode())
@@ -312,13 +312,13 @@ def store_login(origin: str, email: str, password: str = "", org: str = "", otp=
     os.makedirs(_entry_dir(), mode=0o700, exist_ok=True)
     _encrypt(fingerprint, json.dumps(item).encode(), os.path.join(_entry_dir(), f"{len(_entry_paths()):04d}.gpg"))
     if not privileged and not lent:
-        _remember(origin, email, bool(seed))
+        _remember(origin, email, bool(seed), lane)
     if not os.path.isfile(_blob_path()):
         _encrypt(fingerprint, b"[]")
     return "vault stored"
 
 
-def login_metadata() -> list:
+def login_metadata(lane: str = "") -> list:
     path = _index_path()
     if os.path.isfile(path):
         try:
@@ -326,9 +326,15 @@ def login_metadata() -> list:
         except json.JSONDecodeError:
             loaded = None
         if isinstance(loaded, list):
-            return [{"origin": (row.get("origin") or "") if isinstance(row, dict) else "", "email": (row.get("email") or "") if isinstance(row, dict) else "", "two_factor": bool(row.get("two_factor")) if isinstance(row, dict) else False} for row in loaded]
+            rows = [{"origin": (row.get("origin") or "") if isinstance(row, dict) else "", "email": (row.get("email") or "") if isinstance(row, dict) else "", "two_factor": bool(row.get("two_factor")) if isinstance(row, dict) else False, "lane": (row.get("lane") or "") if isinstance(row, dict) else ""} for row in loaded]
+            if lane:
+                return [row for row in rows if row["lane"] in ("", lane, "shared")]
+            return rows
     visible = [item for item in _items() if not item.get("lent") and not item.get("privileged")]
-    return [{"origin": item.get("origin") or "", "email": item.get("email") or "", "two_factor": bool(item.get("otp"))} for item in visible]
+    rows = [{"origin": item.get("origin") or "", "email": item.get("email") or "", "two_factor": bool(item.get("otp")), "lane": item.get("lane") or ""} for item in visible]
+    if lane:
+        return [row for row in rows if row["lane"] in ("", lane, "shared")]
+    return rows
 
 
 def _backup_root() -> str:

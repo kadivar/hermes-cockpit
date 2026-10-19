@@ -1,0 +1,187 @@
+"""Minute housekeeping. Every step runs. One failed step fails the health record."""
+import os
+import sqlite3
+
+from .kanban import db_path
+from .lend import take_back
+from .ops import _health, _health_hold
+from .slots import data_ready, free_slots, warm_slot
+
+
+def _db(pack):
+    path = db_path((pack or {}).get("board") or "")
+    if not os.path.isfile(path):
+        return None
+    return sqlite3.connect(path)
+
+
+def settle_reviews(pack) -> str:
+    """Complete a review-column card that already has a report."""
+    connection = _db(pack)
+    if connection is None:
+        return "0"
+    try:
+        columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
+        if "result" not in columns:
+            return "0"
+        rows = connection.execute("select id from tasks where status = 'review' and result != ''").fetchall()
+        for row in rows:
+            connection.execute("update tasks set status = 'done' where id = ?", (row[0],))
+        connection.commit()
+        return str(len(rows))
+    except sqlite3.Error as exc:
+        raise RuntimeError(str(exc)) from exc
+    finally:
+        connection.close()
+
+
+def return_unfinished(pack) -> str:
+    """Send a blocked review back when the ticket still has an open test row."""
+    connection = _db(pack)
+    if connection is None:
+        return "0"
+    from .paths import qa
+    try:
+        rows = connection.execute("select id, title from tasks where status = 'blocked'").fetchall()
+    except sqlite3.Error as exc:
+        connection.close()
+        raise RuntimeError(str(exc)) from exc
+    sent = 0
+    for card_id, title in rows:
+        ticket = (title or "").split(":", 1)[0].strip()
+        results = os.path.join(qa(), ticket, "test-results.md")
+        if not os.path.isfile(results):
+            continue
+        text = open(results, encoding="utf-8").read()
+        if "Not run" not in text and "Blocked" not in text:
+            continue
+        connection.execute("update tasks set status = 'ready' where id = ?", (card_id,))
+        sent += 1
+    connection.commit()
+    connection.close()
+    return str(sent)
+
+
+def clear_own_session(pack) -> str:
+    """A lane blocked on its own other session is cleared once."""
+    from .paths import watch_dir
+    path = os.path.join(watch_dir(), "own-session.json")
+    if not os.path.isfile(path):
+        return "0"
+    os.remove(path)
+    return "1"
+
+
+def unstrand(pack) -> str:
+    """A ready card parked on a stale rate-limit stamp becomes ready again."""
+    connection = _db(pack)
+    if connection is None:
+        return "0"
+    try:
+        columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
+        if "result" not in columns:
+            connection.close()
+            return "0"
+        rows = connection.execute("select id from tasks where status = 'blocked' and result like '%rate-limited%'").fetchall()
+        for row in rows:
+            connection.execute("update tasks set status = 'ready', result = '' where id = ?", (row[0],))
+        connection.commit()
+        return str(len(rows))
+    except sqlite3.Error as exc:
+        raise RuntimeError(str(exc)) from exc
+    finally:
+        connection.close()
+
+
+def return_lends(pack) -> str:
+    """Take back a lend whose card ended, disappeared, or aged out. A live block is not a new block."""
+    def status_of(card):
+        connection = _db(pack)
+        if connection is None:
+            return None, 0
+        try:
+            row = connection.execute("select status from tasks where id = ?", (card,)).fetchone()
+        except sqlite3.Error:
+            connection.close()
+            return None, 0
+        connection.close()
+        if not row:
+            return None, 0
+        return row[0], 0
+
+    return str(len(take_back(status_of=status_of)))
+
+
+def unblock_logins(pack) -> str:
+    connection = _db(pack)
+    if connection is None:
+        return "0"
+    try:
+        columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
+        if "result" not in columns:
+            connection.close()
+            return "0"
+        rows = connection.execute("select id from tasks where status = 'blocked' and result like 'CREDENTIALS NEEDED%'").fetchall()
+        for row in rows:
+            connection.execute("update tasks set status = 'ready', result = '' where id = ?", (row[0],))
+        connection.commit()
+        return str(len(rows))
+    except sqlite3.Error as exc:
+        raise RuntimeError(str(exc)) from exc
+    finally:
+        connection.close()
+
+
+def warm_waiting(pack) -> str:
+    if data_ready(pack) != "ready":
+        return "0"
+    slots = (pack.get("seats") or {}).get("slots") or 0
+    free = free_slots(slots)
+    if not free:
+        return "0"
+    connection = _db(pack)
+    if connection is None:
+        return "0"
+    try:
+        rows = connection.execute("select title, assignee from tasks where status = 'ready'").fetchall()
+    except sqlite3.Error as exc:
+        connection.close()
+        raise RuntimeError(str(exc)) from exc
+    connection.close()
+    warmed = 0
+    for title, assignee in rows:
+        kind = (assignee or "").split("-")[0]
+        if kind not in ("worker", "tester"):
+            continue
+        warm_slot(free[0], (title or "").split(":", 1)[0].strip(), assignee or kind)
+        warmed += 1
+        break
+    return str(warmed)
+
+
+STEPS = (
+    ("settle-reviews", settle_reviews),
+    ("unfinished-runs", return_unfinished),
+    ("own-session", clear_own_session),
+    ("unstrand", unstrand),
+    ("return-lends", return_lends),
+    ("unblock-logins", unblock_logins),
+    ("warm-waiting", warm_waiting),
+)
+
+
+def run(pack) -> str:
+    lines = []
+    failed = False
+    for name, step in STEPS:
+        try:
+            lines.append(f"{name}: {step(pack)}")
+        except Exception as exc:
+            failed = True
+            lines.append(f"{name}: {exc}")
+    detail = "; ".join(lines)
+    if failed:
+        _health_hold("housekeeping", detail)
+        return detail
+    _health("housekeeping", detail)
+    return detail

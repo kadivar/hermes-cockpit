@@ -226,7 +226,7 @@ def test_bumps_base_watch_and_prs(env, monkeypatch):
     assert list_prs("acme", "api", "open", runner=_runner({"ok": True}), base="main") == []
     empty = dict(pack)
     empty["repos"] = {"repos": [{"name": ""}, *pack["repos"]["repos"]]}
-    assert scan_bumps(empty, runner=_runner("", code=1)).startswith("bumps")
+    assert scan_bumps(empty, runner=_runner("", code=1)).startswith("forge")
     merged = [{"number": 8, "title": "orders", "headRefName": "work/x", "headRefOid": "ddd", "author": {"login": "ada"}, "files": ["orders/c.py"], "mergedAt": "2026-01-01"}]
     assert scan_base(pack, runner=_runner(merged), days=3).startswith("base-watch")
     assert attribute(pack, "api", ["orders/c.py"])
@@ -325,8 +325,9 @@ def test_settings_vault_session_standup_and_runtime(env, monkeypatch):
     assert kickoff_text(pack, "TASK-100", "intake", "").startswith("TASK-100")
     with pytest.raises(CockpitError, match="watcher"):
         run_watcher("nope")
+    monkeypatch.setitem(__import__("cockpitlib.acts", fromlist=["WATCHERS"]).WATCHERS, "ghost", "ghost.sh")
     with pytest.raises(CockpitError, match="no watcher script"):
-        run_watcher("perf")
+        run_watcher("ghost")
     assert run_watcher("ci-watch")["script"] == "ci-watch.sh"
     spec = env["root"] / "slot.compose.yaml"
     spec.write_text("services: {}\n", encoding="utf-8")

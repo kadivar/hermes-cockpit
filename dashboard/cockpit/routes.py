@@ -39,6 +39,11 @@ def _write(path, data):
 MAX_BYTES = 40 * 1024 * 1024
 
 
+def _secret(text: str) -> bool:
+    lowered = (text or "").lower()
+    return "password=" in lowered or "otp=" in lowered or "seed=" in lowered
+
+
 def _under(*roots):
     def check(path):
         real = os.path.realpath(path)
@@ -311,13 +316,20 @@ def mount(router):
 
     @router.post("/return")
     def return_intent(body: dict):
-        _guard()
+        pack = _guard()
+        from cockpitlib.kanban import open_cards, place_card
+        from cockpitlib.lanes import free_lane
         from cockpitlib.outbox import hold as do_hold
         try:
             row = do_hold(body.get("id"), body.get("instruction") or "return", waits="lane", rework=body.get("instruction") or "")
         except (CockpitError, FileNotFoundError) as exc:
             raise HTTPException(400, str(exc)) from exc
-        return {"ok": True, "id": row.get("id"), "status": row.get("status")}
+        ticket = row.get("ticket") or ""
+        lane = row.get("created_by") or ""
+        if not lane or lane == "human":
+            lane = free_lane("worker", pack, open_cards(pack["board"]))
+        card_id = place_card(pack["board"], f"{ticket}: rework", lane, "ready")
+        return {"ok": True, "id": row.get("id"), "status": row.get("status"), "card_id": card_id}
 
     @router.post("/review-discard")
     def review_discard(body: dict):
@@ -528,8 +540,10 @@ def mount(router):
 
     @router.get("/pr-diff")
     def pr_diff(repo: str = "", number: int = 0):
-        _guard()
-        return {"repo": repo, "number": number, "diff": "", "files": []}
+        pack = _guard()
+        from cockpitlib.acts import pr_diff_text
+        text = pr_diff_text(pack["github_org"], repo, number)
+        return {"repo": repo, "number": number, "diff": text, "files": []}
 
     @router.get("/qa")
     def qa_index(ticket: str = ""):
@@ -564,6 +578,8 @@ def mount(router):
             raise HTTPException(400, "file is over 40 MB")
         with open(real, encoding="utf-8", errors="replace") as handle:
             text = handle.read(40000)
+        if _secret(text):
+            raise HTTPException(400, "file contains a secret")
         return {"path": real, "text": text}
 
     @router.get("/tickets")
@@ -631,6 +647,24 @@ def mount(router):
         unblock = body.get("unblock", True)
         return _act(lambda: answer_card(pack, body.get("id") or "", body.get("text") or "", unblock=unblock))
 
+    @router.post("/privileged-approve")
+    def privileged_approve(body: dict):
+        _guard()
+        from cockpitlib.lend import approve
+        return _act(lambda: {"ok": True, "out": approve(body.get("card") or "", body.get("lane") or "")})
+
+    @router.post("/privileged-deny")
+    def privileged_deny(body: dict):
+        _guard()
+        from cockpitlib.lend import deny
+        return {"ok": True, "out": deny(body.get("card") or "")}
+
+    @router.post("/platform-unseen")
+    def platform_unseen(body: dict):
+        _guard()
+        from cockpitlib.acts import mark_unseen
+        return _act(lambda: mark_unseen(body.get("repo") or "", body.get("number") or 0, bool(body.get("all"))))
+
     @router.post("/staging-credentials")
     def staging_credentials(body: dict):
         pack = _guard()
@@ -649,16 +683,25 @@ def mount(router):
         text = ""
         if os.path.isfile(path):
             text = open(path, encoding="utf-8").read()
-        return {"draft": text, "sent": False}
+        sent = os.path.isfile(os.path.join(platform_dir(), "standup.sent"))
+        return {
+            "draft": text,
+            "sent": sent,
+            "status": "sent" if sent else ("draft" if text.strip() else ""),
+            "slack": text,
+            "markdown_html": text,
+            "items": text.count("\n- "),
+            "day": text.split("\n", 1)[0].replace("# Standup ", "").strip(),
+            "since": "",
+        }
 
     @router.post("/standup-update")
     def standup_update(body: dict):
-        _guard()
+        pack = _guard()
+        from cockpitlib.ops import standup_draft
+        message = standup_draft(pack)
         path = os.path.join(platform_dir(), "standup.md")
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(body.get("text") or "")
-        return {"ok": True, "path": path}
+        return {"ok": True, "path": path, "out": message}
 
     @router.post("/standup-confirm")
     def standup_confirm(body: dict = None):
@@ -809,7 +852,26 @@ def mount(router):
     @router.get("/demo")
     def demo(ticket: str = ""):
         pack = _guard()
-        return {"env": "staging", "ticket": ticket, "links": [], "steps": [], "login": None, "origins": _staging(pack)["origins"]}
+        record = {}
+        path = os.path.join(qa(), ticket, "demo.json") if ticket else ""
+        if path and os.path.isfile(path):
+            try:
+                record = json.load(open(path, encoding="utf-8"))
+            except json.JSONDecodeError:
+                record = {}
+        if not isinstance(record, dict):
+            record = {}
+        for key in ("password", "secret", "otp", "seed"):
+            record.pop(key, None)
+        return {
+            "env": record.get("env") or "staging",
+            "ticket": ticket,
+            "account": record.get("account") or "",
+            "links": record.get("links") or [],
+            "steps": record.get("steps") or [],
+            "login": record.get("login"),
+            "origins": _staging(pack)["origins"],
+        }
 
     @router.post("/demo-login")
     def demo_login(body: dict):
@@ -842,6 +904,7 @@ def mount(router):
             "windows": [],
             "groups": [],
             "recent": gathered["recent"],
+            "providers": gathered.get("providers") or [],
             "note": "",
             "budget": budget,
         }

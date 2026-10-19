@@ -126,4 +126,32 @@ def check_bound(command: str) -> str:
     reason = check(command, list(deny) + list(rules.get("commands") or []), list(hosts) + list(rules.get("hosts") or []), sacred, paths)
     if reason:
         return reason
+    shared = _shared_browser(command, pack)
+    if shared:
+        return shared
     return _readonly_write(command, pack)
+
+
+def _shared_browser(command: str, pack) -> str:
+    """A lane may use the human browser port only while the card's loan is current."""
+    if not os.environ.get("COCKPIT_LANE"):
+        return ""
+    port = str((pack or {}).get("human_browser_port") or "")
+    if not port or port not in str(command or ""):
+        return ""
+    import json
+    import time
+    from .paths import watch_dir
+    path = os.path.join(watch_dir(), "shared-chrome.json")
+    record = {}
+    if os.path.isfile(path):
+        try:
+            record = json.load(open(path, encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            record = {}
+    if not isinstance(record, dict) or not record.get("ticket"):
+        return "blocked"
+    until = int(record.get("until") or 0)
+    if until and int(time.time()) > until:
+        return "blocked"
+    return ""

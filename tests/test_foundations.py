@@ -214,3 +214,38 @@ def test_pack_policy_plan_once_and_write_fence(env, monkeypatch):
     app = FastAPI()
     app.include_router(router)
     assert TestClient(app).post("/kickoff", json={"ticket": "TASK-500", "mode": "review"}).status_code == 409
+
+
+def test_housekeeping_runs_every_step_and_bumps_do_not_double_start(env):
+    import sqlite3
+    from cockpitlib.acts import _noise_only, audit_bumps, release_bumps, take_bumps
+    from cockpitlib.housekeeping import run
+    from cockpitlib.kanban import db_path
+    from cockpitlib.pack import load
+    from cockpitlib.paths import qa
+    pack = load(os.environ["COCKPIT_PACK"])
+    path = db_path(pack["board"])
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    connection = sqlite3.connect(path)
+    connection.execute("create table tasks (id text, title text, status text, result text, assignee text)")
+    connection.execute("insert into tasks values ('1', 'TASK-100: review', 'review', 'report', 'reviewer')")
+    connection.execute("insert into tasks values ('2', 'TASK-100: test', 'blocked', '', 'tester-1')")
+    connection.execute("insert into tasks values ('3', 'TASK-100: work', 'ready', '', 'worker-1')")
+    connection.commit()
+    connection.close()
+    folder = os.path.join(qa(), "TASK-100")
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, "test-results.md"), "w", encoding="utf-8").write("Not run\n")
+    detail = run(pack)
+    assert "settle-reviews: 1" in detail
+    assert "unfinished-runs: 1" in detail
+    assert "warm-waiting: 1" in detail
+    assert _noise_only(["docs/readme.md"])
+    assert not _noise_only(["src/app.ts"])
+    from cockpitlib.acts import bumps_path, _write
+    _write(bumps_path(), {"repos": {"api": [{"number": 4, "sha": "abc"}]}, "started": {}, "dismissed": {}})
+    take_bumps(pack, "api", "card-a", [4])
+    with pytest.raises(CockpitError, match="already started"):
+        take_bumps(pack, "api", "card-b", [4])
+    assert release_bumps("api", [4])["ok"]
+    assert audit_bumps(pack)["missing"] == []

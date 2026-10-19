@@ -28,9 +28,15 @@ def seats_from(pack) -> dict:
 
 
 def free_lane(kind: str, pack, open_cards: dict) -> str:
+    from .errors import CockpitError
+    from .settings import frozen, load
     per_slot = kind in ("worker", "tester")
-    count = pack["seats"]["slots"] if per_slot else pack["seats"][kind]
-    names = lanes_of(kind, count, per_slot)
+    seats = load(pack)["seats"]
+    count = seats["slots"] if per_slot else seats[kind]
+    blocked = frozen()
+    names = [name for name in lanes_of(kind, count, per_slot) if name not in blocked]
+    if not names:
+        raise CockpitError(f"no seat for {kind}")
     return min(names, key=lambda name: (open_cards.get(name, 0), names.index(name)))
 
 

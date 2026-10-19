@@ -33,6 +33,12 @@ def require_decision(ticket: str) -> None:
         raise CockpitError("plan has no decision")
 
 
+def require_section(ticket: str, section: str) -> None:
+    from .errors import CockpitError
+    if section not in sections(ticket):
+        raise CockpitError(f"missing section {section}")
+
+
 def append(ticket: str, section: str, body: str) -> str:
     path = plan_path(ticket)
     if not os.path.isfile(path):

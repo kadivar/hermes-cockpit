@@ -2115,6 +2115,34 @@ function RefusalPanel({ r, onDone }) {
     )
   );
 }
+function PrivilegedPanel({ row, onDone }) {
+  const [busy, setBusy] = useState9(false);
+  const act = async (path) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await post(path, { card: row.card || "", lane: row.lane || "" });
+      host.notify({ kind: "success", title: row.card || "privileged login", message: r.out });
+      onDone();
+    } catch (e) {
+      host.notifyError(e, "privileged login");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h(
+    "div",
+    { className: "flex flex-col gap-2 p-3 text-xs" },
+    detailHead(row.card || "privileged login", { text: "needs a decision", color: "var(--ui-warning, #c98a00)" }, row.summary || ""),
+    h("div", { className: "whitespace-pre-wrap" }, row.reason || ""),
+    h(
+      "div",
+      { className: "flex gap-2" },
+      h("button", { type: "button", disabled: busy, onClick: () => act("/privileged-approve"), className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" } }, "Approve this step"),
+      h("button", { type: "button", disabled: busy, onClick: () => act("/privileged-deny"), className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-danger, #d33)", color: "#fff" } }, "Deny")
+    )
+  );
+}
 function Inbox({ rows, refresh, openAll }) {
   const q = useQuery({ queryKey: ["cockpit", "needs-you"], queryFn: () => CTX.rest("/needs-you"), refetchInterval: POLL_MS, retry: 1 });
   const bq = useQuery({ queryKey: ["cockpit", "bumps"], queryFn: () => CTX.rest("/bumps"), refetchInterval: POLL_MS * 6, retry: 0 });
@@ -2205,8 +2233,9 @@ function Inbox({ rows, refresh, openAll }) {
   const groupRows = { flight, published: shown, dropped };
   const counts = { flight: flight.length, published: needle ? `${shown.length} of ${published.length}` : `${shown.length} today \xB7 ${published.length} in all`, dropped: dropped.length };
   const openIntent = (id) => setSel(sel && sel.intent === id ? null : { key: "o" + id, intent: id });
+  for (const p of q.data && q.data.privileged || []) items.push({ key: "priv" + (p.card || p.reason), icon: "\u{1F511}", ticket: p.card || "login", what: p.reason || "privileged login", action: "approve or deny", ts: null, color: "var(--ui-warning, #c98a00)", privileged: p });
   const pick = (it) => {
-    if (it.card || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal) setSel(sel && sel.key === it.key ? null : it);
+    if (it.card || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged) setSel(sel && sel.key === it.key ? null : it);
     else openIntent(it.intent);
   };
   const header = (k, title, hint) => h(
@@ -2261,7 +2290,11 @@ function Inbox({ rows, refresh, openAll }) {
       } }) : sel && sel.rereview ? h(ReReviewPanel, { ticket: sel.rereview.ticket, pr: sel.rereview.pr, onDone: () => {
         refresh();
         setSel(null);
-      } }) : sel && sel.watcher ? h(WatcherPanel, { w: sel.watcher }) : sel && sel.card ? h("div", { className: "flex h-full min-h-0 flex-col gap-2 p-3" }, detailHead(sel.card.title, { text: "blocked \xB7 needs your answer", color: "var(--ui-warning, #c98a00)" }, sel.card.id), h(BlockedCard, { c: sel.card, refresh: () => {
+      } }) : sel && sel.watcher ? h(WatcherPanel, { w: sel.watcher }) : sel && sel.privileged ? h(PrivilegedPanel, { row: sel.privileged, onDone: () => {
+        q.refetch && q.refetch();
+        refresh();
+        setSel(null);
+      } }) : sel && sel.card ? h("div", { className: "flex h-full min-h-0 flex-col gap-2 p-3" }, detailHead(sel.card.title, { text: "blocked \xB7 needs your answer", color: "var(--ui-warning, #c98a00)" }, sel.card.id), h(BlockedCard, { c: sel.card, refresh: () => {
         refresh();
         setSel(null);
       } })) : sel && sel.intent ? h(Detail, { id: sel.intent }) : null

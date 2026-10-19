@@ -53,20 +53,52 @@ def warm_slot(slot: int, ticket: str, owner: str) -> str:
     return "warming"
 
 
+def note_down(slot: int) -> None:
+    """A down that arrives while warm holds the lock. Bring-up must not turn the slot back on."""
+    os.makedirs(state_dir(slot), exist_ok=True)
+    open(os.path.join(state_dir(slot), "down"), "w", encoding="utf-8").write("1\n")
+
+
 def mark_ready(slot: int, state: str) -> None:
     os.makedirs(state_dir(slot), exist_ok=True)
+    down = os.path.join(state_dir(slot), "down")
+    if state == "ready" and os.path.isfile(down):
+        state = "down"
+        write_owner(slot, "free")
+        write_ticket(slot, "")
+        os.remove(down)
     open(os.path.join(state_dir(slot), "state"), "w", encoding="utf-8").write(state + "\n")
     lock = os.path.join(state_dir(slot), "lock")
     if os.path.isfile(lock):
         os.remove(lock)
 
 
+def finish_warm(slot: int) -> str:
+    """Bring-up ended. The lock is released. A down during warm stays down."""
+    mark_ready(slot, "ready")
+    return open(os.path.join(state_dir(slot), "state"), encoding="utf-8").read().strip()
+
+
 def data_ready(pack) -> str:
-    """Empty or missing stores leave the slot unmarked. The pack names each store."""
+    """A store is ready when it is present, at its minimum capacity, with its required names."""
     stores = pack.get("stores") or []
     if not stores:
         return "ready"
-    missing = [str(item.get("name") or "?") for item in stores if not item.get("present")]
+    missing = []
+    for item in stores:
+        name = str(item.get("name") or "?")
+        if not item.get("present"):
+            missing.append(name)
+            continue
+        minimum = int(item.get("minimum") or 0)
+        capacity = item.get("capacity")
+        if minimum and (capacity is None or int(capacity) < minimum):
+            missing.append(name)
+            continue
+        needed = [str(label) for label in (item.get("names") or [])]
+        have = {str(label) for label in (item.get("have") or [])}
+        if any(label not in have for label in needed):
+            missing.append(name)
     if missing:
         return "not ready " + ",".join(missing)
     return "ready"
@@ -99,6 +131,17 @@ def claimed_recently(slot: int, seconds: int = 600) -> bool:
     except ValueError:
         return False
     return (time.time() - stamp) < seconds
+
+
+def _record_reset(slot: int) -> None:
+    ticket = read_ticket(slot)
+    if not ticket:
+        return
+    from .paths import qa
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "reset.log"), "a", encoding="utf-8") as handle:
+        handle.write(f"reset slot {slot}\n")
 
 
 def caller() -> str:
@@ -143,9 +186,14 @@ class NoneProvider:
         write_ticket(slot, ticket)
 
     def down(self, slot):
+        path = os.path.join(state_dir(slot), "state")
+        if os.path.isfile(path) and open(path, encoding="utf-8").read().strip() == "warming":
+            note_down(slot)
+            return "down held"
         return None
 
     def reset(self, slot):
+        _record_reset(slot)
         return None
 
     def status(self, slot=None, count=1):
@@ -254,6 +302,7 @@ class ParseOnly:
         return {"provider": self.name, "verb": "down", "slot": slot, "stopped": stopped["stopped"]}
 
     def reset(self, slot):
+        _record_reset(slot)
         return {"provider": self.name, "verb": "reset", "slot": slot}
 
     def status(self, slot=None, count=1):

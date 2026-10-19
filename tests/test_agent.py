@@ -15,7 +15,7 @@ import pytest
 
 def test_agent_launch_router_and_seat_env(env):
     pack = load(os.environ["COCKPIT_PACK"])
-    assert agent_launch(pack)["router"] == ""
+    assert agent_launch(pack)["router"].endswith("router.md")
     assert agent_launch(pack)["args"] == []
     home = env["workspace"] / "agent-home"
     (home / "extra").mkdir(parents=True)

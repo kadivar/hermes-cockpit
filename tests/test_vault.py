@@ -37,7 +37,7 @@ def test_vault_round_trip_and_pending(env, monkeypatch):
     assert init_vault() == f"vault already sealed to {fingerprint}"
     pack = load(os.environ["COCKPIT_PACK"])
     assert "secret" not in vault_put(pack, "https://app.example.test", "qa@example.test", "s3cret")
-    assert login_metadata() == [{"origin": "https://app.example.test", "email": "qa@example.test", "two_factor": False}]
+    assert login_metadata() == [{"origin": "https://app.example.test", "email": "qa@example.test", "two_factor": False, "lane": ""}]
     from cockpitlib.vault import _items
     assert _items()[-1]["secret"] == "s3cret"
     assert main(["vault", "list"]) == 0
@@ -209,7 +209,7 @@ def test_vault_backup_restore_and_public_wrap(env, monkeypatch):
     vault._remember("https://app.example.test", "qa@example.test")
     open(index, "w", encoding="utf-8").write("{")
     found = login_metadata()
-    assert {"origin": "https://app.example.test", "email": "qa@example.test", "two_factor": False} in found
+    assert {"origin": "https://app.example.test", "email": "qa@example.test", "two_factor": False, "lane": ""} in found
     open(index, "w", encoding="utf-8").write("[1]")
     assert login_metadata()[0]["email"] == ""
     os.remove(os.path.join(str(env["home"]), "vault", "recipient"))

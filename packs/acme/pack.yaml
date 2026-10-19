@@ -17,6 +17,35 @@ budget:
   monthly_usd: 0
   plan_window_max_pct: 90
 shared_chrome_hours: 4
+standup_hour: 11
+working_days: [0, 1, 2, 3, 4]
+hours:
+  standup: 11
+  bumps: 9
+  digest: 9
+  perf: 9
+  export: 12
+refused:
+  hosts: ["secret.acme.test"]
+  commands: []
+allowed:
+  reads: ["git status"]
+stores:
+  - name: acme-db
+    kind: copy
+    minimum: 1
+    names: [app]
+    present: true
+    capacity: 1
+    have: [app]
+privileged:
+  environment: lab
+  label: acme-admin
+  scope: human
+logins:
+  scope: lane
+notify:
+  standup: ["true"]
 skills_dir: "@skills"
 slot_provider: none
 providers:

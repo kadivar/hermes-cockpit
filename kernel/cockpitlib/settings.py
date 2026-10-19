@@ -67,7 +67,45 @@ def save(pack, body) -> dict:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(record, handle)
+    _freeze(current, record)
     return record
+
+
+def frozen_path() -> str:
+    return os.path.join(watch_dir(), "frozen-seats.json")
+
+
+def frozen() -> set:
+    path = frozen_path()
+    if not os.path.isfile(path):
+        return set()
+    try:
+        data = json.load(open(path, encoding="utf-8"))
+    except json.JSONDecodeError:
+        return set()
+    if not isinstance(data, list):
+        return set()
+    return {str(item) for item in data}
+
+
+def _freeze(previous, record) -> None:
+    """A seat removed from the overlay keeps its profile and receives no new cards."""
+    from .lanes import lanes_of
+    names = set(frozen())
+    for key, per_slot in (("intake", False), ("reviewer", False), ("analyst", False)):
+        old = int(previous["seats"].get(key) or 0)
+        new = int(record["seats"][key])
+        if new < old:
+            names.update(lanes_of(key, old, per_slot)[new:])
+    old_slots = int(previous["seats"].get("slots") or 0)
+    new_slots = int(record["seats"]["slots"])
+    if new_slots < old_slots:
+        names.update(lanes_of("worker", old_slots, True)[new_slots:])
+        names.update(lanes_of("tester", old_slots, True)[new_slots:])
+    path = frozen_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(sorted(names), handle)
 
 
 def over_budget(spent: float, cap: float, windows: list, max_pct: int, providers_in_use: set) -> str:

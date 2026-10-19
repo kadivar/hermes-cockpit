@@ -44,3 +44,38 @@ def banner(rows) -> str:
     if any(row_state(row.get("result") or "") == "fail" for row in rows):
         return "Tested and Not Ok"
     return "Tested and Ok"
+
+
+def complete(rows) -> str:
+    """Complete is refused while a row is open or a pass/fail has no screenshot."""
+    from .errors import CockpitError
+    left = unfinished(rows)
+    if left:
+        raise CockpitError("unfinished " + ", ".join(left))
+    return banner(rows)
+
+
+def accept_block(text: str) -> str:
+    """A block names what is missing and who can supply it."""
+    from .errors import CockpitError
+    body = text or ""
+    lowered = body.lower()
+    if "missing" not in lowered or "who:" not in lowered:
+        raise CockpitError("a block must name what is missing and who can supply it")
+    return body
+
+
+def keep_finding(line: str, read: set) -> str:
+    """A finding that cites an unread line is refused."""
+    from .errors import CockpitError
+    if line not in read:
+        raise CockpitError("finding cites an unread line")
+    return line
+
+
+def require_restatement(decision: str, comment: str) -> str:
+    """A go that lifts a rule writes the path and the value it expects before it acts."""
+    from .errors import CockpitError
+    if str(decision).startswith("go") and not (comment or "").strip():
+        raise CockpitError("restatement comment")
+    return comment or ""

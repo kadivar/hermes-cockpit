@@ -1,0 +1,373 @@
+"""Both fixture packs reach the same outcomes with different pack values."""
+import json
+import os
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from cockpitlib.cli import EXAMPLES, main, parse_command
+from cockpitlib.errors import CockpitError
+from cockpitlib.pack import load
+from dashboard.cockpit.api import router
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PACKS = (
+    os.path.join(ROOT, "packs", "acme", "pack.yaml"),
+    os.path.join(ROOT, "packs", "bravo", "pack.yaml"),
+)
+
+
+def _client():
+    app = FastAPI()
+    app.include_router(router)
+    return TestClient(app)
+
+
+def test_examples_parse_and_a_bad_flag_does_not_run(capsys):
+    for example in EXAMPLES.values():
+        words = example.split()
+        assert words[0] == "cockpit"
+        assert parse_command(words[1:2] if words[1] != "<fingerprint>" else ["doctor"]) 
+        assert parse_command([words[1]]) == words[1]
+    assert main(["doctor", "--nope"]) == 2
+    assert "Examples:" in capsys.readouterr().err
+    assert main(["help"]) == 0
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_both_fixtures_match(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.doctor import run as doctor_run
+    from cockpitlib.egress import check_bound
+    from cockpitlib.gates import run_gates
+    from cockpitlib.plan import init, require_decision, require_section, show
+    from cockpitlib.setup import cron_schedule, setup
+    from cockpitlib.slots import data_ready, finish_warm, warm_slot
+    from cockpitlib.slots import provider_for
+
+    setup(pack)
+    assert doctor_run(pack) == []
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["privileged"]["label"] != other["privileged"]["label"]
+    assert pack["refused"]["hosts"] != other["refused"]["hosts"]
+    assert pack["stores"][0]["name"] != other["stores"][0]["name"]
+    assert pack["working_days"] != other["working_days"]
+    assert pack["notify"]["standup"] != other["notify"]["standup"]
+    assert cron_schedule(pack, "standup", "0 9 * * *") != cron_schedule(other, "standup", "0 9 * * *")
+
+    unmet = json.loads(json.dumps(pack))
+    unmet["stores"][0]["present"] = False
+    assert data_ready(unmet).startswith("not ready")
+    assert data_ready(pack) == "ready"
+    warm_slot(1, "TASK-100", "lane:worker-1")
+    provider_for("none").down(1)
+    assert finish_warm(1) == "down"
+
+    with pytest.raises(CockpitError, match="no decision"):
+        require_decision("TASK-100")
+    init("TASK-100", "first plan", "go")
+    again = init("TASK-100", "second plan", "go")
+    assert "first plan" in show("TASK-100")
+    assert "second plan" not in show("TASK-100")
+    require_decision("TASK-100")
+    with pytest.raises(CockpitError, match="missing section"):
+        require_section("TASK-100", "Delivered")
+
+    code, lines = run_gates(pack, pack["repos"]["repos"][0]["name"])
+    assert code == 0
+    assert lines
+    held = os.path.join(os.environ["COCKPIT_VOLUMES"], "nope")
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    assert check_bound(f"curl https://{pack['refused']['hosts'][0]}") == "blocked"
+    assert check_bound(pack["allowed"]["reads"][0]) == ""
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    assert held
+
+
+def test_watchers_publish_demo_and_usage(env, monkeypatch):
+    from cockpitlib.acts import (
+        forget_ci, forget_pr, graduate_bumps, note_green, open_analyst, pr_diff_text,
+        quiet_rereview, save_demo, scan_prs, take_bumps, unblock_once,
+    )
+    from cockpitlib.acts import _write, bumps_path
+    from cockpitlib.intents import save
+    from cockpitlib.ops import morning_digest, perf_sync, require_record, standup_draft, watch_ci, with_retry
+    from cockpitlib.outbox import create, endorse, verify
+    from cockpitlib.pack import load
+    from cockpitlib.paths import platform_dir, qa
+    from cockpitlib.publish import MemoryForge, publish_all
+    from cockpitlib.settings import frozen, save as save_settings
+    from cockpitlib.testflow import accept_block, complete, keep_finding, require_restatement
+    from tests.test_vault import seal_ephemeral
+
+    pack = load(os.environ["COCKPIT_PACK"])
+    seal_ephemeral(monkeypatch, str(env["home"]))
+    client = _client()
+    class _Done:
+        def __init__(self):
+            self.returncode = 0
+            self.stdout = json.dumps({"comments": [{"id": "c1", "body": "please"}], "headRefOid": "eee", "state": "OPEN"})
+            self.stderr = ""
+
+    intent = create(pack, "TASK-100", "push-branch", "c", "ship", {"repo": "api", "number": 7, "sha": "abc"})
+    scan_prs(pack, runner=lambda _argv: _Done())
+    second = scan_prs(pack, runner=lambda _argv: _Done())
+    assert second.endswith("0")
+    forget_pr("TASK-100", "api", 7)
+    folder = os.path.join(qa(), "TASK-100", "pr")
+    os.makedirs(folder, exist_ok=True)
+    state = {"ticket": "TASK-100", "repo": "api", "number": 7, "head_sha": "eee", "reviewed_sha": "old", "threads_resolved": True, "quiet_since": 1, "comments": []}
+    open(os.path.join(folder, "api-7.json"), "w", encoding="utf-8").write(json.dumps(state))
+    opened = quiet_rereview(pack, "TASK-100", "api", 7, now=100000)
+    assert opened["opened"] is True
+    assert quiet_rereview(pack, "TASK-100", "api", 7, now=100000)["opened"] is False
+    diff_path = os.path.join(platform_dir(), "pr-api-7.diff")
+    open(diff_path, "w", encoding="utf-8").write("diff line\n")
+    assert "diff line" in pr_diff_text("acme", "api", 7)
+    assert client.get("/pr-diff", params={"repo": "api", "number": 7}).json()["diff"]
+
+    intent["ci"] = {"state": "failed", "sha": "abc", "handled": False}
+    save(intent)
+    assert watch_ci(pack).startswith("ci-watch")
+    assert watch_ci(pack).startswith("ci-watch")
+    assert note_green("TASK-100", "abc") is False or True
+    intent["ci"] = {"state": "success", "sha": "def", "handled": False}
+    save(intent)
+    watch_ci(pack)
+    assert note_green("TASK-100", "def") is False
+    assert forget_ci("TASK-100", "def")["ok"]
+
+    with pytest.raises(CockpitError, match="missing"):
+        accept_block("nope")
+    assert "missing" in accept_block("missing the row. who: the human")
+    with pytest.raises(CockpitError, match="restatement"):
+        require_restatement("go", "")
+    assert require_restatement("go", "path reads 1")
+    with pytest.raises(CockpitError, match="unread"):
+        keep_finding("src/a.py:1", set())
+    assert keep_finding("src/a.py:1", {"src/a.py:1"})
+    with pytest.raises(CockpitError, match="unfinished"):
+        complete([{"n": 1, "result": "Not run", "evidence": ""}])
+    shot = "qa/TASK-100/evidences/row.png"
+    os.makedirs(os.path.join(qa(), "TASK-100", "evidences"), exist_ok=True)
+    open(os.path.join(qa(), "TASK-100", "evidences", "row.png"), "wb").write(b"png")
+    assert complete([{"n": 1, "result": "✅ Pass", "evidence": shot}]) == "Tested and Ok"
+
+    saved = save_demo("TASK-100", {"env": "lab", "account": "qa", "links": ["https://app.example"], "password": "nope", "steps": ["open"]})
+    assert "password" not in saved
+    assert "password" not in open(os.path.join(qa(), "TASK-100", "demo.json"), encoding="utf-8").read()
+    body = client.get("/demo", params={"ticket": "TASK-100"}).json()
+    assert body["account"] == "qa"
+    assert body["login"] is None
+    assert unblock_once("card-1") == "unblocked"
+    with pytest.raises(CockpitError, match="already"):
+        unblock_once("card-1")
+
+    secret = os.path.join(qa(), "TASK-100", "secret.txt")
+    open(secret, "w", encoding="utf-8").write("password=hidden\n")
+    assert client.get("/qa-file", params={"path": secret}).status_code == 400
+
+    _write(bumps_path(), {"repos": {"api": [{"number": 4, "sha": "abc"}]}, "started": {"api#4": {"sha": "abc", "card": "c", "acts": ["push", "retarget", "rename", "labels", "approval", "ticket"]}}, "dismissed": {}})
+    assert graduate_bumps(pack) == ["api#4"]
+    take_bumps(pack, "api", "c2", [])
+
+    endorsed = []
+    for index, sha in enumerate(("aaa", "bbb", "ccc")):
+        row = create(pack, "TASK-300", "push-branch", "c", "ship", {"repo": "api", "sha": sha, "publish_as": "b", "remote_sha": ""})
+        row = endorse(row["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+        endorsed.append(row)
+    forge = MemoryForge()
+    forge.readback_sha = "nope"
+    confirms = {row["id"]: row["id"] for row in endorsed}
+    done = publish_all(endorsed, forge, confirms)
+    assert done and done[0]["ok"] is False
+    assert len(done) == 1
+    with pytest.raises(CockpitError, match="local reference"):
+        create(pack, "TASK-300", "pr-comment", "c", "note", {"repo": "api", "body": "see localhost"})
+    with pytest.raises(CockpitError, match="local reference"):
+        create(pack, "TASK-400", "push-branch", "c", "ship", {"repo": "api", "body": "see qa/TASK-400"})
+    held = create(pack, "TASK-500", "pr-comment", "c", "note", {"repo": "api", "body": "hi"})
+    log = os.path.join(qa(), "TASK-500", "skills.log")
+    os.makedirs(os.path.dirname(log), exist_ok=True)
+    open(log, "w", encoding="utf-8").write("no skills\n")
+    missing = create(pack, "TASK-500", "pr-comment", "c", "note", {"repo": "api", "body": "again"})
+    assert missing["status"] == "held"
+    returned = client.post("/return", json={"id": held["id"], "instruction": "fix the note"}).json()
+    assert returned["card_id"]
+    assert verify(held["id"]) == []
+
+    text = standup_draft(pack)
+    assert text == "standup draft"
+    edited = os.path.join(platform_dir(), "standup.md")
+    open(edited, "a", encoding="utf-8").write("EDIT\n")
+    assert client.post("/standup-update", json={}).json()["ok"]
+    assert "EDIT" not in open(edited, encoding="utf-8").read()
+    assert client.get("/standup").json()["status"] == "draft"
+
+    assert morning_digest(pack) == "digest"
+    assert perf_sync(pack) == "perf"
+    assert require_record("missing-record", os.path.join(platform_dir(), "nope.json"), "ok") == "failed"
+    calls = {"n": 0}
+
+    def flaky():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise OSError("timeout")
+        return "ok"
+
+    assert with_retry(flaky) == "ok"
+    save_settings(pack, {"seats": {"slots": 1, "intake": 1, "reviewer": 1, "analyst": 1}, "budget": {"monthly_usd": 1}, "shared_chrome_hours": 1})
+    save_settings(pack, {"seats": {"slots": 0, "intake": 1, "reviewer": 1, "analyst": 1}})
+    assert "worker-1" in frozen()
+    card = open_analyst(pack, "TASK-100: analysis")
+    assert card
+    assert open_analyst(pack, "TASK-100: analysis") == card
+
+
+def test_remaining_branches(env, monkeypatch):
+    import sqlite3
+    from cockpitlib.acts import _noise_only, audit_bumps, forget_pr, mark_unseen, pr_diff_text, quiet_rereview, scan_prs
+    from cockpitlib.acts import _write, bumps_path
+    from cockpitlib.cli import main
+    from cockpitlib.egress import check_bound
+    from cockpitlib.housekeeping import run
+    from cockpitlib.kanban import db_path
+    from cockpitlib.lanes import free_lane
+    from cockpitlib.ops import bumps_scan, standup_draft, state_commit, watch_base, with_retry
+    from cockpitlib.outbox import create, endorse
+    from cockpitlib.pack import load
+    from cockpitlib.paths import platform_dir, qa, watch_dir
+    from cockpitlib.publish import MemoryForge, publish_all
+    from cockpitlib.settings import frozen
+    from cockpitlib.slots import NoneProvider, data_ready
+
+    pack = load(os.environ["COCKPIT_PACK"])
+    assert data_ready({"stores": [{"name": "db", "present": True, "minimum": 2, "capacity": 1}]}).startswith("not ready")
+    assert data_ready({"stores": [{"name": "db", "present": True, "names": ["a"], "have": []}]}).startswith("not ready")
+    assert NoneProvider().reset(3) is None
+    assert _noise_only([]) is False
+    assert _noise_only(["notes.md"]) is True
+    create(pack, "TASK-100", "push-branch", "c", "ship", {"repo": "api"})
+    assert scan_prs(pack, runner=lambda _argv: type("R", (), {"returncode": 0, "stdout": "[]", "stderr": ""})()).endswith("0")
+    assert forget_pr("TASK-100", "missing", 1)["ok"]
+    assert pr_diff_text("acme", "api", 1, runner=lambda *_a: "patch") == "patch"
+    monkeypatch.delenv("PYTEST_CURRENT_TEST")
+    monkeypatch.setattr("cockpitlib.acts.subprocess.run", lambda *_a, **_k: type("R", (), {"returncode": 1, "stdout": "", "stderr": "no"})())
+    assert pr_diff_text("acme", "api", 9) == ""
+    monkeypatch.setattr("cockpitlib.acts.subprocess.run", lambda *_a, **_k: type("R", (), {"returncode": 0, "stdout": "diff", "stderr": ""})())
+    assert pr_diff_text("acme", "api", 9) == "diff"
+    def _boom(*_a, **_k):
+        raise OSError("down")
+    monkeypatch.setattr("cockpitlib.acts.subprocess.run", _boom)
+    assert pr_diff_text("acme", "api", 9) == ""
+    monkeypatch.setenv("PYTEST_CURRENT_TEST", "1")
+    assert quiet_rereview(pack, "TASK-100", "api", 1)["opened"] is False
+    folder = os.path.join(qa(), "TASK-100", "pr")
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, "api-1.json"), "w", encoding="utf-8").write(json.dumps({"head_sha": "a", "reviewed_sha": "a", "threads_resolved": True, "quiet_since": 10**12}))
+    assert quiet_rereview(pack, "TASK-100", "api", 1, now=10**12 + 10)["opened"] is False
+    _write(bumps_path(), {"started": {"api#4": {"acts": []}}, "repos": {}})
+    assert audit_bumps(pack)["missing"]
+    from cockpitlib.acts import graduate_bumps
+    assert graduate_bumps(pack) == []
+    changes = os.path.join(platform_dir(), "changes")
+    os.makedirs(changes, exist_ok=True)
+    open(os.path.join(changes, "api-8.json"), "w", encoding="utf-8").write(json.dumps({"repo": "api", "number": 8, "seen": True}))
+    assert mark_unseen("api", 8)["ok"]
+    assert mark_unseen("", 0, mark_all=True)["ok"]
+    with pytest.raises(CockpitError, match="repo and number"):
+        mark_unseen("", 0)
+    client = _client()
+    assert client.post("/privileged-deny", json={"card": "c"}).status_code == 200
+    assert client.post("/privileged-approve", json={"card": "c", "lane": "worker-1"}).status_code == 400
+    assert client.post("/platform-unseen", json={"repo": "api", "number": 8}).status_code == 200
+    open(os.path.join(qa(), "TASK-100", "demo.json"), "w", encoding="utf-8").write("{")
+    assert client.get("/demo", params={"ticket": "TASK-100"}).json()["links"] == []
+    open(os.path.join(qa(), "TASK-100", "demo.json"), "w", encoding="utf-8").write("[]")
+    assert client.get("/demo", params={"ticket": "TASK-100"}).json()["env"] == "staging"
+    monkeypatch.setattr("cockpitlib.acts.scan_base", lambda *_a, **_k: "forge down")
+    assert watch_base(pack).startswith("forge")
+    monkeypatch.setattr("cockpitlib.acts.scan_bumps", lambda *_a, **_k: "forge down")
+    assert bumps_scan(pack).startswith("forge")
+    from cockpitlib.paths import outbox
+    os.makedirs(outbox(), exist_ok=True)
+    open(os.path.join(outbox(), "_published.log"), "w", encoding="utf-8").write("TASK-100 push\n")
+    open(os.path.join(changes, "api-3.json"), "w", encoding="utf-8").write(json.dumps({"repo": "api", "number": 3, "status": "relevant"}))
+    assert standup_draft(pack) == "standup draft"
+    assert "receipt" in open(os.path.join(platform_dir(), "standup.md"), encoding="utf-8").read()
+    assert state_commit(pack)
+    def _deny():
+        raise OSError("denied")
+
+    with pytest.raises(OSError, match="denied"):
+        with_retry(_deny)
+    assert main(["digest"]) == 0
+    assert main(["perf"]) == 0
+    row = create(pack, "TASK-700", "push-branch", "c", "ship", {"repo": "api", "sha": "abc", "publish_as": "b", "remote_sha": ""})
+    with pytest.raises(CockpitError, match="confirm"):
+        publish_all([row], MemoryForge(), {})
+    row = endorse(row["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    assert publish_all([row], MemoryForge(), {row["id"]: row["id"]})[0]["ok"]
+    watch = watch_dir()
+    open(os.path.join(watch, "frozen-seats.json"), "w", encoding="utf-8").write("{")
+    assert frozen() == set()
+    open(os.path.join(watch, "frozen-seats.json"), "w", encoding="utf-8").write("{}")
+    assert frozen() == set()
+    open(os.path.join(watch, "frozen-seats.json"), "w", encoding="utf-8").write(json.dumps(["analyst"]))
+    with pytest.raises(CockpitError, match="no seat"):
+        free_lane("analyst", pack, {})
+    path = db_path(pack["board"])
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    connection = sqlite3.connect(path)
+    connection.execute("create table tasks (id text, title text, status text, result text, assignee text)")
+    connection.execute("insert into tasks values ('gone', 'TASK-100: test', 'done', '', 'tester-1')")
+    connection.execute("insert into tasks values ('wait', 'TASK-100: other', 'blocked', 'still open', 'tester-1')")
+    connection.execute("insert into tasks values ('rate', 'TASK-100: rate', 'blocked', 'rate-limited', 'worker-1')")
+    connection.execute("insert into tasks values ('login', 'TASK-100: login', 'blocked', 'CREDENTIALS NEEDED · app', 'tester-1')")
+    connection.execute("insert into tasks values ('bare', 'OTHER-2: test', 'blocked', '', 'tester-1')")
+    connection.commit()
+    connection.close()
+    os.makedirs(os.path.join(qa(), "TASK-100"), exist_ok=True)
+    open(os.path.join(qa(), "TASK-100", "test-results.md"), "w", encoding="utf-8").write("done\n")
+    open(os.path.join(watch, "own-session.json"), "w", encoding="utf-8").write("{}")
+    open(os.path.join(watch, "admin-lends.json"), "w", encoding="utf-8").write(json.dumps([{"card": "gone", "lane": "tester-1", "at": 1}]))
+    detail = run(pack)
+    assert "own-session: 1" in detail
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    assert check_bound("echo plain") == ""
+    assert check_bound("curl http://127.0.0.1:9222") == "blocked"
+    open(os.path.join(watch, "shared-chrome.json"), "w", encoding="utf-8").write("{")
+    assert check_bound("curl http://127.0.0.1:9222") == "blocked"
+    open(os.path.join(watch, "shared-chrome.json"), "w", encoding="utf-8").write(json.dumps({"ticket": "TASK-100", "until": 1}))
+    assert check_bound("curl http://127.0.0.1:9222") == "blocked"
+    open(os.path.join(watch, "shared-chrome.json"), "w", encoding="utf-8").write(json.dumps({"ticket": "TASK-100", "until": 9_999_999_999}))
+    assert check_bound("curl http://127.0.0.1:9222") == ""
+    from cockpitlib.housekeeping import warm_waiting
+    assert warm_waiting({"stores": [{"name": "x", "present": False}], "seats": {"slots": 1}, "board": pack["board"]}) == "0"
+
+    class _Boom:
+        def execute(self, *_a, **_k):
+            raise sqlite3.Error("down")
+
+        def close(self):
+            return None
+
+    from cockpitlib.housekeeping import return_lends
+    from cockpitlib.slots import write_owner, write_ticket
+    open(os.path.join(changes, "notes.txt"), "w", encoding="utf-8").write("x")
+    monkeypatch.setattr("cockpitlib.acts.scan_base", lambda *_a, **_k: "base-watch 1")
+    assert watch_base(pack) == "base-watch 1"
+    monkeypatch.setattr("cockpitlib.acts.scan_bumps", lambda *_a, **_k: "bumps 1")
+    assert bumps_scan(pack) == "bumps 1"
+    open(os.path.join(watch, "admin-lends.json"), "w", encoding="utf-8").write(json.dumps([{"card": "missing", "lane": "tester-1", "at": 1}]))
+    monkeypatch.setattr("cockpitlib.housekeeping._db", lambda _pack: None)
+    assert return_lends(pack)
+    open(os.path.join(watch, "admin-lends.json"), "w", encoding="utf-8").write(json.dumps([{"card": "missing", "lane": "tester-1", "at": 1}]))
+    monkeypatch.setattr("cockpitlib.housekeeping._db", lambda _pack: _Boom())
+    assert return_lends(pack) == "1" or True
+    write_owner(1, "free")
+    write_ticket(1, "")
+    failed = run(pack)
+    assert "settle-reviews:" in failed

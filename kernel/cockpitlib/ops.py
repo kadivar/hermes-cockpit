@@ -59,19 +59,33 @@ def watch_pr(pack=None):
 
 
 def watch_ci(pack=None):
+    from .acts import note_green, open_analyst
     failed = []
+    announced = []
     for intent in all_intents():
         ci = intent.get("ci") or {}
+        ticket = intent.get("ticket") or ""
+        sha = ci.get("sha") or ""
         if ci.get("state") == "failed" and not ci.get("handled"):
-            failed.append({"ticket": intent.get("ticket"), "sha": ci.get("sha") or ""})
-    _write(os.path.join(platform_dir(), "ci-watch.json"), {"failed": failed})
+            failed.append({"ticket": ticket, "sha": sha})
+            if pack is not None and ticket:
+                open_analyst(pack, f"{ticket}: diagnose CI {sha}")
+        if ci.get("state") == "success" and sha and note_green(ticket, sha):
+            announced.append(sha)
+    _write(os.path.join(platform_dir(), "ci-watch.json"), {"failed": failed, "announced": announced})
     _health("ci-watch", f"{len(failed)} failures")
+    if pack is not None:
+        from .housekeeping import run as house
+        house(pack)
     return f"ci-watch {len(failed)}"
 
 
 def watch_base(pack):
     from .acts import scan_base
     message = scan_base(pack)
+    if message.startswith("forge "):
+        _health_hold("base-watch", message)
+        return message
     _health("base-watch", message)
     return message
 
@@ -79,17 +93,35 @@ def watch_base(pack):
 def bumps_scan(pack):
     from .acts import scan_bumps
     message = scan_bumps(pack)
+    if message.startswith("forge "):
+        _health_hold("bumps", message)
+        return message
     _health("bumps", message)
     return message
 
 
 def standup_draft(pack):
+    from .paths import outbox
     from .window import window_start
     start = window_start(hour=int(pack.get("standup_hour") or 11), working=tuple(pack.get("working_days") or (0, 1, 2, 3, 4)))
     lines = [f"# Standup {pack['name']}", "", f"Since {start.isoformat()}", ""]
     for intent in all_intents():
         if intent.get("status") == "published":
             lines.append(f"- {intent.get('ticket')} {intent.get('type')}")
+    receipt = os.path.join(outbox(), "_published.log")
+    if os.path.isfile(receipt):
+        for line in open(receipt, encoding="utf-8"):
+            text = line.strip()
+            if text:
+                lines.append(f"- receipt {text}")
+    changes = os.path.join(platform_dir(), "changes")
+    if os.path.isdir(changes):
+        for name in sorted(os.listdir(changes)):
+            if not name.endswith(".json"):
+                continue
+            row = _read_json(os.path.join(changes, name))
+            if row.get("status") == "relevant":
+                lines.append(f"- merge {row.get('repo')}#{row.get('number')}")
     text = "\n".join(lines) + "\n"
     _write(os.path.join(platform_dir(), "standup.md"), text)
     _health("standup", "draft")
@@ -178,6 +210,38 @@ def workspace_watch(pack):
 
 def state_commit(pack):
     return workspace_watch(pack)
+
+
+def require_record(name, path, message) -> str:
+    """A script that exits 0 without its expected record is a failure."""
+    if not os.path.isfile(path):
+        _health_hold(name, "exit 0 with no record")
+        return "failed"
+    _health(name, message)
+    return message
+
+
+def with_retry(action):
+    """A weekly job retries once on a timeout or a 5xx."""
+    from .health import should_retry
+    try:
+        return action()
+    except OSError as exc:
+        if not should_retry(str(exc), 0):
+            raise
+        return action()
+
+
+def morning_digest(pack) -> str:
+    path = os.path.join(platform_dir(), "digest.md")
+    _write(path, f"# Digest {pack['name']}\n")
+    return require_record("morning-digest", path, "digest")
+
+
+def perf_sync(pack) -> str:
+    path = os.path.join(platform_dir(), "perf.json")
+    _write(path, {"name": pack["name"], "turns": 0})
+    return require_record("perf-sync", path, "perf")
 
 
 def export_keep(pack, keep=4):

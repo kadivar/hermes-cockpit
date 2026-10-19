@@ -15,6 +15,15 @@ def hook_installed() -> bool:
     return os.path.isfile(hook_path())
 
 
+def hook_registered() -> bool:
+    """The host pre-model call lists the resume hook. A file on disk is not registration."""
+    from .paths import hermes_home
+    path = os.path.join(hermes_home(), "config.yaml")
+    if not os.path.isfile(path):
+        return False
+    return "resume-context.sh" in open(path, encoding="utf-8").read()
+
+
 def _clip(text, limit) -> str:
     flat = " ".join(str(text or "").split())
     if len(flat) <= limit:

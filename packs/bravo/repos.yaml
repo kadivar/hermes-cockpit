@@ -3,11 +3,11 @@ repos:
   path: repos/ledger
   base: main
   gates:
-  - 'true'
+  - 'printf north-gate'
   copy: []
 - name: site
   path: repos/site
   base: main
   gates:
-  - 'true'
+  - 'printf north-gate'
   copy: []

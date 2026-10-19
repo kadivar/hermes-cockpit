@@ -10,10 +10,67 @@ from .paths import pack_path, workspace
 from .setup import gateway_down, gateway_status, gateway_up, setup as do_setup
 
 
+EXAMPLES = {
+    "pack": "cockpit pack check",
+    "setup": "cockpit setup",
+    "apply": "cockpit apply",
+    "doctor": "cockpit doctor",
+    "up": "cockpit up",
+    "down": "cockpit down",
+    "status": "cockpit status",
+    "outbox": "cockpit outbox list",
+    "publish": "cockpit publish --id TASK-100/001-push-branch --dry-run",
+    "plan": "cockpit plan show TASK-100",
+    "migrate": "cockpit migrate discover",
+    "slot": "cockpit slot status",
+    "advise": "cockpit advise C0 note",
+    "ticket": "cockpit ticket list",
+    "watch-pr": "cockpit watch-pr",
+    "watch-ci": "cockpit watch-ci",
+    "watch-base": "cockpit watch-base",
+    "bumps": "cockpit bumps scan",
+    "standup": "cockpit standup draft",
+    "vault": "cockpit vault init --key <fingerprint>",
+    "session": "cockpit session open 1 TASK-100",
+    "worktree": "cockpit worktree add TASK-100",
+    "ide": "cockpit ide open TASK-100",
+    "map": "cockpit map build",
+    "gate": "cockpit gate",
+    "workspace-watch": "cockpit workspace-watch",
+    "export": "cockpit export --keep 4",
+    "resume-context": "cockpit resume-context",
+    "digest": "cockpit digest",
+    "perf": "cockpit perf",
+}
+FLAGS = {
+    "publish": {"--dry-run", "--approve", "--id"},
+    "export": {"--keep"},
+    "vault": {"--key"},
+    "ticket": {"--force"},
+}
+
+
+def parse_command(argv) -> str:
+    """The command name only. Examples are parsed and not run."""
+    if not argv or argv[0] not in COMMANDS:
+        raise CockpitError(f"unknown {argv[0] if argv else ''}")
+    return argv[0]
+
+
+def _unknown_flag(name, argv) -> str:
+    allowed = FLAGS.get(name, set())
+    for token in argv:
+        if token.startswith("-") and token not in allowed:
+            return token
+    return ""
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] in ("-h", "--help", "help"):
-        print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context>")
+        print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf>")
+        for example in EXAMPLES.values():
+            print(f"  {example}")
         return 0 if argv else 2
     try:
         if argv[0] == "watch-rc":
@@ -22,7 +79,11 @@ def main(argv=None) -> int:
             argv[0] = "workspace-watch"
         handler = COMMANDS.get(argv[0])
         if handler is None:
-            print(f"cockpit: unknown {argv[0]}", file=sys.stderr)
+            print(f"unknown command {argv[0]}\ncockpit {argv[0]}\nExamples:\n  cockpit doctor", file=sys.stderr)
+            return 2
+        flag = _unknown_flag(argv[0], argv[1:])
+        if flag:
+            print(f"unknown option {flag}\ncockpit {argv[0]}\nExamples:\n  {EXAMPLES.get(argv[0], 'cockpit ' + argv[0])}", file=sys.stderr)
             return 2
         return handler(argv[1:])
     except NeedMigrate as exc:
@@ -420,6 +481,18 @@ def cmd_export(argv) -> int:
     return 0
 
 
+def cmd_digest(_argv) -> int:
+    from .ops import morning_digest
+    print(morning_digest(_pack()))
+    return 0
+
+
+def cmd_perf(_argv) -> int:
+    from .ops import perf_sync
+    print(perf_sync(_pack()))
+    return 0
+
+
 def cmd_advise(argv) -> int:
     from .advise import advise
     result = advise(_pack(), argv[0], argv[1] if len(argv) > 1 else "")
@@ -456,4 +529,6 @@ COMMANDS = {
     "workspace-watch": cmd_workspace_watch,
     "export": cmd_export,
     "resume-context": cmd_resume,
+    "digest": cmd_digest,
+    "perf": cmd_perf,
 }

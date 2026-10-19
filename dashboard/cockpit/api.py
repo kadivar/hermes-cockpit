@@ -216,8 +216,7 @@ def needs_you():
                     "error": record.get("output") or "",
                 })
     from cockpitlib.lend import inbox_rows
-    rows.extend(inbox_rows())
-    return {"rows": rows, "cards": [], "watchers": rows}
+    return {"rows": rows, "cards": [], "watchers": rows, "privileged": inbox_rows()}
 
 
 from dashboard.cockpit.routes import mount

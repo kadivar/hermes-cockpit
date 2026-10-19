@@ -1,3 +1,4 @@
+router: router.md
 kickoff:
   intake: [analyze-ticket, outbox]
   review: [pr-review, local-review, finding-moderation, outbox]

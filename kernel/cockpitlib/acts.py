@@ -34,6 +34,8 @@ WATCHERS = {
     "weekly-export": "export.sh",
     "ci-watch": "ci-watch.sh",
     "housekeeping": "ci-watch.sh",
+    "morning-digest": "morning-digest.sh",
+    "perf-sync": "perf-sync.sh",
 }
 
 
@@ -563,6 +565,8 @@ def scan_bumps(pack, runner=None) -> str:
         "errors": errors,
     }
     _write(bumps_path(), record)
+    if errors:
+        return "forge " + "; ".join(errors)
     return f"bumps {sum(len(rows) for rows in repos.values())}"
 
 
@@ -608,6 +612,31 @@ def dismiss_bumps(pack, repo, numbers) -> dict:
     return {"ok": True, "repo": repo, "dismissed": dismissed}
 
 
+def release_bumps(repo, numbers) -> dict:
+    data = _read(bumps_path())
+    started = data.get("started") or {}
+    for number in numbers:
+        started.pop(f"{repo}#{number}", None)
+    data["started"] = started
+    _write(bumps_path(), data)
+    return {"ok": True, "repo": repo}
+
+
+def audit_bumps(pack) -> dict:
+    """Report grooming acts that are missing. This does not open a card."""
+    required = ("push", "retarget", "rename", "labels", "approval", "ticket")
+    data = _read(bumps_path())
+    missing = []
+    for key, row in (data.get("started") or {}).items():
+        have = set(row.get("acts") or [])
+        gap = [name for name in required if name not in have]
+        if gap:
+            missing.append({"pr": key, "missing": gap})
+    report = {"missing": missing}
+    _write(os.path.join(platform_dir(), "bumps-audit.json"), report)
+    return report
+
+
 def take_bumps(pack, repo, card_id, numbers) -> None:
     if not repo:
         return
@@ -622,7 +651,11 @@ def take_bumps(pack, repo, card_id, numbers) -> None:
         except (TypeError, ValueError):
             continue
         row = by_number.get(key_number) or {}
-        data["started"][f"{repo}#{key_number}"] = {"sha": row.get("sha") or "", "card": card_id}
+        key = f"{repo}#{key_number}"
+        previous = (data.get("started") or {}).get(key) or {}
+        if previous.get("card") and previous.get("card") != card_id and previous.get("sha") == (row.get("sha") or ""):
+            raise CockpitError(f"already started on {previous.get('card')}")
+        data["started"][key] = {"sha": row.get("sha") or "", "card": card_id}
     _write(bumps_path(), data)
 
 
@@ -658,13 +691,15 @@ def scan_base(pack, runner=None, days=7) -> str:
     org = pack["github_org"]
     base = pack.get("base_branch") or "main"
     changes = []
+    errors = []
     for repo in pack["repos"]["repos"]:
         name = repo.get("name") or ""
         if not name:
             continue
         try:
             listed = list_prs(org, name, "merged", runner=runner, base=base)
-        except ForgeError:
+        except ForgeError as exc:
+            errors.append(f"{name}: {exc}")
             continue
         for pr in listed:
             if is_bump(pr):
@@ -673,22 +708,42 @@ def scan_base(pack, runner=None, days=7) -> str:
             path = os.path.join(changes_dir(), f"{name}-{number}.json")
             previous = _read(path)
             files = _files(pr)
+            nodes = attribute(pack, name, files)
+            status = "skipped" if _noise_only(files) else ("relevant" if nodes else "unmapped")
             record = {
                 "repo": name,
                 "number": number,
                 "title": pr.get("title") or "",
                 "merged_at": pr.get("mergedAt") or pr.get("createdAt") or "",
                 "files": files,
-                "nodes": attribute(pack, name, files),
+                "nodes": nodes,
+                "status": status,
                 "seen": bool(previous.get("seen")),
                 "base": base,
                 "days": days,
             }
             _write(path, record)
             changes.append(record)
-    summary = {"repos": [repo.get("name") for repo in pack["repos"]["repos"] if repo.get("name")], "changes": changes}
+            if status != "skipped" and not record["seen"]:
+                open_analyst(pack, f"{name}#{number}: analysis")
+    summary = {"repos": [repo.get("name") for repo in pack["repos"]["repos"] if repo.get("name")], "changes": changes, "errors": errors}
     _write(os.path.join(platform_dir(), "base-watch.json"), summary)
+    if errors:
+        return "forge " + "; ".join(errors)
     return f"base-watch {len(changes)}"
+
+
+def _noise_only(files) -> bool:
+    if not files:
+        return False
+    for name in files:
+        low = name.lower()
+        if "/test" in low or low.startswith("test/") or low.startswith("tests/") or "/docs/" in low or low.startswith("docs/"):
+            continue
+        if low.endswith((".md", ".txt", ".rst")):
+            continue
+        return False
+    return True
 
 
 def mark_seen(pack, repo, number, mark_all=False) -> dict:
@@ -708,6 +763,23 @@ def mark_seen(pack, repo, number, mark_all=False) -> dict:
         _write(path, record)
         marked.append(name)
     return {"ok": True, "marked": marked, "repo": repo, "number": number}
+
+
+def mark_unseen(repo, number, mark_all=False) -> dict:
+    folder = changes_dir()
+    names = []
+    if mark_all and os.path.isdir(folder):
+        names = [name for name in os.listdir(folder) if name.endswith(".json")]
+    elif repo and number:
+        names = [f"{repo}-{number}.json"]
+    else:
+        raise CockpitError("repo and number")
+    for name in names:
+        path = os.path.join(folder, name)
+        record = _read(path) or {"repo": repo, "number": number}
+        record["seen"] = False
+        _write(path, record)
+    return {"ok": True, "repo": repo, "number": number}
 
 
 def change_detail(repo, number) -> dict:
@@ -766,6 +838,7 @@ def scan_prs(pack, runner=None) -> str:
         number = payload.get("number")
         if not repo or not number:
             continue
+        previous = _read(_pr_path(intent.get("ticket") or "", repo, number)) if intent.get("ticket") else {}
         record = {"ticket": intent.get("ticket"), "repo": repo, "number": number, "comments": [], "head_sha": ""}
         try:
             viewed = run_json(["gh", "pr", "view", str(number), "--repo", f"{org}/{repo}", "--json", "comments,headRefOid,url,state"], runner=runner)
@@ -776,9 +849,23 @@ def scan_prs(pack, runner=None) -> str:
             record["head_sha"] = viewed.get("headRefOid") or ""
             record["url"] = viewed.get("url") or ""
             record["state"] = viewed.get("state") or ""
+        comments = record["comments"]
+        ids = [_comment_id(comment, index) for index, comment in enumerate(comments)]
+        baseline = previous.get("baseline")
+        if baseline is None:
+            record["new_comments"] = []
+            record["baseline"] = ids
+        else:
+            record["baseline"] = list(baseline)
+            record["new_comments"] = [comment for comment, ident in zip(comments, ids) if ident not in baseline]
+        record["reviewed_sha"] = previous.get("reviewed_sha") or ""
+        record["rereviewed_sha"] = previous.get("rereviewed_sha") or ""
+        record["quiet_since"] = previous.get("quiet_since") or 0
+        record["threads_resolved"] = previous.get("threads_resolved") or False
         if intent.get("ticket"):
             _write(_pr_path(intent["ticket"], repo, number), record)
-        rows.append({"ticket": intent.get("ticket"), "repo": repo, "number": number})
+        if record["new_comments"]:
+            rows.append({"ticket": intent.get("ticket"), "repo": repo, "number": number, "new": len(record["new_comments"])})
     _write(os.path.join(platform_dir(), "pr-watch.json"), {"rows": rows})
     return f"pr-watch {len(rows)}"
 
@@ -787,12 +874,70 @@ def pr_state(ticket, repo, number) -> dict:
     return _read(_pr_path(ticket, repo, number)) or {"ticket": ticket, "repo": repo, "number": number, "comments": []}
 
 
+def _comment_id(comment, index) -> str:
+    if isinstance(comment, dict) and comment.get("id") not in (None, ""):
+        return str(comment.get("id"))
+    return str(index)
+
+
+def forget_pr(ticket, repo, number) -> dict:
+    path = _pr_path(ticket, repo, number)
+    if os.path.isfile(path):
+        os.remove(path)
+    return {"ok": True, "ticket": ticket, "repo": repo, "number": number}
+
+
+def pr_diff_text(org, repo, number, runner=None) -> str:
+    """The forge diff. A missing forge returns an empty body with no network during tests unless a file was stored."""
+    stored = os.path.join(platform_dir(), f"pr-{repo}-{number}.diff")
+    if os.path.isfile(stored):
+        return open(stored, encoding="utf-8").read()
+    if runner is not None:
+        return runner(org, repo, number)
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return ""
+    try:
+        done = subprocess.run(
+            ["gh", "pr", "diff", str(number), "--repo", f"{org}/{repo}"],
+            capture_output=True, text=True, timeout=8, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    if done.returncode != 0:
+        return ""
+    return done.stdout or ""
+
+
+def quiet_rereview(pack, ticket, repo, number, now=None) -> dict:
+    """One re-review per head, after two quiet hours, when threads are resolved or the branch moved."""
+    state = pr_state(ticket, repo, number)
+    head = state.get("head_sha") or ""
+    reviewed = state.get("reviewed_sha") or ""
+    moment = int(now or time.time())
+    quiet = int(state.get("quiet_since") or 0)
+    moved = bool(head and head != reviewed)
+    if not state.get("threads_resolved") and not moved:
+        return {"ok": True, "opened": False}
+    if quiet and moment - quiet < 7200:
+        return {"ok": True, "opened": False}
+    if state.get("rereviewed_sha") == head and head:
+        return {"ok": True, "opened": False}
+    opened = treat_pr(pack, ticket, repo, number, "re-review")
+    state = pr_state(ticket, repo, number)
+    state["rereviewed_sha"] = head
+    _write(_pr_path(ticket, repo, number), state)
+    return {"ok": True, "opened": True, "card_id": opened.get("card_id")}
+
+
 def mark_pr_seen(ticket, repo, number) -> dict:
     if not ticket or not repo or not number:
         raise CockpitError("bad ticket/repo/number")
     record = pr_state(ticket, repo, number)
     record["seen_sha"] = record.get("head_sha") or record.get("seen_sha") or "seen"
     record["seen"] = True
+    comments = record.get("comments") or []
+    record["baseline"] = [_comment_id(comment, index) for index, comment in enumerate(comments)]
+    record["new_comments"] = []
     _write(_pr_path(ticket, repo, number), record)
     return {"ok": True, "ticket": ticket, "repo": repo, "number": number, "out": "seen"}
 
@@ -851,6 +996,47 @@ def dismiss_ci(pack, ticket, repo, sha) -> dict:
     record["items"].append({"ticket": ticket, "repo": repo, "sha": sha})
     _write(path, record)
     return {"ok": True, "ticket": ticket, "sha": sha, "intents": marked}
+
+
+def open_analyst(pack, title) -> str:
+    """One analyst card for a title. A second call returns the card already open."""
+    from .kanban import open_cards, open_same, place_card
+    from .lanes import free_lane
+    existing = open_same(pack["board"], title)
+    if existing:
+        return existing
+    lane = free_lane("analyst", pack, open_cards(pack["board"]))
+    return place_card(pack["board"], title, lane, "ready")
+
+
+def note_green(ticket, sha) -> bool:
+    """Store a green sha once. The second call is not a new announcement."""
+    path = os.path.join(platform_dir(), "ci-green.json")
+    record = _read(path)
+    announced = record.get("announced") or []
+    key = f"{ticket}@{sha}"
+    if key in announced:
+        return False
+    announced.append(key)
+    record["announced"] = announced
+    _write(path, record)
+    return True
+
+
+def forget_ci(ticket, sha) -> dict:
+    path = os.path.join(platform_dir(), "ci-green.json")
+    record = _read(path)
+    key = f"{ticket}@{sha}"
+    record["announced"] = [item for item in (record.get("announced") or []) if item != key]
+    _write(path, record)
+    dismissed = _read(os.path.join(platform_dir(), "ci-dismissed.json"))
+    dismissed["items"] = [item for item in (dismissed.get("items") or []) if not (item.get("ticket") == ticket and item.get("sha") == sha)]
+    _write(os.path.join(platform_dir(), "ci-dismissed.json"), dismissed)
+    state = os.path.join(platform_dir(), "ci-watch.json")
+    current = _read(state)
+    current["failed"] = [item for item in (current.get("failed") or []) if not (item.get("ticket") == ticket and item.get("sha") == sha)]
+    _write(state, current)
+    return {"ok": True, "ticket": ticket, "sha": sha}
 
 
 def request_sweep() -> str:
@@ -937,11 +1123,60 @@ def session_close(pack, slot) -> str:
 
 
 def session_handoff(pack, slot, lane) -> str:
-    from .slots import write_owner
+    from .kanban import place_card
+    from .slots import read_ticket, write_owner
     number = int(slot)
     owner = lane if str(lane).startswith("lane:") else f"lane:{lane}"
     write_owner(number, owner)
+    ticket = read_ticket(number)
+    if ticket:
+        place_card(pack["board"], f"{ticket}: work", lane, "ready")
     return f"handoff {number} {owner}"
+
+
+def save_demo(ticket, record) -> dict:
+    """The demo file keeps environment, account, links, and steps. It never keeps a secret."""
+    from .paths import qa
+    clean = {}
+    for key, value in (record or {}).items():
+        if key in ("password", "secret", "otp", "seed"):
+            continue
+        clean[key] = value
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    _write(os.path.join(folder, "demo.json"), clean)
+    return clean
+
+
+def unblock_once(card: str) -> str:
+    path = os.path.join(watch_dir(), "demo-unblocked.json")
+    record = _read(path)
+    done = record.get("cards") or []
+    if card in done:
+        raise CockpitError("already unblocked")
+    done.append(card)
+    record["cards"] = done
+    _write(path, record)
+    return "unblocked"
+
+
+def graduate_bumps(pack) -> list:
+    """A pull request whose grooming acts are all present leaves this flow. The audit opens no card."""
+    report = audit_bumps(pack)
+    blocked = {row.get("pr") for row in report.get("missing") or []}
+    data = _read(bumps_path())
+    left = []
+    for key in list((data.get("started") or {}).keys()):
+        if key in blocked:
+            continue
+        left.append(key)
+        data["started"].pop(key, None)
+        repo, _, number = key.partition("#")
+        rows = [item for item in (data.get("repos") or {}).get(repo) or [] if str(item.get("number")) != number]
+        if repo in (data.get("repos") or {}):
+            data["repos"][repo] = rows
+    _write(bumps_path(), data)
+    return left
 
 
 def standup_send(pack, text) -> dict:

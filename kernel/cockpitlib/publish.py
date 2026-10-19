@@ -75,8 +75,26 @@ def _chain_first(intent, by_id):
     return by_id.get(after)
 
 
+def publish_all(rows, forge, confirms=None) -> list:
+    """Send ready intents in order. Stop at the first refusal. Confirm must echo each id."""
+    done = []
+    echoed = confirms or {}
+    for intent in rows:
+        if echoed.get(intent["id"]) != intent["id"]:
+            raise CockpitError("confirm must echo the id")
+        receipt = execute(intent, forge, by_id={row["id"]: row for row in rows})
+        done.append(receipt)
+        if not receipt.get("ok"):
+            return done
+    return done
+
+
 def execute(intent, forge, dry_run=False, by_id=None, explicit_approve=False):
     _refuse_lane()
+    from .localrefs import find_local_refs
+    hits = find_local_refs("\n".join(str(value) for value in (intent.get("payload") or {}).values() if isinstance(value, str)))
+    if hits:
+        raise CockpitError(f"local reference: {hits[0]}")
     if intent["type"] in MANUAL_TYPES:
         raise CockpitError(f"{intent['type']} is not executed")
     if intent.get("status") not in ("endorsed", "posted"):

@@ -79,4 +79,13 @@ def collect() -> dict:
                 "cost": float(row.get("actual_cost_usd") or row.get("estimated_cost_usd") or 0),
             })
     recent.sort(key=lambda item: item["started_at"], reverse=True)
-    return {"totals": totals, "recent": recent[:12]}
+    grouped = {}
+    for item in recent:
+        provider = item.get("model") or "unassigned"
+        bucket = grouped.setdefault(provider, _blank())
+        bucket["sessions"] += 1
+        bucket["output"] += int(item.get("output") or 0)
+        bucket["cost"] += float(item.get("cost") or 0)
+        bucket["total"] += int(item.get("output") or 0)
+    providers = [{"provider": name, "turns": row["sessions"], "output": row["output"], "cost": row["cost"], "approximate": True} for name, row in sorted(grouped.items())]
+    return {"totals": totals, "recent": recent[:12], "providers": providers}

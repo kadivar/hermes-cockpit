@@ -255,6 +255,24 @@ function RefusalPanel({ r, onDone }) {
       h('button', { type: 'button', disabled: busy, onClick: () => act('/refusal-send-back', `${r.ticket}: sent back`), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' }, title: 'a card to the same kind of lane with the refusal and your note: it fixes the cause and makes the act again, or asks you one question' }, 'Send back to the lane'),
       btn('Dismiss', () => act('/refusal-dismiss', `${r.ticket}: dismissed`), { disabled: busy, title: 'it is fine as it is: the row leaves (a new refusal brings it back)' })))
 }
+function PrivilegedPanel({ row, onDone }) {
+  const [busy, setBusy] = useState(false)
+  const act = async (path) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const r = await post(path, { card: row.card || '', lane: row.lane || '' })
+      host.notify({ kind: 'success', title: row.card || 'privileged login', message: r.out })
+      onDone()
+    } catch (e) { host.notifyError(e, 'privileged login') } finally { setBusy(false) }
+  }
+  return h('div', { className: 'flex flex-col gap-2 p-3 text-xs' },
+    detailHead(row.card || 'privileged login', { text: 'needs a decision', color: 'var(--ui-warning, #c98a00)' }, row.summary || ''),
+    h('div', { className: 'whitespace-pre-wrap' }, row.reason || ''),
+    h('div', { className: 'flex gap-2' },
+      h('button', { type: 'button', disabled: busy, onClick: () => act('/privileged-approve'), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' } }, 'Approve this step'),
+      h('button', { type: 'button', disabled: busy, onClick: () => act('/privileged-deny'), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-danger, #d33)', color: '#fff' } }, 'Deny')))
+}
 function Inbox({ rows, refresh, openAll }) {
   const q = useQuery({ queryKey: ['cockpit', 'needs-you'], queryFn: () => CTX.rest('/needs-you'), refetchInterval: POLL_MS, retry: 1 })
   const bq = useQuery({ queryKey: ['cockpit', 'bumps'], queryFn: () => CTX.rest('/bumps'), refetchInterval: POLL_MS * 6, retry: 0 })
@@ -324,7 +342,8 @@ function Inbox({ rows, refresh, openAll }) {
   const dropped = rows.filter((r) => !yours.has(r.id) && r.status === 'dropped').sort((a, b) => leftAt(b).localeCompare(leftAt(a)))
   const groupRows = { flight, published: shown, dropped }; const counts = { flight: flight.length, published: needle ? `${shown.length} of ${published.length}` : `${shown.length} today · ${published.length} in all`, dropped: dropped.length }
   const openIntent = (id) => setSel(sel && sel.intent === id ? null : { key: 'o' + id, intent: id })   // the detail opens; no group opens for it
-  const pick = (it) => { if (it.card || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal) setSel(sel && sel.key === it.key ? null : it); else openIntent(it.intent) }
+  for (const p of (q.data && q.data.privileged) || []) items.push({ key: 'priv' + (p.card || p.reason), icon: '🔑', ticket: p.card || 'login', what: p.reason || 'privileged login', action: 'approve or deny', ts: null, color: 'var(--ui-warning, #c98a00)', privileged: p })
+  const pick = (it) => { if (it.card || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged) setSel(sel && sel.key === it.key ? null : it); else openIntent(it.intent) }
   const header = (k, title, hint) => h('div', { key: 'h' + k, onClick: () => setOpen(k, !open[k]), className: 'cockpit-group flex items-center gap-2 px-3 py-1 border-b text-xs cursor-pointer select-none', style: { borderColor: stroke, background: 'rgba(127,127,127,.06)' } },
     h('span', { style: sub }, open[k] ? '▾' : '▸'), h('span', { className: 'font-medium' }, `${title} · ${counts[k]}`), hint ? h('span', { className: 'truncate', style: sub }, hint) : null,
     k === 'published' && open[k] ? h('input', { value: search, onClick: (e) => e.stopPropagation(), onChange: (e) => setSearch(e.target.value), placeholder: 'search all published: ticket, type, target', className: 'ml-auto w-64 rounded border bg-transparent px-1.5 py-0.5', style: { borderColor: stroke } }) : null)
@@ -343,6 +362,7 @@ function Inbox({ rows, refresh, openAll }) {
         : sel && sel.standup ? h(StandupPanel, { d: sel.standup, onDone: () => { stq.refetch && stq.refetch(); refresh(); setSel(null) } })
         : sel && sel.rereview ? h(ReReviewPanel, { ticket: sel.rereview.ticket, pr: sel.rereview.pr, onDone: () => { refresh(); setSel(null) } })
         : sel && sel.watcher ? h(WatcherPanel, { w: sel.watcher })
+        : sel && sel.privileged ? h(PrivilegedPanel, { row: sel.privileged, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
         : sel && sel.card ? h('div', { className: 'flex h-full min-h-0 flex-col gap-2 p-3' }, detailHead(sel.card.title, { text: 'blocked · needs your answer', color: 'var(--ui-warning, #c98a00)' }, sel.card.id), h(BlockedCard, { c: sel.card, refresh: () => { refresh(); setSel(null) } }))
         : sel && sel.intent ? h(Detail, { id: sel.intent }) : null }))
 }
@@ -359,4 +379,4 @@ function WatcherPanel({ w }) {
     w.error ? h(Section, { title: 'Stack trace', open: false, extra: copyBtn(w.error, 'stack trace') }, h('pre', { className: 'whitespace-pre-wrap', style: mono }, w.error)) : h('div', { style: sub }, '(no output recorded)'))
 }
 
-export { Inbox, BlockedCard, credentialAsk, groupByPr, PrGroupPanel, CardView, FileButtons, ReReviewPanel, PrDiffPanel, BumpsPanel, WatcherPanel, StandupPanel, RefusalPanel, stillOpen }
+export { Inbox, BlockedCard, credentialAsk, groupByPr, PrGroupPanel, CardView, FileButtons, ReReviewPanel, PrDiffPanel, BumpsPanel, WatcherPanel, StandupPanel, RefusalPanel, PrivilegedPanel, stillOpen }

@@ -65,15 +65,23 @@ def _run(repos, folder, known) -> tuple:
     lines = []
     failed = False
     ran = False
+    fresh = []
     for repo in repos:
         gates = repo.get("gates") or []
         if not gates:
             continue
         for command in gates:
             ran = True
-            done = subprocess.run(command, shell=True, cwd=folder, capture_output=True, text=True)
+            done = subprocess.run(
+                ["bash", "-o", "pipefail", "-c", command],
+                cwd=folder,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
             detail = (done.stdout or done.stderr or "").strip().splitlines()
             tail = detail[-1] if detail else ""
+            fresh.append(tail)
             if done.returncode != 0 and tail in known:
                 lines.append(f"{repo.get('name')}: known {command}" + (f" — {tail}" if tail else ""))
                 continue
@@ -83,6 +91,11 @@ def _run(repos, folder, known) -> tuple:
             lines.append(f"{repo.get('name')}: {status} {command}" + (f" — {tail}" if tail else ""))
     if not ran:
         return 1, ["no repo gates"]
+    if not failed:
+        path = os.path.join(watch_dir(), "gate-baseline.txt")
+        if not os.path.isfile(path):
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("\n".join(line for line in fresh if line) + ("\n" if any(fresh) else ""))
     if failed:
         return 1, lines
     return 0, lines
