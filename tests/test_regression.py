@@ -76,6 +76,22 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     assert plain[1] == "cron" and "--profile" not in plain and "--no-agent" in plain
     assert cron_create_argv("/usr/bin/hermes", None, "morning-digest", "0 9 * * 1-5", "morning-digest.sh")[2] == "analyst"
     assert cron_create_argv("/usr/bin/hermes", {}, "morning-digest", "0 9 * * 1-5", "morning-digest.sh")[2] == "analyst"
+    from cockpitlib.ops import standup_draft
+    from cockpitlib.paths import platform_dir
+    note = os.path.join(platform_dir(), "standup.md")
+    standup_draft(pack)
+    mine = open(note, encoding="utf-8").read()
+    standup_draft(other)
+    theirs = open(note, encoding="utf-8").read()
+    assert f"T{int(pack['hours']['standup']):02d}:00:00" in mine
+    assert f"T{int(other['hours']['standup']):02d}:00:00" in theirs
+    assert mine != theirs
+    with pytest.raises(CockpitError, match="standup hour"):
+        standup_draft({"name": "bare", "working_days": [0]})
+    with pytest.raises(CockpitError, match="working days"):
+        standup_draft({"name": "nodays", "standup_hour": 6})
+    standup_draft({"name": "legacy", "standup_hour": 6, "working_days": [1]})
+    assert "T06:00:00" in open(note, encoding="utf-8").read()
 
     unmet = json.loads(json.dumps(pack))
     unmet["stores"][0]["present"] = False

@@ -2,7 +2,22 @@
 import datetime
 
 
-def window_start(moment=None, hour: int = 11, working=(0, 1, 2, 3, 4)) -> datetime.datetime:
+def pack_standup(pack) -> tuple:
+    """The pack's standup hour and working days. A missing hour is not replaced."""
+    from .errors import CockpitError
+    hours = (pack or {}).get("hours") or {}
+    hour = hours.get("standup")
+    if hour is None:
+        hour = (pack or {}).get("standup_hour")
+    if hour is None:
+        raise CockpitError("pack has no standup hour")
+    days = (pack or {}).get("working_days")
+    if not days:
+        raise CockpitError("pack has no working days")
+    return int(hour), tuple(int(day) for day in days)
+
+
+def window_start(moment=None, *, hour: int, working=(0, 1, 2, 3, 4)) -> datetime.datetime:
     """The last working day's hour, on the local wall clock. Monday starts on Friday."""
     local = (moment or datetime.datetime.now()).astimezone()
     days = set(working)
