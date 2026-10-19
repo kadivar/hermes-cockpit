@@ -46,6 +46,30 @@ def banner(rows) -> str:
     return "Tested and Ok"
 
 
+def scripted_line(plan: str, request: str) -> str:
+    """A scripted write runs only when the accepted plan lists that one line. A delete or a bulk reset is refused."""
+    from .errors import CockpitError
+    text = (request or "").strip()
+    lowered = text.lower()
+    if "delete" in lowered or lowered.startswith("reset") or "bulk reset" in lowered:
+        raise CockpitError("delete or bulk reset is refused")
+    listed = [line.strip() for line in (plan or "").splitlines() if line.strip()]
+    if text not in listed:
+        raise CockpitError("the accepted plan does not list that request")
+    return text
+
+
+def rerun_rows(decision: str) -> list:
+    """`go with changes: rerun` names the only rows that run again."""
+    text = (decision or "").strip()
+    if not text.startswith("go with changes:"):
+        return []
+    rest = text.split(":", 1)[1]
+    if "rerun" not in rest:
+        return []
+    return re.findall(r"\d+", rest.split("rerun", 1)[1])
+
+
 def plain_go(decision: str) -> bool:
     """Only a plain go creates the publish intent. A go with changes does not."""
     return (decision or "").strip() == "go"

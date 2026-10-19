@@ -610,3 +610,45 @@ def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
     assert main(["ticket"]) == 2
     err = capsys.readouterr().err
     assert "missing argument" in err and "Examples:" in err
+
+
+def test_test_kickoff_stops_and_stray_arguments(env, monkeypatch, capsys):
+    from cockpitlib.acts import open_test_rows, post_test_plan, run_listed
+    from cockpitlib.cli import main
+    from cockpitlib.kanban import board_cards
+    from cockpitlib.pack import load
+    from cockpitlib.paths import qa
+    from cockpitlib.plan import init
+    from cockpitlib.testflow import rerun_rows
+    from dashboard.cockpit.api import router as api_router
+
+    pack = load(os.environ["COCKPIT_PACK"])
+    with pytest.raises(CockpitError, match="local reference"):
+        post_test_plan(pack, "TASK-940", "see qa/local")
+    posted = post_test_plan(pack, "TASK-940", "create user ada\n")
+    assert posted["blocked"] is True
+    cards = board_cards(pack["board"])
+    assert any(card["id"] == posted["card"] and card["status"] == "blocked" for card in cards)
+    with pytest.raises(CockpitError, match="refused"):
+        run_listed("TASK-940", "delete the user")
+    with pytest.raises(CockpitError, match="does not list"):
+        run_listed("TASK-940", "create user bob")
+    assert run_listed("TASK-940", "create user ada") == "create user ada"
+    assert rerun_rows("go with changes: rerun 2, 4") == ["2", "4"]
+    assert rerun_rows("go") == []
+    folder = os.path.join(qa(), "TASK-940")
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, "test-results.md"), "w", encoding="utf-8").write("1 Not run\n")
+    with pytest.raises(CockpitError, match="open rows"):
+        open_test_rows("TASK-940")
+    init("TASK-940", "body", "go")
+    app = FastAPI()
+    app.include_router(api_router)
+    refused = TestClient(app).post("/kickoff", json={"ticket": "TASK-940", "mode": "review"})
+    assert refused.status_code == 409
+    assert main(["doctor", "extra"]) == 2
+    stray = capsys.readouterr().err
+    assert "stray argument" in stray and "Examples:" in stray
+    assert main(["export", "--keep", "no"]) == 2
+    invalid = capsys.readouterr().err
+    assert "invalid value" in invalid and "Examples:" in invalid

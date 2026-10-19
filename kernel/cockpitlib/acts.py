@@ -199,6 +199,44 @@ def _require_test_table(ticket: str) -> None:
         raise CockpitError("unfinished screenshot")
 
 
+def post_test_plan(pack, ticket: str, body: str) -> dict:
+    """Post the test-kickoff plan and block. The tracker comment is an intent the lane does not wait on."""
+    from .localrefs import find_local_refs
+    hits = find_local_refs(body or "")
+    if hits:
+        raise CockpitError(f"local reference: {hits[0]}")
+    from .kanban import open_cards, place_card
+    from .lanes import free_lane
+    from .outbox import create
+    from .paths import qa
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, "test-kickoff.md"), "w", encoding="utf-8").write(body or "")
+    lane = free_lane("tester", pack, open_cards(pack["board"]))
+    card = place_card(pack["board"], f"{ticket}: test kickoff", lane, "blocked")
+    intent = create(pack, ticket, "jira-comment", card, "tracker", {"body": "test kickoff started"})
+    return {"card": card, "intent": intent["id"], "blocked": True}
+
+
+def run_listed(ticket: str, request: str) -> str:
+    from .paths import qa
+    from .testflow import scripted_line
+    path = os.path.join(qa(), ticket, "test-kickoff.md")
+    plan = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
+    return scripted_line(plan, request)
+
+
+def open_test_rows(ticket: str) -> None:
+    """Review waits while a posted run still has an open or blocked row."""
+    from .paths import qa
+    path = os.path.join(qa(), ticket, "test-results.md")
+    if not os.path.isfile(path):
+        return
+    text = open(path, encoding="utf-8").read()
+    if "Not run" in text or "Blocked" in text:
+        raise CockpitError("review waits for open rows")
+
+
 def reviewer_ready(pack, ticket: str) -> None:
     """A reviewer card waits while this ticket still has an open tester card."""
     from .kanban import board_cards

@@ -48,6 +48,11 @@ FLAGS = {
     "vault": {"--key"},
     "ticket": {"--force"},
 }
+ZERO_ARGS = {
+    "doctor", "up", "down", "status", "setup", "apply",
+    "watch-pr", "watch-ci", "watch-base", "workspace-watch",
+    "digest", "perf", "resume-context",
+}
 
 
 def parse_command(argv) -> str:
@@ -83,7 +88,10 @@ def main(argv=None) -> int:
             return 2
         flag = _unknown_flag(argv[0], argv[1:])
         if flag:
-            print(f"unknown option {flag}\ncockpit {argv[0]}\nExamples:\n  {EXAMPLES.get(argv[0], 'cockpit ' + argv[0])}", file=sys.stderr)
+            _header("unknown option " + flag, EXAMPLES.get(argv[0], "cockpit " + argv[0]))
+            return 2
+        if argv[0] in ZERO_ARGS and argv[1:]:
+            _header("stray argument", EXAMPLES.get(argv[0], "cockpit " + argv[0]))
             return 2
         return handler(argv[1:])
     except NeedMigrate as exc:
@@ -492,7 +500,11 @@ def cmd_export(argv) -> int:
     from .ops import export_keep
     keep = 4
     if "--keep" in argv:
-        keep = int(argv[argv.index("--keep") + 1])
+        raw = argv[argv.index("--keep") + 1] if argv.index("--keep") + 1 < len(argv) else ""
+        if not str(raw).isdigit():
+            _header("invalid value", EXAMPLES["export"])
+            return 2
+        keep = int(raw)
     print(export_keep(_pack(), keep))
     return 0
 

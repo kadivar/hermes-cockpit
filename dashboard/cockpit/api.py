@@ -149,8 +149,9 @@ def kickoff(body: dict):
         try:
             require_decision(ticket)
             if mode in ("reviewer", "review"):
-                from cockpitlib.acts import reviewer_ready
+                from cockpitlib.acts import open_test_rows, reviewer_ready
                 reviewer_ready(pack, ticket)
+                open_test_rows(ticket)
             if mode in ("tester", "test"):
                 from cockpitlib.gates import run_gates
                 code, lines = run_gates(pack)
