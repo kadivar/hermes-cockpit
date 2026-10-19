@@ -1589,6 +1589,91 @@ def test_lowering_a_seat_keeps_the_profile_and_assigns_no_card(env, pack_file, k
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_second_setup_fills_a_missing_seat_and_a_changed_schedule(env, pack_file, monkeypatch):
+    import shutil
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.lanes import profile_dir
+    from cockpitlib.setup import CRON_JOBS, cron_plan, cron_schedule, job_schedule, setup, _register_crons
+    setup(pack)
+    soul = os.path.join(profile_dir("worker-1"), "SOUL.md")
+    open(soul, "w", encoding="utf-8").write("kept\n")
+    shutil.rmtree(profile_dir("tester-1"))
+    setup(pack)
+    assert open(soul, encoding="utf-8").read() == "kept\n"
+    assert os.path.isfile(os.path.join(profile_dir("tester-1"), "config.yaml"))
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    hour = int(pack["hours"]["standup"])
+    assert hour != int(other["hours"]["standup"])
+    assert job_schedule({"schedule": {"kind": "interval", "minutes": 60}}) == "1h"
+    assert job_schedule({"schedule": {"kind": "interval", "minutes": 5}}) == "5m"
+    assert job_schedule({"schedule": {"kind": "cron", "display": "daily"}}) == "daily"
+    assert job_schedule({"schedule": "0 1 * * *"}) == ""
+    assert cron_plan(None, pack)[0]["op"] == "create"
+
+    def stored(schedule):
+        if schedule.endswith("m") and schedule[:-1].isdigit():
+            return {"kind": "interval", "minutes": int(schedule[:-1])}
+        if schedule.endswith("h") and schedule[:-1].isdigit():
+            return {"kind": "interval", "minutes": int(schedule[:-1]) * 60}
+        return {"kind": "cron", "expr": schedule}
+
+    jobs = []
+    for name, default, _script in CRON_JOBS:
+        schedule = cron_schedule(pack, name, default)
+        if name == "standup":
+            schedule = "0 1 * * *"
+        if name == "morning-digest":
+            continue
+        jobs.append({"name": name, "id": f"id-{name}", "schedule": stored(schedule)})
+    planned = cron_plan(jobs, pack)
+    assert [row["name"] for row in planned] == ["standup", "morning-digest"]
+    assert planned[0]["op"] == "update" and planned[0]["schedule"] == f"0 {hour} * * *"
+    assert planned[1]["op"] == "create"
+    folder = env["home"] / "cron"
+    folder.mkdir(exist_ok=True)
+    (folder / "jobs.json").write_text(json.dumps({"jobs": jobs}), encoding="utf-8")
+    calls = []
+
+    def run(argv, **_kwargs):
+        calls.append(argv)
+        class Result:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+        return Result()
+
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.setattr("cockpitlib.setup.shutil.which", lambda _name: "/usr/bin/hermes")
+    monkeypatch.setattr("cockpitlib.setup.subprocess.run", run)
+    _register_crons(pack)
+    assert calls[0] == ["/usr/bin/hermes", "cron", "edit", "id-standup", "--schedule", f"0 {hour} * * *"]
+    assert calls[1][calls[1].index("--name") + 1] == "morning-digest"
+    for job in jobs:
+        if job["name"] == "standup":
+            job["id"] = ""
+    (folder / "jobs.json").write_text(json.dumps({"jobs": jobs}), encoding="utf-8")
+    with pytest.raises(CockpitError, match="standup: schedule changed and the job has no id"):
+        _register_crons(pack)
+    shutil.rmtree(profile_dir("analyst"))
+    monkeypatch.setattr("cockpitlib.setup.shutil.which", lambda _name: None)
+
+    def named(*_args, **_kwargs):
+        raise CockpitError("stop")
+
+    monkeypatch.setattr("cockpitlib.setup._profile", named)
+    with pytest.raises(CockpitError, match="stop"):
+        setup(pack)
+
+    def broken(*_args, **_kwargs):
+        raise ValueError("missing model")
+
+    monkeypatch.setattr("cockpitlib.setup._profile", broken)
+    with pytest.raises(CockpitError, match="seat render failed analyst: missing model"):
+        setup(pack)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_second_ticket_does_not_attach_to_the_first_chat(env, pack_file, monkeypatch):
     from cockpitlib.chat import end_chat, open_chat
     monkeypatch.setenv("COCKPIT_PACK", pack_file)

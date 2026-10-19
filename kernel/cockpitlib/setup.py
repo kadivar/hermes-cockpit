@@ -81,6 +81,22 @@ def cron_schedule(pack, name: str, default: str) -> str:
     return f"0 {int(hour)} * * {span}"
 
 
+def _seat_ready(lane: str) -> bool:
+    return os.path.isfile(os.path.join(profile_dir(lane), "config.yaml"))
+
+
+def _ensure_profile(pack, lane: str, kind: str) -> str:
+    """A second setup leaves an existing seat. A failed render names the seat and stops."""
+    if _seat_ready(lane):
+        return profile_dir(lane)
+    try:
+        return _profile(pack, lane, kind)
+    except CockpitError:
+        raise
+    except Exception as exc:
+        raise CockpitError(f"seat render failed {lane}: {exc}") from exc
+
+
 def setup(pack) -> list:
     relocate_records()
     home = hermes_home()
@@ -89,7 +105,7 @@ def setup(pack) -> list:
     written = []
     for kind, names in seats_from(pack).items():
         for lane in names:
-            written.append(_profile(pack, lane, kind))
+            written.append(_ensure_profile(pack, lane, kind))
     written.append(_board_flags(pack))
     written.append(_crons())
     _retire_crons()
@@ -440,18 +456,64 @@ def _reload_gateway() -> None:
     subprocess.run([hermes, "gateway", "restart"], check=False, capture_output=True, text=True)
 
 
-def _cron_names() -> set:
+def _cron_jobs() -> list:
     path = os.path.join(hermes_home(), "cron", "jobs.json")
     if not os.path.isfile(path):
-        return set()
+        return []
     try:
         data = json.loads(open(path, encoding="utf-8").read())
     except json.JSONDecodeError:
-        return set()
+        return []
     jobs = data.get("jobs") if isinstance(data, dict) else data
     if not isinstance(jobs, list):
-        return set()
-    return {str(job.get("name")) for job in jobs if isinstance(job, dict) and job.get("name")}
+        return []
+    return jobs
+
+
+def _cron_names() -> set:
+    return {str(job.get("name")) for job in _cron_jobs() if isinstance(job, dict) and job.get("name")}
+
+
+def job_schedule(job) -> str:
+    """The schedule string a later setup compares. Empty means the file did not record one."""
+    schedule = job.get("schedule") if isinstance(job, dict) else None
+    if not isinstance(schedule, dict):
+        return ""
+    minutes = schedule.get("minutes")
+    if schedule.get("kind") == "interval" and minutes:
+        count = int(minutes)
+        if count % 60 == 0 and count >= 60:
+            return f"{count // 60}h"
+        return f"{count}m"
+    if schedule.get("expr"):
+        return str(schedule["expr"])
+    return str(schedule.get("display") or "")
+
+
+def cron_plan(jobs, pack) -> list:
+    """Missing jobs are created. A recorded schedule that differs is updated."""
+    by_name = {}
+    if isinstance(jobs, list):
+        for job in jobs:
+            if isinstance(job, dict) and job.get("name"):
+                by_name[str(job["name"])] = job
+    planned = []
+    for name, default, script in CRON_JOBS:
+        schedule = cron_schedule(pack, name, default)
+        current = by_name.get(name)
+        if current is None:
+            planned.append({"op": "create", "name": name, "schedule": schedule, "script": script, "id": ""})
+            continue
+        recorded = job_schedule(current)
+        if recorded and recorded != schedule:
+            planned.append({
+                "op": "update",
+                "name": name,
+                "schedule": schedule,
+                "script": script,
+                "id": str(current.get("id") or ""),
+            })
+    return planned
 
 
 RETIRED_CRONS = ("rc-watch", "state-commit")
@@ -493,20 +555,21 @@ def _retire_crons() -> None:
 
 
 def _register_crons(pack=None) -> None:
-    """Create each watcher in Hermes cron. A second setup leaves an existing name alone."""
+    """Create a missing watcher. Update one whose recorded schedule no longer matches the pack."""
     if os.environ.get("PYTEST_CURRENT_TEST"):
         return
     hermes = shutil.which("hermes")
     if not hermes:
         return
-    existing = _cron_names()
     env = os.environ.copy()
     env["HERMES_HOME"] = hermes_home()
-    for name, schedule, script in CRON_JOBS:
-        schedule = cron_schedule(pack, name, schedule)
-        if name in existing:
-            continue
-        argv = cron_create_argv(hermes, pack, name, schedule, script)
+    for action in cron_plan(_cron_jobs(), pack):
+        name = action["name"]
+        if action["op"] == "update" and not action["id"]:
+            raise CockpitError(f"{name}: schedule changed and the job has no id")
+        argv = cron_create_argv(hermes, pack, name, action["schedule"], action["script"])
+        if action["op"] == "update":
+            argv = [hermes, "cron", "edit", action["id"], "--schedule", action["schedule"]]
         completed = subprocess.run(
             argv,
             env=env,

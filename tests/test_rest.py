@@ -180,6 +180,7 @@ def test_cover_rest(env, monkeypatch, tmp_path):
     if os.path.lexists(link):
         os.remove(link)
     open(link, "w", encoding="utf-8").write("file")
+    os.remove(os.path.join(profile_dir("intake"), "config.yaml"))
     setup(pack)
     assert "COCKPIT_LANE=intake" in open(env_path, encoding="utf-8").read()
     open(os.path.join(env["home"], "config.yaml"), "w", encoding="utf-8").write("plugins:\n  enabled:\n    - other\n")
