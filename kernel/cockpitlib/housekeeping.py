@@ -189,7 +189,29 @@ def return_lends(pack) -> str:
     return str(len(take_back(status_of=status_of)))
 
 
+def _seen_logins() -> set:
+    from .paths import watch_dir
+    path = os.path.join(watch_dir(), "login-unblocked.json")
+    if not os.path.isfile(path):
+        return set()
+    try:
+        loaded = json.loads(open(path, encoding="utf-8").read() or "[]")
+    except json.JSONDecodeError:
+        return set()
+    if not isinstance(loaded, list):
+        return set()
+    return {str(item) for item in loaded}
+
+
+def _save_logins(seen) -> None:
+    from .paths import watch_dir
+    folder = watch_dir()
+    os.makedirs(folder, exist_ok=True)
+    json.dump(sorted(seen), open(os.path.join(folder, "login-unblocked.json"), "w", encoding="utf-8"))
+
+
 def unblock_logins(pack) -> str:
+    """Unblock a credentials card once. A later block of the same card stays blocked."""
     connection = _db(pack)
     if connection is None:
         return "0"
@@ -199,10 +221,18 @@ def unblock_logins(pack) -> str:
             connection.close()
             return "0"
         rows = connection.execute("select id from tasks where status = 'blocked' and result like 'CREDENTIALS NEEDED%'").fetchall()
+        seen = _seen_logins()
+        sent = 0
         for row in rows:
-            connection.execute("update tasks set status = 'ready', result = '' where id = ?", (row[0],))
+            card_id = str(row[0])
+            if card_id in seen:
+                continue
+            connection.execute("update tasks set status = 'ready', result = '' where id = ?", (card_id,))
+            seen.add(card_id)
+            sent += 1
         connection.commit()
-        return str(len(rows))
+        _save_logins(seen)
+        return str(sent)
     except sqlite3.Error as exc:
         raise RuntimeError(str(exc)) from exc
     finally:

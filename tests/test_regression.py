@@ -1314,6 +1314,45 @@ def test_reset_restores_the_provider_baseline(env, pack_file, monkeypatch):
     assert open(log, encoding="utf-8").read().count("reset slot") >= 3
 
 
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_login_unblock_happens_once(env, pack_file):
+    import sqlite3
+    from cockpitlib.housekeeping import unblock_logins
+    from cockpitlib.kanban import db_path
+    from cockpitlib.paths import watch_dir
+
+    pack = load(pack_file)
+    path = db_path(pack["board"])
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    connection = sqlite3.connect(path)
+    connection.execute("create table tasks (id text, title text, status text, result text)")
+    connection.execute("insert into tasks values ('login', 'TASK-1: test', 'blocked', 'CREDENTIALS NEEDED · app')")
+    connection.execute("insert into tasks values ('other', 'TASK-1: test', 'blocked', 'CREDENTIALS NEEDED · other')")
+    connection.commit()
+    connection.close()
+    assert unblock_logins(pack) == "2"
+    connection = sqlite3.connect(path)
+    connection.execute("update tasks set status = 'blocked', result = 'CREDENTIALS NEEDED · app' where id = 'login'")
+    connection.commit()
+    connection.close()
+    assert unblock_logins(pack) == "0"
+    connection = sqlite3.connect(path)
+    login = connection.execute("select status from tasks where id = 'login'").fetchone()
+    other = connection.execute("select status from tasks where id = 'other'").fetchone()
+    connection.close()
+    assert login[0] == "blocked"
+    assert other[0] == "ready"
+    open(os.path.join(watch_dir(), "login-unblocked.json"), "w", encoding="utf-8").write("{")
+    connection = sqlite3.connect(path)
+    connection.execute("insert into tasks values ('third', 'TASK-1: test', 'blocked', 'CREDENTIALS NEEDED · third')")
+    connection.commit()
+    connection.close()
+    assert unblock_logins(pack) == "2"
+    open(os.path.join(watch_dir(), "login-unblocked.json"), "w", encoding="utf-8").write("{}")
+    assert unblock_logins(pack) == "0"
+    assert unblock_logins({"board": "missing-board"}) == "0"
+
+
 def test_origin_probe_reports_up_and_down(monkeypatch):
     from cockpitlib.acts import _origin_probe, origins_up
 
