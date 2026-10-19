@@ -123,8 +123,13 @@ def execute(intent, forge, dry_run=False, by_id=None, explicit_approve=False):
 
 
 def plan_actions(intent) -> list:
+    """The full write a dry-run prints. The forge is not called."""
     payload = intent.get("payload") or {}
-    return [{"type": intent["type"], "repo": payload.get("repo"), "sha": payload.get("sha")}]
+    write = {"type": intent.get("type"), "repo": payload.get("repo"), "sha": payload.get("sha")}
+    for key in ("body", "title", "base", "head", "number", "event", "branch", "publish_as", "run_id"):
+        if payload.get(key) not in (None, ""):
+            write[key] = payload.get(key)
+    return [write]
 
 
 def _act(intent, forge) -> dict:

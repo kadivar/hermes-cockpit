@@ -2312,3 +2312,29 @@ def test_a_chain_first_step_stays_hidden_until_the_next_is_endorsed(env, pack_fi
     endorse(follow["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     shown = [row["id"] for row in build(pack, {})["inbox"]]
     assert first["id"] in shown and follow["id"] in shown
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_dry_run_prints_the_full_write_and_sends_nothing(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    assert repo != other["repos"]["repos"][0]["name"]
+    from cockpitlib.outbox import create, endorse
+    from cockpitlib.publish import execute
+    body = f"ship {pack['name']}"
+    row = create(pack, "TASK-1002", "pr-comment", "c", "note", {"repo": repo, "number": 3, "body": body})
+    row = endorse(row["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+
+    class Forge:
+        def comment(self, *_args, **_kwargs):
+            raise AssertionError("sent")
+
+    receipt = execute(row, Forge(), dry_run=True)
+    assert receipt["dry_run"] is True
+    assert receipt["actions"][0]["body"] == body
+    assert receipt["actions"][0]["repo"] == repo
+    assert receipt["actions"][0]["number"] == 3
+    assert row["status"] != "published"
