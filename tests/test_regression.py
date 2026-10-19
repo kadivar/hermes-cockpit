@@ -841,3 +841,44 @@ def test_each_lane_fills_only_its_own_origin(env, monkeypatch):
     from cockpitlib.housekeeping import return_lends
     open(os.path.join(watch, "admin-lends.json"), "w", encoding="utf-8").write(json.dumps([{"card": "missing-card", "lane": "tester-1", "at": 1}]))
     assert return_lends(pack) == "1"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file):
+    from cockpitlib.acts import archive_ticket, halt_ticket, resume_ticket
+    from cockpitlib.intents import path_of
+    from cockpitlib.kanban import board_cards, place_card
+    from cockpitlib.outbox import create
+    from cockpitlib.paths import qa
+    from cockpitlib.slots import read_owner, read_ticket, write_owner, write_ticket
+    from cockpitlib.worktree import dest
+
+    pack = load(pack_file)
+    ticket = "TASK-970"
+    card = place_card(pack["board"], f"{ticket}: worker", "worker-1", "running")
+    write_owner(1, "lane:worker-1")
+    write_ticket(1, ticket)
+    checkout = dest(ticket, "api")
+    os.makedirs(checkout, exist_ok=True)
+    open(os.path.join(checkout, "README"), "w", encoding="utf-8").write("kept\n")
+    intent = create(pack, ticket, "push-branch", card, "ship", {"repo": "api"})
+    evidence = os.path.join(qa(), ticket, "note.txt")
+    os.makedirs(os.path.dirname(evidence), exist_ok=True)
+    open(evidence, "w", encoding="utf-8").write("evidence\n")
+    lines = halt_ticket(pack, ticket, "pause")
+    assert "reclaimed slot 1" in lines
+    assert any(line.startswith("held ") for line in lines)
+    assert read_owner(1) == "free" and read_ticket(1) == ""
+    assert os.path.isfile(os.path.join(checkout, "README"))
+    assert any(item["id"] == card and item["status"] == "done" for item in board_cards(pack["board"]))
+    blocked = _client().post("/kickoff", json={"ticket": ticket, "mode": "intake"})
+    assert blocked.status_code == 409 and "halted" in blocked.text
+    assert resume_ticket(ticket).startswith("resumed")
+    assert any(item["id"] == card and item["status"] == "done" for item in board_cards(pack["board"]))
+    opened = _client().post("/kickoff", json={"ticket": ticket, "mode": "intake"})
+    assert opened.status_code == 200
+    assert any(item["id"] == card and item["status"] == "done" for item in board_cards(pack["board"]))
+    archive_ticket(pack, ticket)
+    assert not os.path.isdir(checkout)
+    assert os.path.isfile(path_of(intent["id"]))
+    assert os.path.isfile(evidence)

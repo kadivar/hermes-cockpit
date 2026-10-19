@@ -417,7 +417,7 @@ def note_card(slug, card_id, body, skills) -> None:
 
 
 def halt_ticket(pack, ticket, note="") -> list:
-    """Marker first, then every open card is completed and every pending or endorsed intent is held."""
+    """Marker first. Open cards close, a bound slot is reclaimed, and pending intents are held. The checkout stays until archive."""
     from .intents import all_intents
     from .outbox import hold
     write(ticket, note)
@@ -441,6 +441,8 @@ def halt_ticket(pack, ticket, note="") -> list:
             continue
         hold(intent["id"], "halted by the human: decide drop or return")
         lines.append(f"held {intent['id']}")
+    for slot in free_ticket_slots(pack, ticket):
+        lines.append(f"reclaimed slot {slot}")
     return lines
 
 
