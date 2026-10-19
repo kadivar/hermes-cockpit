@@ -1089,6 +1089,47 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_continue_opens_a_new_card_and_leaves_closed_cards_closed(env, pack_file):
+    from cockpitlib.acts import continue_ticket, halt_ticket, resume_ticket
+    from cockpitlib.errors import Conflict
+    from cockpitlib.kanban import board_cards, place_card
+
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    ticket = "TASK-1011"
+    done = place_card(pack["board"], f"{ticket}: worker", "worker-1", "done")
+    with pytest.raises(CockpitError, match="new details"):
+        continue_ticket(pack, ticket, "  ")
+    with pytest.raises(CockpitError, match="evidence"):
+        continue_ticket(pack, ticket, "go on", evidence={"path": "x"})
+    prompt = f"continue {pack['name']}"
+    opened = continue_ticket(pack, ticket, prompt, [f"qa/{ticket}/{pack['name']}.png"])
+    assert opened["title"] == f"{ticket}: reopened"
+    assert opened["status"] == "blocked"
+    assert opened["closed"] == [done]
+    text = open(opened["path"], encoding="utf-8").read()
+    assert prompt in text and f"qa/{ticket}/{pack['name']}.png" in text
+    assert other["name"] not in text
+    rework = continue_ticket(pack, ticket, prompt, kind="rework")
+    assert rework["title"] == f"{ticket}: rework" and rework["status"] == "ready"
+    assert done in rework["closed"]
+    cards = {item["id"]: item["status"] for item in board_cards(pack["board"])}
+    assert cards[done] == "done"
+    assert cards[opened["card_id"]] == "blocked"
+    halt_ticket(pack, ticket, "pause")
+    with pytest.raises(Conflict, match="halted"):
+        continue_ticket(pack, ticket, prompt)
+    before = len(board_cards(pack["board"]))
+    assert resume_ticket(ticket).startswith("resumed")
+    after = board_cards(pack["board"])
+    assert len(after) == before
+    assert any(item["id"] == done and item["status"] == "done" for item in after)
+    refused = _client().post("/reopen-flow", json={"ticket": ticket, "prompt": ""})
+    assert refused.status_code == 400
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_unfinished_review_returns_to_the_tester(env, pack_file):
     import sqlite3
     from cockpitlib.housekeeping import return_unfinished

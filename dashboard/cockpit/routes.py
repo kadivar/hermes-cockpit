@@ -377,14 +377,20 @@ def mount(router):
     @router.post("/reopen-flow")
     def reopen_flow(body: dict):
         pack = _guard()
-        from cockpitlib.kanban import place_card
-        from cockpitlib.lanes import free_lane
-        from cockpitlib.kanban import open_cards
-        ticket = body.get("ticket") or ""
-        title = f"{ticket}: intake"
-        lane = free_lane("intake", pack, open_cards(pack["board"]))
-        card_id = place_card(pack["board"], title, lane, "ready")
-        return {"ok": True, "card_id": card_id, "title": title}
+        from cockpitlib.acts import continue_ticket
+        from cockpitlib.errors import Conflict
+        try:
+            return continue_ticket(
+                pack,
+                body.get("ticket") or "",
+                body.get("prompt") or "",
+                body.get("evidence") or [],
+                body.get("kind") or "reopen",
+            )
+        except Conflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except CockpitError as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     @router.post("/verify")
     def verify(body: dict):

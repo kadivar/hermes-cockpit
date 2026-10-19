@@ -540,9 +540,60 @@ def halt_ticket(pack, ticket, note="") -> list:
 
 
 def resume_ticket(ticket) -> str:
+    """Lift the halt. Closed cards stay closed. Continue is a separate new card."""
     if clear(ticket):
         return f"resumed {ticket}"
     return f"{ticket} was not halted"
+
+
+def continue_ticket(pack, ticket: str, prompt: str, evidence=None, kind: str = "reopen") -> dict:
+    """A new Reopen or Rework card. It does not reopen a card that already closed."""
+    from .halt import describe, halted
+    from .kanban import board_cards, open_cards, place_card
+    from .lanes import free_lane
+    ticket = (ticket or "").strip()
+    if not ticket:
+        raise CockpitError("no ticket")
+    marker = halted(ticket)
+    if marker:
+        raise Conflict(describe(ticket, marker))
+    text = (prompt or "").strip()
+    if not text:
+        raise CockpitError("continue needs the new details")
+    paths = evidence or []
+    if isinstance(paths, str):
+        paths = [paths]
+    if not isinstance(paths, list):
+        raise CockpitError("evidence must be a list")
+    mode = "rework" if kind == "rework" else "reopen"
+    closed = [card["id"] for card in board_cards(pack["board"]) if card.get("ticket") == ticket and card.get("status") in ("done", "archived")]
+    if mode == "rework":
+        title = f"{ticket}: rework"
+        lane = free_lane("worker", pack, open_cards(pack["board"]))
+        status = "ready"
+    else:
+        title = f"{ticket}: reopened"
+        lane = free_lane("intake", pack, open_cards(pack["board"]))
+        status = "blocked"
+    card_id = place_card(pack["board"], title, lane, status)
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, f"{mode}.md")
+    body = text + "\n"
+    if paths:
+        body += "\n".join(f"evidence: {item}" for item in paths) + "\n"
+    open(path, "w", encoding="utf-8").write(body)
+    stayed = [card["id"] for card in board_cards(pack["board"]) if card["id"] in closed and card.get("status") in ("done", "archived")]
+    return {
+        "ok": True,
+        "card_id": card_id,
+        "title": title,
+        "status": status,
+        "lane": lane,
+        "path": path,
+        "closed": stayed,
+        "out": f"{mode} {ticket}",
+    }
 
 
 def _provider(pack):
