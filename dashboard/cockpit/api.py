@@ -138,6 +138,13 @@ def kickoff(body: dict):
     twin = open_same(pack["board"], title)
     if twin:
         raise HTTPException(409, f"already open: card {twin}")
+    if mode in ("tester", "test"):
+        from cockpitlib.errors import CockpitError
+        from cockpitlib.slots import tester_slot
+        try:
+            tester_slot(pack, ticket)
+        except CockpitError as exc:
+            raise HTTPException(409, str(exc)) from exc
     caps = compute(len(free_slots(pack["seats"]["slots"])), open_cards(pack["board"]), pack["seats"])
     why = refusal(mode, caps)
     if why:

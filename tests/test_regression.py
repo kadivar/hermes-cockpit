@@ -590,6 +590,28 @@ def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
     app = FastAPI()
     app.include_router(api_router)
     client = TestClient(app)
+    from cockpitlib.kanban import open_same
+    from cockpitlib.slots import write_owner, write_ticket
+    write_owner(1, "human")
+    write_ticket(1, "TASK-930")
+    held = client.post("/kickoff", json={"ticket": "TASK-930", "mode": "test"})
+    assert held.status_code == 409 and "manual session" in held.text
+    assert open_same(pack["board"], "TASK-930: test") == ""
+    write_owner(1, "free")
+    write_ticket(1, "")
+    open(os.path.join(os.environ["COCKPIT_VOLUMES"], "slot-1", "state"), "w", encoding="utf-8").write("warming\n")
+    warming = client.post("/kickoff", json={"ticket": "TASK-930", "mode": "test"})
+    assert warming.status_code == 409 and "not ready" in warming.text
+    os.remove(os.path.join(os.environ["COCKPIT_VOLUMES"], "slot-1", "state"))
+    write_owner(1, "lane:worker-1")
+    write_ticket(1, "TASK-1")
+    bound = client.post("/kickoff", json={"ticket": "TASK-930", "mode": "test"})
+    assert bound.status_code == 409 and "bound to" in bound.text
+    write_owner(1, "free")
+    write_ticket(1, "")
+    from cockpitlib.slots import tester_slot
+    with pytest.raises(CockpitError, match="not ready"):
+        tester_slot({"stores": [{"name": "db", "present": False}]}, "TASK-930")
     monkeypatch.setattr("cockpitlib.gates.run_gates", lambda *_a, **_k: (1, ["api: failed true"]))
     red = client.post("/kickoff", json={"ticket": "TASK-930", "mode": "test"})
     assert red.status_code == 409

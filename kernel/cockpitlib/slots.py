@@ -111,6 +111,21 @@ def finish_warm(slot: int) -> str:
     return open(os.path.join(state_dir(slot), "state"), encoding="utf-8").read().strip()
 
 
+def tester_slot(pack, ticket: str, slot: int = 1) -> None:
+    """A tester starts only when this slot is ready for the ticket. A human session stops it."""
+    owner = read_owner(slot)
+    if owner == "human":
+        raise CockpitError(f"slot {slot} is a manual session")
+    ready = data_ready(pack)
+    if ready != "ready":
+        raise CockpitError(ready)
+    if slot_ready(slot) != 0:
+        raise CockpitError(f"slot {slot} is not ready")
+    bound = read_ticket(slot)
+    if bound and bound != ticket and owner not in ("free", ""):
+        raise CockpitError(f"slot {slot} is bound to {bound}")
+
+
 def data_ready(pack) -> str:
     """A store is ready when it is present, at its minimum capacity, with its required names."""
     stores = pack.get("stores") or []
