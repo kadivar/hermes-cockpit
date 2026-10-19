@@ -27,10 +27,30 @@ def _clip(buf, base):
     return buf, base + cut
 
 
-def _argv() -> list:
+def _coding_command() -> list:
+    """The pack's coding command for a ticket session. Empty when the pack does not name one."""
+    try:
+        from .pack import load
+        from .paths import pack_path
+        pack = load(pack_path())
+    except Exception:
+        return []
+    command = ((pack.get("providers") or {}).get("coding") or {}).get("command") or []
+    if not isinstance(command, list) or not command:
+        return []
+    if not all(isinstance(part, str) and part for part in command):
+        return []
+    return list(command)
+
+
+def _argv(ticket: str = "") -> list:
     custom = os.environ.get("COCKPIT_CHAT_ARGV") or ""
     if custom:
         return custom.split()
+    if ticket not in ("", "own"):
+        command = _coding_command()
+        if command:
+            return command
     shell = os.environ.get("SHELL") or "/bin/bash"
     if not os.path.isfile(shell):
         shell = "/bin/bash"
@@ -48,6 +68,7 @@ class Term:
         self.lock = threading.Lock()
         self.alive = True
         self.cwd = cwd
+        self.argv = list(argv)
         pid, fd = pty.fork()
         if pid == 0:
             try:
@@ -125,7 +146,7 @@ def open_chat(ticket: str, cols: int = 120, rows: int = 36, reset: bool = False)
             current.kill()
             current = None
         if current is None or not current.alive:
-            current = Term(_argv(), cwd, cols, rows)
+            current = Term(_argv(ticket), cwd, cols, rows)
             _TERMS[ticket] = current
             attached = False
         else:

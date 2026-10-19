@@ -1514,3 +1514,45 @@ def test_origin_probe_reports_up_and_down(monkeypatch):
     monkeypatch.setattr("socket.create_connection", down)
     assert _origin_probe("http://down.example") is False
     assert origins_up({"app": "https://app.example", "portal": ""}, probe=lambda url: url.startswith("https://app.")) == {"app": True, "portal": False}
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_second_ticket_does_not_attach_to_the_first_chat(env, pack_file, monkeypatch):
+    from cockpitlib.chat import end_chat, open_chat
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.setenv("COCKPIT_CHAT_ARGV", "/bin/sleep 30")
+    pack = load(pack_file)
+    first = open_chat("TASK-1")
+    second = open_chat("TASK-2")
+    own = open_chat("own")
+    try:
+        assert first["attached"] is False and second["attached"] is False and own["attached"] is False
+        from cockpitlib import chat as chatmod
+        assert chatmod._TERMS["TASK-1"].pid != chatmod._TERMS["TASK-2"].pid
+        assert chatmod._TERMS["own"].pid not in (chatmod._TERMS["TASK-1"].pid, chatmod._TERMS["TASK-2"].pid)
+        assert open_chat("TASK-1")["attached"] is True
+        assert open_chat("TASK-2")["attached"] is True
+        assert chatmod._TERMS["TASK-1"] is not chatmod._TERMS["TASK-2"]
+    finally:
+        end_chat("TASK-1")
+        end_chat("TASK-2")
+        end_chat("own")
+    monkeypatch.delenv("COCKPIT_CHAT_ARGV", raising=False)
+    try:
+        open_chat("TASK-1")
+        open_chat("own")
+        from cockpitlib import chat as chatmod
+        assert chatmod._TERMS["TASK-1"].argv == list(pack["providers"]["coding"]["command"])
+        assert chatmod._TERMS["own"].argv != list(pack["providers"]["coding"]["command"])
+    finally:
+        end_chat("TASK-1")
+        end_chat("own")
+    from cockpitlib.chat import _coding_command
+    monkeypatch.setattr("cockpitlib.pack.load", lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("no pack")))
+    assert _coding_command() == []
+    monkeypatch.setattr("cockpitlib.pack.load", lambda *_args, **_kwargs: {"providers": {"coding": {"command": []}}})
+    assert _coding_command() == []
+    monkeypatch.setattr("cockpitlib.pack.load", lambda *_args, **_kwargs: {"providers": {"coding": {"command": "true"}}})
+    assert _coding_command() == []
+    monkeypatch.setattr("cockpitlib.pack.load", lambda *_args, **_kwargs: {"providers": {"coding": {"command": [""]}}})
+    assert _coding_command() == []
