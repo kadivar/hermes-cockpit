@@ -147,6 +147,10 @@ def kickoff(body: dict):
             tester_slot(pack, ticket)
         except CockpitError as exc:
             raise HTTPException(409, str(exc)) from exc
+    if mode in ("worker", "tester", "reviewer", "test", "review", "rework") and ticket:
+        from cockpitlib.acts import intake_waiting
+        if intake_waiting(pack, ticket):
+            raise HTTPException(409, "intake is waiting for go")
     from cockpitlib.settings import load as load_settings
     seats = load_settings(pack)["seats"]
     caps = compute(len(free_slots(seats["slots"])), open_cards(pack["board"]), seats)

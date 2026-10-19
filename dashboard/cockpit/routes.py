@@ -519,6 +519,18 @@ def mount(router):
         from cockpitlib.acts import mark_pr_seen
         return _act(lambda: mark_pr_seen(body.get("ticket") or "", body.get("repo") or "", body.get("number") or 0))
 
+    @router.post("/ci-mark")
+    def ci_mark(body: dict):
+        pack = _guard()
+        from cockpitlib.acts import mark_ci
+        return _act(lambda: mark_ci(
+            pack,
+            body.get("ticket") or "",
+            body.get("sha") or "",
+            body.get("verdict") or "",
+            body.get("repo") or "",
+        ))
+
     @router.post("/ci-dismiss")
     def ci_dismiss(body: dict):
         pack = _guard()

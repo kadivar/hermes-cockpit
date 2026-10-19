@@ -1315,6 +1315,72 @@ def note_green(ticket, sha) -> bool:
     return True
 
 
+def intake_waiting(pack, ticket: str) -> str:
+    """A blocked intake card is the wait for go. Work does not start past it."""
+    from .kanban import board_cards
+    for card in board_cards((pack or {}).get("board") or ""):
+        if card.get("ticket") != ticket:
+            continue
+        if ": intake" not in str(card.get("title") or ""):
+            continue
+        if card.get("status") == "blocked":
+            return card["id"]
+    return ""
+
+
+def mark_ci(pack, ticket: str, sha: str, verdict: str, repo: str = "") -> dict:
+    """Flaky writes one rerun intent. Real reopens intake and leaves it waiting for go."""
+    ticket = (ticket or "").strip()
+    sha = (sha or "").strip()
+    verdict = (verdict or "").strip().lower()
+    if verdict not in ("flaky", "real"):
+        raise CockpitError("mark flaky or real")
+    if not ticket or not sha:
+        raise CockpitError("ticket and sha")
+    if verdict == "flaky":
+        return _mark_flaky(pack, ticket, sha, repo)
+    return _mark_real(pack, ticket)
+
+
+def _mark_flaky(pack, ticket: str, sha: str, repo: str) -> dict:
+    from .intents import all_intents
+    from .outbox import create
+    for intent in all_intents(ticket):
+        payload = intent.get("payload") or {}
+        if intent.get("type") == "ci-rerun" and payload.get("sha") == sha:
+            return {"ok": True, "verdict": "flaky", "intent": intent["id"], "created": False}
+    if not repo:
+        for intent in all_intents(ticket):
+            payload = intent.get("payload") or {}
+            if payload.get("sha") == sha and payload.get("repo"):
+                repo = str(payload["repo"])
+                break
+    if not repo:
+        raise CockpitError("repo")
+    row = create(pack, ticket, "ci-rerun", "ci", f"rerun {sha}", {"repo": repo, "sha": sha, "run_id": sha})
+    return {"ok": True, "verdict": "flaky", "intent": row["id"], "created": True}
+
+
+def _mark_real(pack, ticket: str) -> dict:
+    from .kanban import open_cards, open_same, place_card
+    from .lanes import free_lane
+    title = f"{ticket}: intake"
+    existing = open_same(pack["board"], title)
+    if existing:
+        return {"ok": True, "verdict": "real", "card_id": existing, "waiting": "go", "created": False}
+    lane = free_lane("intake", pack, open_cards(pack["board"]))
+    card_id = place_card(pack["board"], title, lane, "blocked")
+    connection = _open(pack["board"])
+    if connection is not None:
+        try:
+            _status(connection, card_id, "blocked", "waiting for go")
+            _comment(connection, card_id, "analyst", "waiting for go")
+            connection.commit()
+        finally:
+            connection.close()
+    return {"ok": True, "verdict": "real", "card_id": card_id, "waiting": "go", "created": True}
+
+
 def forget_ci(ticket, sha) -> dict:
     path = os.path.join(platform_dir(), "ci-green.json")
     record = _read(path)

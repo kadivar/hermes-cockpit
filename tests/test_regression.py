@@ -1874,3 +1874,43 @@ def test_a_gate_started_outside_the_runner_blocks_the_next_run(env, pack_file, m
     assert code == 0
     assert any(command in line for line in lines)
     assert all(other_command not in line for line in lines)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_flaky_reruns_and_real_reopens_intake(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.acts import answer_card, intake_waiting, mark_ci
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.kanban import board_cards
+    repo = pack["repos"]["repos"][0]["name"]
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert repo != other["repos"]["repos"][0]["name"]
+    with pytest.raises(CockpitError, match="flaky or real"):
+        mark_ci(pack, "TASK-980", "abc", "maybe", repo)
+    with pytest.raises(CockpitError, match="ticket and sha"):
+        mark_ci(pack, "", "abc", "flaky", repo)
+    with pytest.raises(CockpitError, match="repo"):
+        mark_ci(pack, "TASK-980", "abc", "flaky", "")
+    from cockpitlib.outbox import create
+    create(pack, "TASK-982", "push-branch", "c", "ship", {"repo": repo, "sha": "zzz"})
+    found = mark_ci(pack, "TASK-982", "zzz", "flaky", "")
+    assert found["created"] is True and load_intent(found["intent"])["payload"]["repo"] == repo
+    flaky = mark_ci(pack, "TASK-980", "abc", "flaky", repo)
+    assert flaky["created"] is True
+    again = mark_ci(pack, "TASK-980", "abc", "flaky", repo)
+    assert again["created"] is False and again["intent"] == flaky["intent"]
+    saved = load_intent(flaky["intent"])
+    assert saved["type"] == "ci-rerun" and saved["payload"]["repo"] == repo
+    assert intake_waiting(pack, "TASK-980") == ""
+    client = _client()
+    marked = client.post("/ci-mark", json={"ticket": "TASK-981", "sha": "def", "verdict": "real"}).json()
+    assert marked["waiting"] == "go" and marked["created"] is True
+    card = intake_waiting(pack, "TASK-981")
+    assert card == marked["card_id"]
+    assert any(item["id"] == card and item["status"] == "blocked" for item in board_cards(pack["board"]))
+    refused = client.post("/kickoff", json={"ticket": "TASK-981", "mode": "worker"})
+    assert refused.status_code == 409 and "waiting for go" in refused.text
+    assert client.post("/ci-mark", json={"ticket": "TASK-981", "sha": "def", "verdict": "real"}).json()["created"] is False
+    assert answer_card(pack, card, "go")["ok"] is True
+    assert intake_waiting(pack, "TASK-981") == ""
