@@ -1,4 +1,5 @@
 """Minute housekeeping. Every step runs. One failed step fails the health record."""
+import json
 import os
 import sqlite3
 
@@ -62,13 +63,70 @@ def return_unfinished(pack) -> str:
     return str(sent)
 
 
+def note_other_session(lane: str, account: str, own: str) -> dict:
+    """The lane's own account is cleared once. Any other account stays a question."""
+    from .paths import watch_dir
+    folder = watch_dir()
+    os.makedirs(folder, exist_ok=True)
+    if account == own:
+        once_path = os.path.join(folder, "own-session-once.json")
+        once = []
+        if os.path.isfile(once_path):
+            try:
+                loaded = json.loads(open(once_path, encoding="utf-8").read() or "[]")
+            except json.JSONDecodeError:
+                loaded = []
+            if isinstance(loaded, list):
+                once = [str(item) for item in loaded]
+        if lane in once:
+            return {"question": False, "once": True, "lane": lane}
+        open(os.path.join(folder, "own-session.json"), "w", encoding="utf-8").write(
+            json.dumps({"lane": lane, "account": account})
+        )
+        return {"question": False, "pending": True, "lane": lane}
+    path = os.path.join(folder, "session-questions.json")
+    rows = []
+    if os.path.isfile(path):
+        try:
+            loaded = json.loads(open(path, encoding="utf-8").read() or "[]")
+        except json.JSONDecodeError:
+            loaded = []
+        if isinstance(loaded, list):
+            rows = loaded
+    rows.append({"lane": lane, "account": account})
+    open(path, "w", encoding="utf-8").write(json.dumps(rows))
+    return {"question": True, "account": account, "lane": lane}
+
+
 def clear_own_session(pack) -> str:
     """A lane blocked on its own other session is cleared once."""
     from .paths import watch_dir
-    path = os.path.join(watch_dir(), "own-session.json")
+    folder = watch_dir()
+    path = os.path.join(folder, "own-session.json")
     if not os.path.isfile(path):
         return "0"
+    try:
+        data = json.loads(open(path, encoding="utf-8").read() or "{}")
+    except json.JSONDecodeError:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    lane = str(data.get("lane") or "")
+    once_path = os.path.join(folder, "own-session-once.json")
+    once = []
+    if os.path.isfile(once_path):
+        try:
+            loaded = json.loads(open(once_path, encoding="utf-8").read() or "[]")
+        except json.JSONDecodeError:
+            loaded = []
+        if isinstance(loaded, list):
+            once = [str(item) for item in loaded]
+    if lane and lane in once:
+        return "0"
     os.remove(path)
+    if lane:
+        once.append(lane)
+        open(once_path, "w", encoding="utf-8").write(json.dumps(once))
     return "1"
 
 

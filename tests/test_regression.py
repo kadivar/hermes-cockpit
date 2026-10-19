@@ -742,3 +742,33 @@ def test_each_lane_fills_only_its_own_origin(env, monkeypatch):
     rejected = place_card(pack["board"], "TASK-963: test", "tester-1", "ready")
     assert fail_login(pack, rejected, "login rejected")["blocked"] is True
     assert fail_login(pack, rejected, "login rejected")["blocked"] is False
+    from cockpitlib.housekeeping import clear_own_session, note_other_session
+    from cockpitlib.paths import watch_dir
+    own = note_other_session("tester-1", "acme@example.test", "acme@example.test")
+    assert own["pending"] is True and own["question"] is False
+    assert clear_own_session(pack) == "1"
+    assert note_other_session("tester-1", "acme@example.test", "acme@example.test")["once"] is True
+    assert clear_own_session(pack) == "0"
+    other = note_other_session("tester-1", "other@example.test", "acme@example.test")
+    assert other["question"] is True
+    assert clear_own_session(pack) == "0"
+    questions = json.loads(open(os.path.join(watch_dir(), "session-questions.json"), encoding="utf-8").read())
+    assert questions[0]["account"] == "other@example.test"
+    watch = watch_dir()
+    open(os.path.join(watch, "own-session-once.json"), "w", encoding="utf-8").write("{")
+    assert note_other_session("worker-1", "acme@example.test", "acme@example.test")["pending"] is True
+    open(os.path.join(watch, "session-questions.json"), "w", encoding="utf-8").write("{")
+    assert note_other_session("tester-1", "second@example.test", "acme@example.test")["question"] is True
+    open(os.path.join(watch, "own-session.json"), "w", encoding="utf-8").write("[]")
+    assert clear_own_session(pack) == "1"
+    open(os.path.join(watch, "own-session.json"), "w", encoding="utf-8").write("{")
+    assert clear_own_session(pack) == "1"
+    open(os.path.join(watch, "own-session-once.json"), "w", encoding="utf-8").write(json.dumps(["tester-1"]))
+    open(os.path.join(watch, "own-session.json"), "w", encoding="utf-8").write(json.dumps({"lane": "tester-1", "account": "a"}))
+    assert clear_own_session(pack) == "0"
+    open(os.path.join(watch, "own-session-once.json"), "w", encoding="utf-8").write("{")
+    open(os.path.join(watch, "own-session.json"), "w", encoding="utf-8").write(json.dumps({"lane": "reviewer", "account": "a"}))
+    assert clear_own_session(pack) == "1"
+    from cockpitlib.housekeeping import return_lends
+    open(os.path.join(watch, "admin-lends.json"), "w", encoding="utf-8").write(json.dumps([{"card": "missing-card", "lane": "tester-1", "at": 1}]))
+    assert return_lends(pack) == "1"
