@@ -561,12 +561,13 @@ def refuse_busy(pack, ticket) -> None:
 
 
 def free_ticket_slots(pack, ticket) -> list:
-    from .slots import write_owner, write_ticket
+    from .slots import stop_slot_runtime, write_owner, write_ticket
     provider = _provider(pack)
     freed = []
     for row in provider.status(count=max(1, pack["seats"]["slots"])):
         if row.get("ticket") != ticket:
             continue
+        stop_slot_runtime(row["slot"])
         provider.down(row["slot"])
         write_owner(row["slot"], "free")
         write_ticket(row["slot"], "")

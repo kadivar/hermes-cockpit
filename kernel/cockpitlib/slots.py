@@ -49,17 +49,38 @@ def _read_runtime(slot: int) -> dict:
     return loaded
 
 
+def _reap(pid: int, timeout: float) -> bool:
+    """True when the pid is gone. A zombie is collected. A live process waits out the timeout."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            got, _status = os.waitpid(pid, os.WNOHANG)
+        except OSError:
+            return True
+        if got == pid:
+            return True
+        if not _pid_alive(pid):
+            return True
+        time.sleep(0.01)
+    return False
+
+
 def _stop_pid(pid) -> None:
+    """SIGTERM first. A process that is still alive is then SIGKILL."""
     if not pid:
         return
+    pid = int(pid)
     try:
-        os.kill(int(pid), signal.SIGTERM)
+        os.kill(pid, signal.SIGTERM)
     except OSError:
         return
+    if _reap(pid, 0.2):
+        return
     try:
-        os.waitpid(int(pid), 0)
+        os.kill(pid, signal.SIGKILL)
     except OSError:
         return
+    _reap(pid, 0.2)
 
 
 def start_slot_runtime(pack, slot: int) -> dict:

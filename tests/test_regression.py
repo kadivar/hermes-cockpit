@@ -1038,10 +1038,18 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file)
     from cockpitlib.worktree import dest
 
     pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     ticket = "TASK-970"
     card = place_card(pack["board"], f"{ticket}: worker", "worker-1", "running")
     write_owner(1, "lane:worker-1")
     write_ticket(1, ticket)
+    from cockpitlib.slots import start_slot_runtime
+    seconds = str(int(pack["hours"]["standup"]))
+    assert seconds != str(int(other["hours"]["standup"]))
+    pack["slot_browser"] = ["sleep", seconds]
+    pack["dev_servers"] = [["python3", "-c", "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)"]]
+    started = start_slot_runtime(pack, 1)
+    assert started["browser_command"] == ["sleep", seconds]
     checkout = dest(ticket, "api")
     os.makedirs(checkout, exist_ok=True)
     open(os.path.join(checkout, "README"), "w", encoding="utf-8").write("kept\n")
@@ -1049,10 +1057,22 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file)
     evidence = os.path.join(qa(), ticket, "note.txt")
     os.makedirs(os.path.dirname(evidence), exist_ok=True)
     open(evidence, "w", encoding="utf-8").write("evidence\n")
-    lines = halt_ticket(pack, ticket, "pause")
-    assert "reclaimed slot 1" in lines
-    assert any(line.startswith("held ") for line in lines)
-    assert read_owner(1) == "free" and read_ticket(1) == ""
+    try:
+        lines = halt_ticket(pack, ticket, "pause")
+        assert "reclaimed slot 1" in lines
+        assert any(line.startswith("held ") for line in lines)
+        assert read_owner(1) == "free" and read_ticket(1) == ""
+        with pytest.raises(OSError):
+            os.kill(started["browser"], 0)
+        with pytest.raises(OSError):
+            os.kill(started["servers"][0], 0)
+    finally:
+        import signal
+        for pid in [started["browser"], *started["servers"]]:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
     assert os.path.isfile(os.path.join(checkout, "README"))
     assert any(item["id"] == card and item["status"] == "done" for item in board_cards(pack["board"]))
     blocked = _client().post("/kickoff", json={"ticket": ticket, "mode": "intake"})
