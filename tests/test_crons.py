@@ -24,7 +24,12 @@ def _old(path):
 
 def test_state_commit_is_local_and_quiet(env):
     pack = load(os.environ["COCKPIT_PACK"])
-    assert state_commit(pack) == "workspace-watch: no git workspace"
+    assert state_commit(pack) == "HOLD no git workspace"
+    from cockpitlib.ops import workspace_watch
+    assert workspace_watch(pack) == "no git workspace"
+    health = json.load(open(os.path.join(str(env["workspace"]), "hermes", "watch", "workspace-watch.json"), encoding="utf-8"))
+    assert health["ok"] is False and health["summary"] == "no git workspace"
+    os.remove(os.path.join(str(env["workspace"]), "hermes", "watch", "workspace-watch.json"))
     assert pack["workspace_branch"] == "master"
     root = str(env["workspace"])
     _git(root, "init", "-b", "master")

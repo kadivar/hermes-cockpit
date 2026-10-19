@@ -112,7 +112,7 @@ def workspace_branch(pack) -> str:
 def state_commit(pack, now=None, quiet_seconds=300) -> str:
     root = workspace()
     if not os.path.isdir(os.path.join(root, ".git")) and not os.path.isfile(os.path.join(root, ".git")):
-        return "workspace-watch: no git workspace"
+        return "HOLD no git workspace"
     current = _branch(root)
     wanted = workspace_branch(pack)
     if not wanted:

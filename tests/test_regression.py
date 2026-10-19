@@ -57,6 +57,11 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     assert pack["stores"][0]["name"] != other["stores"][0]["name"]
     assert pack["working_days"] != other["working_days"]
     assert pack["workspace_branch"] and pack["workspace_branch"] != other["workspace_branch"]
+    from cockpitlib.ops import workspace_watch
+    from cockpitlib.paths import watch_dir
+    assert workspace_watch(pack) == "no git workspace"
+    record = json.load(open(os.path.join(watch_dir(), "workspace-watch.json"), encoding="utf-8"))
+    assert record["ok"] is False and record["summary"] == "no git workspace"
     from cockpitlib.statecommit import _record_subject
     assert _record_subject("platform", ["hermes/platform/changes/api-1.json", "hermes/platform/map.json"]) == "platform: api-1.json, map.json"
     assert _record_subject("receipts", ["hermes/outbox/_published.log"]) == "pipeline: receipt log"
