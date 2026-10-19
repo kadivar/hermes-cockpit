@@ -289,6 +289,17 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
     assert unblock_once("card-1") == "unblocked"
     with pytest.raises(CockpitError, match="already"):
         unblock_once("card-1")
+    from cockpitlib.kanban import board_cards, place_card
+    from cockpitlib.errors import Conflict
+    waiting = place_card(pack["board"], "TASK-100: test", "tester-1", "blocked")
+    assert unblock_once(waiting, pack) == "unblocked"
+    assert any(item["id"] == waiting and item["status"] == "ready" for item in board_cards(pack["board"]))
+    with pytest.raises(CockpitError, match="already"):
+        unblock_once(waiting, pack)
+    assert any(item["id"] == waiting and item["status"] == "ready" for item in board_cards(pack["board"]))
+    parked = place_card(pack["board"], "TASK-100: test parked", "tester-1", "ready")
+    with pytest.raises(Conflict):
+        unblock_once(parked, pack)
 
     secret = os.path.join(qa(), "TASK-100", "secret.txt")
     open(secret, "w", encoding="utf-8").write("password=hidden\n")

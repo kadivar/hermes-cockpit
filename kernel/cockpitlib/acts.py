@@ -1466,12 +1466,17 @@ def save_demo(ticket, record, slot: int = 1) -> dict:
     return clean
 
 
-def unblock_once(card: str) -> str:
+def unblock_once(card: str, pack=None) -> str:
+    """Answer a card waiting on a login, once. A second call does not answer it again."""
     path = os.path.join(watch_dir(), "demo-unblocked.json")
     record = _read(path)
     done = record.get("cards") or []
+    if not isinstance(done, list):
+        done = []
     if card in done:
         raise CockpitError("already unblocked")
+    if pack is not None:
+        answer_card(pack, card, "login supplied")
     done.append(card)
     record["cards"] = done
     _write(path, record)
