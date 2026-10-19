@@ -7,6 +7,7 @@ ticket_pattern: "^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$"
 branch_prefix: work
 commit_trailer: "[{ticket}]"
 base_branch: main
+workspace_branch: master
 human_browser_port: 9222
 seats:
   slots: 1

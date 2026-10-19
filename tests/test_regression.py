@@ -56,6 +56,7 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     assert pack["refused"]["hosts"] != other["refused"]["hosts"]
     assert pack["stores"][0]["name"] != other["stores"][0]["name"]
     assert pack["working_days"] != other["working_days"]
+    assert pack["workspace_branch"] and pack["workspace_branch"] != other["workspace_branch"]
     assert pack["notify"]["standup"] != other["notify"]["standup"]
     assert cron_schedule(pack, "standup", "0 9 * * *") != cron_schedule(other, "standup", "0 9 * * *")
     digest = cron_schedule(pack, "morning-digest", "0 9 * * 1-5")

@@ -103,6 +103,24 @@ def test_state_commit_is_local_and_quiet(env):
     assert all(item["name"] != "workspace-watch" for item in client.get("/needs-you").json()["watchers"])
 
 
+def test_a_pack_with_no_branch_does_not_commit(env):
+    root = str(env["workspace"])
+    _git(root, "init", "-b", "master")
+    _git(root, "commit", "--allow-empty", "-m", "init")
+    note = os.path.join(root, "hermes", "qa", "TASK-100", "note.txt")
+    os.makedirs(os.path.dirname(note))
+    open(note, "w", encoding="utf-8").write("x\n")
+    _old(note)
+    from cockpitlib.ops import workspace_watch
+    text = workspace_watch({"board": "acme", "name": "bare"})
+    assert text == "pack has no workspace branch"
+    assert "master" not in text
+    logged = subprocess.run(["git", "-C", root, "log", "--oneline"], check=True, capture_output=True, text=True).stdout
+    assert "TASK-100" not in logged
+    status = subprocess.run(["git", "-C", root, "status", "--porcelain"], check=True, capture_output=True, text=True).stdout
+    assert "hermes/" in status
+
+
 def test_retired_cron_name_and_stale_script(env, monkeypatch):
     home = str(env["home"])
     assert retired_job_ids(os.path.join(home, "missing.json")) == []

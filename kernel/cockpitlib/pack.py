@@ -106,7 +106,7 @@ def _ticket_pattern(data) -> None:
         if compiled.match(sample) and not TICKET_RE.match(sample):
             raise PackError(f"ticket_pattern is looser than the kernel ({sample})")
     data["ticket_pattern"] = pattern
-    data["workspace_branch"] = (data.get("workspace_branch") or "master").strip() or "master"
+    data["workspace_branch"] = str(data.get("workspace_branch") or "").strip()
 
 
 def _fixture(data) -> bool:

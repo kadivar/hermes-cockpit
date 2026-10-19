@@ -97,8 +97,8 @@ def _branch(root) -> str:
 
 
 def workspace_branch(pack) -> str:
-    name = (pack.get("workspace_branch") or "master").strip()
-    return name or "master"
+    """The branch the pack names. An empty pack does not imply one."""
+    return str((pack or {}).get("workspace_branch") or "").strip()
 
 
 def state_commit(pack, now=None, quiet_seconds=300) -> str:
@@ -107,6 +107,8 @@ def state_commit(pack, now=None, quiet_seconds=300) -> str:
         return "workspace-watch: no git workspace"
     current = _branch(root)
     wanted = workspace_branch(pack)
+    if not wanted:
+        return "HOLD pack has no workspace branch"
     if current != wanted:
         return f"HOLD workspace is on {current}; workspace-watch commits only on {wanted}"
     marker = _busy(root)
