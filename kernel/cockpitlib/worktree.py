@@ -18,6 +18,59 @@ def _run(argv) -> None:
     raise CockpitError(detail)
 
 
+def _push(target: str, value: str) -> str:
+    """The push URL lives on this checkout. A linked worktree does not change the source repo."""
+    subprocess.run(
+        ["git", "-C", target, "config", "extensions.worktreeConfig", "true"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    subprocess.run(
+        ["git", "-C", target, "config", "--worktree", "remote.origin.pushurl", value],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    return value
+
+
+def _lane_push(target: str) -> None:
+    """A new checkout cannot push. A later human mode is left as it was set."""
+    current = subprocess.run(
+        ["git", "-C", target, "config", "--get", "remote.origin.pushurl"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if current.returncode == 0 and current.stdout.strip():
+        return
+    _push(target, "DISABLED")
+
+
+def _marker(ticket: str, repo: str) -> str:
+    return dest(ticket, repo) + ".mounted"
+
+
+def _remember(ticket: str, repo: str, source: str) -> None:
+    path = _marker(ticket, repo)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(source)
+
+
+def _checkout(ticket: str, repo: str) -> str:
+    side = dest(ticket, repo)
+    if os.path.isdir(side):
+        return side
+    marker = _marker(ticket, repo)
+    if os.path.isfile(marker):
+        recorded = open(marker, encoding="utf-8").read().strip()
+        if recorded and os.path.isdir(recorded):
+            return recorded
+    raise CockpitError(f"no worktree {side}")
+
+
 def checkout_in_place(ticket: str, prefix: str, source: str, base: str = "") -> str:
     """Check the ticket branch out in the repo Helm already mounts. A side directory is invisible to the cluster."""
     if not os.path.isdir(os.path.join(source, ".git")) and not os.path.isfile(os.path.join(source, ".git")):
@@ -26,6 +79,7 @@ def checkout_in_place(ticket: str, prefix: str, source: str, base: str = "") -> 
     exists = subprocess.run(["git", "-C", source, "rev-parse", "--verify", "--quiet", branch], check=False, capture_output=True)
     if exists.returncode == 0:
         _run(["git", "-C", source, "checkout", branch])
+        _lane_push(source)
         return source
     start = "HEAD"
     if base:
@@ -33,12 +87,15 @@ def checkout_in_place(ticket: str, prefix: str, source: str, base: str = "") -> 
         if probe.returncode == 0:
             start = base
     _run(["git", "-C", source, "checkout", "-b", branch, start])
+    _lane_push(source)
     return source
 
 
 def add(ticket: str, repo: str, prefix: str, source: str, branch_from: str = "", in_place: bool = False, base: str = "") -> str:
     if in_place:
-        return checkout_in_place(ticket, prefix, source, base or branch_from)
+        checked = checkout_in_place(ticket, prefix, source, base or branch_from)
+        _remember(ticket, repo, checked)
+        return checked
     target = dest(ticket, repo)
     if os.path.isdir(target):
         return target
@@ -50,17 +107,15 @@ def add(ticket: str, repo: str, prefix: str, source: str, branch_from: str = "",
     if not os.path.isdir(target):
         subprocess.run(["git", "-C", source, "worktree", "add", target, branch_from or "HEAD"], check=False, capture_output=True)
     if os.path.isdir(target):
-        subprocess.run(["git", "-C", target, "config", "--worktree", "remote.origin.pushurl", "DISABLED"], check=False, capture_output=True)
+        _push(target, "DISABLED")
     return target
 
 
 def mode(ticket: str, repo: str, human: bool) -> str:
-    target = dest(ticket, repo)
-    if not os.path.isdir(target):
-        raise CockpitError(f"no worktree {target}")
+    """Lane mode cannot push. Human mode can. The mounted checkout is found from the ticket record."""
+    target = _checkout(ticket, repo)
     push = "ALLOWED" if human else "DISABLED"
-    subprocess.run(["git", "-C", target, "config", "--worktree", "remote.origin.pushurl", push], check=False, capture_output=True)
-    return push
+    return _push(target, push)
 
 
 def list_worktrees(ticket: str = "") -> list:

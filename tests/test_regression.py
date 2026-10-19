@@ -2076,14 +2076,40 @@ def test_a_mounted_runtime_checks_out_the_ticket_branch(env, pack_file, monkeypa
     made = worktree_add(pack, "TASK-995", name)
     side = os.path.join(os.environ["COCKPIT_WT"], "TASK-995", name)
     current = subprocess.check_output(["git", "-C", str(source), "branch", "--show-current"], text=True).strip()
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.worktree import mode
+
+    def pushurl(path):
+        done = subprocess.run(["git", "-C", str(path), "config", "--get", "remote.origin.pushurl"], capture_output=True, text=True, check=False)
+        return (done.stdout or "").strip()
+
     if pack["runtime"] == "mounted":
         assert current == f"{pack['branch_prefix']}/TASK-995"
         assert str(source) in made
         assert not os.path.isdir(side)
+        assert pushurl(source) == "DISABLED"
+        assert mode("TASK-995", name, True) == "ALLOWED"
+        assert pushurl(source) == "ALLOWED"
+        assert worktree_add(pack, "TASK-995", name)
+        assert pushurl(source) == "ALLOWED"
+        assert mode("TASK-995", name, False) == "DISABLED"
+        assert pushurl(source) == "DISABLED"
+        marker = side + ".mounted"
+        open(marker, "w", encoding="utf-8").write("/no/such/checkout\n")
+        with pytest.raises(CockpitError, match="no worktree"):
+            mode("TASK-995", name, False)
     if pack["runtime"] == "worktree":
         assert current == before
         assert os.path.isdir(side)
         assert side in made
+        assert pushurl(source) == ""
+        assert pushurl(side) == "DISABLED"
+        assert mode("TASK-995", name, True) == "ALLOWED"
+        assert pushurl(side) == "ALLOWED"
+        assert pushurl(source) == ""
+        assert worktree_add(pack, "TASK-995", name)
+        assert pushurl(side) == "ALLOWED"
+        assert mode("TASK-995", name, False) == "DISABLED"
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
