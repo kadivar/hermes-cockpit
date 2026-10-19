@@ -66,6 +66,16 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     perf = cron_schedule(pack, "perf-sync", "0 9 * * 1-5")
     assert str(pack["hours"]["perf"]) in perf.split()
     assert perf != cron_schedule(other, "perf-sync", "0 9 * * 1-5")
+    from cockpitlib.lanes import seats_from
+    from cockpitlib.setup import cron_create_argv
+    digest_argv = cron_create_argv("/usr/bin/hermes", pack, "morning-digest", digest, "morning-digest.sh")
+    assert digest_argv[1:3] == ["--profile", seats_from(pack)["analyst"][0]]
+    assert "--no-agent" not in digest_argv
+    assert "Do not edit files and do not publish." in "\n".join(digest_argv)
+    plain = cron_create_argv("/usr/bin/hermes", pack, "ci-watch", "1m", "ci-watch.sh")
+    assert plain[1] == "cron" and "--profile" not in plain and "--no-agent" in plain
+    assert cron_create_argv("/usr/bin/hermes", None, "morning-digest", "0 9 * * 1-5", "morning-digest.sh")[2] == "analyst"
+    assert cron_create_argv("/usr/bin/hermes", {}, "morning-digest", "0 9 * * 1-5", "morning-digest.sh")[2] == "analyst"
 
     unmet = json.loads(json.dumps(pack))
     unmet["stores"][0]["present"] = False

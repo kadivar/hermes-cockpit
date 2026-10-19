@@ -32,6 +32,34 @@ HOUR_KEYS = {
 }
 
 
+def _analyst_seat(pack) -> str:
+    """The pack's first analyst seat. A missing pack still names the analyst profile."""
+    from .lanes import seats_from
+    names = []
+    if pack:
+        try:
+            names = seats_from(pack).get("analyst") or []
+        except (KeyError, TypeError):
+            names = []
+    if names:
+        return names[0]
+    return "analyst"
+
+
+def cron_create_argv(hermes: str, pack, name: str, schedule: str, script: str) -> list:
+    """Morning digest is the analyst seat and stays read-only. Every other job is the script."""
+    argv = [hermes]
+    if name == "morning-digest":
+        argv.extend(["--profile", _analyst_seat(pack)])
+    argv.extend(["cron", "create", schedule])
+    if name == "morning-digest":
+        argv.append("Read the morning digest. Report it. Do not edit files and do not publish.")
+    argv.extend(["--name", name, "--script", script, "--deliver", "local"])
+    if name != "morning-digest":
+        argv.append("--no-agent")
+    return argv
+
+
 def cron_schedule(pack, name: str, default: str) -> str:
     """Hours and working days come from the pack. The kernel does not hardcode an adopter hour."""
     hours = (pack or {}).get("hours") or {}
@@ -459,9 +487,7 @@ def _register_crons(pack=None) -> None:
         schedule = cron_schedule(pack, name, schedule)
         if name in existing:
             continue
-        argv = [hermes, "cron", "create", schedule, "--name", name, "--script", script, "--deliver", "local"]
-        if name != "morning-digest":
-            argv.insert(-2, "--no-agent")
+        argv = cron_create_argv(hermes, pack, name, schedule, script)
         completed = subprocess.run(
             argv,
             env=env,
