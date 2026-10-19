@@ -275,11 +275,15 @@ def _require_test_table(ticket: str) -> None:
 
 
 def post_test_plan(pack, ticket: str, body: str) -> dict:
-    """Post the test-kickoff plan and block. The tracker comment is an intent the lane does not wait on."""
+    """The cheap gate runs first. Red blocks and stops, and the manual plan does not start."""
     from .localrefs import find_local_refs
     hits = find_local_refs(body or "")
     if hits:
         raise CockpitError(f"local reference: {hits[0]}")
+    from .gates import run_gates
+    code, lines = run_gates(pack)
+    if code != 0:
+        raise CockpitError("gate is red: " + "; ".join(lines))
     from .kanban import open_cards, place_card
     from .lanes import free_lane
     from .outbox import create

@@ -2152,3 +2152,25 @@ def test_a_tester_run_without_complete_or_block_is_failed(env, pack_file, monkey
     assert record["pack"] == pack["name"] and record["failed"] == [running]
     assert session_close(pack, 1).startswith("closed")
     assert json.load(open(os.path.join(qa(), "TASK-997", "run-ended.json"), encoding="utf-8"))["failed"] == [running]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_red_gate_does_not_start_the_manual_plan(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.acts import post_test_plan
+    from cockpitlib.kanban import board_cards
+    from cockpitlib.paths import qa
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    name = pack["repos"]["repos"][0]["name"]
+    assert name != other["repos"]["repos"][0]["name"]
+    red = dict(pack)
+    red["repos"] = {"repos": [{"name": name, "gates": ["false"]}]}
+    before = [item["id"] for item in board_cards(pack["board"])]
+    with pytest.raises(CockpitError, match=f"gate is red: {name}: failed false"):
+        post_test_plan(red, "TASK-998", "row one\n")
+    assert not os.path.isfile(os.path.join(qa(), "TASK-998", "test-kickoff.md"))
+    assert [item["id"] for item in board_cards(pack["board"])] == before
+    posted = post_test_plan(pack, "TASK-998", "row one\n")
+    assert posted["blocked"] is True
+    assert "row one" in open(os.path.join(qa(), "TASK-998", "test-kickoff.md"), encoding="utf-8").read()
