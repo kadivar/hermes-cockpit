@@ -334,14 +334,18 @@ def mount(router):
     @router.post("/review-discard")
     def review_discard(body: dict):
         _guard()
-        from cockpitlib.intents import advance, load, save
+        if body.get("confirm") != body.get("id"):
+            raise HTTPException(400, "confirm must echo the id")
+        from cockpitlib.intents import load, save
+        from cockpitlib.publish import MemoryForge, discard_pending
+        os.environ.pop("COCKPIT_LANE", None)
         try:
             row = load(body.get("id"))
-        except FileNotFoundError as exc:
+            discard_pending(row, MemoryForge())
+        except (CockpitError, FileNotFoundError) as exc:
             raise HTTPException(400, str(exc)) from exc
-        advance(row, "endorsed", "human")
         save(row)
-        return {"ok": True, "id": row["id"], "status": row["status"]}
+        return {"ok": True, "id": row["id"], "status": row["status"], "receipt": row.get("receipt")}
 
     @router.post("/upload")
     def upload(body: dict):

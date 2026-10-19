@@ -17,6 +17,7 @@ class MemoryForge:
         self.prs = []
         self.comments = []
         self.reviews = []
+        self.discards = []
         self.jira = []
         self.reruns = []
         self.readback_sha = None
@@ -49,9 +50,14 @@ class MemoryForge:
         self.comments.append({"repo": repo, "number": number, "body": body})
         return {"body": body}
 
-    def review(self, repo, number, event, body):
-        row = {"repo": repo, "number": number, "event": event, "body": body}
+    def review(self, repo, number, event, body, pending=False):
+        row = {"repo": repo, "number": number, "event": event, "body": body, "state": "pending" if pending else "submitted"}
         self.reviews.append(row)
+        return row
+
+    def discard_review(self, repo, number):
+        row = {"repo": repo, "number": number}
+        self.discards.append(row)
         return row
 
     def jira_write(self, kind, payload):
@@ -116,10 +122,38 @@ def execute(intent, forge, dry_run=False, by_id=None, explicit_approve=False):
         intent["receipt"] = receipt
         log(f"PUBLISH FAIL {intent['id']} :: {receipt.get('error')}")
         return receipt
-    advance(intent, "published", "human")
+    landed = "published"
+    if intent["type"] == "pr-review-submit" and intent.get("status") == "endorsed":
+        landed = "posted"
+    advance(intent, landed, "human")
     intent["receipt"] = receipt
     log(f"PUBLISH {intent['id']} {receipt.get('sha') or receipt.get('url') or 'ok'}")
     return receipt
+
+
+def discard_pending(intent, forge) -> dict:
+    """Delete the pending review on the forge. The intent goes back to endorsed and is not sent again."""
+    _refuse_lane()
+    if intent.get("type") != "pr-review-submit":
+        raise CockpitError("not a review")
+    if intent.get("status") != "posted":
+        raise CockpitError("not a pending review")
+    payload = intent.get("payload") or {}
+    try:
+        forge.discard_review(payload.get("repo"), payload.get("number"))
+    except CockpitError as exc:
+        log(f"DISCARD FAIL {intent.get('id')} :: {exc}")
+        raise
+    advance(intent, "endorsed", "human")
+    intent["receipt"] = {
+        "ok": True,
+        "discarded": True,
+        "repo": payload.get("repo"),
+        "number": payload.get("number"),
+        "time": iso(),
+    }
+    log(f"DISCARD {intent.get('id')} {payload.get('repo')}")
+    return intent
 
 
 def plan_actions(intent) -> list:
@@ -157,8 +191,9 @@ def _act(intent, forge) -> dict:
             forge.comment(payload.get("repo"), payload.get("number"), payload.get("body") or "")
             return {"ok": True, "time": iso()}
         if kind == "pr-review-submit":
-            forge.review(payload.get("repo"), payload.get("number"), payload.get("event"), payload.get("body") or "")
-            return {"ok": True, "time": iso()}
+            pending = intent.get("status") != "posted"
+            forge.review(payload.get("repo"), payload.get("number"), payload.get("event"), payload.get("body") or "", pending=pending)
+            return {"ok": True, "time": iso(), "stage": "pending" if pending else "submit"}
         if kind in ("jira-comment", "jira-create", "jira-transition"):
             forge.jira_write(kind, payload)
             return {"ok": True, "time": iso()}

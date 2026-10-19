@@ -71,7 +71,16 @@ def publish(body: dict):
     from cockpitlib.publish import MemoryForge, execute
     row = load(body["id"])
     os.environ.pop("COCKPIT_LANE", None)
-    receipt = execute(row, MemoryForge(), dry_run=bool(body.get("dry_run")))
+    explicit = False
+    if row.get("type") == "pr-review-submit" and row.get("status") == "posted":
+        payload = dict(row.get("payload") or {})
+        if body.get("event"):
+            payload["event"] = body["event"]
+            explicit = body["event"] == "APPROVE"
+        if "summary" in body:
+            payload["body"] = body.get("summary") or ""
+        row["payload"] = payload
+    receipt = execute(row, MemoryForge(), dry_run=bool(body.get("dry_run")), explicit_approve=explicit)
     if not body.get("dry_run"):
         save(row)
     return {"pack": pack["name"], "receipt": receipt}

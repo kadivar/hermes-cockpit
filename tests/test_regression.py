@@ -2338,3 +2338,93 @@ def test_a_dry_run_prints_the_full_write_and_sends_nothing(env, pack_file, monke
     assert receipt["actions"][0]["repo"] == repo
     assert receipt["actions"][0]["number"] == 3
     assert row["status"] != "published"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_stage_two_submits_or_discards_a_pending_review(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    assert repo != other["repos"]["repos"][0]["name"]
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import save
+    from cockpitlib.outbox import create, endorse
+    from cockpitlib.publish import MemoryForge, discard_pending, execute
+
+    verdict = f"hold {pack['name']}"
+    made = create(pack, "TASK-1003", "pr-review-submit", "c", "review", {"repo": repo, "number": 7, "event": "COMMENT", "body": "draft"})
+    row = endorse(made["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    forge = MemoryForge()
+    receipt = execute(row, forge)
+    save(row)
+    assert receipt["stage"] == "pending"
+    assert row["status"] == "posted"
+    assert forge.reviews[-1]["state"] == "pending"
+    assert forge.reviews[-1]["repo"] == repo
+    assert forge.reviews[-1]["number"] == 7
+    assert forge.discards == []
+
+    class Broken:
+        def discard_review(self, *_args):
+            raise CockpitError("forge down")
+
+    kept = load_intent(row["id"])
+    with pytest.raises(CockpitError, match="forge down"):
+        discard_pending(kept, Broken())
+    assert load_intent(row["id"])["status"] == "posted"
+
+    monkeypatch.setenv("COCKPIT_LANE", "reviewer")
+    with pytest.raises(CockpitError, match="lane"):
+        discard_pending(load_intent(row["id"]), forge)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+
+    seen = []
+    real_discard = MemoryForge.discard_review
+    real_review = MemoryForge.review
+
+    def spy_discard(self, repo_name, number):
+        seen.append(("discard", repo_name, number))
+        return real_discard(self, repo_name, number)
+
+    def spy_review(self, repo_name, number, event, body, pending=False):
+        seen.append(("review", repo_name, number, event, body, pending))
+        return real_review(self, repo_name, number, event, body, pending=pending)
+
+    monkeypatch.setattr(MemoryForge, "discard_review", spy_discard)
+    monkeypatch.setattr(MemoryForge, "review", spy_review)
+    client = _client()
+    refused = client.post("/review-discard", json={"id": row["id"], "confirm": "no"})
+    assert refused.status_code == 400
+    gone = client.post("/review-discard", json={"id": row["id"], "confirm": row["id"]})
+    assert gone.status_code == 200
+    body = gone.json()
+    assert body["status"] == "endorsed"
+    assert body["receipt"]["discarded"] is True
+    assert body["receipt"]["repo"] == repo
+    assert body["receipt"]["number"] == 7
+    assert ("discard", repo, 7) in seen
+    saved = load_intent(row["id"])
+    assert saved["status"] == "endorsed"
+    assert saved["payload"]["body"] == "draft"
+    assert client.post("/review-discard", json={"id": row["id"], "confirm": row["id"]}).status_code == 400
+    comment = create(pack, "TASK-1003", "pr-comment", "c", "note", {"repo": repo, "number": 7, "body": "x"})
+    comment = endorse(comment["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    stamped = load_intent(comment["id"])
+    stamped["status"] = "posted"
+    save(stamped)
+    assert client.post("/review-discard", json={"id": stamped["id"], "confirm": stamped["id"]}).status_code == 400
+    again = load_intent(row["id"])
+    posted = execute(again, MemoryForge())
+    save(again)
+    assert posted["stage"] == "pending" and again["status"] == "posted"
+    submitted = client.post("/publish", json={"id": row["id"], "confirm": row["id"], "event": "REQUEST_CHANGES", "summary": verdict})
+    assert submitted.status_code == 200
+    assert submitted.json()["receipt"]["stage"] == "submit"
+    finished = load_intent(row["id"])
+    assert finished["status"] == "published"
+    assert finished["payload"]["event"] == "REQUEST_CHANGES"
+    assert finished["payload"]["body"] == verdict
+    assert ("review", repo, 7, "REQUEST_CHANGES", verdict, False) in seen
+    assert not any(item[0] == "discard" and item[1] != repo for item in seen)
