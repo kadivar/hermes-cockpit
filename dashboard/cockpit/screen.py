@@ -15,10 +15,22 @@ from cockpitlib.setup import gateway_status
 PANES = ("inbox", "outbox", "board", "live", "tickets", "qa", "platform", "usage", "settings", "chat")
 
 
+def _chain_hidden(rows) -> set:
+    """A chain's first step stays hidden until the following intent is endorsed."""
+    hidden = set()
+    for row in rows:
+        parent = (row.get("payload") or {}).get("after") or ""
+        if parent and row.get("status") != "endorsed":
+            hidden.add(parent)
+    return hidden
+
+
 def build(pack, capacity) -> dict:
-    intents = [_public(row) for row in all_intents()]
+    raw = all_intents()
+    hidden = _chain_hidden(raw)
+    intents = [_public(row) for row in raw]
     counts = _card_counts(pack["board"])
-    inbox = _inbox(intents) + _watcher_rows()
+    inbox = _inbox([row for row in intents if row["id"] not in hidden]) + _watcher_rows()
     return {
         "name": pack["name"],
         "display_name": pack["providers"]["coding"].get("display_name") or "Chat",

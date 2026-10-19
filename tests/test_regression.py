@@ -2293,3 +2293,22 @@ def test_a_capacity_change_applies_on_the_next_up(env, pack_file, monkeypatch):
     open(state, "w", encoding="utf-8").write("failed\n")
     open(log, "w", encoding="utf-8").write("\n")
     assert ready_answer(4) == "failed"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_chain_first_step_stays_hidden_until_the_next_is_endorsed(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    assert repo != other["repos"]["repos"][0]["name"]
+    from cockpitlib.outbox import create, endorse
+    from dashboard.cockpit.screen import build
+    first = create(pack, "TASK-1001", "push-branch", "c", "ship", {"repo": repo, "sha": "abc"})
+    follow = create(pack, "TASK-1001", "pr-comment", "c", "note", {"repo": repo, "body": "hi", "after": first["id"]})
+    endorse(first["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    hidden = [row["id"] for row in build(pack, {})["inbox"]]
+    assert first["id"] not in hidden
+    endorse(follow["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    shown = [row["id"] for row in build(pack, {})["inbox"]]
+    assert first["id"] in shown and follow["id"] in shown

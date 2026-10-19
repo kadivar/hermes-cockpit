@@ -603,9 +603,13 @@ def test_screen_panes(env):
     posted = create(pack, "TASK-100", "pr-comment", "card", "note", {"repo": "api", "number": 1})
     posted_row = load_intent(posted["id"])
     posted_row["status"] = "posted"
+    posted_row["payload"]["after"] = ""
     save_intent(posted_row)
     done = create(pack, "TASK-100", "ticket-done", "card", "done", {})
-    create(pack, "TASK-100", "pr-comment", "card", "later", {"repo": "api"})
+    later = create(pack, "TASK-100", "pr-comment", "card", "later", {"repo": "api"})
+    later_row = load_intent(later["id"])
+    later_row["payload"]["after"] = ""
+    save_intent(later_row)
     plain = create(pack, "TASK-100", "infra-note", "card", "hold", {})
     plain_row = load_intent(plain["id"])
     plain_row["status"] = "held"
