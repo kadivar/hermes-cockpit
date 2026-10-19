@@ -144,6 +144,15 @@ def kickoff(body: dict):
         raise HTTPException(409, why)
     from cockpitlib.kanban import place_card
     from cockpitlib.lanes import free_lane
+    if mode in ("worker", "tester", "reviewer", "test", "review", "rework"):
+        from cockpitlib.plan import require_decision
+        try:
+            require_decision(ticket)
+        except Exception as exc:
+            from cockpitlib.errors import CockpitError
+            if isinstance(exc, CockpitError):
+                raise HTTPException(409, str(exc)) from exc
+            raise
     kind = {"intake": "intake", "rework": "worker", "test": "tester", "review": "reviewer", "bumps": "reviewer", "analyst": "analyst"}.get(mode, "intake")
     lane = free_lane(kind, pack, open_cards(pack["board"]))
     card_id = place_card(pack["board"], title, lane, "ready")
@@ -157,6 +166,9 @@ def kickoff(body: dict):
         handle.write(body_text)
     skills = ((pack.get("skills") or {}).get("kickoff") or {}).get(mode) or []
     note_card(pack["board"], card_id, body_text, skills)
+    if mode == "intake" and pack["seats"]["slots"]:
+        from cockpitlib.slots import warm_slot
+        warm_slot(1, ticket, lane)
     if mode == "bumps":
         take_bumps(pack, body.get("repo") or "", card_id, body.get("prs") or [])
     return {"ok": True, "title": title, "card_id": card_id, "lane": lane, "display_name": pack["providers"]["coding"].get("display_name") or "Chat"}

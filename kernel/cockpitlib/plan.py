@@ -9,12 +9,28 @@ def plan_path(ticket: str) -> str:
     return os.path.join(qa(), ticket, "plan.md")
 
 
+def decided(ticket: str) -> bool:
+    return "## Decision" in show(ticket)
+
+
 def init(ticket: str, body: str, decision: str) -> str:
+    """Write the plan once. A second go does not overwrite a plan that already has a decision."""
     path = plan_path(ticket)
+    if decided(ticket) and not str(decision).startswith("go with changes"):
+        return path
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    text = body.rstrip() + f"\n\n## Decision\n{decision} ({iso()})\n"
+    extra = ""
+    if str(decision).startswith("go with changes"):
+        extra = "\n" + decision.split(":", 1)[-1].strip() + "\n"
+    text = body.rstrip() + extra + f"\n\n## Decision\n{decision} ({iso()})\n"
     open(path, "w", encoding="utf-8").write(text)
     return path
+
+
+def require_decision(ticket: str) -> None:
+    from .errors import CockpitError
+    if not decided(ticket):
+        raise CockpitError("plan has no decision")
 
 
 def append(ticket: str, section: str, body: str) -> str:

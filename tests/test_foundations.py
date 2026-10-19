@@ -145,3 +145,72 @@ def test_privileged_lend_and_authenticator_seed(env, monkeypatch):
     open(os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "watch", "blocks.json"), "w", encoding="utf-8").write("{}")
     assert inbox_rows() == []
     assert deny("card-1") == "denied"
+
+
+def test_pack_policy_plan_once_and_write_fence(env, monkeypatch):
+    from cockpitlib.egress import check_bound
+    from cockpitlib.errors import PackError
+    from cockpitlib.pack import load, policy
+    from cockpitlib.plan import init, require_decision
+    pack = load(os.environ["COCKPIT_PACK"])
+    assert policy(pack)["login_scope"] == "lane"
+    with pytest.raises(PackError):
+        policy({"working_days": ["no"]})
+    path = init("TASK-100", "first", "go")
+    again = init("TASK-100", "second", "go")
+    assert "first" in open(path, encoding="utf-8").read()
+    assert again == path
+    require_decision("TASK-100")
+    with pytest.raises(CockpitError, match="no decision"):
+        require_decision("TASK-404")
+    monkeypatch.setenv("COCKPIT_LANE", "intake")
+    monkeypatch.setenv("COCKPIT_PACK", os.environ["COCKPIT_PACK"])
+    assert check_bound("echo ok > /tmp/outside.txt") == "blocked"
+    assert check_bound("echo ok") == ""
+    from cockpitlib.lanes import profile_dir
+    from cockpitlib.setup import seat_drift
+    os.makedirs(profile_dir("intake"), exist_ok=True)
+    open(os.path.join(profile_dir("intake"), "SOUL.md"), "w", encoding="utf-8").write("different\n")
+    assert any(item.startswith("seat drift") for item in seat_drift(pack))
+    changed = init("TASK-310", "body", "go with changes: add a row")
+    assert "add a row" in open(changed, encoding="utf-8").read()
+    with pytest.raises(PackError):
+        policy({"refused": "no"})
+    with pytest.raises(PackError):
+        policy({"logins": "no"})
+    with pytest.raises(PackError):
+        policy({"stores": "no"})
+    pack_stores = dict(pack)
+    pack_stores["stores"] = [{"name": "db", "present": False}]
+    from cockpitlib.acts import session_open
+    with pytest.raises(CockpitError, match="not ready"):
+        session_open(pack_stores, 1, "TASK-100")
+    import cockpitlib.lanes as lanes
+    real_seats = lanes.seats_from
+    monkeypatch.setattr(lanes, "seats_from", lambda _pack: (_ for _ in ()).throw(RuntimeError("no seats")))
+    assert seat_drift(pack)[0].startswith("seat render failed")
+    monkeypatch.setattr(lanes, "seats_from", real_seats)
+    monkeypatch.setattr("cockpitlib.setup._soul", lambda *_a, **_k: (_ for _ in ()).throw(OSError("disk")))
+    assert any("seat render failed" in item for item in seat_drift(pack))
+    scratch = str(env["workspace"] / "scratch")
+    os.makedirs(scratch, exist_ok=True)
+    real_policy = policy
+
+    def with_scratch(loaded):
+        parsed = real_policy(loaded)
+        parsed["scratch"] = scratch
+        parsed["reads"] = ["echo allowed"]
+        parsed["hosts"] = ["secret.example"]
+        return parsed
+
+    monkeypatch.setattr("cockpitlib.pack.policy", with_scratch)
+    monkeypatch.setenv("COCKPIT_LANE", "reviewer")
+    assert check_bound(f"echo ok > {scratch}/note.txt") == ""
+    assert check_bound("echo allowed stays") == ""
+    assert check_bound("curl https://secret.example") == "blocked"
+    from dashboard.cockpit.api import router
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    app = FastAPI()
+    app.include_router(router)
+    assert TestClient(app).post("/kickoff", json={"ticket": "TASK-500", "mode": "review"}).status_code == 409

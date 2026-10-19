@@ -85,7 +85,7 @@ def bumps_scan(pack):
 
 def standup_draft(pack):
     from .window import window_start
-    start = window_start(hour=int(pack.get("standup_hour") or 11))
+    start = window_start(hour=int(pack.get("standup_hour") or 11), working=tuple(pack.get("working_days") or (0, 1, 2, 3, 4)))
     lines = [f"# Standup {pack['name']}", "", f"Since {start.isoformat()}", ""]
     for intent in all_intents():
         if intent.get("status") == "published":

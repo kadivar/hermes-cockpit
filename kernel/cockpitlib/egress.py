@@ -76,6 +76,54 @@ def pack_rules():
     )
 
 
+def _allowed(command: str, reads) -> bool:
+    text = str(command or "").strip()
+    for item in reads or []:
+        if item and text.startswith(str(item)):
+            return True
+    return False
+
+
+def _write_targets(command: str) -> list:
+    found = []
+    for match in re.finditer(r"(?:>>?|tee)\s+(\S+)", str(command or "")):
+        found.append(match.group(1))
+    return found
+
+
+def _readonly_write(command: str, pack) -> str:
+    lane = os.environ.get("COCKPIT_LANE") or ""
+    kind = lane.split("-")[0]
+    if kind not in ("intake", "analyst", "reviewer"):
+        return ""
+    from .paths import outbox, qa
+    scratch = ""
+    if pack:
+        from .pack import policy
+        scratch = policy(pack)["scratch"]
+    roots = [qa(), outbox()]
+    if scratch:
+        roots.append(scratch)
+    for target in _write_targets(command):
+        if any(os.path.abspath(target).startswith(os.path.abspath(root)) for root in roots):
+            continue
+        return "blocked"
+    return ""
+
+
 def check_bound(command: str) -> str:
+    pack = {}
+    try:
+        from .pack import load, policy
+        from .paths import pack_path
+        pack = load(pack_path())
+        rules = policy(pack)
+    except Exception:
+        rules = {"hosts": [], "commands": [], "reads": []}
+    if _allowed(command, rules.get("reads")):
+        return ""
     deny, hosts, sacred, paths = pack_rules()
-    return check(command, deny, hosts, sacred, paths)
+    reason = check(command, list(deny) + list(rules.get("commands") or []), list(hosts) + list(rules.get("hosts") or []), sacred, paths)
+    if reason:
+        return reason
+    return _readonly_write(command, pack)

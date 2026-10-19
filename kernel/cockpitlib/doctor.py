@@ -85,6 +85,8 @@ def run(pack) -> list:
     from .resume import hook_installed
     if not hook_installed():
         problems.append("resume hook missing")
+    from .setup import seat_drift
+    problems.extend(seat_drift(pack))
     if gateway_status() not in ("running", "stopped"):
         problems.append("gateway state unreadable")
     scripts = os.path.join(hermes_home(), "scripts")

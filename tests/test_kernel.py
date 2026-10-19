@@ -312,6 +312,8 @@ def test_migrate_worktree_and_page(env):
     assert body["display_name"] == "Chat"
     assert client.get("/list").status_code == 200
     assert client.get("/capacity").status_code == 200
+    from cockpitlib.plan import init as init_plan
+    init_plan("TASK-100", "body", "go")
     assert client.post("/kickoff", json={"ticket": "TASK-100", "mode": "review"}).status_code == 200
     assert client.get("/needs-you").status_code == 200
     missing = client.post("/publish", json={"id": "TASK-1/001-push-branch", "confirm": "no"})
@@ -644,6 +646,8 @@ def test_screen_panes(env):
     assert body["chat"]["sessions"] == ["TASK-100"]
     assert "resolve hold" in kinds
     assert any(card["lane"] == "intake" for card in body["board_cards"])
+    from cockpitlib.plan import init as init_plan
+    init_plan("TASK-200", "body", "go")
     kicked = client.post("/kickoff", json={"ticket": "TASK-200", "mode": "review"}).json()
     assert kicked["ok"] is True
     assert any(card["title"] == "TASK-200: review" for card in client.get("/screen").json()["board_cards"])

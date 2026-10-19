@@ -12,11 +12,51 @@ KNOWN = {
     "branch_prefix", "commit_trailer", "base_branch", "workspace_branch", "human_browser_port",
     "seats", "budget", "shared_chrome_hours", "skills_dir", "providers", "roles",
     "slot_provider", "finding_labels", "agent",
+    "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
 }
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 BUNDLED = ("outbox", "cockpit-ops", "cockpit-migrate")
 DEFAULT_TICKET = r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$"
 LOOSE_SAMPLES = ("task-1", "TASK", "1-2", "not a ticket")
+
+
+def policy(pack) -> dict:
+    """Adopter values the kernel reads. Empty when the pack does not set them."""
+    refused = pack.get("refused") or {}
+    allowed = pack.get("allowed") or {}
+    privileged = pack.get("privileged") or {}
+    logins = pack.get("logins") or {}
+    notify = pack.get("notify") or {}
+    if not isinstance(refused, dict) or not isinstance(allowed, dict) or not isinstance(privileged, dict):
+        raise PackError("refused, allowed, and privileged must be mappings")
+    if not isinstance(logins, dict) or not isinstance(notify, dict):
+        raise PackError("logins and notify must be mappings")
+    days = pack.get("working_days")
+    if days is None:
+        days = [0, 1, 2, 3, 4]
+    if not isinstance(days, list) or any(not isinstance(day, int) or day < 0 or day > 6 for day in days):
+        raise PackError("working_days")
+    stores = pack.get("stores") or []
+    if not isinstance(stores, list):
+        raise PackError("stores")
+    return {
+        "hosts": [str(item) for item in (refused.get("hosts") or [])],
+        "commands": [str(item) for item in (refused.get("commands") or [])],
+        "reads": [str(item) for item in (allowed.get("reads") or [])],
+        "stores": stores,
+        "privileged_env": str(privileged.get("environment") or ""),
+        "privileged_label": str(privileged.get("label") or ""),
+        "privileged_scope": str(privileged.get("scope") or "human"),
+        "login_scope": str(logins.get("scope") or "lane"),
+        "standup_command": list(notify.get("standup") or []),
+        "working_days": days,
+        "scratch": str(pack.get("scratch") or ""),
+    }
+
+
+def _policy(data) -> None:
+    parsed = policy(data)
+    data["working_days"] = parsed["working_days"]
 
 
 def plugin_root() -> str:
@@ -43,6 +83,7 @@ def load(path: str) -> dict:
     _providers(data)
     _seats(data)
     _companions(data)
+    _policy(data)
     return data
 
 

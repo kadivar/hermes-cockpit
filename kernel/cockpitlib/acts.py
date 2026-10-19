@@ -910,7 +910,12 @@ def resolve_slot(pack, slot):
 
 def session_open(pack, slot, ticket) -> str:
     from .ops import worktree_add
+    from .slots import caller, data_ready, warm_slot
+    ready = data_ready(pack)
+    if ready != "ready":
+        raise CockpitError(ready)
     number = resolve_slot(pack, slot)
+    warm_slot(number, ticket, caller())
     provider = _provider(pack)
     provider.up(number, ticket)
     if (pack.get("slot_provider") or "none") in ("none", "", "pack"):

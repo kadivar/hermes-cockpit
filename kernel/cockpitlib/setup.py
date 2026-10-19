@@ -113,6 +113,30 @@ def _link_map_skill(folder) -> None:
     os.symlink(source, link)
 
 
+def seat_drift(pack) -> list:
+    """Render every seat. A failed render is an error. Every differing live soul is listed."""
+    from .lanes import profile_dir, seats_from
+    problems = []
+    try:
+        seats = seats_from(pack)
+    except Exception as exc:
+        return [f"seat render failed: {exc}"]
+    for kind, names in seats.items():
+        for lane in names:
+            try:
+                rendered = _soul(lane, kind)
+            except OSError as exc:
+                problems.append(f"seat render failed {lane}: {exc}")
+                continue
+            path = os.path.join(profile_dir(lane), "SOUL.md")
+            if not os.path.isfile(path):
+                continue
+            live = open(path, encoding="utf-8").read()
+            if live != rendered:
+                problems.append(f"seat drift {lane}")
+    return problems
+
+
 def _soul(lane, kind) -> str:
     root = plugin_root()
     parts = []
