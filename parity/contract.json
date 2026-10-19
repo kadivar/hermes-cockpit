@@ -1,0 +1,865 @@
+{
+  "version": 1,
+  "definition": "100% means the desktop page matches this contract and parity/page.css. The redaction table is the only allowed difference from that behavior. No feature is optional.",
+  "css": "parity/page.css",
+  "css_rule": "desktop/src/lib/sdk.js includes this file's text unchanged inside the page stylesheet. A missing selector fails the build.",
+  "poll_ms": 10000,
+  "cooldown_ms": 2000,
+  "repeatable_posts": [
+    "/chat-open",
+    "/chat-write",
+    "/chat-resize",
+    "/chat-end",
+    "/open-file",
+    "/open-ide",
+    "/fetch",
+    "/platform-seen",
+    "/pr-seen",
+    "/sweep",
+    "/digest",
+    "/pr-scan",
+    "/platform-scan",
+    "/verify",
+    "/ack",
+    "/bumps-dismiss",
+    "/ci-dismiss",
+    "/staging-credentials"
+  ],
+  "contributions": [
+    {
+      "id": "page",
+      "area": "routes",
+      "path": "/cockpit"
+    },
+    {
+      "id": "nav",
+      "area": "sidebar.nav",
+      "path": "/cockpit",
+      "order": 61,
+      "codicon": "dashboard"
+    },
+    {
+      "id": "chip",
+      "area": "statusBar.right",
+      "order": 120
+    }
+  ],
+  "plugin_root": "cockpit",
+  "query_key": "cockpit",
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/chat-open"
+    },
+    {
+      "method": "GET",
+      "path": "/chat-read"
+    },
+    {
+      "method": "POST",
+      "path": "/chat-write"
+    },
+    {
+      "method": "POST",
+      "path": "/chat-resize"
+    },
+    {
+      "method": "POST",
+      "path": "/chat-end"
+    },
+    {
+      "method": "GET",
+      "path": "/chat-state"
+    },
+    {
+      "method": "GET",
+      "path": "/coding-sessions"
+    },
+    {
+      "method": "GET",
+      "path": "/coding-tail"
+    },
+    {
+      "method": "GET",
+      "path": "/lane-runs"
+    },
+    {
+      "method": "GET",
+      "path": "/lane-tail"
+    },
+    {
+      "method": "GET",
+      "path": "/jobs"
+    },
+    {
+      "method": "GET",
+      "path": "/job-stream"
+    },
+    {
+      "method": "GET",
+      "path": "/lane-stream"
+    },
+    {
+      "method": "GET",
+      "path": "/list"
+    },
+    {
+      "method": "GET",
+      "path": "/intent"
+    },
+    {
+      "method": "POST",
+      "path": "/hold"
+    },
+    {
+      "method": "POST",
+      "path": "/drop"
+    },
+    {
+      "method": "POST",
+      "path": "/publish"
+    },
+    {
+      "method": "POST",
+      "path": "/review-discard"
+    },
+    {
+      "method": "POST",
+      "path": "/return"
+    },
+    {
+      "method": "POST",
+      "path": "/upload"
+    },
+    {
+      "method": "POST",
+      "path": "/ack"
+    },
+    {
+      "method": "POST",
+      "path": "/reopen-flow"
+    },
+    {
+      "method": "POST",
+      "path": "/verify"
+    },
+    {
+      "method": "POST",
+      "path": "/digest"
+    },
+    {
+      "method": "GET",
+      "path": "/diff"
+    },
+    {
+      "method": "POST",
+      "path": "/fetch"
+    },
+    {
+      "method": "GET",
+      "path": "/worktrees"
+    },
+    {
+      "method": "POST",
+      "path": "/open-ide"
+    },
+    {
+      "method": "POST",
+      "path": "/open-file"
+    },
+    {
+      "method": "GET",
+      "path": "/intent-types"
+    },
+    {
+      "method": "GET",
+      "path": "/platform"
+    },
+    {
+      "method": "GET",
+      "path": "/platform-change"
+    },
+    {
+      "method": "POST",
+      "path": "/platform-seen"
+    },
+    {
+      "method": "POST",
+      "path": "/platform-scan"
+    },
+    {
+      "method": "GET",
+      "path": "/platform-node-diff"
+    },
+    {
+      "method": "POST",
+      "path": "/pr-scan"
+    },
+    {
+      "method": "POST",
+      "path": "/pr-treat"
+    },
+    {
+      "method": "POST",
+      "path": "/pr-seen"
+    },
+    {
+      "method": "POST",
+      "path": "/ci-dismiss"
+    },
+    {
+      "method": "POST",
+      "path": "/pr-rereview"
+    },
+    {
+      "method": "GET",
+      "path": "/pr"
+    },
+    {
+      "method": "GET",
+      "path": "/pr-diff"
+    },
+    {
+      "method": "GET",
+      "path": "/qa"
+    },
+    {
+      "method": "GET",
+      "path": "/qa-file"
+    },
+    {
+      "method": "GET",
+      "path": "/tickets"
+    },
+    {
+      "method": "GET",
+      "path": "/ticket"
+    },
+    {
+      "method": "POST",
+      "path": "/ticket-archive"
+    },
+    {
+      "method": "POST",
+      "path": "/ticket-halt"
+    },
+    {
+      "method": "POST",
+      "path": "/ticket-resume"
+    },
+    {
+      "method": "POST",
+      "path": "/ticket-delete"
+    },
+    {
+      "method": "GET",
+      "path": "/needs-you"
+    },
+    {
+      "method": "GET",
+      "path": "/card"
+    },
+    {
+      "method": "POST",
+      "path": "/answer"
+    },
+    {
+      "method": "POST",
+      "path": "/staging-credentials"
+    },
+    {
+      "method": "GET",
+      "path": "/capacity"
+    },
+    {
+      "method": "GET",
+      "path": "/standup"
+    },
+    {
+      "method": "POST",
+      "path": "/standup-update"
+    },
+    {
+      "method": "POST",
+      "path": "/standup-confirm"
+    },
+    {
+      "method": "GET",
+      "path": "/bumps"
+    },
+    {
+      "method": "POST",
+      "path": "/bumps-dismiss"
+    },
+    {
+      "method": "POST",
+      "path": "/kickoff"
+    },
+    {
+      "method": "GET",
+      "path": "/shared-chrome"
+    },
+    {
+      "method": "POST",
+      "path": "/shared-chrome-release"
+    },
+    {
+      "method": "GET",
+      "path": "/refusals"
+    },
+    {
+      "method": "POST",
+      "path": "/refusal-dismiss"
+    },
+    {
+      "method": "POST",
+      "path": "/refusal-send-back"
+    },
+    {
+      "method": "POST",
+      "path": "/watcher-run"
+    },
+    {
+      "method": "GET",
+      "path": "/settings"
+    },
+    {
+      "method": "POST",
+      "path": "/settings"
+    },
+    {
+      "method": "POST",
+      "path": "/settings-apply"
+    },
+    {
+      "method": "POST",
+      "path": "/card-archive"
+    },
+    {
+      "method": "POST",
+      "path": "/sweep"
+    },
+    {
+      "method": "GET",
+      "path": "/sweep-state"
+    },
+    {
+      "method": "GET",
+      "path": "/sweep-log"
+    },
+    {
+      "method": "POST",
+      "path": "/session"
+    },
+    {
+      "method": "GET",
+      "path": "/slots"
+    },
+    {
+      "method": "GET",
+      "path": "/card-detail"
+    },
+    {
+      "method": "GET",
+      "path": "/board"
+    },
+    {
+      "method": "GET",
+      "path": "/demo"
+    },
+    {
+      "method": "POST",
+      "path": "/demo-login"
+    },
+    {
+      "method": "POST",
+      "path": "/demo-start"
+    },
+    {
+      "method": "GET",
+      "path": "/usage"
+    }
+  ],
+  "modules": [
+    "dashboard/cockpit/api.py",
+    "dashboard/cockpit/chat.py",
+    "dashboard/cockpit/core.py",
+    "dashboard/cockpit/diffs.py",
+    "dashboard/cockpit/live.py",
+    "dashboard/cockpit/outbox.py",
+    "dashboard/cockpit/platform.py",
+    "dashboard/cockpit/pr.py",
+    "dashboard/cockpit/qa.py",
+    "dashboard/cockpit/render.py",
+    "dashboard/cockpit/tickets.py",
+    "dashboard/cockpit/usage.py"
+  ],
+  "functions": {
+    "desktop/src/app.js": [
+      "useCapacity",
+      "CapacityPills",
+      "capFree",
+      "KickoffForm",
+      "OutboxPage",
+      "Chip"
+    ],
+    "desktop/src/lib/sdk.js": [
+      "ClearableTextarea",
+      "btn",
+      "seg",
+      "fmtDur",
+      "ago",
+      "post",
+      "openIde",
+      "openFile",
+      "prButtons",
+      "useList",
+      "thead",
+      "trow",
+      "closeBtn",
+      "Pane",
+      "SplitList",
+      "detailHead",
+      "tabs",
+      "BriefGrid",
+      "Section",
+      "setCTX"
+    ],
+    "desktop/src/lib/diff.js": [
+      "parseDiff",
+      "isTestFile",
+      "DiffFile",
+      "DiffView",
+      "DiffPanel"
+    ],
+    "desktop/src/lib/markdown.js": [
+      "unescapeHtml",
+      "MermaidModal",
+      "MermaidFrame",
+      "RichMd"
+    ],
+    "desktop/src/views/board.js": [
+      "tone",
+      "statusLabel",
+      "laneHue",
+      "initials",
+      "bareTitle",
+      "firstLine",
+      "elapsed",
+      "useTick",
+      "useLeaving",
+      "ticketChip",
+      "flowPill",
+      "statusChip",
+      "laneBadge",
+      "RunClock",
+      "Card",
+      "splitDone",
+      "stackByTicket",
+      "Stack",
+      "Unit",
+      "Column",
+      "CardPane",
+      "Board"
+    ],
+    "desktop/src/views/chat.js": [
+      "TerminalModal",
+      "ChatButton"
+    ],
+    "desktop/src/views/decide.js": [
+      "decisionText",
+      "afterNote",
+      "DecidePanel"
+    ],
+    "desktop/src/views/demo.js": [
+      "CredRows",
+      "StagingDemo",
+      "DemoSection",
+      "TicketTools"
+    ],
+    "desktop/src/views/inbox.js": [
+      "FileButtons",
+      "CardView",
+      "credentialAsk",
+      "CredentialsForm",
+      "notReady",
+      "onlyShots",
+      "BlockedCard",
+      "PrDiffPanel",
+      "ReReviewPanel",
+      "groupByPr",
+      "PrGroupPanel",
+      "stillOpen",
+      "itemRow",
+      "BumpsPanel",
+      "StandupPanel",
+      "RefusalPanel",
+      "Inbox",
+      "WatcherPanel"
+    ],
+    "desktop/src/views/live.js": [
+      "StreamError",
+      "TranscriptEntry",
+      "Transcript",
+      "LaneStream",
+      "LaneLog",
+      "JobStream",
+      "Live",
+      "LaneDetail"
+    ],
+    "desktop/src/views/outbox.js": [
+      "statusMark",
+      "rebaseBadge",
+      "riskColor",
+      "publishLine",
+      "uploadFiles",
+      "Attach",
+      "onPasteImages",
+      "ReworkForm",
+      "ReopenForm",
+      "ciMark",
+      "PrBox",
+      "SubmitReviewForm",
+      "pickCells",
+      "typeColor",
+      "typeCell",
+      "prCell",
+      "ciCell",
+      "Row",
+      "sourceKind",
+      "prettySource",
+      "LeavesBody",
+      "Detail"
+    ],
+    "desktop/src/views/platform.js": [
+      "ChangeModal",
+      "layoutMap",
+      "MapGraph",
+      "MapPopover",
+      "AnchorsCard",
+      "NodeDiff",
+      "Platform"
+    ],
+    "desktop/src/views/qa.js": [
+      "fmtSize",
+      "verdictMark",
+      "mediaUrl",
+      "Viewer",
+      "Run",
+      "Evidence",
+      "Counts",
+      "QaIndex"
+    ],
+    "desktop/src/views/settings.js": [
+      "Settings"
+    ],
+    "desktop/src/views/tickets.js": [
+      "PlanView",
+      "phaseColor",
+      "TicketDetail",
+      "Tickets"
+    ],
+    "desktop/src/views/usage.js": [
+      "fmtN",
+      "Usage"
+    ]
+  },
+  "controls": [
+    {
+      "id": "nav.cockpit",
+      "pane": "shell",
+      "fixture": "installed",
+      "assertion": "Sidebar contribution area sidebar.nav, path /cockpit, codicon dashboard, label from pack.name or Cockpit."
+    },
+    {
+      "id": "route.cockpit",
+      "pane": "shell",
+      "fixture": "installed",
+      "assertion": "Routes contribution area routes, path /cockpit, renders OutboxPage."
+    },
+    {
+      "id": "chip.needs",
+      "pane": "shell",
+      "fixture": "needs-you",
+      "assertion": "Status bar area statusBar.right shows cockpit \u00b7 N need you, or cockpit \u00b7 N at the gate when nothing needs the human. Click navigates to /cockpit."
+    },
+    {
+      "id": "toolbar.inbox",
+      "pane": "page",
+      "fixture": "list",
+      "assertion": "Segment Inbox."
+    },
+    {
+      "id": "toolbar.board",
+      "pane": "page",
+      "fixture": "list",
+      "assertion": "Segment Board."
+    },
+    {
+      "id": "toolbar.live",
+      "pane": "page",
+      "fixture": "list",
+      "assertion": "Segment Live."
+    },
+    {
+      "id": "toolbar.tickets",
+      "pane": "page",
+      "fixture": "list",
+      "assertion": "Segment Tickets."
+    },
+    {
+      "id": "toolbar.qa",
+      "pane": "page",
+      "fixture": "list",
+      "assertion": "Segment QA evidence."
+    },
+    {
+      "id": "toolbar.platform",
+      "pane": "page",
+      "fixture": "list",
+      "assertion": "Segment Platform. Hidden only when map.yaml is absent; the fixture includes a map so the segment is present."
+    },
+    {
+      "id": "toolbar.usage",
+      "pane": "page",
+      "fixture": "list",
+      "assertion": "Segment Usage."
+    },
+    {
+      "id": "toolbar.settings",
+      "pane": "page",
+      "fixture": "list",
+      "assertion": "Segment Settings."
+    },
+    {
+      "id": "toolbar.capacity",
+      "pane": "page",
+      "fixture": "capacity",
+      "assertion": "Five pills Dev, Test, Review, Bump, Question. Tone ok, warn at the last free seat, danger at zero. Title is the bottleneck sentence."
+    },
+    {
+      "id": "toolbar.kickoff",
+      "pane": "page",
+      "fixture": "list",
+      "assertion": "Button + Kick off opens KickoffForm. Close hides it."
+    },
+    {
+      "id": "toolbar.chat",
+      "pane": "page",
+      "fixture": "list",
+      "assertion": "Chat button label is the pack display_name. Opens the personal session, key own, not a card."
+    },
+    {
+      "id": "toolbar.gate",
+      "pane": "page",
+      "fixture": "inbox",
+      "assertion": "Gate tools reveals Sweep now, Renumber, and Rescan PRs."
+    },
+    {
+      "id": "kickoff.modes",
+      "pane": "kickoff",
+      "fixture": "kickoff",
+      "assertion": "Modes intake, test, review, bumps, analyst. Test has staging and local. Bumps lists pack repos as checkboxes. Zero capacity replaces submit with the bottleneck sentence. Shared-browser checkbox for intake, test, and analyst, one ticket at a time."
+    },
+    {
+      "id": "kickoff.submit",
+      "pane": "kickoff",
+      "fixture": "kickoff",
+      "assertion": "Submit posts /kickoff and refuses a second post for two seconds."
+    },
+    {
+      "id": "inbox.answer",
+      "pane": "inbox",
+      "fixture": "blocked",
+      "assertion": "Blocked card: answer, stop, archive. Posts /answer."
+    },
+    {
+      "id": "inbox.credentials",
+      "pane": "inbox",
+      "fixture": "credentials",
+      "assertion": "Masked staging login. Save posts /staging-credentials and resumes. Stop posts /answer. Origins and help text come from the pack."
+    },
+    {
+      "id": "inbox.shots",
+      "pane": "inbox",
+      "fixture": "shots-only",
+      "assertion": "A finished run missing only screenshots offers accept-as-is. Other unfinished rows do not."
+    },
+    {
+      "id": "inbox.publish",
+      "pane": "inbox",
+      "fixture": "endorsed",
+      "assertion": "Endorsed intent: publish, send back, hold, drop. Publish confirms by echoing the id, then posts /publish. Endorse is not a button."
+    },
+    {
+      "id": "inbox.review",
+      "pane": "inbox",
+      "fixture": "posted",
+      "assertion": "Posted review: stage-2 verdict, or discard back to endorsed via /review-discard."
+    },
+    {
+      "id": "inbox.decide",
+      "pane": "inbox",
+      "fixture": "decide",
+      "assertion": "Hold with options renders DecidePanel. Picking an option answers the hold."
+    },
+    {
+      "id": "inbox.hold",
+      "pane": "inbox",
+      "fixture": "hold",
+      "assertion": "Hold with no question: re-endorse, send back, drop."
+    },
+    {
+      "id": "inbox.done",
+      "pane": "inbox",
+      "fixture": "ticket-done",
+      "assertion": "Confirm done, or reopen with prompt and attachments via /reopen-flow."
+    },
+    {
+      "id": "inbox.merge",
+      "pane": "inbox",
+      "fixture": "approved",
+      "assertion": "Approved pull request the human authored. The row records the merge. The plugin does not merge."
+    },
+    {
+      "id": "inbox.comments",
+      "pane": "inbox",
+      "fixture": "pr-new",
+      "assertion": "New comments: open a card for the ticket lane, or mark seen via /pr-seen."
+    },
+    {
+      "id": "inbox.rereview",
+      "pane": "inbox",
+      "fixture": "rereview",
+      "assertion": "Re-review starts a reviewer card via /pr-rereview."
+    },
+    {
+      "id": "inbox.bumps",
+      "pane": "inbox",
+      "fixture": "bumps",
+      "assertion": "Weekday scan lists dependency pull requests from the pack repos. No lane runs until the human accepts a batch."
+    },
+    {
+      "id": "inbox.standup",
+      "pane": "inbox",
+      "fixture": "standup",
+      "assertion": "Draft can be edited, redrawn, or sent via /standup-confirm. Sending uses the pack delivery target. Leaving the row does not send."
+    },
+    {
+      "id": "inbox.ci",
+      "pane": "inbox",
+      "fixture": "ci-fail",
+      "assertion": "CI failure: dismiss via /ci-dismiss, or wait until the analyst card finishes."
+    },
+    {
+      "id": "inbox.watcher",
+      "pane": "inbox",
+      "fixture": "watcher-red",
+      "assertion": "Red watcher: Run now posts /watcher-run. The row leaves on the next successful health record."
+    },
+    {
+      "id": "inbox.refusal",
+      "pane": "inbox",
+      "fixture": "refusal",
+      "assertion": "Send back posts /refusal-send-back. Dismiss posts /refusal-dismiss."
+    },
+    {
+      "id": "inbox.group",
+      "pane": "inbox",
+      "fixture": "pr-group",
+      "assertion": "One row per pull request. Ready intents in that pane run in publish order after one confirmation and stop at the first refusal."
+    },
+    {
+      "id": "inbox.brief",
+      "pane": "inbox",
+      "fixture": "card",
+      "assertion": "Brief grid is open. Outgoing text is open. Judgment, details, plan trail, evidence, comments, and history start collapsed."
+    },
+    {
+      "id": "inbox.attach",
+      "pane": "inbox",
+      "fixture": "endorsed",
+      "assertion": "Paste and Attach add files under qa/ and outbox/ only. Cap 40 MB."
+    },
+    {
+      "id": "inbox.diff",
+      "pane": "inbox",
+      "fixture": "diff",
+      "assertion": "Code files expanded, tests collapsed. Against the remote: fast-forward, plus commits the remote has that the local branch does not. Refresh posts /fetch for that branch only."
+    },
+    {
+      "id": "board.columns",
+      "pane": "board",
+      "fixture": "board",
+      "assertion": "Read-only lanes, 16rem columns, stacked done cards, running clock, ticket and flow chips. Click opens the brief. No drag, no assign."
+    },
+    {
+      "id": "live.feeds",
+      "pane": "live",
+      "fixture": "live",
+      "assertion": "Two feeds, Lanes and Coding. Lane tail and coding tail follow. Platform, Usage, and Live do not notify."
+    },
+    {
+      "id": "tickets.list",
+      "pane": "tickets",
+      "fixture": "tickets",
+      "assertion": "Every ticket on the machine. Detail shows the plan, worktrees, halt, resume, archive, and delete. Delete is local only and states what it keeps."
+    },
+    {
+      "id": "qa.viewer",
+      "pane": "qa",
+      "fixture": "qa",
+      "assertion": "Index of tickets with runs. Viewer for image, video, pdf, text, and markdown from /qa-file."
+    },
+    {
+      "id": "platform.map",
+      "pane": "platform",
+      "fixture": "platform",
+      "assertion": "Renders map.yaml and the base-branch feed. Seen, scan, and node diff call their routes."
+    },
+    {
+      "id": "usage.totals",
+      "pane": "usage",
+      "fixture": "usage",
+      "assertion": "Turns and time per provider the pack configured. Cost only when that provider reports it. Windows only for a provider a role uses."
+    },
+    {
+      "id": "settings.seats",
+      "pane": "settings",
+      "fixture": "settings",
+      "assertion": "Edits seats, budget, and browser-loan hours, then Set up posts /settings-apply which runs cockpit setup. Provider edits stay in the pack."
+    },
+    {
+      "id": "chat.session",
+      "pane": "chat",
+      "fixture": "chat",
+      "assertion": "Open, write, resize, end. One session per ticket, forked once from a lane run, resumed after, recorded in qa/<ticket>/chat.json. Personal session is not forked and is not a card."
+    },
+    {
+      "id": "demo.staging",
+      "pane": "demo",
+      "fixture": "demo",
+      "assertion": "Staging demo login and start. Login is a slot database password, never the human's main runtime."
+    },
+    {
+      "id": "notify.once",
+      "pane": "shell",
+      "fixture": "needs-you",
+      "assertion": "One native notification per new inbox category. Storage remembers what was already shown."
+    }
+  ],
+  "redaction": [
+    "Ticket keys, org, hosts, and repo names come from the pack. The fixture uses TASK-100, acme, and https://app.acme.test.",
+    "Bumps repos are pack repos.yaml entries, not a hardcoded list.",
+    "Staging origins and the login help sentence come from pack staging.yaml.",
+    "The chat button label is the pack display_name. The fixture value is Chat.",
+    "The IDE label is the pack ide display name. The forge label is the pack forge display name. Standup delivery is the pack delivery target.",
+    "Coding-session routes are /coding-sessions and /coding-tail.",
+    "Class prefix is cockpit-. Plugin root attribute is data-plugin-root=cockpit.",
+    "User-visible strings and comments contain none of the tokens in tests/ui-vendor-names.txt."
+  ],
+  "hosts": {
+    "desktop": "Required contributions: routes, sidebar.nav, statusBar.right. Native notification, haptic, reveal path, and open external are used.",
+    "web": "The same OutboxPage and the same stylesheet, scoped under data-plugin-root=cockpit. No host stylesheet edits. The same N-need-you text renders in the page footer. Notification uses the web host notify when it exists, otherwise an in-page notice with the same text. Reveal copies the path. The sidebar item is the web shell's nav registration for /cockpit."
+  }
+}
