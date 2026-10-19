@@ -2018,3 +2018,27 @@ def test_grooming_checks_come_from_the_pack(env, pack_file, monkeypatch):
     os.makedirs(watch_dir(), exist_ok=True)
     open(os.path.join(watch_dir(), "demo-unblocked.json"), "w", encoding="utf-8").write('{"cards": {}}\n')
     assert unblock_once("card-x") == "unblocked"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_created_data_is_linked_on_the_public_origin(env, pack_file, monkeypatch):
+    import yaml
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.acts import _public_origin, keep_created
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    origin = _public_origin(pack)
+    assert origin and origin != _public_origin(other)
+    created = keep_created("TASK-993", "ada the account", {"id": 1}, pack)
+    assert created["link"] == f"{origin}/data/ada-the-account"
+    stored = json.load(open(created["path"], encoding="utf-8"))
+    assert stored["name"] == "ada the account" and stored["link"] == created["link"]
+    assert "password" not in json.dumps(stored)
+    assert _public_origin({}) == ""
+    bare = env["root"] / "nostage"
+    bare.mkdir()
+    assert _public_origin({"_dir": str(bare)}) == ""
+    (bare / "staging.yaml").write_text("- app\n", encoding="utf-8")
+    assert _public_origin({"_dir": str(bare)}) == ""
+    (bare / "staging.yaml").write_text(yaml.safe_dump({"origins": ["app"]}), encoding="utf-8")
+    assert _public_origin({"_dir": str(bare)}) == ""

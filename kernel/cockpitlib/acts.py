@@ -293,8 +293,24 @@ def post_test_plan(pack, ticket: str, body: str) -> dict:
     return {"card": card, "intent": intent["id"], "blocked": True}
 
 
-def keep_created(ticket: str, name: str, body) -> dict:
-    """Created test data stays, under the name the lane gave it."""
+def _public_origin(pack) -> str:
+    """The pack's public app origin. A missing staging file has none."""
+    folder = (pack or {}).get("_dir") or ""
+    path = os.path.join(folder, "staging.yaml")
+    if not os.path.isfile(path):
+        return ""
+    import yaml
+    data = yaml.safe_load(open(path, encoding="utf-8")) or {}
+    if not isinstance(data, dict):
+        return ""
+    origins = data.get("origins") or {}
+    if not isinstance(origins, dict):
+        return ""
+    return str(origins.get("app") or "").rstrip("/")
+
+
+def keep_created(ticket: str, name: str, body, pack=None) -> dict:
+    """Created test data stays, named, and linked on the pack's public origin."""
     label = (name or "").strip()
     if not label:
         raise CockpitError("created data needs a name")
@@ -302,9 +318,11 @@ def keep_created(ticket: str, name: str, body) -> dict:
     folder = os.path.join(qa(), ticket, "created")
     os.makedirs(folder, exist_ok=True)
     safe = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in label)
+    origin = _public_origin(pack)
+    link = f"{origin}/data/{safe}" if origin else ""
     path = os.path.join(folder, safe + ".json")
-    open(path, "w", encoding="utf-8").write(json.dumps({"name": label, "body": body}))
-    return {"name": label, "path": path}
+    open(path, "w", encoding="utf-8").write(json.dumps({"name": label, "body": body, "link": link}))
+    return {"name": label, "path": path, "link": link}
 
 
 def snapshot_settings(ticket: str, settings: dict) -> dict:
