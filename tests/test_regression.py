@@ -926,3 +926,73 @@ def test_unfinished_review_returns_to_the_tester(env, pack_file):
     assert tester == ("tester-1", "blocked")
     assert stayed == ("reviewer", "blocked")
     assert missing == ("reviewer", "blocked")
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_intake_delegates_are_three_file_line_asks(env, pack_file, monkeypatch, capsys):
+    import importlib.util
+    import io
+    from cockpitlib.egress import ask_delegate
+    from cockpitlib.paths import watch_dir
+    from cockpitlib.setup import _profile
+
+    pack = load(pack_file)
+    text = open(os.path.join(_profile(pack, "intake", "intake"), "config.yaml"), encoding="utf-8").read()
+    assert "read_file" in text and "max: 3" in text and "mcp: false" in text
+    worker = open(os.path.join(_profile(pack, "worker-1", "worker"), "config.yaml"), encoding="utf-8").read()
+    assert "delegation:" not in worker
+    monkeypatch.setenv("COCKPIT_LANE", "intake")
+    granted = ask_delegate({"file": "src/app.py", "line": "12", "tools": ["read_file", "write_file", "mcp"], "mcp": True})
+    assert granted == {"file": "src/app.py", "line": 12, "tools": ["read_file"], "mcp": False}
+    ask_delegate({"file": "src/b.py", "line": 2})
+    ask_delegate({"file": "src/c.py", "line": 3})
+    with pytest.raises(CockpitError, match="three delegates"):
+        ask_delegate({"file": "src/d.py", "line": 4})
+    with pytest.raises(CockpitError, match="does not delegate"):
+        ask_delegate({"file": "src/app.py", "line": 1}, kind="worker")
+    monkeypatch.setenv("COCKPIT_LANE", "analyst")
+    with pytest.raises(CockpitError, match="file and a line"):
+        ask_delegate({"file": "src/app.py", "summary": "why"})
+    with pytest.raises(CockpitError, match="file and a line"):
+        ask_delegate({"file": "src/app.py", "line": 0})
+    with pytest.raises(CockpitError, match="file and a line"):
+        ask_delegate({"file": "src/app.py", "line": True})
+    with pytest.raises(CockpitError, match="file and a line"):
+        ask_delegate({"file": "src/app.py", "line": "nope"})
+    with pytest.raises(CockpitError, match="file and a line"):
+        ask_delegate({"file": "  ", "line": 1})
+    with pytest.raises(CockpitError, match="file and a line"):
+        ask_delegate("src/app.py:1")
+    path = os.path.join(watch_dir(), "delegates.json")
+    open(path, "w", encoding="utf-8").write("{")
+    assert ask_delegate({"file": "src/e.py", "line": 1})["mcp"] is False
+    open(path, "w", encoding="utf-8").write("[]")
+    assert ask_delegate({"file": "src/f.py", "line": 1})["tools"] == ["read_file", "grep"]
+    open(path, "w", encoding="utf-8").write(json.dumps({"analyst": "nope"}))
+    assert ask_delegate({"file": "src/g.py", "line": 1})["line"] == 1
+    monkeypatch.setenv("COCKPIT_LANE", "reviewer")
+    spec = importlib.util.spec_from_file_location("egress_hook_delegates", os.path.join(ROOT, "hooks", "egress.py"))
+    hook = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hook)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"tool": "delegate", "tool_input": {"file": "src/h.py"}})))
+    assert hook.main() == 2
+    assert "file and a line" in capsys.readouterr().out
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"tool": "delegate", "tool_input": {"file": "src/h.py", "line": 8}})))
+    assert hook.main() == 0
+    plugin_spec = importlib.util.spec_from_file_location("cockpit_plugin_delegates", os.path.join(ROOT, "__init__.py"))
+    plugin = importlib.util.module_from_spec(plugin_spec)
+    plugin_spec.loader.exec_module(plugin)
+
+    class Ctx:
+        def register_skill(self, *_args):
+            return None
+
+        def register_hook(self, _event, fn):
+            self.fn = fn
+
+    ctx = Ctx()
+    plugin.register(ctx)
+    blocked = ctx.fn("delegate", {"line": 1})
+    assert blocked["action"] == "block" and "file and a line" in blocked["reason"]
+    assert ctx.fn("subagent", {"file": "src/i.py", "line": 9}) is None
+    assert ctx.fn("terminal", {"command": "git status"}) is None

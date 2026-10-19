@@ -96,6 +96,17 @@ def _profile(pack, lane, kind) -> str:
         "    - cockpit publish*",
         "",
     ]
+    if kind in ("intake", "analyst", "reviewer"):
+        from .egress import FILE_TOOLS
+        lines += [
+            "tools:",
+            *[f"  - {name}" for name in FILE_TOOLS],
+            "delegation:",
+            "  max: 3",
+            "  ask: file-line",
+            "  mcp: false",
+            "",
+        ]
     config = "\n".join(lines)
     _write(os.path.join(folder, "config.yaml"), config)
     _write(os.path.join(folder, "SOUL.md"), _soul(lane, kind))

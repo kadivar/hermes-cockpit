@@ -21,6 +21,15 @@ def main() -> int:
         command = tool_input.get("command") or ""
     elif isinstance(tool_input, str):
         command = tool_input
+    name = str(payload.get("tool") or payload.get("tool_name") or "")
+    if name in ("delegate", "subagent"):
+        from cockpitlib.egress import check_delegate
+        request = tool_input if isinstance(tool_input, dict) else {}
+        reason = check_delegate(request)
+        if reason:
+            print(json.dumps({"action": "block", "reason": reason}))
+            return 2
+        return 0
     reason = check_bound(command)
     if reason:
         print(json.dumps({"action": "block", "reason": reason}))

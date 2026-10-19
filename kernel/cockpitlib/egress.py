@@ -1,4 +1,5 @@
 """Fail-closed command check. Pack denies are appended. Kernel denies cannot be removed."""
+import json
 import os
 import re
 
@@ -166,4 +167,86 @@ def _shared_browser(command: str, pack) -> str:
             json.dump(record, open(path, "w", encoding="utf-8"))
         except OSError:
             return "blocked"
+    return ""
+
+
+FILE_TOOLS = ("read_file", "grep")
+DELEGATE_SEATS = ("intake", "analyst", "reviewer")
+
+
+def _delegate_book() -> tuple:
+    from .paths import watch_dir
+    folder = watch_dir()
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "delegates.json")
+    if not os.path.isfile(path):
+        return path, {}
+    try:
+        loaded = json.load(open(path, encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return path, {}
+    if not isinstance(loaded, dict):
+        return path, {}
+    return path, loaded
+
+
+def _line_number(value):
+    from .errors import CockpitError
+    if isinstance(value, bool) or value in (None, ""):
+        raise CockpitError("a delegate is asked for a file and a line")
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise CockpitError("a delegate is asked for a file and a line") from None
+    if number < 1:
+        raise CockpitError("a delegate is asked for a file and a line")
+    return number
+
+
+def grant_delegate(kind: str, request, open_count: int) -> dict:
+    """A read-only seat may ask up to three delegates for a file and a line. No MCP."""
+    from .errors import CockpitError
+    if kind not in DELEGATE_SEATS:
+        raise CockpitError("this seat does not delegate")
+    if open_count >= 3:
+        raise CockpitError("at most three delegates")
+    if not isinstance(request, dict):
+        raise CockpitError("a delegate is asked for a file and a line")
+    extra = set(request) - {"file", "line", "tools", "mcp"}
+    if extra:
+        raise CockpitError("a delegate is asked for a file and a line")
+    file = str(request.get("file") or "").strip()
+    if not file:
+        raise CockpitError("a delegate is asked for a file and a line")
+    line = _line_number(request.get("line"))
+    seat = set(FILE_TOOLS)
+    asked = request.get("tools")
+    if asked is None:
+        tools = list(FILE_TOOLS)
+    else:
+        tools = [str(tool) for tool in asked if str(tool) in seat]
+    return {"file": file, "line": line, "tools": tools, "mcp": False}
+
+
+def ask_delegate(request, kind: str = "") -> dict:
+    """Record one delegate for this lane. The fourth ask is refused."""
+    lane = os.environ.get("COCKPIT_LANE") or kind or "intake"
+    seat = (kind or lane).split("-")[0]
+    path, book = _delegate_book()
+    current = book.get(lane) or []
+    if not isinstance(current, list):
+        current = []
+    granted = grant_delegate(seat, request, len(current))
+    current.append(granted)
+    book[lane] = current
+    json.dump(book, open(path, "w", encoding="utf-8"))
+    return granted
+
+
+def check_delegate(request, kind: str = "") -> str:
+    from .errors import CockpitError
+    try:
+        ask_delegate(request, kind)
+    except CockpitError as exc:
+        return str(exc)
     return ""

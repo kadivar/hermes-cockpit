@@ -12,7 +12,12 @@ def register(ctx):
         ctx.register_skill(name, os.path.join(root, "skills", name, "SKILL.md"))
 
     def on_tool(tool_name, params, **_kwargs):
-        from cockpitlib.egress import check_bound
+        from cockpitlib.egress import check_bound, check_delegate
+        if tool_name in ("delegate", "subagent"):
+            reason = check_delegate(params if isinstance(params, dict) else {})
+            if reason:
+                return {"action": "block", "reason": reason}
+            return None
         command = ""
         if isinstance(params, dict):
             command = params.get("command") or ""
