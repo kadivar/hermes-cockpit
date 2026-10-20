@@ -1067,7 +1067,7 @@ def mount(router):
         from cockpitlib.slots import provider_for
         provider = provider_for(pack.get("slot_provider"), pack)
         number = _act(lambda: resolve_slot(pack, body.get("slot") or "auto"))
-        started = provider.up(number, body.get("ticket") or "")
+        started = _act(lambda: provider.up(number, body.get("ticket") or ""))
         return {"ok": True, "repo": body.get("repo"), "out": "started", "slot": number, "runtime": started}
 
     @router.get("/usage")

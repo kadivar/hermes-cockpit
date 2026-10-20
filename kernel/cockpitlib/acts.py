@@ -1788,12 +1788,18 @@ def _comment_id(comment, index) -> str:
 
 
 def forget_pr(ticket, repo, number) -> dict:
+    """Delete the pull request's watch files. The ticket copy and the graduated copy both go."""
     if not ticket or not repo or not number:
         raise CockpitError("bad ticket/repo/number")
-    path = _pr_path(ticket, repo, number)
-    if os.path.isfile(path):
-        os.remove(path)
-    return {"ok": True, "ticket": ticket, "repo": repo, "number": number}
+    removed = []
+    for path in (
+        _pr_path(ticket, repo, number),
+        os.path.join(platform_dir(), "pr", f"{repo}-{number}.json"),
+    ):
+        if os.path.isfile(path):
+            os.remove(path)
+            removed.append(path)
+    return {"ok": True, "ticket": ticket, "repo": repo, "number": number, "removed": removed}
 
 
 def pr_diff_text(org, repo, number, runner=None) -> str:

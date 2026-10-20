@@ -4622,6 +4622,30 @@ def test_an_unreachable_lift_asks_for_the_privileged_login(env, pack_file, monke
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_forget_removes_both_pull_request_watch_files(env, pack_file):
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    assert repo != other["repos"]["repos"][0]["name"]
+    from cockpitlib.acts import forget_pr, new_comment_rows
+    from cockpitlib.paths import platform_dir, qa
+    ticket = "TASK-883"
+    body = {"ticket": ticket, "repo": repo, "number": 4, "new_comments": [{"id": "c", "body": pack["name"]}]}
+    paths = [
+        os.path.join(qa(), ticket, "pr", f"{repo}-4.json"),
+        os.path.join(platform_dir(), "pr", f"{repo}-4.json"),
+    ]
+    for path in paths:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        open(path, "w", encoding="utf-8").write(json.dumps(body))
+    assert any(row["repo"] == repo and row["number"] == 4 for row in new_comment_rows())
+    assert forget_pr(ticket, repo, 4)["ok"]
+    assert all(not os.path.isfile(path) for path in paths)
+    assert all(row["repo"] != repo or row["number"] != 4 for row in new_comment_rows())
+    assert other["name"] not in json.dumps(body["new_comments"])
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_evidence_refuses_a_secret_past_the_old_window(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
