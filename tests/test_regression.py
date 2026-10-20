@@ -1284,6 +1284,39 @@ def test_a_worker_edit_stays_in_the_ticket_checkout(env, pack_file, monkeypatch)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_fail_has_one_recording(env, pack_file):
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.acts import answer_card, record_fail
+    from cockpitlib.kanban import place_card
+    from cockpitlib.paths import qa
+    from cockpitlib.plan import append, init, plan_path
+    ticket = "TASK-8942"
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    init(ticket, f"check {pack['name']}", "go")
+    append(ticket, "Delivered", "tested")
+    plan = open(plan_path(ticket), encoding="utf-8").read()
+    open(os.path.join(folder, "test-results.md"), "w", encoding="utf-8").write(
+        f"1 ❌ evidences/fail.png\n{plan}"
+    )
+    card = place_card(pack["board"], f"{ticket}: test", "tester-1", "blocked")
+    with pytest.raises(CockpitError, match="one recording"):
+        answer_card(pack, card, "complete")
+    recordings = os.path.join(folder, "recordings")
+    os.makedirs(recordings, exist_ok=True)
+    open(os.path.join(recordings, "1.txt"), "w", encoding="utf-8").write("first\n")
+    open(os.path.join(recordings, "1-extra.txt"), "w", encoding="utf-8").write("second\n")
+    with pytest.raises(CockpitError, match="one recording"):
+        answer_card(pack, card, "complete")
+    saved = record_fail(ticket, 1, f"the failure for {pack['name']}")
+    assert saved["recordings"] == 1
+    assert answer_card(pack, card, "complete")["ok"]
+    assert other["name"] not in open(saved["path"], encoding="utf-8").read()
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_bump_kickoff_opens_one_card_per_repo(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

@@ -298,6 +298,36 @@ def missing_plan_rows(ticket: str) -> list:
     return missing
 
 
+def _fail_rows(text: str) -> list:
+    rows = []
+    for line in (text or "").splitlines():
+        if "❌" not in line:
+            continue
+        number = ""
+        for token in line.split():
+            if token.isdigit():
+                number = token
+                break
+        if number and number not in rows:
+            rows.append(number)
+    return rows
+
+
+def _require_fail_recordings(ticket: str) -> None:
+    """Each failed row has exactly one recording."""
+    from .paths import qa
+    path = os.path.join(qa(), ticket, "test-results.md")
+    text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
+    folder = os.path.join(qa(), ticket, "recordings")
+    names = os.listdir(folder) if os.path.isdir(folder) else []
+    if "❌" in text and not _fail_rows(text):
+        raise CockpitError("a fail needs one recording")
+    for number in _fail_rows(text):
+        kept = [name for name in names if name == f"{number}.txt" or name.startswith(f"{number}-")]
+        if len(kept) != 1:
+            raise CockpitError("a fail needs one recording")
+
+
 def _require_test_table(ticket: str) -> None:
     """A tester complete needs every plan row, plus a pass or fail and a screenshot."""
     from .paths import qa
@@ -308,6 +338,7 @@ def _require_test_table(ticket: str) -> None:
     text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
     if "Not run" in text or "Blocked" in text or ".png" not in text:
         raise CockpitError("unfinished screenshot")
+    _require_fail_recordings(ticket)
 
 
 def post_test_plan(pack, ticket: str, body: str) -> dict:
@@ -441,6 +472,7 @@ def open_test_rows(ticket: str) -> None:
     lowered = text.lower()
     if "Not run" in text or "Blocked" in text or "waiting on the human" in lowered or "👤" in text:
         raise CockpitError("review waits for open rows")
+    _require_fail_recordings(ticket)
     human = os.path.join(folder, "human-rows.json")
     if not os.path.isfile(human):
         return
