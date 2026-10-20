@@ -268,13 +268,19 @@ def _answer_other_session(pack) -> int:
             lane = str(assignee or "")
             own = _own_emails(lane)
             named = _EMAIL.findall(text)
-            if any(email in own for email in named):
+            foreign = []
+            for email in named:
+                if email in own or email in foreign:
+                    continue
+                foreign.append(email)
+            if foreign:
+                for email in foreign:
+                    _remember_question(lane, email)
+                continue
+            if named:
                 _release_session(connection, card, columns)
                 cleared.add(card)
                 sent += 1
-                continue
-            if named:
-                _remember_question(lane, named[0])
                 continue
             if len(own) != 1:
                 continue

@@ -2551,6 +2551,16 @@ def test_another_session_on_the_lanes_account_is_cleared_once(env, pack_file, mo
     again = json.loads(open(os.path.join(watch, "session-questions.json"), encoding="utf-8").read())
     assert again == questions
     time.sleep(0.01)
+    mixed = place_card(pack["board"], f"{project}-447: test", "tester-1", "blocked")
+    extra = f"other@{pack['name']}.test"
+    assert extra not in (own, foreign)
+    comment(mixed, f"already in another session {own} {extra}")
+    assert clear_own_session(pack) == "0"
+    assert status_of(mixed) == "blocked"
+    mixed_questions = json.loads(open(os.path.join(watch, "session-questions.json"), encoding="utf-8").read())
+    assert {"lane": "tester-1", "account": extra} in mixed_questions
+    assert {"lane": "tester-1", "account": own} not in mixed_questions
+    time.sleep(0.01)
     bare = place_card(pack["board"], f"{project}-444: test", "tester-1", "blocked")
     note_card(pack["board"], bare, "already in another session", [])
     assert clear_own_session(pack) == "1"
