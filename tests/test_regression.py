@@ -2558,6 +2558,90 @@ def test_the_lane_returns_to_its_own_login_after_the_privileged_step(env, pack_f
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_new_block_takes_the_lend_back(env, pack_file):
+    import time
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["privileged"]["label"] != other["privileged"]["label"]
+    from cockpitlib.acts import _comment, _open
+    from cockpitlib.housekeeping import return_lends
+    from cockpitlib.kanban import place_card
+    from cockpitlib.paths import watch_dir
+    card = place_card(pack["board"], "TASK-9962: work", "tester-1", "blocked")
+    moment = int(time.time())
+    connection = _open(pack["board"])
+    _comment(connection, card, "human", f"waiting {pack['privileged']['label']}")
+    connection.execute("update task_comments set created_at = ? where task_id = ?", (moment - 50, card))
+    connection.commit()
+    connection.close()
+    folder = watch_dir()
+    os.makedirs(folder, exist_ok=True)
+    lend = {"card": card, "lane": "tester-1", "at": moment, "slot": 1, "previous": {}}
+    open(os.path.join(folder, "admin-lends.json"), "w", encoding="utf-8").write(json.dumps([lend]))
+    assert return_lends(pack) == "0"
+    connection = _open(pack["board"])
+    _comment(connection, card, "human", "blocked again")
+    connection.execute(
+        "update task_comments set created_at = ? where id = (select max(id) from task_comments where task_id = ?)",
+        (moment + 5, card),
+    )
+    connection.commit()
+    connection.close()
+    assert return_lends(pack) == "1"
+    left = json.loads(open(os.path.join(folder, "admin-lends.json"), encoding="utf-8").read())
+    assert left == []
+    log = open(os.path.join(folder, "admin-lends.log"), encoding="utf-8").read()
+    assert "blocked again" in log
+    assert other["privileged"]["label"] not in log
+    connection = _open(pack["board"])
+    connection.execute("update task_comments set created_at = ? where task_id = ?", ("soon", card))
+    connection.commit()
+    connection.close()
+    open(os.path.join(folder, "admin-lends.json"), "w", encoding="utf-8").write(json.dumps([lend]))
+    assert return_lends(pack) == "0"
+    import sqlite3
+    from cockpitlib.kanban import db_path
+    bare = dict(pack)
+    bare["board"] = f"bare-{pack['name']}"
+    path = db_path(bare["board"])
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fresh = {"card": card, "lane": "tester-1", "at": moment, "slot": 1, "previous": {}}
+
+    def lend_again():
+        open(os.path.join(folder, "admin-lends.json"), "w", encoding="utf-8").write(json.dumps([fresh]))
+
+    connection = sqlite3.connect(path)
+    connection.execute("create table tasks (id text, title text)")
+    connection.execute("insert into tasks values (?, ?)", (card, "t"))
+    connection.commit()
+    connection.close()
+    lend_again()
+    return_lends(bare)
+    connection = sqlite3.connect(path)
+    connection.execute("drop table tasks")
+    connection.execute("create table tasks (id text, status text)")
+    connection.execute("insert into tasks values (?, 'blocked')", (card,))
+    connection.commit()
+    connection.close()
+    lend_again()
+    assert return_lends(bare) == "0"
+    connection = sqlite3.connect(path)
+    connection.execute("create table task_comments (id integer, task_id text, body text)")
+    connection.execute("insert into task_comments values (1, ?, 'note')", (card,))
+    connection.commit()
+    connection.close()
+    lend_again()
+    assert return_lends(bare) == "0"
+    connection = sqlite3.connect(path)
+    connection.execute("drop table task_comments")
+    connection.execute("create table task_comments (id integer, task_id text, body text, created_at text)")
+    connection.commit()
+    connection.close()
+    lend_again()
+    assert return_lends(bare) == "0"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_missing_seed_blocks_once(env, pack_file, monkeypatch):
     import yaml
     from cockpitlib.kanban import board_cards, place_card

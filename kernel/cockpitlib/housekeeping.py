@@ -286,21 +286,48 @@ def unstrand(pack, now=None) -> str:
     return str(len(cleared))
 
 
+def _blocked_at(connection, card: str) -> int:
+    """The latest block comment. A comment from before the lend is not a new block."""
+    tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
+    if "task_comments" not in tables:
+        return 0
+    columns = {row[1] for row in connection.execute("pragma table_info(task_comments)")}
+    if "created_at" not in columns or "task_id" not in columns:
+        return 0
+    latest = connection.execute(
+        "select created_at from task_comments where task_id = ? order by created_at desc limit 1",
+        (card,),
+    ).fetchone()
+    if not latest:
+        return 0
+    text = str(latest[0] or "")
+    if not text.isdigit():
+        return 0
+    return int(text)
+
+
 def return_lends(pack) -> str:
-    """Take back a lend whose card ended, disappeared, or aged out. A live block is not a new block."""
+    """Take back a lend whose card ended, disappeared, blocked again, or aged out."""
     def status_of(card):
         connection = _db(pack)
         if connection is None:
             return None, 0
         try:
+            columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
+            if "id" not in columns or "status" not in columns:
+                return None, 0
             row = connection.execute("select status from tasks where id = ?", (card,)).fetchone()
+            if not row:
+                return None, 0
+            status = row[0]
+            when = 0
+            if status in ("blocked", "triage"):
+                when = _blocked_at(connection, card)
+            return status, when
         except sqlite3.Error:
+            return None, 0
+        finally:
             connection.close()
-            return None, 0
-        connection.close()
-        if not row:
-            return None, 0
-        return row[0], 0
 
     return str(len(take_back(status_of=status_of)))
 
