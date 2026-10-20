@@ -299,12 +299,19 @@ def missing_plan_rows(ticket: str) -> list:
     """Plan rows that never appear in the run. No plan means nothing is missing."""
     from .paths import qa
     folder = os.path.join(qa(), ticket)
-    plan_path = os.path.join(folder, "test-kickoff.md")
-    if not os.path.isfile(plan_path):
-        plan_path = os.path.join(folder, "plan.md")
-    if not os.path.isfile(plan_path):
+    sources = [os.path.join(folder, name) for name in ("plan.md", "test-kickoff.md")]
+    sources = [path for path in sources if os.path.isfile(path)]
+    if not sources:
         return []
-    lines = [line.strip() for line in open(plan_path, encoding="utf-8") if line.strip()]
+    lines = []
+    seen = set()
+    for path in sources:
+        for raw in open(path, encoding="utf-8"):
+            text = raw.strip()
+            if not text or text in seen:
+                continue
+            seen.add(text)
+            lines.append(text)
     results_path = os.path.join(qa(), ticket, "test-results.md")
     results = open(results_path, encoding="utf-8").read() if os.path.isfile(results_path) else ""
     missing = []
