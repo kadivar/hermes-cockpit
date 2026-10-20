@@ -120,7 +120,30 @@ def _readonly_write(command: str, pack) -> str:
     return ""
 
 
+def _secret_read(text: str) -> str:
+    """A tool may not read the slot login or the vault. The model never receives the secret."""
+    raw = str(text or "").strip()
+    if not raw:
+        return ""
+    from .paths import hermes_home, volumes
+    vault = os.path.realpath(os.path.join(hermes_home(), "vault"))
+    slots = os.path.realpath(volumes())
+    for token in raw.split():
+        cleaned = token.strip("'\"")
+        if cleaned.startswith("http://") or cleaned.startswith("https://"):
+            continue
+        candidate = cleaned if os.path.isabs(cleaned) else os.path.abspath(cleaned)
+        real = os.path.realpath(candidate)
+        if real == vault or real.startswith(vault + os.sep):
+            return "blocked"
+        if os.path.basename(real) == "login.json" and real.startswith(slots + os.sep):
+            return "blocked"
+    return ""
+
+
 def check_bound(command: str) -> str:
+    if _secret_read(command):
+        return "blocked"
     pack = {}
     try:
         from .pack import load, policy
@@ -209,6 +232,12 @@ def check_tool(name: str, tool_input) -> str:
         command = str(tool_input.get("command") or "")
     elif isinstance(tool_input, str):
         command = tool_input
+    if _secret_read(command):
+        return "blocked"
+    if isinstance(tool_input, dict):
+        for key in ("path", "file_path", "file"):
+            if _secret_read(str(tool_input.get(key) or "")):
+                return "blocked"
     reason = check_bound(command)
     if reason:
         return reason

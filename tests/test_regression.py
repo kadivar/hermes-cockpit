@@ -5073,6 +5073,37 @@ def test_only_a_failed_watcher_is_an_inbox_row(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_tool_cannot_read_the_slot_secret(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.setenv("COCKPIT_LANE", "tester-1")
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    from cockpitlib.egress import check_bound, check_tool
+    from cockpitlib.pack import policy
+    from cockpitlib.paths import hermes_home
+    from cockpitlib.slots import state_dir
+    assert pack["privileged"]["label"] != other["privileged"]["label"]
+    secret = f"secret-{pack['privileged']['label']}"
+    path = os.path.join(state_dir(1), "login.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, "w", encoding="utf-8").write(json.dumps({"secret": secret}))
+    allowed = policy(pack)["reads"][0]
+    assert allowed != policy(other)["reads"][0]
+    assert check_bound(allowed) == ""
+    assert check_bound(f"{allowed} {path}") == "blocked"
+    assert check_bound(f"cat {path}") == "blocked"
+    assert check_tool("terminal", {"command": f"cat {path}"}) == "blocked"
+    assert secret not in check_bound(f"cat {path}")
+    assert check_tool("read_file", {"path": path}) == "blocked"
+    vault = os.path.join(hermes_home(), "vault", "vault.key")
+    assert check_bound(f"cat {vault}") == "blocked"
+    note = env["root"] / "repos" / "note.txt"
+    note.parent.mkdir(parents=True, exist_ok=True)
+    note.write_text("plain\n", encoding="utf-8")
+    assert check_tool("read_file", {"path": str(note)}) == ""
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_red_gate_does_not_start_the_manual_plan(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
