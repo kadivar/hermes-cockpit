@@ -26,4 +26,21 @@ def register(ctx):
             return {"action": "block", "reason": reason}
         return None
 
+    def _scrubbed(text):
+        from cockpitlib.vault import scrub_result
+        if not isinstance(text, str) or not text:
+            return None
+        cleaned = scrub_result(text)
+        if cleaned == text:
+            return None
+        return cleaned
+
+    def on_result(result=None, **_kwargs):
+        return _scrubbed(result)
+
+    def on_terminal(output=None, **_kwargs):
+        return _scrubbed(output)
+
+    ctx.register_hook("transform_tool_result", on_result)
+    ctx.register_hook("transform_terminal_output", on_terminal)
     ctx.register_hook("pre_tool_call", on_tool)

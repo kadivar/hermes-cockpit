@@ -407,6 +407,34 @@ def scrub_tool(text: str, origin: str, email: str) -> str:
     return cleaned
 
 
+def scrub_result(text: str) -> str:
+    """Remove every stored secret, seed, and current code from a tool result."""
+    cleaned = text or ""
+    if not cleaned:
+        return cleaned
+    try:
+        items = _items()
+    except CockpitError:
+        return cleaned
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        secret = str(item.get("secret") or "")
+        if secret:
+            cleaned = cleaned.replace(secret, "")
+        seed = str(item.get("otp") or "")
+        if seed:
+            cleaned = cleaned.replace(seed, "")
+        origin = str(item.get("origin") or "")
+        email = str(item.get("email") or "")
+        if not origin or not email:
+            continue
+        code = current_code(origin, email)
+        if code:
+            cleaned = cleaned.replace(code, "")
+    return cleaned
+
+
 def _pack_shared(origin: str, pack=None) -> list:
     """Shared logins named by the pack. A lane label in the vault is not enough."""
     if pack is None:

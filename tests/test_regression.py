@@ -2116,6 +2116,58 @@ def test_a_dev_card_needs_every_plan_row(env, pack_file):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_tool_result_does_not_contain_the_code(env, pack_file, monkeypatch):
+    import importlib.util
+    import yaml
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    from cockpitlib.vault import current_code, scrub_result, store_login
+    from tests.test_vault import seal_ephemeral
+    seal_ephemeral(monkeypatch, str(env["home"]))
+    staging = yaml.safe_load(open(os.path.join(pack["_dir"], "staging.yaml"), encoding="utf-8"))
+    origin = staging["origins"]["app"]
+    email = f"lane@{pack['name']}.test"
+    secret = f"secret-{pack['privileged']['label']}"
+    seed = "JBSWY3DPEHPK3PXP"
+    assert pack["privileged"]["label"] != other["privileged"]["label"]
+    assert store_login(origin, email, secret, otp=seed, lane="tester-1") == "vault stored"
+    code = current_code(origin, email)
+    assert code
+    shown = scrub_result(f"tool said {code} and {secret} seed {seed}")
+    assert code not in shown and secret not in shown and seed not in shown
+    assert scrub_result("") == ""
+    spec = importlib.util.spec_from_file_location("cockpit_plugin_scrub", os.path.join(ROOT, "__init__.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    class Ctx:
+        def __init__(self):
+            self.hooks = {}
+
+        def register_skill(self, *_args):
+            return None
+
+        def register_hook(self, event, fn):
+            self.hooks[event] = fn
+
+    ctx = Ctx()
+    module.register(ctx)
+    assert ctx.hooks["transform_tool_result"](result=f"page {code}") is not None
+    assert code not in ctx.hooks["transform_tool_result"](result=f"page {code}")
+    assert ctx.hooks["transform_terminal_output"](output=f"log {secret}") is not None
+    assert secret not in ctx.hooks["transform_terminal_output"](output=f"log {secret}")
+    assert ctx.hooks["transform_tool_result"](result="plain text") is None
+    assert ctx.hooks["transform_tool_result"](result=None) is None
+    assert ctx.hooks["pre_tool_call"]("terminal", {"command": "git status"}) is None
+    from cockpitlib import vault
+    monkeypatch.setattr(vault, "_items", lambda: (_ for _ in ()).throw(CockpitError("vault is unreadable")))
+    assert scrub_result("kept") == "kept"
+    monkeypatch.setattr(vault, "_items", lambda: ["nope", {"secret": "loose-secret"}])
+    assert "loose-secret" not in scrub_result("saw loose-secret")
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_the_gate_runs_in_the_ticket_checkout(env, pack_file, monkeypatch):
     import subprocess
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
