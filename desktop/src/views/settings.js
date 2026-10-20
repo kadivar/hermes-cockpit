@@ -1,4 +1,4 @@
-// The Settings page: the seats of every flow and the budget that stops new kickoffs (cockpitlib.settings, hermes/platform/settings.json).
+// The Settings page: the seats of every flow and the budget that stops new kickoffs (cockpitlib.settings, hermes/watch/settings.json).
 // Everything reads from here: the capacity pills and the kickoff refusal, the lane choosers, cockpit setup apply for the profiles.
 import { useState } from 'react'
 import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, post } from '../lib/sdk.js'
@@ -37,7 +37,7 @@ function Settings() {
         btn(d.apply.running ? 'Applying…' : 'Apply profiles', () => act('/settings-apply', {}, 'cockpit setup apply'), { disabled: busy || d.apply.running, title: 'cockpit setup apply: creates the lanes the seats ask for (about a minute)' })) : null,
       d.apply.running ? h('span', { style: sub }, 'cockpit setup apply running…') : null),
     d.apply.log ? h('details', null, h('summary', { className: 'cursor-pointer', style: sub }, `last apply${d.apply.rc != null ? ` (exit ${d.apply.rc})` : ''}`), h('pre', { className: 'whitespace-pre-wrap', style: mono }, d.apply.log)) : null,
-    h('div', { style: sub }, 'Stored in hermes/platform/settings.json. A seat taken away keeps its profile; nothing gives it cards.'))
+    h('div', { style: sub }, `Stored in ${d.path || 'hermes/watch/settings.json'}. A seat taken away keeps its profile; nothing gives it cards.`))
 }
 
 export { Settings }

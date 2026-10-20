@@ -2996,7 +2996,7 @@ function Settings() {
       d.apply.running ? h("span", { style: sub }, "cockpit setup apply running\u2026") : null
     ),
     d.apply.log ? h("details", null, h("summary", { className: "cursor-pointer", style: sub }, `last apply${d.apply.rc != null ? ` (exit ${d.apply.rc})` : ""}`), h("pre", { className: "whitespace-pre-wrap", style: mono }, d.apply.log)) : null,
-    h("div", { style: sub }, "Stored in hermes/platform/settings.json. A seat taken away keeps its profile; nothing gives it cards.")
+    h("div", { style: sub }, `Stored in ${d.path || "hermes/watch/settings.json"}. A seat taken away keeps its profile; nothing gives it cards.`)
   );
 }
 

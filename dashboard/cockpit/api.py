@@ -175,6 +175,8 @@ def settings():
     pack = _guard()
     from cockpitlib.settings import load
     data = load(pack)
+    from cockpitlib.paths import watch_dir, workspace
+    data["path"] = os.path.relpath(os.path.join(watch_dir(), "settings.json"), workspace())
     data["display_name"] = pack["providers"]["coding"].get("display_name") or "Chat"
     data["settings"] = {
         "seats": data["seats"],

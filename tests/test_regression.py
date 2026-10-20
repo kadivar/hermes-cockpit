@@ -3692,6 +3692,9 @@ def test_the_page_loan_duration_is_the_browser_timer(env, pack_file, hours, seat
     assert saved["out"] == "saved"
     assert saved["seats"][seat_key] == 2
     shown = client.get("/settings").json()
+    assert shown["path"] == "hermes/watch/settings.json"
+    assert os.path.isfile(os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "watch", "settings.json"))
+    assert not os.path.isfile(os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "platform", "settings.json"))
     assert shown["settings"]["shared_chrome_hours"] == hours
     assert shown["settings"]["budget"]["monthly_usd"] == 12
     assert missing in shown["missing_lanes"]
