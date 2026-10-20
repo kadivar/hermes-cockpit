@@ -2163,6 +2163,14 @@ def _mark_real(pack, ticket: str) -> dict:
     title = f"{ticket}: intake"
     existing = open_same(pack["board"], title)
     if existing:
+        connection = _open(pack["board"])
+        if connection is not None:
+            try:
+                _status(connection, existing, "blocked", "waiting for go")
+                _comment(connection, existing, "analyst", "waiting for go")
+                connection.commit()
+            finally:
+                connection.close()
         return {"ok": True, "verdict": "real", "card_id": existing, "waiting": "go", "created": False}
     lane = free_lane("intake", pack, open_cards(pack["board"]))
     card_id = place_card(pack["board"], title, lane, "blocked")

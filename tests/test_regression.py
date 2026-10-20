@@ -5812,6 +5812,31 @@ def test_flaky_reruns_and_real_reopens_intake(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_real_failure_blocks_an_open_intake_card(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["board"] != other["board"]
+    from cockpitlib.acts import mark_ci
+    from cockpitlib.kanban import board_cards, place_card
+    ticket = f"{pack['jira_project']}-1041"
+    ready = place_card(pack["board"], f"{ticket}: intake", "intake", "ready")
+    marked = mark_ci(pack, ticket, "abc", "real", pack["repos"]["repos"][0]["name"])
+    assert marked["created"] is False
+    assert marked["card_id"] == ready
+    assert marked["waiting"] == "go"
+    cards = [item for item in board_cards(pack["board"]) if item["title"] == f"{ticket}: intake"]
+    assert len(cards) == 1
+    assert cards[0]["status"] == "blocked"
+    assert other["name"] not in cards[0]["title"]
+    again = mark_ci(pack, ticket, "abc", "real", pack["repos"]["repos"][0]["name"])
+    assert again["created"] is False and again["card_id"] == ready
+    refused = _client().post("/kickoff", json={"ticket": ticket, "mode": "worker"})
+    assert refused.status_code == 409
+    assert "waiting for go" in refused.text
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_finished_ticket_without_a_pull_request_is_acknowledged(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
