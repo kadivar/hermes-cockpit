@@ -3688,6 +3688,30 @@ def test_a_standup_draft_lists_the_receipt_that_left(env, pack_file):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_watcher_crash_is_a_red_row(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    from cockpitlib.cli import main
+    from cockpitlib.health import reason
+    from cockpitlib.paths import watch_dir
+
+    def boom(_pack):
+        raise RuntimeError(f"boom {pack['name']}")
+
+    monkeypatch.setattr("cockpitlib.ops.watch_pr", boom)
+    with pytest.raises(RuntimeError, match=pack["name"]):
+        main(["watch-pr"])
+    record = json.load(open(os.path.join(watch_dir(), "pr-watch.json"), encoding="utf-8"))
+    assert record["ok"] is False
+    assert record["trace"] is True
+    assert reason(record) == "the watcher crashed"
+    assert f"boom {pack['name']}" in record["output"]
+    assert other["name"] not in record["output"]
+    assert record["summary"] == "the watcher crashed"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_approve_lends_the_pack_label_not_another_privileged_login(env, pack_file, monkeypatch):
     import yaml
     from cockpitlib.lend import _labelled_login, approve

@@ -431,22 +431,30 @@ def cmd_ticket(argv) -> int:
     return 0
 
 
+def _run_watched(name, action) -> int:
+    """Run a watcher. A crash is an Inbox row with the traceback behind a plain sentence."""
+    from .ops import record_crash
+    try:
+        print(action())
+    except Exception:
+        record_crash(name)
+        raise
+    return 0
+
+
 def cmd_watch_pr(_argv) -> int:
     from .ops import watch_pr
-    print(watch_pr(_pack()))
-    return 0
+    return _run_watched("pr-watch", lambda: watch_pr(_pack()))
 
 
 def cmd_watch_ci(_argv) -> int:
     from .ops import watch_ci
-    print(watch_ci(_pack()))
-    return 0
+    return _run_watched("ci-watch", lambda: watch_ci(_pack()))
 
 
 def cmd_watch_base(_argv) -> int:
     from .ops import watch_base
-    print(watch_base(_pack()))
-    return 0
+    return _run_watched("base-watch", lambda: watch_base(_pack()))
 
 
 def cmd_bumps(argv) -> int:
@@ -456,8 +464,7 @@ def cmd_bumps(argv) -> int:
         return 2
     if _fits(argv, 1, 1, EXAMPLES["bumps"]):
         return 2
-    print(bumps_scan(_pack()))
-    return 0
+    return _run_watched("bumps", lambda: bumps_scan(_pack()))
 
 
 def cmd_standup(argv) -> int:
@@ -467,8 +474,7 @@ def cmd_standup(argv) -> int:
         return 2
     if _fits(argv, 1, 1, EXAMPLES["standup"]):
         return 2
-    print(standup_draft(_pack()))
-    return 0
+    return _run_watched("standup", lambda: standup_draft(_pack()))
 
 
 def cmd_resume(_argv) -> int:
@@ -669,8 +675,7 @@ def cmd_gate(argv) -> int:
 
 def cmd_workspace_watch(_argv) -> int:
     from .ops import workspace_watch
-    print(workspace_watch(_pack()))
-    return 0
+    return _run_watched("workspace-watch", lambda: workspace_watch(_pack()))
 
 
 def cmd_export(argv) -> int:
@@ -693,20 +698,17 @@ def cmd_export(argv) -> int:
             return 2
         keep = int(raw)
         index += 2
-    print(export_keep(_pack(), keep))
-    return 0
+    return _run_watched("export", lambda: export_keep(_pack(), keep))
 
 
 def cmd_digest(_argv) -> int:
     from .ops import morning_digest
-    print(morning_digest(_pack()))
-    return 0
+    return _run_watched("morning-digest", lambda: morning_digest(_pack()))
 
 
 def cmd_perf(_argv) -> int:
     from .ops import perf_sync
-    print(perf_sync(_pack()))
-    return 0
+    return _run_watched("perf-sync", lambda: perf_sync(_pack()))
 
 
 def cmd_advise(argv) -> int:

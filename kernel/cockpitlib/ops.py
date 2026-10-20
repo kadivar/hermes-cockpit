@@ -24,6 +24,15 @@ def _health(name, detail):
     return record
 
 
+def record_crash(name: str) -> None:
+    """A watcher that raised is a red row. The sentence is plain. The traceback stays behind it."""
+    import traceback
+    record = _health_hold(name, "the watcher crashed")
+    record["trace"] = True
+    record["output"] = traceback.format_exc()
+    _write(os.path.join(watch_dir(), f"{name}.json"), record)
+
+
 def _health_hold(name, detail):
     """A watcher that ran and refused its act. The Inbox shows it as a fix watcher until the next ok run."""
     path = os.path.join(watch_dir(), f"{name}.json")
