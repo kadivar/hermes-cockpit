@@ -5958,6 +5958,55 @@ def test_a_capacity_change_applies_on_the_next_up(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_publish_runs_the_parent_before_the_following_step(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    assert repo != other["repos"]["repos"][0]["name"]
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.outbox import create, endorse
+    from cockpitlib.paths import qa
+    from cockpitlib.publish import MemoryForge, execute
+    ticket = "TASK-1024"
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    needed = ((pack.get("skills") or {}).get("intent") or {}).get("open-pr") or []
+    open(os.path.join(folder, "skills.log"), "w", encoding="utf-8").write("".join(f"skill:{name}\n" for name in needed))
+    parent = create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "sha": "abc", "publish_as": "b"})
+    child = create(pack, ticket, "open-pr", "c", "open", {"repo": repo, "title": pack["name"], "after": parent["id"]})
+    parent = endorse(parent["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    child = endorse(child["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    forge = MemoryForge()
+    receipt = execute(child, forge, by_id={parent["id"]: parent}, pack=pack)
+    assert receipt.get("ok") is True
+    assert forge.pushes and forge.pushes[0]["repo"] == repo
+    assert forge.prs and forge.prs[0]["title"] == pack["name"]
+    assert load_intent(parent["id"])["status"] == "published"
+    assert child["status"] == "published"
+    orphan = create(pack, ticket, "open-pr", "c", "open", {"repo": repo, "title": "alone", "after": f"{ticket}/missing"})
+    orphan = endorse(orphan["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    monkeypatch.setattr("cockpitlib.publish.forge_for", lambda _pack: forge)
+    assert _client().post("/publish", json={"id": orphan["id"], "confirm": orphan["id"]}).status_code == 200
+    assert load_intent(orphan["id"])["status"] == "published"
+    blocked = create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "sha": "def", "publish_as": "b"})
+    follow = create(pack, ticket, "open-pr", "c", "open", {"repo": repo, "title": "later", "after": blocked["id"]})
+    follow = endorse(follow["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    refused = _client().post("/publish", json={"id": follow["id"], "confirm": follow["id"]})
+    assert refused.status_code == 400 and "not endorsed" in refused.text
+    assert load_intent(follow["id"])["status"] == "endorsed"
+    assert load_intent(blocked["id"])["status"] == "pending"
+    blocked = endorse(blocked["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    forge.readback_sha = "nope"
+    mismatched = _client().post("/publish", json={"id": follow["id"], "confirm": follow["id"]})
+    assert mismatched.status_code == 400 and "read-back" in mismatched.text
+    assert load_intent(blocked["id"])["status"] == "endorsed"
+    assert load_intent(follow["id"])["status"] == "endorsed"
+    assert all(item["title"] != "later" for item in forge.prs)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_chain_first_step_stays_hidden_until_the_next_is_endorsed(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

@@ -160,10 +160,18 @@ def forge_for(pack):
 
 
 def _chain_first(intent, by_id):
+    """The intent this one follows. The batch wins. Otherwise it is loaded."""
     after = (intent.get("payload") or {}).get("after")
     if not after:
         return None
-    return by_id.get(after)
+    found = (by_id or {}).get(after)
+    if found:
+        return found
+    from .intents import load
+    try:
+        return load(str(after))
+    except FileNotFoundError:
+        return None
 
 
 def publish_all(rows, forge, confirms=None) -> list:
@@ -203,8 +211,13 @@ def execute(intent, forge, dry_run=False, by_id=None, explicit_approve=False, pa
     if intent["type"] == "pr-review-submit" and intent.get("status") == "posted" and not explicit_approve and (intent.get("payload") or {}).get("event") == "APPROVE":
         raise CockpitError("APPROVE must be named by the human")
     parent = _chain_first(intent, by_id or {})
-    if parent and parent.get("status") != "published":
-        execute(parent, forge, dry_run=dry_run, by_id=by_id, explicit_approve=explicit_approve, pack=pack)
+    if parent and parent.get("id") != intent.get("id") and parent.get("status") != "published":
+        earlier = execute(parent, forge, dry_run=dry_run, by_id=by_id, explicit_approve=explicit_approve, pack=pack)
+        if not dry_run:
+            from .intents import save
+            save(parent)
+        if not dry_run and not earlier.get("ok"):
+            return earlier
     planned = plan_actions(intent)
     if dry_run:
         return {"dry_run": True, "actions": planned, "id": intent["id"]}
