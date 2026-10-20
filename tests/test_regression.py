@@ -2568,6 +2568,9 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file)
     evidence = os.path.join(qa(), ticket, "note.txt")
     os.makedirs(os.path.dirname(evidence), exist_ok=True)
     open(evidence, "w", encoding="utf-8").write("evidence\n")
+    import time
+    time.sleep(0.01)
+    intake = place_card(pack["board"], f"{ticket}: intake", "intake", "running")
     try:
         lines = halt_ticket(pack, ticket, "pause")
         assert "reclaimed slot 1" in lines
@@ -2586,6 +2589,12 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file)
                 pass
     assert os.path.isfile(os.path.join(checkout, "README"))
     assert any(item["id"] == card and item["status"] == "done" for item in board_cards(pack["board"]))
+    from cockpitlib.acts import finish_intake
+    from cockpitlib.errors import Conflict
+    with pytest.raises(Conflict, match="halted"):
+        finish_intake(pack, intake, f"proposal {pack['name']}")
+    assert any(item["id"] == intake and item["status"] == "done" for item in board_cards(pack["board"]))
+    assert not os.path.isfile(os.path.join(qa(), ticket, "proposal.md"))
     blocked = _client().post("/kickoff", json={"ticket": ticket, "mode": "intake"})
     assert blocked.status_code == 409 and "halted" in blocked.text
     from cockpitlib.errors import Conflict
@@ -2622,7 +2631,8 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file)
     assert len(board_cards(pack["board"])) == before_cards
     with pytest.raises(Conflict, match="halted"):
         mark_ci(pack, ticket, "abc", "real", repo)
-    assert all(item.get("title") != f"{ticket}: intake" for item in board_cards(pack["board"]))
+    titles = [item.get("title") for item in board_cards(pack["board"])]
+    assert titles.count(f"{ticket}: intake") == 1
     diagnosed = open_analyst(pack, f"{other_ticket}: diagnose CI abc")
     assert diagnosed
     assert any(item["id"] == diagnosed and item["ticket"] == other_ticket for item in board_cards(pack["board"]))

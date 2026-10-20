@@ -642,6 +642,8 @@ def finish_intake(pack, card_id, proposal) -> dict:
         ticket = ticket_of(title or "")
         if not ticket:
             raise CockpitError("no ticket")
+        from .halt import refuse
+        refuse(ticket)
         from .paths import qa
         folder = os.path.join(qa(), ticket)
         os.makedirs(folder, exist_ok=True)
