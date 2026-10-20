@@ -2100,6 +2100,176 @@ def test_a_second_ticket_does_not_attach_to_the_first_chat(env, pack_file, monke
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_ticket_chat_forks_the_lane_run(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_CHAT_ARGV", raising=False)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    pattern = pack["providers"]["coding"]["transcript_glob"]
+    assert pattern != other["providers"]["coding"]["transcript_glob"]
+    from cockpitlib.chat import (
+        _coding_command, _context, _meta, _read_record, chat_state, coding_sessions, coding_tail, end_chat, lane_runs, open_chat,
+    )
+    from cockpitlib.paths import chat_dir, qa, root
+    ticket = "TASK-8801"
+    folder = pattern.replace("{root}", root()).replace("{ticket}", ticket)
+    folder = folder[:folder.rfind("/")]
+    os.makedirs(folder, exist_ok=True)
+    older = os.path.join(folder, "run-old.jsonl")
+    newer = os.path.join(folder, "run-new.jsonl")
+    advisor = os.path.join(folder, "run-new-advisor.jsonl")
+    open(older, "w", encoding="utf-8").write(
+        "\n"
+        '{"card":"c9","prompt":"older ' + pack["name"] + '"}\n'
+        '{"type":"tool_result","output":"secret-tool"}\n'
+        "[]\n"
+        '{"command":"make check"}\n'
+        + "\n".join(["{}"] * 41) + "\n"
+        '{"prompt":"too late"}\n'
+    )
+    open(newer, "w", encoding="utf-8").write("\n" + "not-json " + pack["name"] + "\n" + "[]\n")
+    open(advisor, "w", encoding="utf-8").write('{"text":"side"}\n')
+    os.utime(older, (1_700_000_000, 1_700_000_000))
+    os.utime(newer, (1_700_000_100, 1_700_000_100))
+    assert _meta("/no/such-transcript") == ("", "")
+    assert _context("/no/such-transcript") == ""
+    assert "secret-tool" not in _context(older)
+    assert "make check" in _context(older)
+    picked = [row["id"] for row in lane_runs(ticket)]
+    assert picked == ["run-old", "run-new"]
+    assert lane_runs("own") == []
+    bare = coding_sessions("pipeline")
+    assert bare == []
+    os.makedirs(os.path.join(os.environ["COCKPIT_WT"], ticket), exist_ok=True)
+    listed = coding_sessions("pipeline")
+    assert [row["id"] for row in listed] == ["run-new", "run-old"]
+    assert listed[0]["ticket"] == ticket
+    assert listed[0]["prompt"].startswith("not-json")
+    assert listed[0]["subagents"] and listed[0]["subagents"][0]["path"] == advisor
+    assert listed[1]["prompt"].startswith("older")
+    assert "run-new" in [row["id"] for row in coding_sessions("all")]
+    open(newer + ".pid", "w", encoding="utf-8").write(str(os.getpid()))
+    assert coding_sessions("all")[0]["running"] is True
+    open(newer + ".pid", "w", encoding="utf-8").write("nope")
+    assert coding_sessions("all")[0]["running"] is False
+    open(newer + ".pid", "w", encoding="utf-8").write("0")
+    assert coding_sessions("all")[0]["running"] is False
+    open(newer + ".pid", "w", encoding="utf-8").write("999999")
+    assert coding_sessions("all")[0]["running"] is False
+    state = chat_state(ticket, "c9")
+    assert state["best"]["session"] == "run-old"
+    assert state["best"]["source"] == "c9"
+    assert state["personal"] is False
+    assert chat_state("own")["personal"] is True
+    assert chat_state("own")["best"] == {}
+    try:
+        opened = open_chat(ticket, source="run-old")
+        assert opened["attached"] is False
+        assert opened["forked_from"] == "run-old"
+        from cockpitlib import chat as chatmod
+        assert chatmod._TERMS[ticket].argv == list(pack["providers"]["coding"]["command"])
+        assert chatmod._TERMS[ticket].fork == older
+        context = open(os.path.join(qa(), ticket, "fork-context.txt"), encoding="utf-8").read()
+        assert "make check" in context and "secret-tool" not in context
+        kept = opened["session"]
+        chatmod._TERMS[ticket].alive = False
+        resumed = open_chat(ticket)
+        assert resumed["session"] == kept
+        assert resumed["forked_from"] == "run-old"
+        restarted = open_chat(ticket, reset=True, card="c9")
+        assert restarted["session"] != kept
+        assert restarted["forked_from"] == "run-old"
+        stored = _read_record(ticket)
+        assert stored["previous"][0]["session"] == kept
+        own = open_chat("own")
+        assert own["forked_from"] == ""
+        assert chatmod._TERMS["own"].argv != list(pack["providers"]["coding"]["command"])
+        assert chatmod._TERMS["own"].fork == ""
+        assert _read_record("own")["personal"] is True
+        other_ticket = "TASK-8802"
+        other_dir = pattern.replace("{root}", root()).replace("{ticket}", other_ticket)
+        other_dir = other_dir[:other_dir.rfind("/")]
+        os.makedirs(other_dir, exist_ok=True)
+        other_run = os.path.join(other_dir, "run-b.jsonl")
+        open(other_run, "w", encoding="utf-8").write('{"prompt":"second"}\npartial')
+        second = open_chat(other_ticket)
+        assert second["forked_from"] == "run-b"
+        assert chatmod._TERMS[other_ticket] is not chatmod._TERMS[ticket]
+        assert chatmod._TERMS[other_ticket].fork == other_run
+    finally:
+        end_chat(ticket)
+        end_chat("TASK-8802")
+        end_chat("own")
+    client = _client()
+    page = client.get("/chat-state", params={"ticket": ticket, "card": "c9"}).json()
+    assert page["best"]["session"] == "run-old"
+    assert page["exists"] is True
+    tail = client.get("/coding-tail", params={"path": newer, "offset": 0}).json()
+    assert any(row["text"].startswith("not-json") for row in tail["entries"])
+    partial = coding_tail(other_run, 0)
+    assert partial["entries"][0]["text"] == "second"
+    assert partial["offset"] < os.path.getsize(other_run)
+    again = coding_tail(other_run, partial["offset"])
+    assert again["lines"] == ["partial"]
+    assert coding_tail("/etc/passwd", 0)["entries"] == []
+    assert coding_tail(newer, -1)["offset"] >= 0
+    assert coding_tail(newer, 10**9)["lines"]
+    open(os.path.join(qa(), ticket, "chat.json"), "w", encoding="utf-8").write("{")
+    assert _read_record(ticket) == {}
+    open(os.path.join(qa(), ticket, "chat.json"), "w", encoding="utf-8").write("[1]")
+    assert _read_record(ticket) == {}
+    open(os.path.join(chat_dir(), "own.json"), "w", encoding="utf-8").write('{"session":"old","previous":"nope"}')
+    try:
+        reset_own = open_chat("own", reset=True)
+        assert reset_own["forked_from"] == ""
+        assert _read_record("own")["previous"][0]["session"] == "old"
+    finally:
+        end_chat("own")
+    def no_mtime(_path):
+        raise OSError("mtime")
+
+    monkeypatch.setattr("cockpitlib.chat.os.path.getmtime", no_mtime)
+    from cockpitlib.chat import _describe
+    assert _describe(older, ticket)["mtime"] == 0
+    assert coding_sessions("all")
+    monkeypatch.setattr("cockpitlib.chat.os.waitpid", lambda *_args, **_kwargs: (_ for _ in ()).throw(ChildProcessError()))
+    try:
+        open_chat("TASK-8810")
+        import time
+        time.sleep(0.3)
+    finally:
+        end_chat("TASK-8810")
+    held_open = open
+
+    def no_binary(path, mode="r", *args, **kwargs):
+        if "b" in str(mode):
+            raise OSError("binary")
+        return held_open(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", no_binary)
+    assert coding_tail(newer, 0)["entries"] == []
+    monkeypatch.setattr("cockpitlib.chat.os.path.getsize", lambda _path: (_ for _ in ()).throw(OSError("size")))
+    assert coding_tail(newer, 0)["entries"] == []
+    monkeypatch.setattr("cockpitlib.pack.load", lambda *_args, **_kwargs: {"providers": {"coding": "true"}})
+    assert _coding_command() == []
+    monkeypatch.setattr(
+        "cockpitlib.pack.load",
+        lambda *_args, **_kwargs: {"providers": {"coding": {"command": ["true"], "transcript_glob": 3}}},
+    )
+    assert coding_sessions("all") == []
+    monkeypatch.setattr(
+        "cockpitlib.pack.load",
+        lambda *_args, **_kwargs: {"providers": {"coding": {"command": ["true"], "transcript_glob": "{root}/../x/{ticket}/*.jsonl"}}},
+    )
+    assert coding_sessions("all") == []
+    monkeypatch.setattr(
+        "cockpitlib.pack.load",
+        lambda *_args, **_kwargs: {"providers": {"coding": {"command": ["true"], "transcript_glob": "relative/{ticket}/*.jsonl"}}},
+    )
+    assert coding_sessions("all") == []
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_an_unreachable_lift_asks_for_the_privileged_login(env, pack_file, monkeypatch):
     import time
     monkeypatch.setenv("COCKPIT_PACK", pack_file)

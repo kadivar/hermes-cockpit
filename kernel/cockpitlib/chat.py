@@ -1,7 +1,11 @@
 """One terminal per ticket, held by this process. Closing the modal leaves it running."""
 import base64
+import glob
+import json
 import os
 import threading
+import uuid
+from datetime import datetime, timezone
 
 from .paths import root, workspace, wt
 
@@ -27,20 +31,33 @@ def _clip(buf, base):
     return buf, base + cut
 
 
-def _coding_command() -> list:
-    """The pack's coding command for a ticket session. Empty when the pack does not name one."""
+def _coding_spec():
+    """The pack coding command and the glob that names each ticket's lane runs."""
     try:
         from .pack import load
         from .paths import pack_path
         pack = load(pack_path())
     except Exception:
-        return []
-    command = ((pack.get("providers") or {}).get("coding") or {}).get("command") or []
+        return [], ""
+    coding = (pack.get("providers") or {}).get("coding") or {}
+    if not isinstance(coding, dict):
+        return [], ""
+    command = coding.get("command") or []
     if not isinstance(command, list) or not command:
-        return []
-    if not all(isinstance(part, str) and part for part in command):
-        return []
-    return list(command)
+        command = []
+    elif not all(isinstance(part, str) and part for part in command):
+        command = []
+    else:
+        command = list(command)
+    pattern = coding.get("transcript_glob") or ""
+    if not isinstance(pattern, str) or any(part == ".." for part in pattern.split("/")):
+        pattern = ""
+    return command, pattern
+
+
+def _coding_command() -> list:
+    """The pack's coding command for a ticket session. Empty when the pack does not name one."""
+    return _coding_spec()[0]
 
 
 def _argv(ticket: str = "") -> list:
@@ -58,7 +75,7 @@ def _argv(ticket: str = "") -> list:
 
 
 class Term:
-    def __init__(self, argv, cwd, cols, rows):
+    def __init__(self, argv, cwd, cols, rows, fork=""):
         import fcntl
         import pty
         import struct
@@ -69,11 +86,14 @@ class Term:
         self.alive = True
         self.cwd = cwd
         self.argv = list(argv)
+        self.fork = fork
         pid, fd = pty.fork()
         if pid == 0:
             try:
                 os.chdir(cwd)
                 os.environ["TERM"] = "xterm-256color"
+                if fork:
+                    os.environ["COCKPIT_FORK_FROM"] = fork
                 os.execvp(argv[0], argv)
             except OSError as exc:
                 os.write(2, str(exc).encode())
@@ -138,15 +158,360 @@ class Term:
         self.alive = False
 
 
-def open_chat(ticket: str, cols: int = 120, rows: int = 36, reset: bool = False) -> dict:
+def _personal(ticket: str) -> bool:
+    return ticket in ("", "own")
+
+
+def _pattern(ticket: str) -> str:
+    _command, template = _coding_spec()
+    if not template:
+        return ""
+    text = template.replace("{root}", root()).replace("{ticket}", ticket)
+    if not os.path.isabs(text):
+        return ""
+    return text
+
+
+def _allowed(path: str) -> bool:
+    real = os.path.realpath(path)
+    for base in (os.path.realpath(root()), os.path.realpath(workspace())):
+        if real == base or real.startswith(base + os.sep):
+            return True
+    return False
+
+
+def _safe_glob(pattern: str) -> list:
+    if not pattern:
+        return []
+    found = []
+    for path in glob.glob(pattern):
+        if os.path.isfile(path) and _allowed(path):
+            found.append(os.path.realpath(path))
+    return found
+
+
+def _meta(path: str):
+    prompt = ""
+    card = ""
+    try:
+        handle = open(path, encoding="utf-8")
+    except OSError:
+        return "", ""
+    with handle:
+        for index, line in enumerate(handle):
+            if index > 40:
+                break
+            text = line.strip()
+            if not text:
+                continue
+            try:
+                row = json.loads(text)
+            except json.JSONDecodeError:
+                if not prompt:
+                    prompt = text[:180]
+                continue
+            if not isinstance(row, dict):
+                continue
+            if not card and row.get("card"):
+                card = str(row["card"])
+            if not prompt:
+                prompt = str(row.get("prompt") or row.get("text") or row.get("note") or "")[:180]
+    return prompt, card
+
+
+def _context(path: str) -> str:
+    """Lane narration and commands. A tool result stays out of the fork."""
+    lines = []
+    try:
+        handle = open(path, encoding="utf-8")
+    except OSError:
+        return ""
+    with handle:
+        for line in handle:
+            text = line.strip()
+            if not text:
+                continue
+            try:
+                row = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(row, dict):
+                continue
+            if row.get("output") or row.get("type") == "tool_result":
+                continue
+            command = row.get("command") or ""
+            if command:
+                lines.append(str(command)[:180])
+                continue
+            note = row.get("text") or row.get("note") or row.get("prompt") or ""
+            if note:
+                lines.append(str(note)[:300])
+    return "\n".join(lines)[:6000]
+
+
+def _parent_stem(name: str, names) -> str:
+    stem = os.path.splitext(name)[0]
+    for other in names:
+        base = os.path.splitext(other)[0]
+        if base and base != stem and stem.startswith(base + "-"):
+            return base
+    return ""
+
+
+def _running(path: str) -> bool:
+    pidfile = path + ".pid"
+    try:
+        pid = int(open(pidfile, encoding="utf-8").read().strip() or "0")
+    except (OSError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
+
+
+def _describe(path: str, ticket: str) -> dict:
+    prompt, card = _meta(path)
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        mtime = 0
+    return {
+        "id": os.path.splitext(os.path.basename(path))[0],
+        "path": path,
+        "ticket": ticket,
+        "prompt": prompt,
+        "card": card,
+        "mtime": mtime,
+        "running": _running(path),
+    }
+
+
+def lane_runs(ticket: str) -> list:
+    """Lane transcripts the pack names for this ticket, oldest first."""
+    if _personal(ticket):
+        return []
+    rows = []
+    paths = _safe_glob(_pattern(ticket))
+    names = [os.path.basename(path) for path in paths]
+    for path in paths:
+        if _parent_stem(os.path.basename(path), names):
+            continue
+        rows.append(_describe(path, ticket))
+    rows.sort(key=lambda row: (row["mtime"], row["id"]))
+    return rows
+
+
+def _pick_run(ticket: str, source: str = "", card: str = ""):
+    rows = lane_runs(ticket)
+    if source:
+        for row in rows:
+            if row["id"] == source or row["path"] == source:
+                return row
+    if card:
+        matched = [row for row in rows if row.get("card") == card]
+        if matched:
+            return matched[-1]
+    if rows:
+        return rows[-1]
+    return None
+
+
+def _record_path(ticket: str) -> str:
+    from .paths import chat_dir, qa
+    if _personal(ticket):
+        return os.path.join(chat_dir(), "own.json")
+    return os.path.join(qa(), ticket, "chat.json")
+
+
+def _read_record(ticket: str) -> dict:
+    path = _record_path(ticket)
+    if not os.path.isfile(path):
+        return {}
+    try:
+        data = json.load(open(path, encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return data
+
+
+def _write_record(ticket: str, record: dict) -> None:
+    path = _record_path(ticket)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(record, handle)
+
+
+def _start_record(ticket: str, run, reset: bool) -> dict:
+    old = _read_record(ticket)
+    previous = list(old.get("previous") or []) if isinstance(old.get("previous"), list) else []
+    if reset and old.get("session"):
+        previous.append({
+            "session": old.get("session") or "",
+            "forked_from": old.get("forked_from") or "",
+            "source": old.get("source") or "",
+            "created": old.get("created") or "",
+        })
+    personal = _personal(ticket)
+    record = {
+        "session": uuid.uuid4().hex[:12],
+        "forked_from": "" if personal or not run else run["id"],
+        "source": "" if personal or not run else run["path"],
+        "created": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "previous": previous,
+        "personal": personal,
+    }
+    _write_record(ticket, record)
+    if run and not personal:
+        folder = os.path.dirname(_record_path(ticket))
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "fork-context.txt"), "w", encoding="utf-8") as handle:
+            handle.write(_context(run["path"]))
+    return record
+
+
+def _in_pipeline(ticket: str) -> bool:
+    return os.path.isdir(os.path.join(wt(), ticket))
+
+
+def coding_sessions(scope: str = "pipeline") -> list:
+    """Transcripts the pack's coding tool left behind. Pipeline is a ticket that has a checkout."""
+    paths = _safe_glob(_pattern("*"))
+    by_dir = {}
+    for path in paths:
+        by_dir.setdefault(os.path.dirname(path), []).append(os.path.basename(path))
+    sessions = []
+    children = {}
+    for path in paths:
+        names = by_dir.get(os.path.dirname(path), [])
+        parent = _parent_stem(os.path.basename(path), names)
+        if parent:
+            children.setdefault((os.path.dirname(path), parent), []).append(path)
+            continue
+        ticket = os.path.basename(os.path.dirname(path))
+        if scope == "pipeline" and not _in_pipeline(ticket):
+            continue
+        row = _describe(path, ticket)
+        sessions.append(row)
+    out = []
+    for row in sessions:
+        subs = []
+        for path in children.get((os.path.dirname(row["path"]), row["id"]), []):
+            try:
+                mtime = os.path.getmtime(path)
+            except OSError:
+                mtime = 0
+            subs.append({
+                "name": os.path.splitext(os.path.basename(path))[0],
+                "path": path,
+                "mtime": int(mtime),
+            })
+        out.append({
+            "id": row["id"],
+            "running": row["running"],
+            "ticket": row["ticket"],
+            "dir": os.path.dirname(row["path"]),
+            "prompt": row["prompt"],
+            "mtime": int(row["mtime"]),
+            "path": row["path"],
+            "subagents": subs,
+        })
+    out.sort(key=lambda row: (-row["mtime"], row["id"]))
+    return out
+
+
+def coding_tail(path: str, offset: int = 0) -> dict:
+    """Entries from a transcript. A path outside the workspace is empty."""
+    if not path or not _allowed(path) or not os.path.isfile(path):
+        return {"path": path, "offset": offset, "lines": [], "entries": [], "running": False}
+    real = os.path.realpath(path)
+    try:
+        size = os.path.getsize(real)
+    except OSError:
+        return {"path": path, "offset": offset, "lines": [], "entries": [], "running": False}
+    if offset < 0 or offset > size:
+        offset = 0
+    try:
+        handle = open(real, "rb")
+    except OSError:
+        return {"path": real, "offset": offset, "lines": [], "entries": [], "running": False}
+    with handle:
+        handle.seek(offset)
+        chunk = handle.read()
+    if chunk and not chunk.endswith(b"\n"):
+        cut = chunk.rfind(b"\n")
+        if cut >= 0:
+            chunk = chunk[:cut + 1]
+    end = offset + len(chunk)
+    lines = chunk.decode("utf-8", "replace").splitlines()
+    entries = []
+    for line in lines:
+        text = line.strip()
+        if not text:
+            continue
+        try:
+            row = json.loads(text)
+        except json.JSONDecodeError:
+            entries.append({"kind": "text", "text": text[:700]})
+            continue
+        if not isinstance(row, dict):
+            continue
+        entries.append({
+            "kind": str(row.get("kind") or row.get("type") or "text"),
+            "text": str(row.get("text") or row.get("prompt") or row.get("note") or ""),
+            "ts": str(row.get("ts") or ""),
+            "name": str(row.get("name") or ""),
+        })
+    return {"path": real, "offset": end, "lines": lines, "entries": entries, "running": _running(real)}
+
+
+def chat_state(ticket: str, card: str = "") -> dict:
+    with _LOCK:
+        current = _TERMS.get(ticket)
+    record = _read_record(ticket)
+    run = None if _personal(ticket) else _pick_run(ticket, "", card)
+    best = {}
+    if run:
+        best = {"session": run["id"], "source": run.get("card") or "lane", "cwd": chat_cwd(ticket)}
+    return {
+        "has_folder": True,
+        "exists": current is not None or bool(record.get("session")),
+        "running": current is not None and current.alive,
+        "card": card,
+        "cwd": current.cwd if current else (chat_cwd(ticket) if record.get("session") else ""),
+        "session": record.get("session") or "",
+        "forked_source": record.get("forked_from") or "",
+        "created": record.get("created") or "",
+        "best": best,
+        "personal": _personal(ticket),
+    }
+
+
+def open_chat(ticket: str, cols: int = 120, rows: int = 36, reset: bool = False, source: str = "", card: str = "") -> dict:
     cwd = chat_cwd(ticket)
     with _LOCK:
         current = _TERMS.get(ticket)
         if reset and current is not None:
             current.kill()
             current = None
+        record = _read_record(ticket)
         if current is None or not current.alive:
-            current = Term(_argv(ticket), cwd, cols, rows)
+            fresh = reset or not record.get("session")
+            run = None
+            fork = ""
+            if fresh:
+                if not _personal(ticket):
+                    run = _pick_run(ticket, source, card)
+                record = _start_record(ticket, run, reset)
+                fork = "" if _personal(ticket) or not run else run["path"]
+            elif not _personal(ticket):
+                fork = record.get("source") or ""
+            current = Term(_argv(ticket), cwd, cols, rows, fork)
             _TERMS[ticket] = current
             attached = False
         else:
@@ -161,6 +526,8 @@ def open_chat(ticket: str, cols: int = 120, rows: int = 36, reset: bool = False)
         "offset": end,
         "replay": base64.b64encode(data).decode(),
         "text": data.decode("utf-8", "replace"),
+        "session": record.get("session") or "",
+        "forked_from": record.get("forked_from") or "",
     }
 
 

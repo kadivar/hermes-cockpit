@@ -989,7 +989,14 @@ def mount(router):
         _guard()
         from cockpitlib.chat import open_chat
         ticket = body.get("ticket") or "own"
-        opened = open_chat(ticket, int(body.get("cols") or 120), int(body.get("rows") or 36), bool(body.get("reset")))
+        opened = open_chat(
+            ticket,
+            int(body.get("cols") or 120),
+            int(body.get("rows") or 36),
+            bool(body.get("reset")),
+            str(body.get("from") or ""),
+            str(body.get("card") or ""),
+        )
         opened["ok"] = True
         return opened
 
@@ -1033,21 +1040,20 @@ def mount(router):
     @router.get("/chat-state")
     def chat_state(ticket: str = "own", card: str = ""):
         _guard()
-        from cockpitlib.chat import _LOCK, _TERMS
-        with _LOCK:
-            current = _TERMS.get(ticket)
-        running = current is not None and current.alive
-        return {"has_folder": True, "exists": current is not None, "running": running, "card": card, "cwd": current.cwd if current else ""}
+        from cockpitlib.chat import chat_state as state
+        return state(ticket, card)
 
     @router.get("/coding-sessions")
     def coding_sessions(scope: str = "pipeline"):
         _guard()
-        return {"sessions": [], "scope": scope}
+        from cockpitlib.chat import coding_sessions as listed
+        return {"sessions": listed(scope), "scope": scope}
 
     @router.get("/coding-tail")
     def coding_tail(path: str = "", offset: int = 0):
         _guard()
-        return {"path": path, "offset": offset, "lines": [], "entries": [], "running": False}
+        from cockpitlib.chat import coding_tail as tail
+        return tail(path, offset)
 
     @router.get("/lane-runs")
     def lane_runs():

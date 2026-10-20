@@ -65,7 +65,7 @@ providers:
     command:
     - 'true'
     display_name: Chat
-    transcript_glob: '{root}/transcripts/{ticket}/*.jsonl'
+    transcript_glob: '{root}/lane-runs/{ticket}/*.jsonl'
 roles:
   intake: judgment
   worker: worker
