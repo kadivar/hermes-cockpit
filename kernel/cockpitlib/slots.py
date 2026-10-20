@@ -377,20 +377,47 @@ def finish_warm(slot: int) -> str:
     return open(os.path.join(state_dir(slot), "state"), encoding="utf-8").read().strip()
 
 
-def tester_slot(pack, ticket: str, slot: int = 1) -> None:
-    """A tester starts only when this slot is ready for the ticket. A human session stops it."""
-    owner = read_owner(slot)
+def _slot_count(pack) -> int:
+    seats = (pack or {}).get("seats")
+    if not isinstance(seats, dict):
+        return 1
+    raw = seats.get("slots")
+    if not isinstance(raw, int) or raw < 1:
+        return 1
+    return raw
+
+
+def _tester_slot_for(pack, ticket: str) -> int:
+    """The slot that already holds this ticket, or the first slot another ticket does not hold."""
+    count = _slot_count(pack)
+    if ticket:
+        for number in range(1, count + 1):
+            if read_ticket(number) == ticket:
+                return number
+    for number in range(1, count + 1):
+        bound = read_ticket(number)
+        owner = read_owner(number)
+        if bound and bound != ticket and owner not in ("free", ""):
+            continue
+        return number
+    return 1
+
+
+def tester_slot(pack, ticket: str, slot: int = 0) -> None:
+    """A tester starts only when this ticket's slot is ready. A human session on that slot stops it."""
+    chosen = slot or _tester_slot_for(pack, ticket)
+    owner = read_owner(chosen)
     if owner == "human":
-        raise CockpitError(f"slot {slot} is a manual session")
-    ready = data_ready(pack, slot)
+        raise CockpitError(f"slot {chosen} is a manual session")
+    ready = data_ready(pack, chosen)
     if ready != "ready":
         raise CockpitError(ready)
-    answer = ready_answer(slot)
+    answer = ready_answer(chosen)
     if answer != "ready":
         raise CockpitError(answer)
-    bound = read_ticket(slot)
+    bound = read_ticket(chosen)
     if bound and bound != ticket and owner not in ("free", ""):
-        raise CockpitError(f"slot {slot} is bound to {bound}")
+        raise CockpitError(f"slot {chosen} is bound to {bound}")
 
 
 def data_ready(pack, slot: int = 0) -> str:

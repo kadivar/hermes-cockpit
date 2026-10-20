@@ -5285,6 +5285,47 @@ def test_a_tool_cannot_read_the_slot_secret(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_the_tester_uses_the_slot_that_holds_the_ticket(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    from cockpitlib.acts import start_manual_plan
+    from cockpitlib.paths import qa
+    from cockpitlib.slots import _slot_count, _tester_slot_for, state_dir, tester_slot, write_owner, write_ticket
+    assert _slot_count({"seats": {"slots": 0}}) == 1
+    shaped = dict(pack)
+    shaped["seats"] = dict(pack["seats"], slots=2)
+    assert _tester_slot_for(shaped, "") == 1
+    write_owner(1, "free")
+    write_ticket(1, "")
+    write_owner(2, "lane:tester-1")
+    write_ticket(2, "TASK-996")
+    stores = os.path.join(state_dir(2), "stores.json")
+    open(stores, "w", encoding="utf-8").write("[]")
+    with pytest.raises(CockpitError, match="not ready empty copy"):
+        tester_slot(shaped, "TASK-996")
+    assert not os.path.isfile(os.path.join(qa(), "TASK-996", "manual-plan.md"))
+    os.remove(stores)
+    write_owner(2, "human")
+    with pytest.raises(CockpitError, match="manual session"):
+        start_manual_plan(shaped, "TASK-996")
+    assert not os.path.isfile(os.path.join(qa(), "TASK-996", "manual-plan.md"))
+    write_owner(2, "lane:tester-1")
+    started = start_manual_plan(shaped, "TASK-996")
+    assert os.path.isfile(started["path"])
+    assert pack["stores"][0]["name"] != other["stores"][0]["name"]
+    write_owner(1, "lane:worker-1")
+    write_ticket(1, "TASK-1")
+    write_owner(2, "free")
+    write_ticket(2, "")
+    tester_slot(shaped, "TASK-997", 2)
+    write_owner(2, "lane:worker-2")
+    write_ticket(2, "TASK-2")
+    with pytest.raises(CockpitError, match="bound to"):
+        tester_slot(shaped, "TASK-997")
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_red_gate_does_not_start_the_manual_plan(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
