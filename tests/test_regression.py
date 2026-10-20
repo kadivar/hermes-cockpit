@@ -1884,6 +1884,10 @@ def test_a_human_can_push_and_a_lane_cannot(env, pack_file, monkeypatch):
         (source / "README").write_text(f"{pack['name']}\n", encoding="utf-8")
         subprocess.run(["git", "-C", str(source), "add", "README"], check=True, capture_output=True)
         subprocess.run(["git", "-C", str(source), "commit", "-m", "init"], check=True, capture_output=True, env=git_env)
+    origin = f"https://git.{pack['name']}.test/{name}.git"
+    source = env["root"] / "repos" / name
+    subprocess.run(["git", "-C", str(source), "remote", "remove", "origin"], capture_output=True)
+    subprocess.run(["git", "-C", str(source), "remote", "add", "origin", origin], check=True, capture_output=True)
     from cockpitlib.acts import session_handoff, session_open
     from cockpitlib.worktree import _checkout
 
@@ -1894,9 +1898,15 @@ def test_a_human_can_push_and_a_lane_cannot(env, pack_file, monkeypatch):
                 return done.stdout.strip()
         return ""
 
+    def push_target(path):
+        done = subprocess.run(["git", "-C", path, "remote", "get-url", "--push", "origin"], capture_output=True, text=True)
+        return (done.stdout or "").strip()
+
     assert session_open(pack, 1, "TASK-8943").startswith("session")
     folder = _checkout("TASK-8943", name)
-    assert pushurl(folder) == "ALLOWED"
+    assert pushurl(folder) == ""
+    assert push_target(folder) == origin
+    assert other["name"] not in push_target(folder)
     assert other["name"] not in folder
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     assert "worker-1" in session_handoff(pack, 1, "worker-1")
@@ -5596,9 +5606,9 @@ def test_a_mounted_runtime_checks_out_the_ticket_branch(env, pack_file, monkeypa
         assert not os.path.isdir(side)
         assert pushurl(source) == "DISABLED"
         assert mode("TASK-995", name, True) == "ALLOWED"
-        assert pushurl(source) == "ALLOWED"
+        assert pushurl(source) == ""
         assert worktree_add(pack, "TASK-995", name)
-        assert pushurl(source) == "ALLOWED"
+        assert pushurl(source) == ""
         assert mode("TASK-995", name, False) == "DISABLED"
         assert pushurl(source) == "DISABLED"
         marker = side + ".mounted"
@@ -5612,10 +5622,10 @@ def test_a_mounted_runtime_checks_out_the_ticket_branch(env, pack_file, monkeypa
         assert pushurl(source) == ""
         assert pushurl(side) == "DISABLED"
         assert mode("TASK-995", name, True) == "ALLOWED"
-        assert pushurl(side) == "ALLOWED"
+        assert pushurl(side) == ""
         assert pushurl(source) == ""
         assert worktree_add(pack, "TASK-995", name)
-        assert pushurl(side) == "ALLOWED"
+        assert pushurl(side) == ""
         assert mode("TASK-995", name, False) == "DISABLED"
 
 

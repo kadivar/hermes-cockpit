@@ -18,16 +18,26 @@ def _run(argv) -> None:
     raise CockpitError(detail)
 
 
-def _push(target: str, value: str) -> str:
-    """The push URL lives on this checkout. A linked worktree does not change the source repo."""
+def _worktree_config(target: str) -> None:
     subprocess.run(
         ["git", "-C", target, "config", "extensions.worktreeConfig", "true"],
         check=False,
         capture_output=True,
         text=True,
     )
+
+
+def _push(target: str, value: str) -> str:
+    """The push URL lives on this checkout. A linked worktree does not change the source repo."""
+    _worktree_config(target)
     subprocess.run(
         ["git", "-C", target, "config", "--worktree", "remote.origin.pushurl", value],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    subprocess.run(
+        ["git", "-C", target, "config", "--worktree", "cockpit.push", "disabled"],
         check=False,
         capture_output=True,
         text=True,
@@ -35,8 +45,34 @@ def _push(target: str, value: str) -> str:
     return value
 
 
+def _clear_push(target: str) -> str:
+    """Human mode uses the real origin. The blocking push URL is removed."""
+    _worktree_config(target)
+    subprocess.run(
+        ["git", "-C", target, "config", "--worktree", "--unset", "remote.origin.pushurl"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    subprocess.run(
+        ["git", "-C", target, "config", "--worktree", "cockpit.push", "allowed"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    return "ALLOWED"
+
+
 def _lane_push(target: str) -> None:
     """A new checkout cannot push. A later human mode is left as it was set."""
+    allowed = subprocess.run(
+        ["git", "-C", target, "config", "--worktree", "--get", "cockpit.push"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if allowed.returncode == 0 and allowed.stdout.strip() == "allowed":
+        return
     current = subprocess.run(
         ["git", "-C", target, "config", "--get", "remote.origin.pushurl"],
         check=False,
@@ -128,8 +164,9 @@ def head_of(ticket: str, repo: str) -> str:
 def mode(ticket: str, repo: str, human: bool) -> str:
     """Lane mode cannot push. Human mode can. The mounted checkout is found from the ticket record."""
     target = _checkout(ticket, repo)
-    push = "ALLOWED" if human else "DISABLED"
-    return _push(target, push)
+    if human:
+        return _clear_push(target)
+    return _push(target, "DISABLED")
 
 
 def list_worktrees(ticket: str = "") -> list:
