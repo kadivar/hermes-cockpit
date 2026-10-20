@@ -144,7 +144,7 @@ def _write_targets(command: str) -> list:
         if edited:
             found.append(edited)
         tool = os.path.basename(words[0])
-        if tool not in ("cp", "mv", "install"):
+        if tool not in ("cp", "mv", "install", "rsync", "ln"):
             continue
         args = [word for word in words[1:] if not word.startswith("-")]
         if args:
