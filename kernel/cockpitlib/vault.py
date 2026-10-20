@@ -432,7 +432,14 @@ def fill_login(lane: str, origin: str, email: str, slot: int, pack=None, card: s
         os.close(fd)
     result = {"ok": True, "origin": origin, "email": email, "filled": True}
     if match.get("two_factor"):
-        submitted = submit_code(origin, email)
+        try:
+            submitted = submit_code(origin, email)
+        except CockpitError as exc:
+            logout(int(slot))
+            if pack and card:
+                from .acts import fail_login
+                return fail_login(pack, card, str(exc))
+            raise
         result["submitted"] = submitted.get("submitted") is True
     return result
 

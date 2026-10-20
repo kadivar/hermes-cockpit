@@ -2525,6 +2525,40 @@ def test_the_lane_returns_to_its_own_login_after_the_privileged_step(env, pack_f
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_missing_seed_blocks_once(env, pack_file, monkeypatch):
+    import yaml
+    from cockpitlib.kanban import board_cards, place_card
+    from cockpitlib.slots import state_dir
+    from cockpitlib.vault import fill_login, store_login
+    from tests.test_vault import seal_ephemeral
+
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    seal_ephemeral(monkeypatch, str(env["home"]))
+    staging = yaml.safe_load(open(os.path.join(pack["_dir"], "staging.yaml"), encoding="utf-8"))
+    other_staging = yaml.safe_load(open(os.path.join(other["_dir"], "staging.yaml"), encoding="utf-8"))
+    origin = staging["origins"]["app"]
+    assert origin != other_staging["origins"]["app"]
+    email = f"qa@{pack['name']}.test"
+    secret = f"secret-{pack['name']}"
+    assert store_login(origin, email, secret, otp="!!!!", lane="tester-1") == "vault stored"
+    card = place_card(pack["board"], "TASK-9960: test", "tester-1", "ready")
+    with pytest.raises(CockpitError, match="2FA:"):
+        fill_login("tester-1", origin, email, 1)
+    blocked = fill_login("tester-1", origin, email, 1, pack=pack, card=card)
+    visible = json.dumps(blocked)
+    assert blocked["blocked"] is True
+    assert blocked["reason"].startswith("2FA:")
+    assert secret not in visible
+    assert any(item["id"] == card and item["status"] == "blocked" for item in board_cards(pack["board"]))
+    assert not os.path.isfile(os.path.join(state_dir(1), "login.json"))
+    again = fill_login("tester-1", origin, email, 1, pack=pack, card=card)
+    assert again["blocked"] is False
+    assert secret not in json.dumps(again)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_the_lane_is_allowed_that_step_only(env, pack_file, monkeypatch):
     import yaml
     from cockpitlib.lend import approve, note_block, request_line, use_step
