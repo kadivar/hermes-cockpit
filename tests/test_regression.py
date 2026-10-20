@@ -2637,6 +2637,9 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file)
     assert repo != other_repo
     with pytest.raises(Conflict, match="halted"):
         create(pack, ticket, "push-branch", "c", "ship", {"repo": repo})
+    from cockpitlib.ops import worktree_add as add_checkout
+    with pytest.raises(Conflict, match="halted"):
+        add_checkout(pack, ticket, repo)
     other_ticket = f"{pack['jira_project']}-971"
     kept = create(pack, other_ticket, "push-branch", "c", "ship", {"repo": repo})
     assert kept["ticket"] == other_ticket and kept["status"] == "pending"

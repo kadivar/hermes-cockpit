@@ -314,6 +314,8 @@ def _mounted(pack) -> bool:
 
 
 def worktree_add(pack, ticket, repo=""):
+    from .halt import refuse
+    refuse(ticket)
     names = [repo] if repo else [item["name"] for item in _repos(pack)]
     made = []
     root = os.environ.get("COCKPIT_ROOT") or os.path.dirname(pack["_dir"])
