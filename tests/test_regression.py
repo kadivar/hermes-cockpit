@@ -2435,15 +2435,28 @@ def test_vault_export_keeps_four_copies_for_both_fixtures(env, pack_file, monkey
     from cockpitlib.vault import backup_vault, current_code, login_metadata, restore_vault, store_login
     from tests.test_vault import seal_ephemeral
 
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
+    from cockpitlib.pack import policy
+    parsed = policy(pack)
+    assert parsed["privileged_scope"] != parsed["login_scope"]
     seal_ephemeral(monkeypatch, str(env["home"]))
     staging = yaml.safe_load(open(os.path.join(os.path.dirname(pack_file), "staging.yaml"), encoding="utf-8"))
     origin = staging["origins"]["app"]
     email = f"qa@{pack['name']}.test"
+    admin = f"admin@{pack['name']}.test"
     password = f"secret-{pack['privileged']['label']}"
     seed = "JBSWY3DPEHPK3PXP"
     assert "secret" not in store_login(origin, email, password, otp=seed, lane="tester-1")
-    assert store_login(origin, f"admin@{pack['name']}.test", password, otp=seed, privileged=True) == "vault stored"
+    assert store_login(origin, admin, password, otp=seed, privileged=True) == "vault stored"
+    from cockpitlib.vault import _entry_paths, _items
+    pairs = list(zip(_entry_paths(), _items()))
+    lane_path = next(path for path, item in pairs if item.get("email") == email)
+    admin_path = next(path for path, item in pairs if item.get("privileged"))
+    assert f"{os.sep}scopes{os.sep}{parsed['login_scope']}{os.sep}" in lane_path
+    assert f"{os.sep}scopes{os.sep}{parsed['privileged_scope']}{os.sep}" in admin_path
+    os.makedirs(os.path.join(str(env["home"]), "vault", "entries"), exist_ok=True)
+    assert lane_path in _entry_paths()
     code = current_code(origin, email, moment=1_700_000_000)
     assert len(code) == 6
     assert backup_vault().startswith("vault backup")
@@ -2470,8 +2483,11 @@ def test_vault_export_keeps_four_copies_for_both_fixtures(env, pack_file, monkey
     assert restore_vault() == "vault restored"
     meta = login_metadata("tester-1")
     assert any(row["origin"] == origin and row["email"] == email and row["two_factor"] is True and row["lane"] == "tester-1" for row in meta)
-    assert all(row["email"] != f"admin@{pack['name']}.test" for row in meta)
+    assert all(row["email"] != admin for row in meta)
     assert current_code(origin, email, moment=1_700_000_000) == code
+    restored = list(zip(_entry_paths(), _items()))
+    assert any(item.get("email") == email and f"{os.sep}scopes{os.sep}{parsed['login_scope']}{os.sep}" in path for path, item in restored)
+    assert any(item.get("privileged") and item.get("email") == admin and f"{os.sep}scopes{os.sep}{parsed['privileged_scope']}{os.sep}" in path for path, item in restored)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

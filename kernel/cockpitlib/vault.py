@@ -37,8 +37,41 @@ def _index_path() -> str:
     return os.path.join(vault_dir(), "index.json")
 
 
-def _entry_dir() -> str:
-    return os.path.join(vault_dir(), "entries")
+def _safe_scope(name: str) -> str:
+    text = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in str(name or ""))
+    return text or "lane"
+
+
+def _scope_for(privileged: bool) -> str:
+    """The pack names the vault list. A privileged login can use a different one from the lane list."""
+    try:
+        from .pack import load, policy
+        from .paths import pack_path
+        parsed = policy(load(pack_path()))
+    except Exception:
+        parsed = {}
+    if privileged:
+        return _safe_scope(parsed.get("privileged_scope") or "human")
+    return _safe_scope(parsed.get("login_scope") or "lane")
+
+
+def _entry_dir(scope: str = "") -> str:
+    chosen = scope or _scope_for(False)
+    return os.path.join(vault_dir(), "scopes", chosen, "entries")
+
+
+def _entry_dirs() -> list:
+    folders = []
+    scopes = os.path.join(vault_dir(), "scopes")
+    if os.path.isdir(scopes):
+        for name in sorted(os.listdir(scopes)):
+            folder = os.path.join(scopes, name, "entries")
+            if os.path.isdir(folder):
+                folders.append(folder)
+    legacy = os.path.join(vault_dir(), "entries")
+    if os.path.isdir(legacy):
+        folders.append(legacy)
+    return folders
 
 
 def _text(value) -> str:
@@ -176,11 +209,14 @@ def _wrap_key(fingerprint: str) -> bool:
     return True
 
 
-def _entry_paths() -> list:
-    folder = _entry_dir()
-    if not os.path.isdir(folder):
-        return []
-    return [os.path.join(folder, name) for name in sorted(os.listdir(folder)) if name.endswith(".gpg")]
+def _entry_paths(scope: str = "") -> list:
+    folders = [_entry_dir(scope)] if scope else _entry_dirs()
+    paths = []
+    for folder in folders:
+        if not os.path.isdir(folder):
+            continue
+        paths.extend(os.path.join(folder, name) for name in sorted(os.listdir(folder)) if name.endswith(".gpg"))
+    return paths
 
 
 def _vault_material() -> bool:
@@ -275,15 +311,23 @@ def _remember(origin: str, email: str, two_factor: bool = False, lane: str = "")
         os.close(fd)
 
 
-def _previous(origin: str, email: str):
-    """The latest item for this origin and email. None when the private key cannot read it."""
+def _previous(origin: str, email: str, scope: str = ""):
+    """The latest item for this origin and email. A scope keeps the search inside that vault list."""
     try:
         found = None
-        for item in _items():
+        rows = []
+        if scope:
+            for path in _entry_paths(scope):
+                data = json.loads(_decrypt(path).decode("utf-8") or "null")
+                if isinstance(data, dict):
+                    rows.append(data)
+        else:
+            rows = _items()
+        for item in rows:
             if item.get("origin") == origin and item.get("email") == email and not item.get("lent"):
                 found = item
         return found
-    except CockpitError:
+    except (CockpitError, json.JSONDecodeError):
         return None
 
 
@@ -292,7 +336,8 @@ def store_login(origin: str, email: str, password: str = "", org: str = "", otp=
     fingerprint = sealed_to()
     if not fingerprint:
         raise CockpitError("vault is not sealed. cockpit vault init --key <fingerprint>")
-    previous = _previous(origin, email)
+    scope = _scope_for(bool(privileged) and not lent)
+    previous = _previous(origin, email, scope)
     seed = otp
     if seed is None and previous:
         seed = previous.get("otp") or ""
@@ -309,8 +354,9 @@ def store_login(origin: str, email: str, password: str = "", org: str = "", otp=
         item["privileged"] = True
     if lent:
         item["lent"] = lent
-    os.makedirs(_entry_dir(), mode=0o700, exist_ok=True)
-    _encrypt(fingerprint, json.dumps(item).encode(), os.path.join(_entry_dir(), f"{len(_entry_paths()):04d}.gpg"))
+    folder = _entry_dir(scope)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    _encrypt(fingerprint, json.dumps(item).encode(), os.path.join(folder, f"{len(_entry_paths(scope)):04d}.gpg"))
     if not privileged and not lent:
         _remember(origin, email, bool(seed), lane)
     if not os.path.isfile(_blob_path()):
@@ -469,7 +515,7 @@ def backup_vault(keep: int = 4) -> str:
             copied.append(name)
     if _entry_paths():
         for path in _entry_paths():
-            _copy_file(path, os.path.join(dest, "entries", os.path.basename(path)))
+            _copy_file(path, os.path.join(dest, os.path.relpath(path, vault_dir())))
         copied.append("entries")
     note = os.path.join(dest, "RESTORE.txt")
     fd = os.open(note, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -486,18 +532,12 @@ def backup_vault(keep: int = 4) -> str:
 
 def _restore_tree(source: str) -> None:
     os.makedirs(vault_dir(), mode=0o700, exist_ok=True)
-    for name in sorted(os.listdir(source)):
-        src = os.path.join(source, name)
-        if name in ("RESTORE.txt", "vault.key"):
-            continue
-        if os.path.isdir(src):
-            for path in sorted(os.listdir(src)):
-                file_path = os.path.join(src, path)
-                if os.path.isfile(file_path):
-                    _copy_file(file_path, os.path.join(vault_dir(), name, path))
-            continue
-        if os.path.isfile(src):
-            _copy_file(src, os.path.join(vault_dir(), name))
+    for dirpath, _dirnames, filenames in os.walk(source):
+        for name in filenames:
+            if name in ("RESTORE.txt", "vault.key"):
+                continue
+            src = os.path.join(dirpath, name)
+            _copy_file(src, os.path.join(vault_dir(), os.path.relpath(src, source)))
 
 
 def restore_vault(stamp: str = "") -> str:
