@@ -3003,7 +3003,7 @@ function Settings() {
 import { useState as useState14, useEffect as useEffect9, useMemo as useMemo3, useRef as useRef2 } from "react";
 var RANGE_LABEL = { 1: "24 h", 7: "1 week", 14: "2 weeks", 30: "1 month" };
 var STATUS_MARK = { explained: ["\u25CF changed a user flow", "var(--ui-accent)"], pending: ["\u25D4 analyst reading", "var(--ui-warning, #c98a00)"], unmapped: ["? unmapped area", "var(--ui-warning, #c98a00)"], noise: ["\xB7 no flow change", "var(--ui-text-tertiary)"], skipped: ["\xB7 skipped", "var(--ui-text-quaternary)"] };
-function ChangeModal({ repo, number, byId, onClose, onSeen }) {
+function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
   useEffect9(() => {
     window.__cockpitModalOpen = true;
     return () => {
@@ -3033,7 +3033,7 @@ function ChangeModal({ repo, number, byId, onClose, onSeen }) {
         h("span", { className: "font-medium text-sm" }, `${repo} #${number}`),
         c ? h("span", { className: "truncate" }, c.title) : null,
         c ? h("span", { style: sub }, `${c.author} \xB7 merged ${ago(c.merged_at)} ago`) : null,
-        h("span", { className: "ml-auto flex items-center gap-1" }, c ? btn("PR on the forge", () => CTX.os.openExternal(c.url)) : null, c && !c.seen ? btn("Mark as seen", onSeen, { accent: true }) : null, btn("\u2715 close", onClose))
+        h("span", { className: "ml-auto flex items-center gap-1" }, c ? btn("PR on the forge", () => CTX.os.openExternal(c.url)) : null, c && !c.seen ? btn("Mark as seen", onSeen, { accent: true }) : null, c && c.seen ? btn("Undo seen", onUnseen) : null, btn("\u2715 close", onClose))
       ),
       h(
         "div",
@@ -3340,7 +3340,10 @@ function Platform() {
       h("span", { className: "flex items-center gap-1", style: { color: m[1] } }, m[0], !c.seen && c.status !== "skipped" ? h("button", { type: "button", onClick: (e) => {
         e.stopPropagation();
         markRead([c]);
-      }, title: "mark as read", className: "rounded px-1 text-[0.6875rem]", style: { border: `1px solid ${stroke}`, color: "var(--ui-accent)" } }, "\u2713") : null)
+      }, title: "mark as read", className: "rounded px-1 text-[0.6875rem]", style: { border: `1px solid ${stroke}`, color: "var(--ui-accent)" } }, "\u2713") : null, c.seen ? h("button", { type: "button", onClick: (e) => {
+        e.stopPropagation();
+        markUnread([c]);
+      }, title: "undo seen", className: "rounded px-1 text-[0.6875rem]", style: { border: `1px solid ${stroke}` } }, "undo") : null)
     );
   };
   const markRead = async (cs) => {
@@ -3349,6 +3352,14 @@ function Platform() {
       refresh();
     } catch (e) {
       host.notifyError(e, "failed");
+    }
+  };
+  const markUnread = async (cs) => {
+    try {
+      for (const c of cs) await post("/platform-unseen", { repo: c.repo, number: c.number });
+      refresh();
+    } catch (e) {
+      host.notifyError(e, "undo seen failed");
     }
   };
   const node = sel ? byId[sel] : null;
@@ -3432,6 +3443,14 @@ function Platform() {
         refresh();
       } catch (e) {
         host.notifyError(e, "failed");
+      }
+    }, onUnseen: async () => {
+      try {
+        await post("/platform-unseen", openChange);
+        qc.invalidateQueries({ queryKey: ["cockpit", "platform-change", openChange.repo, openChange.number] });
+        refresh();
+      } catch (e) {
+        host.notifyError(e, "undo seen failed");
       }
     } }) : null
   );

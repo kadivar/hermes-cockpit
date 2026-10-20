@@ -2558,6 +2558,40 @@ def test_the_lane_returns_to_its_own_login_after_the_privileged_step(env, pack_f
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_undo_seen_brings_the_change_back(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    other_repo = other["repos"]["repos"][0]["name"]
+    assert repo != other_repo
+    from cockpitlib.acts import mark_seen, mark_unseen, ordered_changes
+    from cockpitlib.paths import platform_dir
+    folder = os.path.join(platform_dir(), "changes")
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, f"{repo}-2.json"), "w", encoding="utf-8").write(json.dumps({
+        "repo": repo, "number": 2, "status": "relevant", "seen": True, "merged_at": "2026-10-02T00:00:00Z",
+    }))
+    open(os.path.join(folder, f"{other_repo}-9.json"), "w", encoding="utf-8").write(json.dumps({
+        "repo": other_repo, "number": 9, "status": "relevant", "seen": False, "merged_at": "2026-10-03T00:00:00Z",
+    }))
+    client = _client()
+    assert client.post("/platform-unseen", json={"repo": repo, "number": 2}).status_code == 200
+    ordered = ordered_changes()
+    first = next(row for row in ordered if row["repo"] == repo and row["number"] == 2)
+    assert first["seen"] is False
+    assert ordered.index(first) < next(i for i, row in enumerate(ordered) if row["repo"] == other_repo)
+    assert mark_seen(pack, repo, 2)["ok"]
+    hidden = next(row for row in ordered_changes() if row["repo"] == repo and row["number"] == 2)
+    assert hidden["seen"] is True
+    assert mark_unseen(repo, 2)["ok"]
+    brought = ordered_changes()
+    again = next(row for row in brought if row["repo"] == repo and row["number"] == 2)
+    assert again["seen"] is False
+    assert brought.index(again) == 0
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_new_block_takes_the_lend_back(env, pack_file):
     import time
     pack = load(pack_file)

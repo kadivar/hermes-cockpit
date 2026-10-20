@@ -6,7 +6,7 @@ import { DiffView } from '../lib/diff.js'
 // ---------- Platform: the map of what the platform does (areas → features, cross-cutting components) and what landed on the base branch per node ----------
 const RANGE_LABEL = { 1: '24 h', 7: '1 week', 14: '2 weeks', 30: '1 month' }
 const STATUS_MARK = { explained: ['● changed a user flow', 'var(--ui-accent)'], pending: ['◔ analyst reading', 'var(--ui-warning, #c98a00)'], unmapped: ['? unmapped area', 'var(--ui-warning, #c98a00)'], noise: ['· no flow change', 'var(--ui-text-tertiary)'], skipped: ['· skipped', 'var(--ui-text-quaternary)'] }
-function ChangeModal({ repo, number, byId, onClose, onSeen }) {
+function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
   useEffect(() => { window.__cockpitModalOpen = true; return () => { window.__cockpitModalOpen = false } }, [])
   const q = useQuery({ queryKey: ['cockpit', 'platform-change', repo, number], queryFn: () => CTX.rest(`/platform-change?repo=${encodeURIComponent(repo)}&number=${number}`), retry: 0 })
   useEffect(() => { const k = (e) => { if (e.key === 'Escape') onClose() }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [])
@@ -16,7 +16,7 @@ function ChangeModal({ repo, number, byId, onClose, onSeen }) {
     h('div', { onClick: (e) => e.stopPropagation(), className: 'rounded-lg border flex flex-col text-xs', style: { borderColor: stroke, background: 'var(--ui-bg-elevated, #1e1e1e)', width: '94vw', height: '94vh', overflow: 'hidden' } },
       h('div', { className: 'flex items-center gap-2 px-3 py-1.5', style: { borderBottom: `1px solid ${stroke}` } },
         h('span', { className: 'font-medium text-sm' }, `${repo} #${number}`), c ? h('span', { className: 'truncate' }, c.title) : null, c ? h('span', { style: sub }, `${c.author} · merged ${ago(c.merged_at)} ago`) : null,
-        h('span', { className: 'ml-auto flex items-center gap-1' }, c ? btn('PR on the forge', () => CTX.os.openExternal(c.url)) : null, c && !c.seen ? btn('Mark as seen', onSeen, { accent: true }) : null, btn('✕ close', onClose))),
+        h('span', { className: 'ml-auto flex items-center gap-1' }, c ? btn('PR on the forge', () => CTX.os.openExternal(c.url)) : null, c && !c.seen ? btn('Mark as seen', onSeen, { accent: true }) : null, c && c.seen ? btn('Undo seen', onUnseen) : null, btn('✕ close', onClose))),
       h('div', { className: 'flex-1 overflow-auto p-3 flex flex-col gap-2' },
         !c ? h('div', { style: sub }, q.error ? String(q.error.message || q.error) : 'loading') : [
           h(Section, { key: 'b', title: 'Brief', open: true, color: 'var(--ui-accent)' }, c.verdict ? h(BriefGrid, { fields: [
@@ -151,8 +151,9 @@ function Platform() {
   const changeRow = (c) => { const m = STATUS_MARK[c.status] || [c.status, undefined]
     return h('div', { key: c.repo + c.number, className: 'grid gap-2 cockpit-row rounded px-1 py-0.5 cursor-pointer items-center', style: { gridTemplateColumns: '5.5rem 9rem 1fr 10rem 6rem', opacity: c.seen && c.status !== 'pending' ? 0.75 : 1 }, onClick: () => setOpenChange({ repo: c.repo, number: c.number }) },
       h('span', { style: sub }, (c.merged_at || '').slice(5, 16).replace('T', ' ')), h('span', { style: mono }, `${c.repo} #${c.number}`), h('span', { className: 'truncate', title: c.title }, !c.seen && c.status !== 'skipped' ? h('span', { style: { color: 'var(--ui-accent)' } }, '● ') : null, c.title),
-      h('span', { className: 'truncate', style: sub }, (c.nodes || []).map((id) => (byId[id] && byId[id].title) || id).join(', ') || c.reason || ''), h('span', { className: 'flex items-center gap-1', style: { color: m[1] } }, m[0], !c.seen && c.status !== 'skipped' ? h('button', { type: 'button', onClick: (e) => { e.stopPropagation(); markRead([c]) }, title: 'mark as read', className: 'rounded px-1 text-[0.6875rem]', style: { border: `1px solid ${stroke}`, color: 'var(--ui-accent)' } }, '✓') : null)) }
+      h('span', { className: 'truncate', style: sub }, (c.nodes || []).map((id) => (byId[id] && byId[id].title) || id).join(', ') || c.reason || ''), h('span', { className: 'flex items-center gap-1', style: { color: m[1] } }, m[0], !c.seen && c.status !== 'skipped' ? h('button', { type: 'button', onClick: (e) => { e.stopPropagation(); markRead([c]) }, title: 'mark as read', className: 'rounded px-1 text-[0.6875rem]', style: { border: `1px solid ${stroke}`, color: 'var(--ui-accent)' } }, '✓') : null, c.seen ? h('button', { type: 'button', onClick: (e) => { e.stopPropagation(); markUnread([c]) }, title: 'undo seen', className: 'rounded px-1 text-[0.6875rem]', style: { border: `1px solid ${stroke}` } }, 'undo') : null)) }
   const markRead = async (cs) => { try { for (const c of cs) await post('/platform-seen', { repo: c.repo, number: c.number }); refresh() } catch (e) { host.notifyError(e, 'failed') } }
+  const markUnread = async (cs) => { try { for (const c of cs) await post('/platform-unseen', { repo: c.repo, number: c.number }); refresh() } catch (e) { host.notifyError(e, 'undo seen failed') } }
   const node = sel ? byId[sel] : null
   const changesOf = (n) => n ? inWindow.filter((c) => (c.nodes || []).includes(n.id) || (n.kind === 'feature' && (c.nodes || []).some((id) => (n.depends || []).includes(id))) || (n.kind === 'area' && (c.nodes || []).some((id) => byId[id] && byId[id].parent === n.id))).filter((c) => c.status !== 'skipped') : []
   const nodeChanges = node ? inWindow.filter((c) => (c.nodes || []).includes(node.id) || (node.kind === 'feature' && (c.nodes || []).some((id) => (node.depends || []).includes(id))) || (node.kind === 'area' && (c.nodes || []).some((id) => byId[id] && byId[id].parent === node.id))) : []
@@ -186,7 +187,7 @@ function Platform() {
     h('div', { className: 'flex min-h-0 flex-1' },
       h('div', { className: 'overflow-auto p-2', style: { width: '22rem', minWidth: '18rem', borderRight: `1px solid ${stroke}` } }, nodes.length ? tree : h('div', { className: 'text-xs', style: sub }, d.hint || 'no platform map yet. Ask the platform-map skill to write platform/map.yaml, then Scan now')),
       mode === 'feed' ? h(Pane, { onClose: () => setMode('tree') }, feed) : node ? h(Pane, { onClose: () => setSel(null) }, detail) : canvas),
-    openChange ? h(ChangeModal, { repo: openChange.repo, number: openChange.number, byId, onClose: () => setOpenChange(null), onSeen: async () => { try { await post('/platform-seen', openChange); qc.invalidateQueries({ queryKey: ['cockpit', 'platform-change', openChange.repo, openChange.number] }); refresh() } catch (e) { host.notifyError(e, 'failed') } } }) : null)
+    openChange ? h(ChangeModal, { repo: openChange.repo, number: openChange.number, byId, onClose: () => setOpenChange(null), onSeen: async () => { try { await post('/platform-seen', openChange); qc.invalidateQueries({ queryKey: ['cockpit', 'platform-change', openChange.repo, openChange.number] }); refresh() } catch (e) { host.notifyError(e, 'failed') } }, onUnseen: async () => { try { await post('/platform-unseen', openChange); qc.invalidateQueries({ queryKey: ['cockpit', 'platform-change', openChange.repo, openChange.number] }); refresh() } catch (e) { host.notifyError(e, 'undo seen failed') } } }) : null)
 }
 
 export { Platform, MapGraph, MapPopover, ChangeModal, layoutMap, STATUS_MARK, RANGE_LABEL }
