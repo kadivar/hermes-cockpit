@@ -4453,6 +4453,35 @@ def test_a_lane_cannot_hold_or_drop(env, pack_file, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_lane_cannot_publish_or_discard(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import save
+    from cockpitlib.outbox import create, endorse
+    ticket = f"{pack['jira_project']}-1044"
+    repo = pack["repos"]["repos"][0]["name"]
+    row = create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "sha": "abc", "publish_as": "b", "remote_sha": ""})
+    row = endorse(row["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    refused = _client().post("/publish", json={"id": row["id"], "confirm": row["id"]})
+    assert refused.status_code == 400
+    assert "lane cannot publish" in refused.text
+    assert other["name"] not in refused.text
+    assert load_intent(row["id"])["status"] == "endorsed"
+    review = create(pack, ticket, "pr-review-submit", "c", "review", {"repo": repo, "number": 4, "event": "COMMENT", "body": "note"})
+    review = endorse(review["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    review["status"] = "posted"
+    save(review)
+    discarded = _client().post("/review-discard", json={"id": review["id"], "confirm": review["id"]})
+    assert discarded.status_code == 400
+    assert "lane cannot publish" in discarded.text
+    assert load_intent(review["id"])["status"] == "posted"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_publish_stops_when_the_remote_readback_does_not_match(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)

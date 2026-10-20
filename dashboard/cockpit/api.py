@@ -121,7 +121,6 @@ def publish(body: dict):
     from cockpitlib.intents import load, save
     from cockpitlib.publish import execute, forge_for
     row = load(body["id"])
-    os.environ.pop("COCKPIT_LANE", None)
     explicit = False
     if row.get("type") == "pr-review-submit" and row.get("status") == "posted":
         payload = dict(row.get("payload") or {})

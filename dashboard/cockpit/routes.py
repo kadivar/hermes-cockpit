@@ -388,7 +388,6 @@ def mount(router):
             raise HTTPException(400, "confirm must echo the id")
         from cockpitlib.intents import load, save
         from cockpitlib.publish import discard_pending, forge_for
-        os.environ.pop("COCKPIT_LANE", None)
         try:
             row = load(body.get("id"))
             discard_pending(row, forge_for(pack))
