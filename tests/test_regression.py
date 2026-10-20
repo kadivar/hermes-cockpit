@@ -1277,10 +1277,30 @@ def test_a_worker_edit_stays_in_the_ticket_checkout(env, pack_file, monkeypatch)
     assert check_tool("bash", {"command": f"echo hi > {inside}"}) == ""
     assert check_tool("write", "echo hi") == ""
     assert check_tool("write", {"contents": "x"}) == ""
+    from cockpitlib.pack import policy as real_policy
+    from cockpitlib.paths import qa
+
+    def with_scratch(loaded):
+        parsed = real_policy(loaded)
+        parsed["scratch"] = str(env["workspace"] / f"scratch-{loaded.get('name') or pack['name']}")
+        return parsed
+
+    monkeypatch.setattr("cockpitlib.pack.policy", with_scratch)
+    record = os.path.join(qa(), ticket, "finding.md")
+    own_scratch = env["workspace"] / f"scratch-{pack['name']}"
+    other_scratch = env["workspace"] / f"scratch-{other['name']}"
+    os.makedirs(own_scratch, exist_ok=True)
+    for lane in ("reviewer", "intake", "analyst"):
+        monkeypatch.setenv("COCKPIT_LANE", lane)
+        assert check_tool("write", {"path": "/tmp/outside.txt", "contents": "x"}) == "blocked"
+        assert check_tool("write", {"path": record, "contents": pack["name"]}) == ""
+        assert check_tool("write", {"path": str(own_scratch / "note.txt"), "contents": pack["name"]}) == ""
+        assert check_tool("write_file", {"file_path": str(other_scratch / "note.txt"), "contents": "x"}) == "blocked"
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     monkeypatch.setattr("cockpitlib.pack.load", lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("no pack")))
     assert check_tool("write", {"path": "/tmp/outside.txt", "contents": "x"}) == "blocked"
     monkeypatch.setenv("COCKPIT_LANE", "reviewer")
-    assert check_tool("write", {"path": "/tmp/outside.txt", "contents": "x"}) == ""
+    assert check_tool("write", {"path": "/tmp/outside.txt", "contents": "x"}) == "blocked"
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

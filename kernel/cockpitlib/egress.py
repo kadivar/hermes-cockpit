@@ -107,7 +107,14 @@ def _readonly_write(command: str, pack) -> str:
     if scratch:
         roots.append(scratch)
     for target in _write_targets(command):
-        if any(os.path.abspath(target).startswith(os.path.abspath(root)) for root in roots):
+        real = os.path.realpath(os.path.abspath(target))
+        allowed = False
+        for root in roots:
+            base = os.path.realpath(os.path.abspath(root))
+            if real == base or real.startswith(base + os.sep):
+                allowed = True
+                break
+        if allowed:
             continue
         return "blocked"
     return ""
@@ -215,7 +222,11 @@ def check_tool(name: str, tool_input) -> str:
         pack = load(pack_path())
     except Exception:
         pack = {}
-    return _worker_write("> " + target, pack)
+    fenced = "> " + target
+    worker = _worker_write(fenced, pack)
+    if worker:
+        return worker
+    return _readonly_write(fenced, pack)
 
 
 def _worker_write(command: str, pack) -> str:
