@@ -72,9 +72,9 @@ def draft(discovery, dest: str) -> list:
     pack = {
         "name": discovery.get("name") or "workspace",
         "board": discovery.get("name") or "workspace",
-        "github_org": "example",
-        "jira_url": "https://jira.example.test",
-        "jira_project": "TASK",
+        "github_org": str(discovery.get("github_org") or "example"),
+        "jira_url": str(discovery.get("jira_url") or "https://jira.example.test"),
+        "jira_project": str(discovery.get("jira_project") or "PROJECT"),
         "skills_dir": discovery["skills_dir"],
         "seats": {"slots": 0, "intake": 1, "reviewer": 1, "analyst": 1},
         "slot_provider": "none",
