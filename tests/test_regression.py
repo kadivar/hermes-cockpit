@@ -5713,8 +5713,15 @@ def test_up_reset_and_down_share_the_slot_lock(env, pack_file, monkeypatch):
         provider.up(1, "TASK-999")
     os.remove(lock)
     os.remove(os.path.join(folder, "down"))
+    from cockpitlib.slots import _bringup_if_warming, ready_answer
+    open(os.path.join(folder, "state"), "w", encoding="utf-8").write("warming\n")
+    open(os.path.join(folder, "down"), "w", encoding="utf-8").write("1\n")
+    assert _bringup_if_warming(folder) == "down"
+    assert ready_answer(1) == "down"
+    assert read_owner(1) == "free"
     provider.up(1, "TASK-999")
     assert read_owner(1) != "free"
+    assert ready_answer(1) == "ready"
     assert not os.path.isfile(lock)
     assert provider.reset(1) is None
 

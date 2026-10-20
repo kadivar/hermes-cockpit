@@ -340,6 +340,9 @@ def slot_up(slot: int, ticket: str, pack=None) -> None:
         check_access(slot, ticket)
         write_owner(slot, caller())
         write_ticket(slot, ticket)
+        state_path = os.path.join(state_dir(slot), "state")
+        if os.path.isfile(state_path) and open(state_path, encoding="utf-8").read().strip() == "down":
+            open(state_path, "w", encoding="utf-8").write("ready\n")
         if pack is not None:
             apply_capacity(pack, slot)
 
@@ -496,6 +499,8 @@ def ready_answer(slot: int) -> str:
     state = open(path, encoding="utf-8").read().strip()
     if state == "warming":
         return "still warming"
+    if state == "down":
+        return "down"
     if state != "failed":
         return "ready"
     log = os.path.join(state_dir(slot), "bringup.log")
