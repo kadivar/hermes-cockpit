@@ -2985,6 +2985,9 @@ def test_the_diff_route_returns_the_forge_diff(env, pack_file, monkeypatch):
     body = _client().get("/pr-diff", params={"ticket": "TASK-1007", "repo": name, "number": 4}).json()
     assert marker in body["diff"]
     assert other["name"] not in body["diff"]
+    shown = _client().get("/diff", params={"ticket": "TASK-1007", "repo": name}).json()
+    assert marker in shown["diff"]
+    assert _client().get("/diff", params={"ticket": "TASK-missing", "repo": name}).json()["diff"] == ""
     assert checkout_diff(pack, "TASK-missing", name) == ""
     parent = subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD~1"], text=True).strip()
     subprocess.run(["git", "-C", str(checkout), "branch", "-f", pack.get("base_branch") or "main", parent], check=True, capture_output=True)

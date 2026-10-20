@@ -415,14 +415,23 @@ def mount(router):
 
     @router.get("/diff")
     def diff(ticket: str = "", repo: str = ""):
-        _guard()
-        from cockpitlib.worktree import dest
-        folder = dest(ticket, repo) if ticket and repo else ""
+        pack = _guard()
+        from cockpitlib.acts import checkout_diff
+        from cockpitlib.errors import CockpitError
+        from cockpitlib.worktree import _checkout
         text = ""
+        folder = ""
+        if ticket and repo:
+            try:
+                folder = _checkout(ticket, repo)
+            except CockpitError:
+                folder = ""
         if folder and os.path.isdir(folder):
             import subprocess
-            result = subprocess.run(["git", "-C", folder, "diff"], capture_output=True, text=True)
-            text = result.stdout
+            result = subprocess.run(["git", "-C", folder, "diff"], capture_output=True, text=True, check=False)
+            text = result.stdout or ""
+            if not text.strip():
+                text = checkout_diff(pack, ticket, repo)
         return {"ticket": ticket, "repo": repo, "diff": text, "files": [], "dropped": []}
 
     @router.post("/fetch")
