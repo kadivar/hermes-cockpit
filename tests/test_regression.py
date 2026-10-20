@@ -1729,7 +1729,7 @@ def test_a_copy_only_merge_is_skipped(env, pack_file, monkeypatch):
             return Reply([])
         return Reply([
             {"number": 1, "title": "copy", "files": ["locales/en.json", "i18n/app.json"], "author": {"login": "dev"}, "mergedAt": "2026-10-01T00:00:00Z"},
-            {"number": 2, "title": "product", "files": [f"src/{pack['name']}.ts"], "author": {"login": "dev"}, "mergedAt": "2026-10-02T00:00:00Z"},
+            {"number": 2, "title": "product", "files": [f"src/{pack['name']}.ts"], "author": {"login": "dev"}, "url": f"https://git.{pack['name']}.test/pull/2", "mergedAt": "2026-10-02T00:00:00Z"},
             {"number": 3, "title": "release", "files": [f"src/{pack['name']}.ts"], "author": {"login": "release[bot]"}, "mergedAt": "2026-10-03T00:00:00Z"},
             {"number": 4, "title": "deps", "headRefName": "dependabot/npm", "files": [f"src/{pack['name']}.ts"], "author": {"login": "dependabot"}, "mergedAt": "2026-10-04T00:00:00Z"},
         ])
@@ -1746,6 +1746,10 @@ def test_a_copy_only_merge_is_skipped(env, pack_file, monkeypatch):
     assert product["status"] == "unmapped"
     assert product["verdict"] == f"kept {pack['name']}"
     assert other["name"] not in product["verdict"]
+    assert product["author"] == "dev"
+    assert product["url"] == f"https://git.{pack['name']}.test/pull/2"
+    assert other["name"] not in product["url"]
+    assert skipped["author"] == "dev" and skipped["url"] == ""
     bot = json.load(open(os.path.join(changes_dir(), f"{repo}-3.json"), encoding="utf-8"))
     bump = json.load(open(os.path.join(changes_dir(), f"{repo}-4.json"), encoding="utf-8"))
     assert bot["status"] == "skipped" and bump["status"] == "skipped"

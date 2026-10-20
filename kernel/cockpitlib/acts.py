@@ -1247,7 +1247,7 @@ def taken_over(pr, pack, repo_default) -> bool:
 def list_prs(org, repo, state, runner=None, base="") -> list:
     args = [
         "gh", "pr", "list", "--repo", f"{org}/{repo}", "--state", state, "--limit", "40",
-        "--json", "number,title,headRefName,headRefOid,baseRefName,url,createdAt,author,files",
+        "--json", "number,title,headRefName,headRefOid,baseRefName,url,createdAt,mergedAt,author,files",
     ]
     if base:
         args.extend(["--base", base])
@@ -1570,6 +1570,8 @@ def scan_base(pack, runner=None, days=7) -> str:
                 "repo": name,
                 "number": number,
                 "title": pr.get("title") or "",
+                "author": _login(pr),
+                "url": str(pr.get("url") or ""),
                 "merged_at": pr.get("mergedAt") or pr.get("createdAt") or "",
                 "files": files,
                 "nodes": nodes,
