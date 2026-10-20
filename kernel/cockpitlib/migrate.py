@@ -90,7 +90,10 @@ def draft(discovery, dest: str) -> list:
         },
         "agent": discovery.get("agent") or {"home": "", "add_dirs": [], "args": []},
     }
-    skills = {"kickoff": {"intake": ["outbox"]}, "intent": {"push-branch": []}}
+    supplied = discovery.get("skills") if isinstance(discovery.get("skills"), dict) else {}
+    kickoff = supplied.get("kickoff") if isinstance(supplied.get("kickoff"), dict) else {}
+    intent = supplied.get("intent") if isinstance(supplied.get("intent"), dict) else {}
+    skills = {"kickoff": kickoff, "intent": intent}
     if discovery.get("router"):
         skills["router"] = discovery["router"]
     files = {

@@ -90,6 +90,7 @@ def test_bad_agent_and_migrate_draft(env):
     pack_text = open(os.path.join(env["workspace"], "cockpit-pack", "pack.yaml"), encoding="utf-8").read()
     skills_text = open(os.path.join(env["workspace"], "cockpit-pack", "skills.yaml"), encoding="utf-8").read()
     assert "approve-mcps" in pack_text and "router: AGENTS.md" in skills_text
+    assert "outbox" not in skills_text
     assert "jira_project: PROJECT" in pack_text
     assert "jira_project: TASK" not in pack_text
     assert "jira_project: NORTH" not in pack_text
@@ -104,3 +105,8 @@ def test_bad_agent_and_migrate_draft(env):
         assert f"github_org: {pack['github_org']}" in text
         other = "NORTH" if pack["jira_project"] == "TASK" else "TASK"
         assert f"jira_project: {other}" not in text
+        skilled = env["workspace"] / f"skills-{pack['name']}"
+        draft({**found, "skills": pack["skills"]}, str(skilled))
+        skill_body = open(skilled / "skills.yaml", encoding="utf-8").read()
+        assert "analyze-ticket" in skill_body
+        assert pack["skills"]["router"] in skill_body or "router: AGENTS.md" in skill_body
