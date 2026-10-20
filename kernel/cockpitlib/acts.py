@@ -1042,6 +1042,25 @@ def audit_bumps(pack) -> dict:
     return report
 
 
+def bump_card(repo, numbers) -> str:
+    """The card that already accepted this head. Empty when a new accept may open one."""
+    if not repo:
+        return ""
+    data = _read(bumps_path())
+    by_number = {row.get("number"): row for row in (data.get("repos") or {}).get(repo) or []}
+    chosen = numbers or list(by_number)
+    for number in chosen:
+        try:
+            key_number = int(number)
+        except (TypeError, ValueError):
+            continue
+        row = by_number.get(key_number) or {}
+        previous = ((data.get("started") or {}).get(f"{repo}#{key_number}")) or {}
+        if previous.get("card") and previous.get("sha") == (row.get("sha") or ""):
+            return str(previous.get("card") or "")
+    return ""
+
+
 def take_bumps(pack, repo, card_id, numbers) -> None:
     if not repo:
         return

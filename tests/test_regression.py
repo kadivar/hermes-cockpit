@@ -1283,6 +1283,37 @@ def test_a_worker_edit_stays_in_the_ticket_checkout(env, pack_file, monkeypatch)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_second_bump_accept_does_not_open_another_card(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    other_repo = other["repos"]["repos"][0]["name"]
+    assert repo != other_repo
+    from cockpitlib.acts import bump_card, bumps_path
+    from cockpitlib.kanban import board_cards
+    os.makedirs(os.path.dirname(bumps_path()), exist_ok=True)
+    json.dump({
+        "repos": {repo: [{"number": 4, "sha": "abc", "title": "deps"}]},
+        "started": {},
+    }, open(bumps_path(), "w", encoding="utf-8"))
+    assert bump_card("", [4]) == ""
+    assert bump_card(repo, ["nope"]) == ""
+    client = _client()
+    first = client.post("/kickoff", json={"ticket": "TASK-8921", "mode": "bumps", "repo": repo, "prs": [4]})
+    assert first.status_code == 200
+    body = first.json()
+    assert body["card_id"] and body.get("already") is not True
+    second = client.post("/kickoff", json={"ticket": "TASK-8922", "mode": "bumps", "repo": repo, "prs": [4]})
+    assert second.status_code == 409
+    assert body["card_id"] in second.text
+    titles = [item["title"] for item in board_cards(pack["board"])]
+    assert "TASK-8921: bumps" in titles
+    assert "TASK-8922: bumps" not in titles
+    assert other_repo not in " ".join(titles)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_the_router_adds_one_skill(env, pack_file):
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])

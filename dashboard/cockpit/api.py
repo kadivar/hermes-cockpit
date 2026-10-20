@@ -177,6 +177,11 @@ def kickoff(body: dict):
     twin = open_same(pack["board"], title)
     if twin:
         raise HTTPException(409, f"already open: card {twin}")
+    if mode == "bumps":
+        from cockpitlib.acts import bump_card
+        existing = bump_card(body.get("repo") or "", body.get("prs") or [])
+        if existing:
+            raise HTTPException(409, f"already started on {existing}")
     if mode in ("tester", "test"):
         from cockpitlib.errors import CockpitError
         from cockpitlib.slots import tester_slot
