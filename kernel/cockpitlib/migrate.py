@@ -98,7 +98,7 @@ def draft(discovery, dest: str) -> list:
         skills["router"] = discovery["router"]
     files = {
         "pack.yaml": yaml.safe_dump(pack, sort_keys=False),
-        "repos.yaml": yaml.safe_dump({"repos": discovery["repos"] or [{"name": "demo", "path": "demo", "base": "main", "gates": []}]}),
+        "repos.yaml": yaml.safe_dump({"repos": discovery.get("repos") or []}),
         "skills.yaml": yaml.safe_dump(skills, sort_keys=False),
         "egress.yaml": yaml.safe_dump({"terminal_deny": [], "production_hosts": [], "sacred": [], "infra_paths": [], "destructive_http": []}),
         "staging.yaml": yaml.safe_dump({"origins": {"app": ""}}),

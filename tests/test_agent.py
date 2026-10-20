@@ -91,6 +91,9 @@ def test_bad_agent_and_migrate_draft(env):
     skills_text = open(os.path.join(env["workspace"], "cockpit-pack", "skills.yaml"), encoding="utf-8").read()
     assert "approve-mcps" in pack_text and "router: AGENTS.md" in skills_text
     assert "outbox" not in skills_text
+    repos_text = open(os.path.join(env["workspace"], "cockpit-pack", "repos.yaml"), encoding="utf-8").read()
+    assert "demo" not in repos_text
+    assert "repos: []" in repos_text
     assert "jira_project: PROJECT" in pack_text
     assert "jira_project: TASK" not in pack_text
     assert "jira_project: NORTH" not in pack_text
@@ -109,4 +112,11 @@ def test_bad_agent_and_migrate_draft(env):
         draft({**found, "skills": pack["skills"]}, str(skilled))
         skill_body = open(skilled / "skills.yaml", encoding="utf-8").read()
         assert "analyze-ticket" in skill_body
+        with_repos = env["workspace"] / f"repos-{pack['name']}"
+        draft({**found, "repos": pack["repos"]["repos"]}, str(with_repos))
+        repo_body = open(with_repos / "repos.yaml", encoding="utf-8").read()
+        assert pack["repos"]["repos"][0]["name"] in repo_body
+        other_file = "packs/bravo/pack.yaml" if pack["name"] == "acme" else "packs/acme/pack.yaml"
+        other_repo = load(os.path.join(root, other_file))["repos"]["repos"][0]["name"]
+        assert other_repo not in repo_body
         assert pack["skills"]["router"] in skill_body or "router: AGENTS.md" in skill_body
