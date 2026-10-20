@@ -1212,6 +1212,36 @@ def test_housekeeping_completes_a_review_from_the_lane_report(env, pack_file, mo
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_failed_housekeeping_step_fails_the_minute_run(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    import cockpitlib.housekeeping as housekeeping
+    from cockpitlib.ops import watch_ci
+    from cockpitlib.paths import watch_dir
+
+    def boom(loaded):
+        raise RuntimeError(f"settle {loaded['name']}")
+
+    original = housekeeping.STEPS
+    monkeypatch.setattr(housekeeping, "STEPS", (("settle-reviews", boom),) + tuple(original[1:]))
+    message = watch_ci(pack)
+    assert f"settle {pack['name']}" in message
+    assert other["name"] not in message
+    assert "warm-waiting:" in message
+    health = json.load(open(os.path.join(watch_dir(), "ci-watch.json"), encoding="utf-8"))
+    assert health["ok"] is False and f"settle {pack['name']}" in health["summary"]
+    house = json.load(open(os.path.join(watch_dir(), "housekeeping.json"), encoding="utf-8"))
+    assert house["ok"] is False and "warm-waiting:" in house["summary"]
+    monkeypatch.setattr(housekeeping, "STEPS", original)
+    cleared = watch_ci(pack)
+    assert cleared.startswith("ci-watch")
+    health = json.load(open(os.path.join(watch_dir(), "ci-watch.json"), encoding="utf-8"))
+    assert health["ok"] is True
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_stale_rate_limit_lets_the_card_run_again(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

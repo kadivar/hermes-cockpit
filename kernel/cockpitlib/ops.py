@@ -193,11 +193,20 @@ def watch_ci(pack=None, runner=None):
         if ci.get("state") == "success" and sha and note_green(ticket, sha):
             announced.append(sha)
     _write(os.path.join(platform_dir(), "ci-watch.json"), {"failed": failed, "announced": announced, "errors": errors})
+    house_failed = ""
     if pack is not None:
         from .housekeeping import run as house
         house(pack)
-    if errors:
-        detail = "forge " + "; ".join(errors)
+        record = _read_json(os.path.join(watch_dir(), "housekeeping.json"))
+        if record.get("ok") is False:
+            house_failed = record.get("summary") or "housekeeping failed"
+    if errors or house_failed:
+        parts = []
+        if errors:
+            parts.append("forge " + "; ".join(errors))
+        if house_failed:
+            parts.append(house_failed)
+        detail = "; ".join(parts)
         _health_hold("ci-watch", detail)
         return detail
     _health("ci-watch", f"{len(failed)} failures")
