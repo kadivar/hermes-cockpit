@@ -3037,7 +3037,12 @@ function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
       window.__cockpitModalOpen = false;
     };
   }, []);
+  const qc = useQueryClient();
   const q = useQuery({ queryKey: ["cockpit", "platform-change", repo, number], queryFn: () => CTX.rest(`/platform-change?repo=${encodeURIComponent(repo)}&number=${number}`), retry: 0 });
+  const c = q.data;
+  const verdictText = c && typeof c.verdict === "string" ? c.verdict : "";
+  const [text, setText] = useState14(verdictText);
+  const [busy, setBusy] = useState14(false);
   useEffect9(() => {
     const k = (e) => {
       if (e.key === "Escape") onClose();
@@ -3045,8 +3050,22 @@ function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, []);
-  const c = q.data;
-  const v = c && c.verdict || {};
+  useEffect9(() => {
+    setText(verdictText);
+  }, [verdictText]);
+  const v = c && c.verdict && typeof c.verdict === "object" ? c.verdict : {};
+  const saveVerdict = async () => {
+    setBusy(true);
+    try {
+      await post("/platform-verdict", { repo, number, text });
+      qc.invalidateQueries({ queryKey: ["cockpit", "platform-change", repo, number] });
+      qc.invalidateQueries({ queryKey: ["cockpit", "platform"] });
+    } catch (e) {
+      host.notifyError(e, "verdict failed");
+    } finally {
+      setBusy(false);
+    }
+  };
   const title = (id) => byId[id] && byId[id].title || id;
   return h(
     "div",
@@ -3066,7 +3085,11 @@ function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
         "div",
         { className: "flex-1 overflow-auto p-3 flex flex-col gap-2" },
         !c ? h("div", { style: sub }, q.error ? String(q.error.message || q.error) : "loading") : [
-          h(Section, { key: "b", title: "Brief", open: true, color: "var(--ui-accent)" }, c.verdict ? h(BriefGrid, { fields: [
+          h(Section, { key: "b", title: "Brief", open: true, color: "var(--ui-accent)" }, typeof c.verdict === "string" ? h(BriefGrid, { fields: [
+            { label: "Verdict", text: c.verdict },
+            { label: "Status", text: (STATUS_MARK[c.status] || [c.status])[0], color: (STATUS_MARK[c.status] || [])[1] },
+            { label: "Areas", items: (c.nodes || []).map(title) }
+          ] }) : c.verdict ? h(BriefGrid, { fields: [
             { label: "User change", text: v.user_change },
             { label: "Flow changed", text: v.flow_changed ? "yes" : "no: behaviour kept (refactor, copy, style or tooling)", color: v.flow_changed ? "var(--ui-accent)" : "var(--ui-text-tertiary)" },
             { label: "Areas", items: (c.nodes || []).map(title) },
@@ -3079,6 +3102,13 @@ function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
             { label: "Files", text: `${c.files_n || (c.files || []).length} files \xB7 ${(c.functional || []).length} functional` + ((c.unmapped || []).length ? ` \xB7 ${c.unmapped.length} unmapped` : "") },
             c.card ? { label: "Analyst", text: `card ${c.card} is reading the diff` } : { label: "", text: "" }
           ] })),
+          h(
+            "div",
+            { key: "verdict", className: "flex flex-col gap-1" },
+            h("div", { className: "cockpit-head" }, "Analyst verdict"),
+            h("textarea", { value: text, onChange: (e) => setText(e.target.value), rows: 3, className: "rounded border bg-transparent px-2 py-1", style: { borderColor: stroke, resize: "vertical" } }),
+            h("div", null, h("button", { type: "button", disabled: busy || !String(text).trim(), onClick: saveVerdict, className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? "saving\u2026" : "Save verdict"))
+          ),
           h(Section, { key: "f", title: `Files by area (${(c.functional || []).length} functional of ${(c.files || []).length})` }, h("div", { className: "flex flex-col gap-0.5" }, ...(c.files || []).map((f) => {
             const ids = (c.attribution || {})[f.path];
             const fn = (c.functional || []).includes(f.path);

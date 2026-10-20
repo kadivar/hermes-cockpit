@@ -8,9 +8,23 @@ const RANGE_LABEL = { 1: '24 h', 7: '1 week', 14: '2 weeks', 30: '1 month' }
 const STATUS_MARK = { explained: ['● changed a user flow', 'var(--ui-accent)'], pending: ['◔ analyst reading', 'var(--ui-warning, #c98a00)'], unmapped: ['? unmapped area', 'var(--ui-warning, #c98a00)'], noise: ['· no flow change', 'var(--ui-text-tertiary)'], skipped: ['· skipped', 'var(--ui-text-quaternary)'] }
 function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
   useEffect(() => { window.__cockpitModalOpen = true; return () => { window.__cockpitModalOpen = false } }, [])
+  const qc = useQueryClient()
   const q = useQuery({ queryKey: ['cockpit', 'platform-change', repo, number], queryFn: () => CTX.rest(`/platform-change?repo=${encodeURIComponent(repo)}&number=${number}`), retry: 0 })
+  const c = q.data
+  const verdictText = c && typeof c.verdict === 'string' ? c.verdict : ''
+  const [text, setText] = useState(verdictText)
+  const [busy, setBusy] = useState(false)
   useEffect(() => { const k = (e) => { if (e.key === 'Escape') onClose() }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [])
-  const c = q.data; const v = (c && c.verdict) || {}
+  useEffect(() => { setText(verdictText) }, [verdictText])
+  const v = (c && c.verdict && typeof c.verdict === 'object') ? c.verdict : {}
+  const saveVerdict = async () => {
+    setBusy(true)
+    try {
+      await post('/platform-verdict', { repo, number, text })
+      qc.invalidateQueries({ queryKey: ['cockpit', 'platform-change', repo, number] })
+      qc.invalidateQueries({ queryKey: ['cockpit', 'platform'] })
+    } catch (e) { host.notifyError(e, 'verdict failed') } finally { setBusy(false) }
+  }
   const title = (id) => (byId[id] && byId[id].title) || id
   return h('div', { onClick: onClose, style: { position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,.72)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '3vh 3vw' } },
     h('div', { onClick: (e) => e.stopPropagation(), className: 'rounded-lg border flex flex-col text-xs', style: { borderColor: stroke, background: 'var(--ui-bg-elevated, #1e1e1e)', width: '94vw', height: '94vh', overflow: 'hidden' } },
@@ -19,7 +33,10 @@ function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
         h('span', { className: 'ml-auto flex items-center gap-1' }, c ? btn('PR on the forge', () => CTX.os.openExternal(c.url)) : null, c && !c.seen ? btn('Mark as seen', onSeen, { accent: true }) : null, c && c.seen ? btn('Undo seen', onUnseen) : null, btn('✕ close', onClose))),
       h('div', { className: 'flex-1 overflow-auto p-3 flex flex-col gap-2' },
         !c ? h('div', { style: sub }, q.error ? String(q.error.message || q.error) : 'loading') : [
-          h(Section, { key: 'b', title: 'Brief', open: true, color: 'var(--ui-accent)' }, c.verdict ? h(BriefGrid, { fields: [
+          h(Section, { key: 'b', title: 'Brief', open: true, color: 'var(--ui-accent)' }, typeof c.verdict === 'string' ? h(BriefGrid, { fields: [
+            { label: 'Verdict', text: c.verdict },
+            { label: 'Status', text: (STATUS_MARK[c.status] || [c.status])[0], color: (STATUS_MARK[c.status] || [])[1] },
+            { label: 'Areas', items: (c.nodes || []).map(title) }] }) : c.verdict ? h(BriefGrid, { fields: [
             { label: 'User change', text: v.user_change },
             { label: 'Flow changed', text: v.flow_changed ? 'yes' : 'no: behaviour kept (refactor, copy, style or tooling)', color: v.flow_changed ? 'var(--ui-accent)' : 'var(--ui-text-tertiary)' },
             { label: 'Areas', items: (c.nodes || []).map(title) },
@@ -30,6 +47,10 @@ function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
             { label: 'Areas', items: (c.nodes || []).map(title) },
             { label: 'Files', text: `${c.files_n || (c.files || []).length} files · ${(c.functional || []).length} functional` + ((c.unmapped || []).length ? ` · ${c.unmapped.length} unmapped` : '') },
             c.card ? { label: 'Analyst', text: `card ${c.card} is reading the diff` } : { label: '', text: '' }] })),
+          h('div', { key: 'verdict', className: 'flex flex-col gap-1' },
+            h('div', { className: 'cockpit-head' }, 'Analyst verdict'),
+            h('textarea', { value: text, onChange: (e) => setText(e.target.value), rows: 3, className: 'rounded border bg-transparent px-2 py-1', style: { borderColor: stroke, resize: 'vertical' } }),
+            h('div', null, h('button', { type: 'button', disabled: busy || !String(text).trim(), onClick: saveVerdict, className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'saving…' : 'Save verdict'))),
           h(Section, { key: 'f', title: `Files by area (${(c.functional || []).length} functional of ${(c.files || []).length})` }, h('div', { className: 'flex flex-col gap-0.5' }, ...(c.files || []).map((f) => { const ids = (c.attribution || {})[f.path]; const fn = (c.functional || []).includes(f.path)
             return h('div', { key: f.path, className: 'flex gap-2' }, h('span', { style: { ...mono, color: fn ? undefined : 'var(--ui-text-quaternary)' } }, f.path), h('span', { style: { color: '#2ea043' } }, `+${f.add}`), h('span', { style: { color: '#f85149' } }, `−${f.del_}`), h('span', { style: sub }, fn ? (ids && ids.length ? ids.map(title).join(', ') : 'unmapped') : 'not functional')) }))),
           h(Section, { key: 'd', title: 'PR description' }, h(RichMd, { html: c.body_html })),
