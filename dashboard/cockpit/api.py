@@ -238,13 +238,18 @@ def kickoff(body: dict):
             raise HTTPException(409, why)
     from cockpitlib.kanban import place_card
     from cockpitlib.lanes import free_lane
+    waiting_for_tester = False
     if mode in ("worker", "tester", "reviewer", "test", "review", "rework"):
+        from cockpitlib.errors import CockpitError
         from cockpitlib.plan import require_decision
         try:
             require_decision(ticket)
             if mode in ("reviewer", "review"):
                 from cockpitlib.acts import open_test_rows, reviewer_ready
-                reviewer_ready(pack, ticket)
+                try:
+                    reviewer_ready(pack, ticket)
+                except CockpitError:
+                    waiting_for_tester = True
                 open_test_rows(ticket)
             if mode in ("tester", "test"):
                 from cockpitlib.acts import start_manual_plan
@@ -289,7 +294,7 @@ def kickoff(body: dict):
             note_card(pack["board"], repo_card, text, skills)
             made.append({"repo": repo_name, "card_id": repo_card, "lane": repo_lane, "already": False})
         return {"ok": True, "cards": made, "card_id": made[-1]["card_id"], "title": f"{project}-BUMPS: bumps on {named[-1]}", "lane": made[-1].get("lane") or ""}
-    card_id = place_card(pack["board"], title, lane, "ready")
+    card_id = place_card(pack["board"], title, lane, "blocked" if waiting_for_tester else "ready")
     from cockpitlib.acts import kickoff_text, note_card, take_bumps
     import os
     from cockpitlib.paths import platform_dir, qa

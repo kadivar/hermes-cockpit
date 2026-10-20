@@ -2303,6 +2303,41 @@ def test_a_lane_finish_appends_its_own_section(env, pack_file):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_the_reviewer_card_stays_blocked_until_the_tester_finishes(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.acts import answer_card, reviewer_ready
+    from cockpitlib.kanban import board_cards, place_card
+    from cockpitlib.paths import qa
+    ticket = f"{pack['jira_project']}-1037"
+    folder = os.path.join(qa(), ticket, "evidences")
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(qa(), ticket, "plan.md"), "w", encoding="utf-8").write(
+        f"check {pack['name']}\n\n## Decision\ngo\n"
+    )
+    open(os.path.join(qa(), ticket, "test-results.md"), "w", encoding="utf-8").write(
+        f"check {pack['name']} ✅ evidences/a.png\n## Decision ✅ evidences/a.png\ngo ✅ evidences/a.png\n"
+    )
+    open(os.path.join(folder, "a.png"), "wb").write(pack["name"].encode())
+    tester = place_card(pack["board"], f"{ticket}: test", "tester-1", "blocked")
+    kicked = _client().post("/kickoff", json={"ticket": ticket, "mode": "review"})
+    assert kicked.status_code == 200
+    reviewer = kicked.json()["card_id"]
+    cards = {card["id"]: card for card in board_cards(pack["board"])}
+    assert cards[reviewer]["status"] == "blocked"
+    assert other["name"] not in cards[reviewer]["title"]
+    with pytest.raises(CockpitError, match="reviewer waits"):
+        reviewer_ready(pack, ticket)
+    assert answer_card(pack, tester, f"complete: proved {pack['name']}")["ok"]
+    cards = {card["id"]: card for card in board_cards(pack["board"])}
+    assert cards[tester]["status"] == "done"
+    assert cards[reviewer]["status"] == "ready"
+    reviewer_ready(pack, ticket)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_dev_card_needs_every_plan_row(env, pack_file):
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])

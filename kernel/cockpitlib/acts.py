@@ -155,6 +155,25 @@ def _finish_section(assignee: str, title: str) -> str:
     return ""
 
 
+def _release_waiting_reviewer(connection, ticket: str) -> None:
+    """A reviewer card blocked for this ticket can start once the tester has finished."""
+    columns = _columns(connection, "tasks")
+    assignee_column = "assignee" in columns
+    query = "select id, title, status" + (", assignee" if assignee_column else "") + " from tasks"
+    for row in connection.execute(query).fetchall():
+        card_id = row[0]
+        title = row[1] or ""
+        card_status = row[2] or ""
+        assignee = row[3] if assignee_column else ""
+        if not str(title).startswith(f"{ticket}:"):
+            continue
+        if card_status != "blocked":
+            continue
+        if not str(assignee).startswith("reviewer") and ": review" not in str(title):
+            continue
+        _status(connection, card_id, "ready", "")
+
+
 def answer_card(pack, card_id, text, unblock=True) -> dict:
     """Comment, then unblock. `stop` completes the card. A card parked in triage is released to ready."""
     card_id = (card_id or "").strip()
@@ -214,6 +233,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
                 finished = ticket_of(str(title_done))
                 if finished:
                     cleanup_settings(finished)
+                    _release_waiting_reviewer(connection, finished)
         if lifted:
             from .lend import note_block, request_line
             from .testflow import expected_read, lane_reaches, named_path
@@ -244,7 +264,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         if not restated:
             _comment(connection, card_id, "human", f"Human: {text}")
             _event(connection, card_id, "comment", text)
-        if STOP.match(text):
+        if text.lower().startswith("complete") or STOP.match(text):
             _status(connection, card_id, "done", text)
             _event(connection, card_id, "completed", text)
             out = "completed"
