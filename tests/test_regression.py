@@ -1966,7 +1966,7 @@ def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
 
 
 def test_test_kickoff_stops_and_stray_arguments(env, monkeypatch, capsys):
-    from cockpitlib.acts import open_test_rows, post_test_plan, run_listed
+    from cockpitlib.acts import answer_card, open_test_rows, post_test_plan, run_listed
     from cockpitlib.cli import main
     from cockpitlib.kanban import board_cards
     from cockpitlib.pack import load
@@ -1982,6 +1982,9 @@ def test_test_kickoff_stops_and_stray_arguments(env, monkeypatch, capsys):
     assert posted["blocked"] is True
     cards = board_cards(pack["board"])
     assert any(card["id"] == posted["card"] and card["status"] == "blocked" for card in cards)
+    with pytest.raises(CockpitError, match="not accepted"):
+        run_listed("TASK-940", "create user ada")
+    answer_card(pack, posted["card"], "go")
     with pytest.raises(CockpitError, match="refused"):
         run_listed("TASK-940", "delete the user")
     with pytest.raises(CockpitError, match="does not list"):
@@ -4087,7 +4090,16 @@ def test_a_test_kickoff_publishes_only_on_the_second_go(env, pack_file):
     tracker = load_intent(posted["intent"])
     assert tracker["status"] != "published"
     assert tracker["type"] == "jira-comment"
+    from cockpitlib.acts import run_listed
+    listed = f"plan for {pack['name']}"
+    with pytest.raises(CockpitError, match="not accepted"):
+        run_listed(ticket, listed)
     first = answer_card(pack, posted["card"], "go")
+    assert run_listed(ticket, listed) == listed
+    with pytest.raises(CockpitError, match="does not list"):
+        run_listed(ticket, f"plan for {other['name']}")
+    with pytest.raises(CockpitError, match="refused"):
+        run_listed(ticket, "delete the row")
     assert first["published"] == ""
     marker = json.load(open(os.path.join(qa(), ticket, "plan-accepted.json"), encoding="utf-8"))
     assert marker["pack"] == pack["name"]

@@ -487,8 +487,11 @@ def handover_human_rows(ticket: str, rows, slot: int = 1) -> dict:
 
 
 def run_listed(ticket: str, request: str) -> str:
+    """A scripted write runs only when the accepted plan lists that one line."""
     from .paths import qa
     from .testflow import scripted_line
+    if not _plan_accepted(ticket):
+        raise CockpitError("the plan is not accepted")
     path = os.path.join(qa(), ticket, "test-kickoff.md")
     plan = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
     return scripted_line(plan, request)
