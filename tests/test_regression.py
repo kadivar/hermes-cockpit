@@ -4651,6 +4651,22 @@ def test_evidence_refuses_a_secret_past_the_old_window(env, pack_file, monkeypat
     served_secret = client.get("/qa-file", params={"path": planted})
     assert served_secret.status_code == 400
     assert "PRIVATE KEY" not in served_secret.text
+    hidden = f"lane-secret-{pack['name']}-{pack['privileged']['label']}"
+    assert "password" not in hidden and "seed=" not in hidden
+    monkeypatch.setattr(
+        "cockpitlib.vault._items",
+        lambda: ["nope", {"secret": "ab", "otp": ""}, {"origin": "https://app.test", "email": "a@b.c", "secret": hidden, "otp": ""}],
+    )
+    bare = os.path.join(folder, "bare.txt")
+    open(bare, "w", encoding="utf-8").write(f"the page showed {hidden}\n")
+    served_hidden = client.get("/qa-file", params={"path": bare})
+    assert served_hidden.status_code == 400
+    assert hidden not in served_hidden.text
+    posted_hidden = client.post("/upload", json={"ticket": "TASK-100", "name": "bare-upload.txt", "text": hidden})
+    assert posted_hidden.status_code == 400
+    assert hidden not in posted_hidden.text
+    from cockpitlib.errors import CockpitError
+    monkeypatch.setattr("cockpitlib.vault._items", lambda: (_ for _ in ()).throw(CockpitError("vault is unreadable")))
     body = ("y" * 50000) + pack["name"]
     clean = os.path.join(outbox(), f"{pack['name']}-note.txt")
     open(clean, "w", encoding="utf-8").write(body)

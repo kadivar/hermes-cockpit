@@ -39,13 +39,34 @@ def _write(path, data):
 MAX_BYTES = 40 * 1024 * 1024
 
 
+def _vault_secret(text: str) -> bool:
+    """A stored password or seed. A vault that cannot be read does not hide a pattern match."""
+    if not text:
+        return False
+    try:
+        from cockpitlib.vault import _items
+        items = _items()
+    except Exception:
+        return False
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        for key in ("secret", "otp"):
+            value = str(item.get(key) or "")
+            if len(value) >= 6 and value in text:
+                return True
+    return False
+
+
 def _secret(text: str) -> bool:
-    """A password, a key, a private-key block, or a one-time seed. The match itself is not returned."""
+    """A password, a key, a private-key block, a one-time seed, or a stored vault secret."""
     from cockpitlib.migrate import secrets_scan
     if secrets_scan(text):
         return True
     lowered = (text or "").lower()
-    return "otp=" in lowered or "seed=" in lowered
+    if "otp=" in lowered or "seed=" in lowered:
+        return True
+    return _vault_secret(text)
 
 
 def _under(*roots):
