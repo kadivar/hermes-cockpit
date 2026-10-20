@@ -1465,6 +1465,38 @@ def test_a_login_block_is_cleared_once_from_the_card_comment(env, pack_file):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_refused_complete_keeps_the_lane_login(env, pack_file):
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.acts import answer_card
+    from cockpitlib.kanban import place_card
+    from cockpitlib.paths import qa
+    from cockpitlib.slots import state_dir, write_ticket
+    ticket = f"{pack['jira_project']}-1042"
+    write_ticket(1, ticket)
+    write_ticket(2, f"{other['jira_project']}-1")
+    for slot, body in ((1, f"stay {pack['name']}"), (2, f"other {other['name']}")):
+        folder = state_dir(slot)
+        os.makedirs(folder, exist_ok=True)
+        open(os.path.join(folder, "login.json"), "w", encoding="utf-8").write(body + "\n")
+    card = place_card(pack["board"], f"{ticket}: test", "tester-1", "blocked")
+    with pytest.raises(CockpitError, match="unfinished"):
+        answer_card(pack, card, "complete")
+    own = os.path.join(state_dir(1), "login.json")
+    theirs = os.path.join(state_dir(2), "login.json")
+    assert open(own, encoding="utf-8").read() == f"stay {pack['name']}\n"
+    assert open(theirs, encoding="utf-8").read() == f"other {other['name']}\n"
+    shot = os.path.join(qa(), ticket, "evidences")
+    os.makedirs(shot, exist_ok=True)
+    open(os.path.join(shot, "row.png"), "wb").write(b"png")
+    open(os.path.join(qa(), ticket, "test-results.md"), "w", encoding="utf-8").write("1 ✅ evidences/row.png\n")
+    assert answer_card(pack, card, f"complete: proved {pack['name']}")["out"] == "completed"
+    assert not os.path.isfile(own)
+    assert open(theirs, encoding="utf-8").read() == f"other {other['name']}\n"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_the_lane_logs_out_of_the_ticket_slot(env, pack_file):
     import time
     pack = load(pack_file)

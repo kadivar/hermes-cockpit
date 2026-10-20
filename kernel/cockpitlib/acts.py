@@ -191,13 +191,12 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         if text.lower().startswith("block"):
             from .testflow import accept_block
             accept_block(text)
+            _logout_ticket(pack, row["title"] if "title" in row.keys() else "")
         lifted = text.lower().startswith("go with changes") and "rerun" not in text.lower()
         restated = False
         if lifted:
             from .testflow import require_restatement
             require_restatement(text, text)
-        if text.lower().startswith("block") or text.lower().startswith("complete"):
-            _logout_ticket(pack, row["title"] if "title" in row.keys() else "")
         if text.lower().startswith("complete") and "title" in row.keys():
             from .kanban import ticket_of
             from .plan import append, require_section, sections
@@ -222,6 +221,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
                     log_text = open(log_path, encoding="utf-8").read() if os.path.isfile(log_path) else ""
                     if len(extra_skills(pack, "worker", skills_named(log_text))) > 1:
                         raise CockpitError("the router chooses one skill")
+            _logout_ticket(pack, row["title"] if "title" in row.keys() else "")
         status = row["status"] if "status" in row.keys() else ""
         if status not in ("blocked", "triage"):
             raise Conflict(f"card {card_id} is {status}: not waiting for an answer")
