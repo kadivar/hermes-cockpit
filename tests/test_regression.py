@@ -41,6 +41,33 @@ def test_examples_parse_and_a_bad_flag_does_not_run(capsys):
     assert "longer explanation" not in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_missing_ticket_is_not_invented(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.kanban import board_cards
+    client = _client()
+    missing = client.post("/upload", json={"name": "note.txt", "text": "hello"})
+    assert missing.status_code == 400
+    assert "missing ticket" in missing.text
+    sent = client.post("/refusal-send-back", json={})
+    assert sent.status_code == 400
+    assert "missing ticket" in sent.text
+    assert all("TASK-100" not in (card.get("title") or "") for card in board_cards(pack["board"]))
+    ticket = "NORTH-20" if pack["jira_project"] == "NORTH" else "TASK-220"
+    other = "TASK-100" if ticket != "TASK-100" else "NORTH-20"
+    posted = client.post("/upload", json={"ticket": ticket, "name": "note.txt", "text": "hello"})
+    assert posted.status_code == 200
+    assert ticket in posted.json()["path"]
+    assert pack["name"] == posted.json()["pack"]
+    assert other not in posted.json()["path"]
+    opened = client.post("/refusal-send-back", json={"ticket": ticket})
+    assert opened.status_code == 200
+    titles = [card.get("title") for card in board_cards(pack["board"])]
+    assert f"{ticket}: rework" in titles
+    assert f"{other}: rework" not in titles
+
+
 def test_a_bad_flag_on_every_command_does_not_run(env, capsys):
     from cockpitlib.cli import COMMANDS
     from cockpitlib.intents import all_intents

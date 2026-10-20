@@ -354,7 +354,9 @@ def mount(router):
     @router.post("/upload")
     def upload(body: dict):
         pack = _guard()
-        ticket = body.get("ticket") or "TASK-100"
+        ticket = str(body.get("ticket") or "").strip()
+        if not ticket:
+            raise HTTPException(400, "missing ticket")
         name = os.path.basename(body.get("name") or "note.txt")
         folder = os.path.join(qa(), ticket)
         os.makedirs(folder, exist_ok=True)
@@ -823,7 +825,9 @@ def mount(router):
         pack = _guard()
         from cockpitlib.kanban import open_cards, place_card
         from cockpitlib.lanes import free_lane
-        ticket = body.get("ticket") or "TASK-100"
+        ticket = str(body.get("ticket") or "").strip()
+        if not ticket:
+            raise HTTPException(400, "missing ticket")
         lane = free_lane("worker", pack, open_cards(pack["board"]))
         card_id = place_card(pack["board"], f"{ticket}: rework", lane, "ready")
         return {"ok": True, "card_id": card_id}
