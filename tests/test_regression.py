@@ -1861,6 +1861,67 @@ def test_a_crashed_run_keeps_its_heartbeat_note(env, pack_file, monkeypatch, cap
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_pre_model_call_inserts_the_dead_run_on_the_first_turn(env, pack_file, monkeypatch, capsys):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.cli import main
+    from cockpitlib.paths import watch_dir
+    folder = env["workspace"] / "hermes" / "watch" / "transcripts"
+    folder.mkdir(parents=True, exist_ok=True)
+    name = pack["name"]
+
+    def plant(filename, body, stamp):
+        path = folder / filename
+        path.write_text(body, encoding="utf-8")
+        os.utime(path, (stamp, stamp))
+        return path
+
+    def run(payload):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"hook_event_name": "pre_llm_call", **payload})))
+        assert main(["resume-context"]) == 0
+        return capsys.readouterr().out
+
+    assert run({"extra": {"is_first_turn": True}}) == ""
+    plant(
+        "crash.jsonl",
+        "\n".join([
+            "",
+            "not-json",
+            "[]",
+            json.dumps({"command": f"gate {name}", "exit": 2, "output": "tool dump"}),
+        ]) + "\n",
+        1_700_000_000,
+    )
+    assert run({"extra": {"is_first_turn": False}}) == ""
+    assert run({"extra": "nope"}) == ""
+    assert run({"extra": {"conversation_history": [{}, {}]}}) == ""
+    posted = json.loads(run({"extra": {"is_first_turn": True}}))
+    assert f"gate {name} exit 2" in posted["context"]
+    assert "tool dump" not in posted["context"]
+    assert other["name"] not in posted["context"]
+    assert run({"extra": {"is_first_turn": True}}) == ""
+    logged = open(os.path.join(watch_dir(), "resume.log"), encoding="utf-8").read()
+    assert f"gate {name} exit 2" in logged
+    assert "tool dump" not in logged
+    plant("silent.jsonl", json.dumps({"output": "tool dump"}) + "\n", 1_700_000_050)
+    assert run({"extra": {"is_first_turn": True}}) == ""
+    plant("done.jsonl", json.dumps({"text": f"finished {name}", "outcome": "completed"}) + "\n", 1_700_000_100)
+    assert run({"extra": {"is_first_turn": True}}) == ""
+    plant("limited.jsonl", json.dumps({"text": f"rate limit on {name}", "outcome": "rate_limit"}) + "\n", 1_700_000_200)
+    limited = json.loads(run({"extra": {"is_first_turn": True}}))
+    assert f"rate limit on {name}" in limited["context"]
+    assert other["name"] not in limited["context"]
+    plant("back.jsonl", json.dumps({"note": f"reclaimed {name}", "outcome": "reclaimed"}) + "\n", 1_700_000_300)
+    back = json.loads(run({"is_first_turn": True}))
+    assert f"reclaimed {name}" in back["context"]
+    plant("died.jsonl", json.dumps({"text": f"crashed {name}", "outcome": "crashed"}) + "\n", 1_700_000_400)
+    died = json.loads(run({"extra": {"conversation_history": []}}))
+    assert f"crashed {name}" in died["context"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_human_can_push_and_a_lane_cannot(env, pack_file, monkeypatch):
     import subprocess
     monkeypatch.delenv("COCKPIT_LANE", raising=False)

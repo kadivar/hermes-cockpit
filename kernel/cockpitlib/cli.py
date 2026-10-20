@@ -500,6 +500,13 @@ def cmd_resume(_argv) -> int:
         data = json.loads(raw)
     except json.JSONDecodeError:
         return 0
+    if isinstance(data, dict) and data.get("hook_event_name") == "pre_llm_call":
+        from .resume import hook_context
+        note = hook_context(data, _pack())
+        if not note:
+            return 0
+        print(json.dumps({"context": note}))
+        return 0
     if isinstance(data, dict) and data.get("transcript"):
         from .resume import mark_resume, note_from_transcript, shown_resume
         source = str(data.get("transcript"))

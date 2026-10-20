@@ -128,6 +128,61 @@ def note_from_transcript(path: str) -> str:
     return progress_note(events_from_transcript(path))
 
 
+def _first_turn(data) -> bool:
+    """The host says this is the first turn. A later turn does not replay the dead run."""
+    extra = data.get("extra") if isinstance(data, dict) and isinstance(data.get("extra"), dict) else {}
+    if "is_first_turn" in extra:
+        return bool(extra.get("is_first_turn"))
+    if isinstance(data, dict) and "is_first_turn" in data:
+        return bool(data.get("is_first_turn"))
+    history = extra.get("conversation_history")
+    if not isinstance(history, list):
+        return False
+    return len(history) <= 1
+
+
+def _dead_run(path: str) -> bool:
+    """A crash has no ending. A rate limit or a reclaim names itself. A run that ended on purpose does not."""
+    outcome = ""
+    for line in open(path, encoding="utf-8"):
+        text = line.strip()
+        if not text:
+            continue
+        try:
+            import json
+            row = json.loads(text)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(row, dict) or not row.get("outcome"):
+            continue
+        outcome = str(row.get("outcome") or "")
+    if outcome in NORMAL:
+        return False
+    if not outcome:
+        return True
+    lowered = outcome.lower()
+    return "rate" in lowered or "reclaim" in lowered or "crash" in lowered
+
+
+def hook_context(data, pack=None) -> str:
+    """The note a pre-model call inserts on the first turn after a crash, a rate limit, or a reclaim."""
+    if not _first_turn(data):
+        return ""
+    path = latest_transcript()
+    if not path or shown_resume(path):
+        return ""
+    if not _dead_run(path):
+        return ""
+    note = note_from_transcript(path)
+    if not note:
+        return ""
+    mark_resume(path)
+    write_resume_log(note)
+    from .housekeeping import stamp_from_transcript
+    stamp_from_transcript(pack or {}, path)
+    return note
+
+
 def latest_transcript() -> str:
     """The newest transcript under the workspace. Empty when the lane has none."""
     from .paths import workspace
