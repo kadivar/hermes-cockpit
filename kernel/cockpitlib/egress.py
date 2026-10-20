@@ -175,6 +175,49 @@ def _checkout_roots(pack) -> list:
     return found
 
 
+READ_TOOLS = {"read", "read_file", "grep", "search", "list", "glob"}
+WRITE_TOOLS = {"write", "write_file", "edit", "search_replace", "apply_patch", "str_replace", "strreplace"}
+
+
+def _edit_path(name: str, tool_input) -> str:
+    """A file-edit tool's path. A read tool is not an edit."""
+    if not isinstance(tool_input, dict):
+        return ""
+    if (name or "").lower() in READ_TOOLS:
+        return ""
+    writing = (name or "").lower() in WRITE_TOOLS
+    if not writing and tool_input.get("contents") is None and tool_input.get("new_string") is None and tool_input.get("old_string") is None:
+        return ""
+    for key in ("path", "file_path", "file"):
+        value = tool_input.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def check_tool(name: str, tool_input) -> str:
+    """Shell commands and file-edit paths. A worker edit outside a ticket checkout is refused."""
+    command = ""
+    if isinstance(tool_input, dict):
+        command = str(tool_input.get("command") or "")
+    elif isinstance(tool_input, str):
+        command = tool_input
+    reason = check_bound(command)
+    if reason:
+        return reason
+    target = _edit_path(name, tool_input)
+    if not target:
+        return ""
+    pack = {}
+    try:
+        from .pack import load
+        from .paths import pack_path
+        pack = load(pack_path())
+    except Exception:
+        pack = {}
+    return _worker_write("> " + target, pack)
+
+
 def _worker_write(command: str, pack) -> str:
     """A worker edit lands in a ticket checkout. Anywhere else is refused."""
     lane = os.environ.get("COCKPIT_LANE") or ""

@@ -1233,6 +1233,36 @@ def test_a_copy_only_merge_is_skipped(env, pack_file, monkeypatch):
     assert other_repo not in " ".join(titles)
 
 
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_worker_edit_stays_in_the_ticket_checkout(env, pack_file, monkeypatch):
+    import subprocess
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    assert repo != other["repos"]["repos"][0]["name"]
+    from cockpitlib.egress import check_tool
+    ticket = "TASK-8900"
+    if pack.get("runtime") == "worktree":
+        checkout = os.path.join(os.environ["COCKPIT_WT"], ticket, repo)
+        os.makedirs(checkout, exist_ok=True)
+    else:
+        checkout = os.path.join(os.environ["COCKPIT_ROOT"], "repos", repo)
+        subprocess.run(["git", "-C", checkout, "checkout", "-B", f"work/{ticket}"], check=True, capture_output=True)
+    inside = os.path.join(checkout, "note.txt")
+    assert check_tool("write", {"path": inside, "contents": pack["name"]}) == ""
+    assert check_tool("write_file", {"file_path": "/tmp/outside.txt", "contents": "x"}) == "blocked"
+    assert check_tool("read_file", {"path": "/tmp/outside.txt"}) == ""
+    assert check_tool("bash", {"command": f"echo hi > {inside}"}) == ""
+    assert check_tool("write", "echo hi") == ""
+    assert check_tool("write", {"contents": "x"}) == ""
+    monkeypatch.setattr("cockpitlib.pack.load", lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("no pack")))
+    assert check_tool("write", {"path": "/tmp/outside.txt", "contents": "x"}) == "blocked"
+    monkeypatch.setenv("COCKPIT_LANE", "reviewer")
+    assert check_tool("write", {"path": "/tmp/outside.txt", "contents": "x"}) == ""
+
+
 def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
     from cockpitlib.acts import answer_card
     from cockpitlib.cli import main
