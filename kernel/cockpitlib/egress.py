@@ -93,8 +93,19 @@ def _allowed(command: str, reads) -> bool:
 
 def _write_targets(command: str) -> list:
     found = []
-    for match in re.finditer(r"(?:>>?|tee)\s+(\S+)", str(command or "")):
+    text = str(command or "")
+    for match in re.finditer(r"(?:>>?|tee)\s+(\S+)", text):
         found.append(match.group(1))
+    for segment in re.split(r"&&|\|\||;|\|", text):
+        words = segment.split()
+        if not words:
+            continue
+        tool = os.path.basename(words[0])
+        if tool not in ("cp", "mv", "install"):
+            continue
+        args = [word for word in words[1:] if not word.startswith("-")]
+        if args:
+            found.append(args[-1])
     return found
 
 
