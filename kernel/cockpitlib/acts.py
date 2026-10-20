@@ -2154,17 +2154,23 @@ def standup_send(pack, text) -> dict:
     if not body:
         raise CockpitError("the note is empty")
     command = (pack.get("notify") or {}).get("standup") or []
-    sent_by = ""
-    if command:
-        result = subprocess.run([*command, body], capture_output=True, text=True, check=False)
-        sent_by = " ".join(command)
-        if result.returncode != 0:
-            raise CockpitError((result.stderr or result.stdout or "standup send failed").strip())
-    path = os.path.join(platform_dir(), "standup.sent")
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
+    if not isinstance(command, list):
+        command = []
+    folder = platform_dir()
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "standup.md"), "w", encoding="utf-8") as handle:
         handle.write(body + "\n")
-    return {"ok": True, "sent": True, "out": f"standup sent {sent_by}".strip()}
+    sent_path = os.path.join(folder, "standup.sent")
+    if not command:
+        if os.path.isfile(sent_path):
+            os.remove(sent_path)
+        return {"ok": True, "sent": False, "out": "standup stored"}
+    result = subprocess.run([*command, body], capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise CockpitError((result.stderr or result.stdout or "standup send failed").strip())
+    with open(sent_path, "w", encoding="utf-8") as handle:
+        handle.write(body + "\n")
+    return {"ok": True, "sent": True, "out": f"standup sent {' '.join(command)}".strip()}
 
 
 def kickoff_text(pack, ticket, mode, prompt) -> str:

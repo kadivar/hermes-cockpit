@@ -2519,6 +2519,33 @@ def test_continue_opens_a_new_card_and_leaves_closed_cards_closed(env, pack_file
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_standup_without_a_command_is_stored_and_not_sent(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["notify"]["standup"] != other["notify"]["standup"]
+    from cockpitlib.acts import standup_send
+    from cockpitlib.paths import platform_dir
+    quiet = dict(pack)
+    quiet["notify"] = {"standup": []}
+    sent = os.path.join(platform_dir(), "standup.sent")
+    os.makedirs(platform_dir(), exist_ok=True)
+    open(sent, "w", encoding="utf-8").write("old\n")
+    result = standup_send(quiet, f"note {pack['name']}")
+    assert not os.path.isfile(sent)
+    quiet["notify"] = {"standup": "north-notify" if pack["name"] == "bravo" else "true"}
+    stored = standup_send(quiet, f"note {pack['name']}")
+    assert stored["sent"] is False
+    assert result["sent"] is False
+    assert result["out"] == "standup stored"
+    note = open(os.path.join(platform_dir(), "standup.md"), encoding="utf-8").read()
+    assert pack["name"] in note
+    assert other["name"] not in note
+    assert not os.path.isfile(os.path.join(platform_dir(), "standup.sent"))
+    assert _client().get("/standup").json()["status"] == "draft"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_standup_update_replaces_an_edit_with_a_fresh_draft(env, pack_file, monkeypatch):
     from cockpitlib.ops import standup_draft
     from cockpitlib.paths import platform_dir
