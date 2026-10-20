@@ -5419,6 +5419,7 @@ def test_the_resume_hook_is_the_pre_model_call(env, pack_file, monkeypatch):
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_up_reset_and_down_share_the_slot_lock(env, pack_file, monkeypatch):
     import subprocess
+    import threading
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
@@ -5444,6 +5445,19 @@ def test_up_reset_and_down_share_the_slot_lock(env, pack_file, monkeypatch):
     finally:
         sleeper.kill()
         sleeper.wait(timeout=5)
+    os.remove(lock)
+    open(lock, "w", encoding="utf-8").write(f"{sleeper.pid}:1")
+    assert lock_busy(1) is False
+    os.remove(os.path.join(folder, "down"))
+    open(lock, "w", encoding="utf-8").write(str(os.getpid()))
+    assert lock_busy(1) is True
+    open(lock, "w", encoding="utf-8").write(f"{os.getpid()}:{threading.get_ident()}")
+    assert lock_busy(1) is False
+    open(lock, "w", encoding="utf-8").write(f"{os.getpid()}:0")
+    assert lock_busy(1) is True
+    assert provider.down(1) == "down held"
+    with pytest.raises(CockpitError, match="lock is held"):
+        provider.up(1, "TASK-999")
     os.remove(lock)
     os.remove(os.path.join(folder, "down"))
     provider.up(1, "TASK-999")

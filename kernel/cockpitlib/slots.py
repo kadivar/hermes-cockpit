@@ -204,7 +204,7 @@ def warm_slot(slot: int, ticket: str, owner: str) -> str:
         if age < 3600:
             return "warming"
         os.remove(path)
-    open(path, "w", encoding="utf-8").write(str(os.getpid()))
+    open(path, "w", encoding="utf-8").write(_lock_token())
     write_owner(slot, owner)
     write_ticket(slot, ticket)
     open(os.path.join(folder, "state"), "w", encoding="utf-8").write("warming\n")
@@ -256,16 +256,30 @@ def _pid_alive(pid: int) -> bool:
     return True
 
 
+def _lock_token() -> str:
+    return f"{os.getpid()}:{threading.get_ident()}"
+
+
 def lock_busy(slot: int) -> bool:
-    """Another live process holds the slot lock. Up, reset, and down share it."""
+    """Another thread holds the slot lock. The thread that warmed it may still up, reset, or down."""
     path = _lock_path(slot)
     if not os.path.isfile(path):
         return False
+    text = open(path, encoding="utf-8").read().strip()
+    thread = ""
+    if ":" in text:
+        pid_text, thread = text.split(":", 1)
+    else:
+        pid_text = text
     try:
-        pid = int(open(path, encoding="utf-8").read().strip() or "0")
+        pid = int(pid_text or "0")
     except ValueError:
         return False
-    return pid != os.getpid() and _pid_alive(pid)
+    if not _pid_alive(pid):
+        return False
+    if pid == os.getpid() and thread == str(threading.get_ident()):
+        return False
+    return True
 
 
 class _held:
@@ -278,7 +292,7 @@ class _held:
     def __enter__(self):
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
         if not os.path.isfile(self.path):
-            open(self.path, "w", encoding="utf-8").write(str(os.getpid()))
+            open(self.path, "w", encoding="utf-8").write(_lock_token())
             self.took = True
         return self
 
