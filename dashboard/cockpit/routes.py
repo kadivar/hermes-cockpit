@@ -1075,6 +1075,17 @@ def mount(router):
         saved = _act(lambda: keep_created(ticket, (body or {}).get("name") or "", body.get("body"), pack))
         return {"ok": True, "ticket": ticket, "name": saved["name"], "link": saved["link"]}
 
+    @router.post("/scripted")
+    def scripted_write(body: dict):
+        """A scripted write runs only when the accepted plan lists that one line."""
+        _guard()
+        ticket = str((body or {}).get("ticket") or "").strip()
+        if not ticket:
+            raise HTTPException(400, "missing ticket")
+        from cockpitlib.acts import run_listed
+        line = _act(lambda: run_listed(ticket, (body or {}).get("request") or ""))
+        return {"ok": True, "ticket": ticket, "request": line}
+
     @router.post("/demo-login")
     def demo_login(body: dict):
         pack = _guard()

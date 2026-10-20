@@ -3463,6 +3463,35 @@ def test_created_test_data_is_named_on_the_pack_origin(env, pack_file, monkeypat
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_scripted_write_runs_only_the_accepted_line(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.paths import qa
+    ticket = f"{pack['jira_project']}-1036"
+    listed = f"create user {pack['name']}"
+    assert _client().post("/scripted", json={"request": listed}).status_code == 400
+    refused = _client().post("/scripted", json={"ticket": ticket, "request": listed})
+    assert refused.status_code == 400
+    assert "not accepted" in refused.text
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, "test-kickoff.md"), "w", encoding="utf-8").write(listed + "\n")
+    open(os.path.join(folder, "plan-accepted.json"), "w", encoding="utf-8").write("{}\n")
+    posted = _client().post("/scripted", json={"ticket": ticket, "request": listed})
+    assert posted.status_code == 200
+    assert posted.json()["request"] == listed
+    assert other["name"] not in posted.text
+    deleted = _client().post("/scripted", json={"ticket": ticket, "request": "delete the user"})
+    assert deleted.status_code == 400
+    assert "delete" in deleted.text
+    foreign = _client().post("/scripted", json={"ticket": ticket, "request": f"create user {other['name']}"})
+    assert foreign.status_code == 400
+    assert "does not list" in foreign.text
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_each_pack_refuses_only_its_own_hosts(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
