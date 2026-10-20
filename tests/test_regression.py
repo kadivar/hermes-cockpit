@@ -781,6 +781,10 @@ def test_resume_reviewer_and_shared_tabs(env, monkeypatch):
     with pytest.raises(CockpitError, match="unfinished"):
         answer_card(pack, tester, "complete")
     open(results, "w", encoding="utf-8").write("\n".join(f"{line} ✅ evidences/row.png" for line in plan_rows) + "\n")
+    with pytest.raises(CockpitError, match="unfinished screenshot"):
+        answer_card(pack, tester, "complete")
+    os.makedirs(os.path.join(qa(), "TASK-910", "evidences"), exist_ok=True)
+    open(os.path.join(qa(), "TASK-910", "evidences", "row.png"), "wb").write(b"png")
     assert answer_card(pack, tester, "complete")["ok"]
     connection = sqlite3.connect(db_path(pack["board"]))
     connection.execute("update tasks set status = 'done' where id = ?", (tester,))
@@ -1545,7 +1549,12 @@ def test_a_fail_has_one_recording(env, pack_file):
         answer_card(pack, card, "complete")
     saved = record_fail(ticket, 1, f"the failure for {pack['name']}")
     assert saved["recordings"] == 1
+    with pytest.raises(CockpitError, match="unfinished screenshot"):
+        answer_card(pack, card, "complete")
+    os.makedirs(os.path.join(folder, "evidences"), exist_ok=True)
+    open(os.path.join(folder, "evidences", "fail.png"), "wb").write(pack["name"].encode())
     assert answer_card(pack, card, "complete")["ok"]
+    assert other["name"] not in open(os.path.join(folder, "evidences", "fail.png"), "rb").read().decode()
     assert other["name"] not in open(saved["path"], encoding="utf-8").read()
 
 
@@ -1827,8 +1836,14 @@ def test_a_dev_card_needs_every_plan_row(env, pack_file):
     with pytest.raises(CockpitError, match="missing plan row 2"):
         answer_card(pack, card, "complete")
     open(os.path.join(folder, "test-results.md"), "w", encoding="utf-8").write(
-        f"1 ✅ evidences/a.png\ncheck the row ✅ evidences/b.png\n## Delivered ✅ evidences/c.png\ntested ✅ evidences/d.png\n"
+        f"1 ✅ evidences/a.png\ncheck the row ✅ evidences/b.png\n## Delivered ✅ evidences/c.png\ntested ✅ evidences/d.png\nextra ✅ qa/{ticket}/evidences/e.png\n"
     )
+    with pytest.raises(CockpitError, match="unfinished screenshot"):
+        answer_card(pack, card, "complete")
+    shot = os.path.join(folder, "evidences")
+    os.makedirs(shot, exist_ok=True)
+    for name in ("a.png", "b.png", "c.png", "d.png", "e.png"):
+        open(os.path.join(shot, name), "wb").write(pack["name"].encode())
     assert answer_card(pack, card, "complete")["ok"]
     assert other["name"] not in open(os.path.join(folder, "plan.md"), encoding="utf-8").read()
 
@@ -2054,6 +2069,11 @@ def test_test_kickoff_stops_and_stray_arguments(env, monkeypatch, capsys):
     with pytest.raises(CockpitError, match="missing plan row 2"):
         _require_test_table("TASK-940")
     open(os.path.join(qa(), "TASK-940", "test-results.md"), "w", encoding="utf-8").write("1 ✅ evidences/a.png\n2 ✅ evidences/b.png\n")
+    with pytest.raises(CockpitError, match="unfinished screenshot"):
+        _require_test_table("TASK-940")
+    os.makedirs(os.path.join(qa(), "TASK-940", "evidences"), exist_ok=True)
+    for name in ("a.png", "b.png"):
+        open(os.path.join(qa(), "TASK-940", "evidences", name), "wb").write(b"png")
     _require_test_table("TASK-940")
     assert rerun_rows("go") == []
     folder = os.path.join(qa(), "TASK-940")

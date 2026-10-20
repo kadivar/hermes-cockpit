@@ -331,6 +331,30 @@ def _require_fail_recordings(ticket: str) -> None:
             raise CockpitError("a fail needs one recording")
 
 
+def _shot_path(ticket: str, token: str) -> str:
+    from .paths import qa
+    name = token.strip("`," )
+    if name.startswith("qa/"):
+        return os.path.join(qa(), name[3:])
+    return os.path.join(qa(), ticket, name)
+
+
+def _missing_shots(ticket: str, text: str) -> list:
+    """Pass and fail rows whose screenshot file is not in the ticket record."""
+    missing = []
+    for line in (text or "").splitlines():
+        if "✅" not in line and "❌" not in line:
+            continue
+        for token in line.split():
+            if not token.strip("`,").endswith(".png"):
+                continue
+            if os.path.isfile(_shot_path(ticket, token)):
+                continue
+            if token not in missing:
+                missing.append(token)
+    return missing
+
+
 def _require_test_table(ticket: str) -> None:
     """A tester complete needs every plan row, plus a pass or fail and a screenshot."""
     from .paths import qa
@@ -342,6 +366,9 @@ def _require_test_table(ticket: str) -> None:
     if "Not run" in text or "Blocked" in text or ".png" not in text:
         raise CockpitError("unfinished screenshot")
     _require_fail_recordings(ticket)
+    shots = _missing_shots(ticket, text)
+    if shots:
+        raise CockpitError("unfinished screenshot")
 
 
 def start_manual_plan(pack, ticket: str) -> dict:
