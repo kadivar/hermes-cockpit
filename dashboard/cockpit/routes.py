@@ -340,10 +340,14 @@ def mount(router):
     @router.post("/return")
     def return_intent(body: dict):
         pack = _guard()
+        from cockpitlib.halt import refuse
+        from cockpitlib.intents import load
         from cockpitlib.kanban import open_cards, place_card
         from cockpitlib.lanes import free_lane
         from cockpitlib.outbox import hold as do_hold
         try:
+            current = load(body.get("id"))
+            refuse(current.get("ticket") or "")
             row = do_hold(body.get("id"), body.get("instruction") or "return", waits="lane", rework=body.get("instruction") or "")
         except (CockpitError, FileNotFoundError) as exc:
             raise HTTPException(400, str(exc)) from exc
@@ -866,6 +870,12 @@ def mount(router):
         ticket = str(body.get("ticket") or "").strip()
         if not ticket:
             raise HTTPException(400, "missing ticket")
+        from cockpitlib.halt import refuse
+        try:
+            refuse(ticket)
+        except CockpitError as exc:
+            status = exc.exit_code if exc.exit_code >= 400 else 400
+            raise HTTPException(status, str(exc)) from exc
         lane = free_lane("worker", pack, open_cards(pack["board"]))
         card_id = place_card(pack["board"], f"{ticket}: rework", lane, "ready")
         return {"ok": True, "card_id": card_id}

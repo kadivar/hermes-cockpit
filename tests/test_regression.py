@@ -2573,7 +2573,8 @@ def test_another_session_on_the_lanes_account_is_cleared_once(env, pack_file, mo
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file):
+def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
     from cockpitlib.acts import archive_ticket, halt_ticket, resume_ticket
     from cockpitlib.intents import path_of
     from cockpitlib.kanban import board_cards, place_card
@@ -2644,6 +2645,12 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file)
     with pytest.raises(Conflict, match="halted"):
         slot_up(1, ticket, pack)
     assert read_owner(1) == "free" and read_ticket(1) == ""
+    client = _client()
+    sent = client.post("/refusal-send-back", json={"ticket": ticket})
+    assert sent.status_code == 409 and "halted" in sent.text
+    returned = client.post("/return", json={"id": intent["id"], "instruction": "fix"})
+    assert returned.status_code == 400 and "halted" in returned.text
+    assert all(": rework" not in (item.get("title") or "") for item in board_cards(pack["board"]))
     other_ticket = f"{pack['jira_project']}-971"
     kept = create(pack, other_ticket, "push-branch", "c", "ship", {"repo": repo})
     assert kept["ticket"] == other_ticket and kept["status"] == "pending"
