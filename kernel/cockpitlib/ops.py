@@ -209,7 +209,10 @@ def watch_ci(pack=None, runner=None):
         detail = "; ".join(parts)
         _health_hold("ci-watch", detail)
         return detail
-    _health("ci-watch", f"{len(failed)} failures")
+    detail = f"{len(failed)} failures"
+    if announced:
+        detail = detail + " announced " + " ".join(announced)
+    _health("ci-watch", detail)
     return f"ci-watch {len(failed)}"
 
 

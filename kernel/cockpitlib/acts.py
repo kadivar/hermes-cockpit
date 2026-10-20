@@ -2039,7 +2039,7 @@ def open_analyst(pack, title) -> str:
 
 
 def note_green(ticket, sha) -> bool:
-    """Store a green sha once. The second call is not a new announcement."""
+    """Store a green sha once and announce it once. The second call is silent."""
     path = os.path.join(platform_dir(), "ci-green.json")
     record = _read(path)
     announced = record.get("announced") or []
@@ -2049,6 +2049,10 @@ def note_green(ticket, sha) -> bool:
     announced.append(key)
     record["announced"] = announced
     _write(path, record)
+    folder = watch_dir()
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "ci-announced.log"), "a", encoding="utf-8") as handle:
+        handle.write(f"{ticket} {sha}\n")
     return True
 
 

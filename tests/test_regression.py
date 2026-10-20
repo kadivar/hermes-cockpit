@@ -2217,6 +2217,32 @@ def test_the_router_adds_one_skill(env, pack_file):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_green_check_is_announced_once(env, pack_file):
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.ops import watch_ci
+    from cockpitlib.paths import watch_dir
+    ticket = f"{pack['jira_project']}-1033"
+    other_ticket = f"{other['jira_project']}-1033"
+
+    def runner(_pack):
+        return [{"conclusion": "success", "ticket": ticket, "sha": "abc"}]
+
+    assert watch_ci(pack, runner=runner).startswith("ci-watch")
+    log_path = os.path.join(watch_dir(), "ci-announced.log")
+    text = open(log_path, encoding="utf-8").read()
+    assert text.strip() == f"{ticket} abc"
+    assert other["name"] not in text and other_ticket not in text
+    health = json.load(open(os.path.join(watch_dir(), "ci-watch.json"), encoding="utf-8"))
+    assert health["ok"] is True and "announced abc" in health["detail"]
+    assert watch_ci(pack, runner=runner).startswith("ci-watch")
+    assert open(log_path, encoding="utf-8").read() == text
+    again = json.load(open(os.path.join(watch_dir(), "ci-watch.json"), encoding="utf-8"))
+    assert "announced" not in again["detail"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_worker_finish_appends_its_delivered_section(env, pack_file):
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
