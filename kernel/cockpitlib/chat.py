@@ -579,8 +579,11 @@ def resize_chat(ticket: str, cols: int, rows: int) -> None:
     current.resize(cols, rows)
 
 
-def end_chat(ticket: str) -> None:
+def end_chat(ticket: str) -> bool:
+    """Stop the ticket's coding session. True when one was running."""
     with _LOCK:
         current = _TERMS.pop(ticket, None)
-    if current is not None:
-        current.kill()
+    if current is None:
+        return False
+    current.kill()
+    return True

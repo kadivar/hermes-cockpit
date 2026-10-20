@@ -825,6 +825,9 @@ def halt_ticket(pack, ticket, note="") -> list:
     stopped = stop_gate(ticket)
     if stopped:
         lines.append(f"reclaimed gate {stopped}")
+    from .chat import end_chat
+    if end_chat(ticket):
+        lines.append("reclaimed chat")
     return lines
 
 

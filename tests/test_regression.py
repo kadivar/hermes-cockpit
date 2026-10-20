@@ -3656,6 +3656,37 @@ def test_a_rerun_runs_only_the_named_rows(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_halt_reclaims_the_ticket_chat(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.setenv("COCKPIT_CHAT_ARGV", "sleep 30")
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.acts import halt_ticket
+    from cockpitlib.chat import _TERMS, end_chat, open_chat
+    ticket = "TASK-1022"
+    kept = "TASK-1023"
+    open_chat(ticket)
+    open_chat(kept)
+    own_pid = _TERMS[ticket].pid
+    kept_pid = _TERMS[kept].pid
+    try:
+        lines = halt_ticket(pack, ticket, pack["name"])
+        assert "reclaimed chat" in lines
+        assert other["name"] not in " ".join(lines)
+        assert ticket not in _TERMS
+        assert kept in _TERMS and _TERMS[kept].alive
+    finally:
+        end_chat(ticket)
+        end_chat(kept)
+        for pid in (own_pid, kept_pid):
+            try:
+                os.waitpid(pid, os.WNOHANG)
+            except OSError:
+                pass
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_halt_reclaims_the_gate_for_that_ticket(env, pack_file, monkeypatch):
     import subprocess
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
