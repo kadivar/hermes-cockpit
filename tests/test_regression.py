@@ -3709,6 +3709,14 @@ def test_a_watcher_crash_is_a_red_row(env, pack_file, monkeypatch):
     assert f"boom {pack['name']}" in record["output"]
     assert other["name"] not in record["output"]
     assert record["summary"] == "the watcher crashed"
+    monkeypatch.setattr("cockpitlib.ops.slot_gc", boom)
+    with pytest.raises(RuntimeError, match=pack["name"]):
+        main(["slot", "gc"])
+    collected = json.load(open(os.path.join(watch_dir(), "slot-gc.json"), encoding="utf-8"))
+    assert collected["ok"] is False and collected["trace"] is True
+    assert reason(collected) == "the watcher crashed"
+    assert f"boom {pack['name']}" in collected["output"]
+    assert other["name"] not in collected["output"]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

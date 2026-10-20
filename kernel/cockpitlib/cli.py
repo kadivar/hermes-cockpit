@@ -353,8 +353,7 @@ def cmd_slot(argv) -> int:
     data = _pack()
     provider = provider_for(data.get("slot_provider"))
     if argv[0] == "gc":
-        print(slot_gc(data))
-        return 0
+        return _run_watched("slot-gc", lambda: slot_gc(data))
     if argv[0] == "free":
         print(" ".join(str(slot) for slot in free_slots(data["seats"]["slots"])))
         return 0
