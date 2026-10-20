@@ -390,10 +390,11 @@ def require_record(name, path, message) -> str:
 
 def with_retry(action):
     """A weekly job retries once on a timeout or a 5xx."""
+    import subprocess
     from .health import should_retry
     try:
         return action()
-    except OSError as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
         if not should_retry(str(exc), 0):
             raise
         return action()
@@ -485,9 +486,10 @@ def export_keep(pack, keep=4):
         backup_vault(keep)
         return "export"
 
+    import subprocess
     try:
         with_retry(go)
-    except OSError as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
         _health_hold("export", str(exc))
         return "export"
     if needs_seal():

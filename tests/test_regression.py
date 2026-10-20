@@ -3585,6 +3585,7 @@ def test_a_timeout_is_retried_once_before_it_is_recorded(env, pack_file, monkeyp
     from cockpitlib.paths import watch_dir
 
     pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     calls = {"base": 0, "bumps": 0, "export": 0}
 
     def base(_pack):
@@ -3637,6 +3638,21 @@ def test_a_timeout_is_retried_once_before_it_is_recorded(env, pack_file, monkeyp
     assert export_keep(pack) == "export"
     assert calls["export"] == 2
     assert json.load(open(os.path.join(watch_dir(), "export.json"), encoding="utf-8"))["ok"] is True
+
+    import subprocess
+    timeouts = {"n": 0}
+
+    def timed(_keep=4):
+        timeouts["n"] += 1
+        raise subprocess.TimeoutExpired("vault", 8)
+
+    monkeypatch.setattr("cockpitlib.vault.backup_vault", timed)
+    assert export_keep(pack) == "export"
+    assert timeouts["n"] == 2
+    held = json.load(open(os.path.join(watch_dir(), "export.json"), encoding="utf-8"))
+    assert held["ok"] is False
+    assert "timed out" in held["detail"].lower()
+    assert other["name"] not in held["detail"]
 
     def denied(_pack):
         calls["base"] += 1
