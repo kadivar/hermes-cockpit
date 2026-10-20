@@ -1313,6 +1313,7 @@ def scan_bumps(pack, runner=None) -> str:
     _write(bumps_path(), record)
     if errors:
         return "forge " + "; ".join(errors)
+    graduate_bumps(pack)
     return f"bumps {sum(len(rows) for rows in repos.values())}"
 
 
@@ -1388,6 +1389,34 @@ def release_bumps(repo, numbers) -> dict:
     data["started"] = started
     _write(bumps_path(), data)
     return {"ok": True, "repo": repo}
+
+
+def record_grooming(pack, repo: str, number, act: str) -> dict:
+    """Record one grooming act from this pack. A complete set leaves the bump flow."""
+    name = str(repo or "").strip()
+    label = str(act or "").strip()
+    allowed = [str(item) for item in (pack or {}).get("grooming") or []]
+    if not name or label not in allowed:
+        raise CockpitError("not a grooming act")
+    try:
+        parsed = int(number)
+    except (TypeError, ValueError):
+        raise CockpitError("not a grooming act") from None
+    data = _read(bumps_path())
+    started = data.get("started") if isinstance(data.get("started"), dict) else {}
+    key = f"{name}#{parsed}"
+    row = started.get(key)
+    if not isinstance(row, dict):
+        raise CockpitError("that pull request is not in this flow")
+    acts = [str(item) for item in (row.get("acts") or []) if str(item) in allowed]
+    if label not in acts:
+        acts.append(label)
+    row["acts"] = acts
+    started[key] = row
+    data["started"] = started
+    _write(bumps_path(), data)
+    left = graduate_bumps(pack)
+    return {"ok": True, "repo": name, "number": parsed, "acts": acts, "graduated": key in left}
 
 
 def audit_bumps(pack) -> dict:
@@ -2394,7 +2423,7 @@ def graduate_bumps(pack) -> list:
     data = _read(bumps_path())
     graduated = _read(_graduated_path())
     graduated.setdefault("prs", [])
-    known = {(item.get("repo"), item.get("number")) for item in graduated["prs"]}
+    known = {(item.get("repo"), item.get("number")) for item in graduated["prs"] if isinstance(item, dict)}
     left = []
     for key in list((data.get("started") or {}).keys()):
         if key in blocked:

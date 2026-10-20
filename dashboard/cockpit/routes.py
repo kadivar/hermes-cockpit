@@ -880,6 +880,12 @@ def mount(router):
         released["repos"] = list((visible_bumps().get("repos") or {}).keys())
         return released
 
+    @router.post("/bumps-groom")
+    def bumps_groom(body: dict):
+        pack = _guard()
+        from cockpitlib.acts import record_grooming
+        return _act(lambda: record_grooming(pack, body.get("repo") or "", body.get("number"), body.get("act") or ""))
+
     @router.get("/shared-chrome")
     def shared_chrome():
         pack = _guard()

@@ -5684,6 +5684,50 @@ def test_a_finished_ticket_without_a_pull_request_is_acknowledged(env, pack_file
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_groomed_pull_request_leaves_the_bump_flow(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["grooming"] != other["grooming"]
+    from cockpitlib.acts import bumps_path, record_grooming
+    from cockpitlib.acts import _write
+    from cockpitlib.paths import platform_dir
+    repo = pack["repos"]["repos"][0]["name"]
+    other_repo = other["repos"]["repos"][0]["name"]
+    checks = list(pack["grooming"])
+    foreign = next(act for act in other["grooming"] if act not in checks)
+    key = f"{repo}#4"
+    _write(bumps_path(), {
+        "repos": {repo: [{"number": 4, "sha": "abc"}], other_repo: [{"number": 9, "sha": "zzz"}]},
+        "started": {
+            key: {"sha": "abc", "card": "c", "acts": []},
+            f"{other_repo}#9": {"sha": "zzz", "card": "d", "acts": list(other["grooming"])},
+        },
+    })
+    assert _client().post("/bumps-groom", json={"repo": repo, "number": "nope", "act": checks[0]}).status_code == 400
+    assert _client().post("/bumps-groom", json={"repo": repo, "number": 5, "act": checks[0]}).status_code == 400
+    refused = _client().post("/bumps-groom", json={"repo": repo, "number": 4, "act": foreign})
+    assert refused.status_code == 400
+    assert foreign not in json.dumps(refused.json())
+    first = record_grooming(pack, repo, 4, checks[0])
+    assert first["graduated"] is False and first["acts"] == [checks[0]]
+    again = record_grooming(pack, repo, 4, checks[0])
+    assert again["acts"] == [checks[0]]
+    for act in checks[1:-1]:
+        record_grooming(pack, repo, 4, act)
+    last = _client().post("/bumps-groom", json={"repo": repo, "number": 4, "act": checks[-1]})
+    assert last.status_code == 200
+    assert last.json()["graduated"] is True
+    assert other["name"] not in last.text
+    stored = json.load(open(bumps_path(), encoding="utf-8"))
+    assert key not in (stored.get("started") or {})
+    assert f"{other_repo}#9" in stored["started"]
+    graduated = json.load(open(os.path.join(platform_dir(), "graduated-prs.json"), encoding="utf-8"))
+    assert {"repo": repo, "number": 4, "pack": pack["name"]} in graduated["prs"]
+    assert all(item.get("repo") != other_repo for item in graduated["prs"] if isinstance(item, dict))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_grooming_checks_come_from_the_pack(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
