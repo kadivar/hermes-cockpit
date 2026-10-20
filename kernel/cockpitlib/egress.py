@@ -214,7 +214,9 @@ def check_bound(command: str) -> str:
     if _allowed(command, rules.get("reads")):
         return ""
     deny, hosts, sacred, paths = pack_rules()
-    reason = check(command, list(deny) + list(rules.get("commands") or []), list(hosts) + list(rules.get("hosts") or []), sacred, paths)
+    literal_hosts = [re.escape(str(item)) for item in (rules.get("hosts") or []) if str(item)]
+    literal_commands = [re.escape(str(item)) for item in (rules.get("commands") or []) if str(item)]
+    reason = check(command, list(deny) + literal_commands, list(hosts) + literal_hosts, sacred, paths)
     if reason:
         return reason
     shared = _shared_browser(command, pack)

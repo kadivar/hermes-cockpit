@@ -249,6 +249,20 @@ def test_a_failed_records_commit_is_a_red_watcher(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_refused_host_is_literal(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    from cockpitlib.egress import check_bound
+    host = pack["refused"]["hosts"][0]
+    assert host != other["refused"]["hosts"][0]
+    assert check_bound(f"curl https://{host}/x") == "blocked"
+    assert check_bound(f"curl https://{host.replace('.', 'X', 1)}/x") == ""
+    assert check_bound(f"curl https://{other['refused']['hosts'][0]}/x") == ""
+    assert check_bound(pack["allowed"]["reads"][0]) == ""
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_the_egress_hook_refuses_a_write_outside_the_lane_tree(env, pack_file, monkeypatch):
     import importlib.util
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
