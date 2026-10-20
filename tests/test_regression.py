@@ -6116,7 +6116,7 @@ def test_a_red_gate_does_not_start_the_manual_plan(env, pack_file, monkeypatch):
     other_gate = other["repos"]["repos"][0]["gates"][0]
     own_gate = pack["repos"]["repos"][0]["gates"][0]
     assert own_gate != other_gate
-    from cockpitlib.slots import write_owner
+    from cockpitlib.slots import state_dir, write_owner
     unready = dict(pack)
     unready["stores"] = [dict(pack["stores"][0], present=False)]
     with pytest.raises(CockpitError, match="not ready") as caught:
@@ -6130,9 +6130,16 @@ def test_a_red_gate_does_not_start_the_manual_plan(env, pack_file, monkeypatch):
     assert not os.path.isfile(os.path.join(qa(), "TASK-998", "manual-plan.md"))
     write_owner(1, "free")
     before = [item["id"] for item in board_cards(pack["board"])]
+    kept = f"keep@{other['name']}.test"
+    for slot, account in ((1, f"lane@{pack['name']}.test"), (2, kept)):
+        slot_dir = state_dir(slot)
+        os.makedirs(slot_dir, exist_ok=True)
+        open(os.path.join(slot_dir, "login.json"), "w", encoding="utf-8").write(json.dumps({"email": account}))
     with pytest.raises(CockpitError, match=f"gate is red: {name}: failed false"):
         start_manual_plan(red, "TASK-998")
     assert not os.path.isfile(os.path.join(qa(), "TASK-998", "manual-plan.md"))
+    assert not os.path.isfile(os.path.join(state_dir(1), "login.json"))
+    assert kept in open(os.path.join(state_dir(2), "login.json"), encoding="utf-8").read()
     assert [item["id"] for item in board_cards(pack["board"])] == before
     posted = post_test_plan(red, "TASK-998", f"row one {pack['name']}\n")
     assert posted["blocked"] is True

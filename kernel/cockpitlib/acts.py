@@ -477,6 +477,9 @@ def start_manual_plan(pack, ticket: str) -> dict:
     from .paths import qa
     code, lines = run_gates(pack)
     if code != 0:
+        from .slots import _tester_slot_for
+        from .vault import logout
+        logout(_tester_slot_for(pack, ticket))
         raise CockpitError("gate is red: " + "; ".join(lines))
     folder = os.path.join(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
