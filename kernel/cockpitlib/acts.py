@@ -226,7 +226,10 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
             ticket = ticket_of(row["title"] or "")
         if ticket and ": test" in title and text.strip() == "go":
             from .testflow import plain_go
-            if plain_go(text):
+            kickoff = "test kickoff" in title
+            if kickoff and not _plan_accepted(ticket):
+                _accept_plan(ticket, pack)
+            elif plain_go(text):
                 from .outbox import create
                 published = create(pack, ticket, "ticket-done", card_id, "test run finished", {})["id"]
         if ticket:
@@ -353,6 +356,23 @@ def start_manual_plan(pack, ticket: str) -> dict:
     path = os.path.join(folder, "manual-plan.md")
     open(path, "w", encoding="utf-8").write("\n".join(lines) + "\n")
     return {"path": path, "started": True}
+
+
+def _plan_marker(ticket: str) -> str:
+    from .paths import qa
+    return os.path.join(qa(), ticket, "plan-accepted.json")
+
+
+def _plan_accepted(ticket: str) -> bool:
+    return os.path.isfile(_plan_marker(ticket))
+
+
+def _accept_plan(ticket: str, pack) -> None:
+    """The first human stop accepts the posted plan. It does not publish the run."""
+    from .paths import qa
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    _write(_plan_marker(ticket), {"ticket": ticket, "pack": (pack or {}).get("name") or ""})
 
 
 def post_test_plan(pack, ticket: str, body: str) -> dict:

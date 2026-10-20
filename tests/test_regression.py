@@ -4040,6 +4040,41 @@ def test_a_tester_run_without_complete_or_block_is_failed(env, pack_file, monkey
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_test_kickoff_publishes_only_on_the_second_go(env, pack_file):
+    import sqlite3
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.acts import answer_card, post_test_plan
+    from cockpitlib.intents import all_intents
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.kanban import board_cards, db_path
+    from cockpitlib.paths import qa
+    ticket = "TASK-9944"
+    posted = post_test_plan(pack, ticket, f"plan for {pack['name']}\n")
+    tracker = load_intent(posted["intent"])
+    assert tracker["status"] != "published"
+    assert tracker["type"] == "jira-comment"
+    first = answer_card(pack, posted["card"], "go")
+    assert first["published"] == ""
+    marker = json.load(open(os.path.join(qa(), ticket, "plan-accepted.json"), encoding="utf-8"))
+    assert marker["pack"] == pack["name"]
+    assert other["name"] not in marker["pack"]
+    assert not any(row["type"] == "ticket-done" for row in all_intents(ticket))
+    card = next(item for item in board_cards(pack["board"]) if item["id"] == posted["card"])
+    assert card["status"] == "ready"
+    connection = sqlite3.connect(db_path(pack["board"]))
+    connection.execute("update tasks set status = 'blocked' where id = ?", (posted["card"],))
+    connection.commit()
+    connection.close()
+    second = answer_card(pack, posted["card"], "go")
+    assert second["published"]
+    done = [row for row in all_intents(ticket) if row["type"] == "ticket-done"]
+    assert len(done) == 1
+    assert done[0]["id"] == second["published"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_red_gate_does_not_start_the_manual_plan(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
