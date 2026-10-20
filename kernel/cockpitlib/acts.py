@@ -142,6 +142,19 @@ def _logout_ticket(pack, title: str) -> None:
         logout(slot)
 
 
+def _finish_section(assignee: str, title: str) -> str:
+    """The section this lane writes when it finishes. Any other card names the section itself."""
+    who = str(assignee or "")
+    name = str(title or "")
+    if who.startswith("worker"):
+        return "Delivered"
+    if who.startswith("tester") or ": test" in name:
+        return "Tested"
+    if who.startswith("reviewer") or ": review" in name:
+        return "Reviewed"
+    return ""
+
+
 def answer_card(pack, card_id, text, unblock=True) -> dict:
     """Comment, then unblock. `stop` completes the card. A card parked in triage is released to ready."""
     card_id = (card_id or "").strip()
@@ -168,19 +181,21 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
             _logout_ticket(pack, row["title"] if "title" in row.keys() else "")
         if text.lower().startswith("complete") and "title" in row.keys():
             from .kanban import ticket_of
-            from .plan import require_section
+            from .plan import append, require_section, sections
             ticket = ticket_of(row["title"] or "")
-            section = text.split(":", 1)[1].strip() if ":" in text else "Delivered"
+            assignee_now = row["assignee"] if "assignee" in row.keys() else ""
+            title_now = row["title"] or ""
+            if str(assignee_now).startswith("tester") or ": test" in str(title_now):
+                _require_test_table(ticket)
             if ticket:
-                assignee_now = row["assignee"] if "assignee" in row.keys() else ""
-                if str(assignee_now).startswith("worker"):
-                    from .plan import append, sections
-                    delivered = text.split(":", 1)[1].strip() if ":" in text else ""
-                    if "Delivered" not in sections(ticket) and delivered and delivered.lower() != "delivered":
-                        append(ticket, "Delivered", delivered)
-                    require_section(ticket, "Delivered")
+                body = text.split(":", 1)[1].strip() if ":" in text else ""
+                own = _finish_section(assignee_now, title_now)
+                if own:
+                    if own not in sections(ticket) and body and body.lower() != own.lower():
+                        append(ticket, own, body)
+                    require_section(ticket, own)
                 else:
-                    require_section(ticket, section or "Delivered")
+                    require_section(ticket, body or "Delivered")
                 if str(assignee_now).startswith("worker"):
                     from .outbox import extra_skills, skills_named
                     from .paths import qa
@@ -188,10 +203,6 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
                     log_text = open(log_path, encoding="utf-8").read() if os.path.isfile(log_path) else ""
                     if len(extra_skills(pack, "worker", skills_named(log_text))) > 1:
                         raise CockpitError("the router chooses one skill")
-            assignee = row["assignee"] if "assignee" in row.keys() else ""
-            title = row["title"] if "title" in row.keys() else ""
-            if str(assignee).startswith("tester") or ": test" in title:
-                _require_test_table(ticket)
         status = row["status"] if "status" in row.keys() else ""
         if status not in ("blocked", "triage"):
             raise Conflict(f"card {card_id} is {status}: not waiting for an answer")

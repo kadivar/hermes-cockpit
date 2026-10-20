@@ -961,7 +961,7 @@ def test_resume_reviewer_and_shared_tabs(env, monkeypatch):
         answer_card(pack, tester, "complete")
     os.makedirs(os.path.join(qa(), "TASK-910", "evidences"), exist_ok=True)
     open(os.path.join(qa(), "TASK-910", "evidences", "row.png"), "wb").write(b"png")
-    assert answer_card(pack, tester, "complete")["ok"]
+    assert answer_card(pack, tester, "complete: proved the run")["ok"]
     connection = sqlite3.connect(db_path(pack["board"]))
     connection.execute("update tasks set status = 'done' where id = ?", (tester,))
     connection.commit()
@@ -1938,7 +1938,7 @@ def test_a_fail_has_one_recording(env, pack_file):
         answer_card(pack, card, "complete")
     os.makedirs(os.path.join(folder, "evidences"), exist_ok=True)
     open(os.path.join(folder, "evidences", "fail.png"), "wb").write(pack["name"].encode())
-    assert answer_card(pack, card, "complete")["ok"]
+    assert answer_card(pack, card, f"complete: proved {pack['name']}")["ok"]
     assert other["name"] not in open(os.path.join(folder, "evidences", "fail.png"), "rb").read().decode()
     assert other["name"] not in open(saved["path"], encoding="utf-8").read()
 
@@ -2226,6 +2226,47 @@ def test_a_worker_finish_appends_its_delivered_section(env, pack_file):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_lane_finish_appends_its_own_section(env, pack_file):
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.acts import answer_card
+    from cockpitlib.kanban import place_card
+    from cockpitlib.paths import qa
+    from cockpitlib.plan import append, show
+    reviewer = place_card(pack["board"], "TASK-1030: review", "reviewer-1", "blocked")
+    with pytest.raises(CockpitError, match="missing section Reviewed"):
+        answer_card(pack, reviewer, "complete")
+    with pytest.raises(CockpitError, match="missing section Reviewed"):
+        answer_card(pack, reviewer, "complete: Reviewed")
+    done = answer_card(pack, reviewer, f"complete: notes {pack['name']}")
+    assert done["ok"]
+    reviewed = show("TASK-1030")
+    assert "## Reviewed" in reviewed and f"notes {pack['name']}" in reviewed
+    assert other["name"] not in reviewed
+    folder = os.path.join(qa(), "TASK-1031")
+    os.makedirs(os.path.join(folder, "evidences"), exist_ok=True)
+    open(os.path.join(folder, "plan.md"), "w", encoding="utf-8").write("check the row\n")
+    open(os.path.join(folder, "test-results.md"), "w", encoding="utf-8").write("check the row ✅ evidences/a.png\n")
+    open(os.path.join(folder, "evidences", "a.png"), "wb").write(pack["name"].encode())
+    tester = place_card(pack["board"], "TASK-1031: test", "tester-1", "blocked")
+    with pytest.raises(CockpitError, match="missing section Tested"):
+        answer_card(pack, tester, "complete")
+    proved = answer_card(pack, tester, f"complete: proved {pack['name']}")
+    assert proved["ok"]
+    tested = show("TASK-1031")
+    assert "## Tested" in tested and f"proved {pack['name']}" in tested
+    assert "## Delivered" not in tested
+    assert other["name"] not in tested
+    other_card = place_card(pack["board"], "TASK-1032: analyst", "analyst-1", "blocked")
+    with pytest.raises(CockpitError, match="missing section Delivered"):
+        answer_card(pack, other_card, "complete")
+    append("TASK-1032", "Delivered", "kept")
+    assert answer_card(pack, other_card, "complete")["ok"]
+    assert "Reviewed" not in show("TASK-1032") and "Tested" not in show("TASK-1032")
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_dev_card_needs_every_plan_row(env, pack_file):
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
@@ -2281,7 +2322,7 @@ def test_a_dev_card_needs_every_plan_row(env, pack_file):
         json.dumps({"theme": "changed", "extra": other["name"]})
     )
     created = keep_created(ticket, f"ada {pack['name']}", {"id": 1}, pack)
-    assert answer_card(pack, card, "complete")["ok"]
+    assert answer_card(pack, card, f"complete: proved {pack['name']}")["ok"]
     restored = json.loads(open(os.path.join(folder, "settings.json"), encoding="utf-8").read())
     assert restored == {"theme": pack["name"]}
     assert other["name"] not in json.dumps(restored)
