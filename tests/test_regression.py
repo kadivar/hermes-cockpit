@@ -3278,6 +3278,13 @@ def test_a_demo_password_is_set_on_the_slot_copy(env, pack_file, monkeypatch):
     page = _client().get("/demo", params={"ticket": ticket}).json()
     assert page["login"]["password"] == "slot-local"
     assert page["login"]["username"] == user
+    monkeypatch.setenv("COCKPIT_LANE", "tester-1")
+    hidden = _client().get("/demo", params={"ticket": ticket}).json()
+    assert hidden["login"]["username"] == user
+    assert "password" not in hidden["login"]
+    assert "slot-local" not in json.dumps(hidden)
+    assert other["name"] not in json.dumps(hidden["login"])
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
     assert page["account"] == user
     assert page["slot"] == 1
     assert page["steps"] == ["sign in"]

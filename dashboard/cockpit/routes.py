@@ -1037,6 +1037,8 @@ def mount(router):
         login = None
         if account and secret:
             login = {"username": account, "email": account, "password": secret}
+        if os.environ.get("COCKPIT_LANE") and isinstance(login, dict):
+            login = {key: value for key, value in login.items() if key != "password"}
         return {
             "env": record.get("env") or "staging",
             "ticket": ticket,
