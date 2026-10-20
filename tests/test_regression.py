@@ -4983,6 +4983,26 @@ def test_login_unblock_happens_once(env, pack_file):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_forge_read_error_is_a_plain_inbox_reason(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["github_org"] != other["github_org"]
+    from cockpitlib.ops import watch_base
+    from dashboard.cockpit.api import router as api_router
+    raw = f"forge {pack['github_org']}/api: denied {pack['name']}"
+    monkeypatch.setattr("cockpitlib.acts.scan_base", lambda *_args, **_kwargs: raw)
+    assert watch_base(pack) == raw
+    app = FastAPI()
+    app.include_router(api_router)
+    failed = next(row for row in TestClient(app).get("/needs-you").json()["watchers"] if row["name"] == "base-watch")
+    assert failed["reason"] == "the forge read failed"
+    assert raw in failed["error"]
+    assert other["name"] not in failed["error"]
+    assert other["github_org"] not in failed["reason"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_vault_export_keeps_four_copies_for_both_fixtures(env, pack_file, monkeypatch):
     import shutil
     import yaml
