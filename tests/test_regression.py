@@ -3884,8 +3884,10 @@ def test_a_dry_run_prints_the_full_write_and_sends_nothing(env, pack_file, monke
     row = endorse(row["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
 
     class Forge:
-        def comment(self, *_args, **_kwargs):
-            raise AssertionError("sent")
+        def __getattr__(self, name):
+            def _sent(*_args, **_kwargs):
+                raise AssertionError(name)
+            return _sent
 
     receipt = execute(row, Forge(), dry_run=True)
     assert receipt["dry_run"] is True
@@ -3893,6 +3895,17 @@ def test_a_dry_run_prints_the_full_write_and_sends_nothing(env, pack_file, monke
     assert receipt["actions"][0]["repo"] == repo
     assert receipt["actions"][0]["number"] == 3
     assert row["status"] != "published"
+    threads = [{"id": "t1", "path": f"src/{pack['name']}.ts"}]
+    patch = create(pack, "TASK-1002", "pr-patch-apply", "c", "patch", {"repo": repo, "sha": "abc", "publish_as": "lane", "threads": threads})
+    patch = endorse(patch["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    printed = execute(patch, Forge(), dry_run=True)
+    assert printed["actions"][0]["threads"] == threads
+    assert printed["actions"][0]["publish_as"] == "lane"
+    tracker = create(pack, "TASK-1002", "jira-create", "c", "ticket", {"summary": f"open {pack['name']}"})
+    tracker = endorse(tracker["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    filed = execute(tracker, Forge(), dry_run=True)
+    assert filed["actions"][0]["summary"] == f"open {pack['name']}"
+    assert other["name"] not in filed["actions"][0]["summary"]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

@@ -168,10 +168,12 @@ def discard_pending(intent, forge) -> dict:
 def plan_actions(intent) -> list:
     """The full write a dry-run prints. The forge is not called."""
     payload = intent.get("payload") or {}
-    write = {"type": intent.get("type"), "repo": payload.get("repo"), "sha": payload.get("sha")}
-    for key in ("body", "title", "base", "head", "number", "event", "branch", "publish_as", "run_id"):
-        if payload.get(key) not in (None, ""):
-            write[key] = payload.get(key)
+    write = {"type": intent.get("type")}
+    if isinstance(payload, dict):
+        for key, value in payload.items():
+            if value in (None, "", [], {}):
+                continue
+            write[key] = value
     return [write]
 
 
