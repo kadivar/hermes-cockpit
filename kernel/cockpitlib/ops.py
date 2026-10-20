@@ -48,15 +48,13 @@ def _repos(pack):
     return [repo for repo in pack["repos"]["repos"] if repo.get("name")]
 
 
-def watch_pr(pack=None):
+def watch_pr(pack=None, runner=None):
     from .acts import scan_prs
     from .pack import load
     from .paths import pack_path
     if pack is None:
         pack = load(pack_path())
-    message = scan_prs(pack)
-    _health("pr-watch", message)
-    return message
+    return _finish("pr-watch", scan_prs(pack, runner=runner))
 
 
 class _Checks(list):

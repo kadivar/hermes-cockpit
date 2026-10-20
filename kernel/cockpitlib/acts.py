@@ -1530,6 +1530,7 @@ def _stamp_review(record, previous, viewed, ids, now: int) -> None:
 def scan_prs(pack, runner=None, now=None) -> str:
     from .intents import all_intents
     rows = []
+    errors = []
     org = pack["github_org"]
     moment = int(now or time.time())
     for intent in all_intents():
@@ -1542,8 +1543,9 @@ def scan_prs(pack, runner=None, now=None) -> str:
         record = {"ticket": intent.get("ticket"), "repo": repo, "number": number, "comments": [], "head_sha": ""}
         try:
             viewed = run_json(["gh", "pr", "view", str(number), "--repo", f"{org}/{repo}", "--json", "comments,headRefOid,url,state,reviews"], runner=runner)
-        except (ForgeError, json.JSONDecodeError):
-            viewed = None
+        except (ForgeError, json.JSONDecodeError) as exc:
+            errors.append(f"{repo}#{number}: {exc}")
+            continue
         if isinstance(viewed, dict):
             record["comments"] = viewed.get("comments") or []
             record["head_sha"] = viewed.get("headRefOid") or ""
@@ -1578,8 +1580,9 @@ def scan_prs(pack, runner=None, now=None) -> str:
         record = {"ticket": "", "repo": repo, "number": number, "comments": [], "head_sha": "", "flow": "pr-watch"}
         try:
             viewed = run_json(["gh", "pr", "view", str(number), "--repo", f"{org}/{repo}", "--json", "comments,headRefOid,url,state"], runner=runner)
-        except (ForgeError, json.JSONDecodeError):
-            viewed = None
+        except (ForgeError, json.JSONDecodeError) as exc:
+            errors.append(f"{repo}#{number}: {exc}")
+            continue
         if isinstance(viewed, dict):
             record["comments"] = viewed.get("comments") or []
             record["head_sha"] = viewed.get("headRefOid") or ""
@@ -1597,6 +1600,8 @@ def scan_prs(pack, runner=None, now=None) -> str:
             rows.append({"ticket": "", "repo": repo, "number": number, "new": len(record["new_comments"])})
     acknowledged = acknowledge_closed(pack)
     _write(os.path.join(platform_dir(), "pr-watch.json"), {"rows": rows, "acknowledged": acknowledged})
+    if errors:
+        return "forge " + "; ".join(errors)
     return f"pr-watch {len(rows)}"
 
 

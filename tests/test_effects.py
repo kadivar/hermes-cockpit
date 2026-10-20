@@ -249,9 +249,11 @@ def test_bumps_base_watch_and_prs(env, monkeypatch):
     monkeypatch.setattr("cockpitlib.acts.repo_source", _unknown)
     assert snapshot(pack, "TASK-1") == []
     row = create(pack, "TASK-100", "push-branch", "c", "ship", {"repo": "api", "number": 3})
-    assert scan_prs(pack, runner=_runner("", code=1)).startswith("pr-watch")
+    assert scan_prs(pack, runner=_runner("", code=1)).startswith("forge")
     viewed = {"comments": [{"body": "please"}], "headRefOid": "eee", "url": "https://example.test/3", "state": "OPEN"}
-    assert "1" in scan_prs(pack, runner=_runner(viewed))
+    assert scan_prs(pack, runner=_runner(viewed)).endswith("0")
+    viewed["comments"].append({"id": "2", "body": "next"})
+    assert scan_prs(pack, runner=_runner(viewed)).endswith("1")
     assert mark_pr_seen("TASK-100", "api", 3)["out"] == "seen"
     with pytest.raises(CockpitError, match="bad ticket"):
         mark_pr_seen("", "api", 3)

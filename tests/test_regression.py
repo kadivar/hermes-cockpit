@@ -4465,7 +4465,14 @@ def test_a_finished_ticket_without_a_pull_request_is_acknowledged(env, pack_file
         stdout = ""
         stderr = "no"
 
-    assert scan_prs(pack, runner=lambda *_args, **_kwargs: Failed()).startswith("pr-watch")
+    from cockpitlib.ops import watch_pr
+    from cockpitlib.paths import watch_dir
+    repo = pack["repos"]["repos"][0]["name"]
+    other_repo = other["repos"]["repos"][0]["name"]
+    message = watch_pr(pack, runner=lambda *_args, **_kwargs: Failed())
+    assert message.startswith("forge") and repo in message and other_repo not in message
+    health = json.load(open(os.path.join(watch_dir(), "pr-watch.json"), encoding="utf-8"))
+    assert health["ok"] is False and repo in health["summary"]
     acked = load_intent(ended["id"])
     assert acked["status"] == "acknowledged"
     record = json.load(open(os.path.join(qa(), "TASK-990", "acknowledged.json"), encoding="utf-8"))
@@ -4477,6 +4484,16 @@ def test_a_finished_ticket_without_a_pull_request_is_acknowledged(env, pack_file
     second = json.load(open(os.path.join(platform_dir(), "pr-watch.json"), encoding="utf-8"))
     assert ended["id"] not in second["acknowledged"]
     assert load_intent(ended["id"])["status"] == "acknowledged"
+
+    class Quiet:
+        returncode = 0
+        stdout = json.dumps({"comments": [], "headRefOid": "abc", "url": "", "state": "OPEN", "reviews": []})
+        stderr = ""
+
+    cleared = watch_pr(pack, runner=lambda *_args, **_kwargs: Quiet())
+    assert cleared.startswith("pr-watch")
+    health = json.load(open(os.path.join(watch_dir(), "pr-watch.json"), encoding="utf-8"))
+    assert health["ok"] is True
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -4561,7 +4578,7 @@ def test_grooming_checks_come_from_the_pack(env, pack_file, monkeypatch):
         stdout = "{"
         stderr = ""
 
-    assert scan_prs(pack, runner=lambda *_args, **_kwargs: Broken()).startswith("pr-watch")
+    assert scan_prs(pack, runner=lambda *_args, **_kwargs: Broken()).startswith("forge")
     from cockpitlib.acts import unblock_once
     from cockpitlib.paths import watch_dir
     os.makedirs(watch_dir(), exist_ok=True)
