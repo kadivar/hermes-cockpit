@@ -933,6 +933,48 @@ def test_a_reviewed_pull_request_is_rereviewed_once_per_head(env, pack_file, mon
     assert open_reviews()[0]["id"] != opened[0]["id"]
 
 
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_morning_digest_is_one_screen_of_local_records(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    other_repo = other["repos"]["repos"][0]["name"]
+    assert repo != other_repo
+    from cockpitlib.kanban import place_card
+    from cockpitlib.ops import morning_digest, perf_sync
+    from cockpitlib.outbox import create
+    from cockpitlib.paths import platform_dir, qa
+    assert morning_digest(pack) == "digest"
+    empty = open(os.path.join(platform_dir(), "digest.md"), encoding="utf-8").read()
+    assert "Pending outbox: 0" in empty and "Blocked: 0" in empty and "Review: 0" in empty
+    assert perf_sync(pack) == "perf"
+    assert json.load(open(os.path.join(platform_dir(), "perf.json"), encoding="utf-8"))["approvals"] == []
+    ticket = "TASK-8840"
+    place_card(pack["board"], f"{ticket}: blocked {pack['name']}", "worker-1", "blocked")
+    place_card(pack["board"], f"{ticket}: review {pack['name']}", "reviewer", "review")
+    create(pack, ticket, "push-branch", "c", "ship", {"repo": repo})
+    create(pack, ticket, "jira-comment", "c", "note", {"body": f"tracker {pack['name']}"})
+    create(pack, ticket, "open-pr", "c", "open", {"repo": repo, "number": 4, "title": ticket})
+    folder = os.path.join(qa(), ticket, "pr")
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, "note.txt"), "w", encoding="utf-8").write("x\n")
+    open(os.path.join(folder, f"{repo}-4.json"), "w", encoding="utf-8").write(json.dumps({"repo": repo, "number": 4, "reviewed_sha": ""}))
+    open(os.path.join(folder, f"{repo}-5.json"), "w", encoding="utf-8").write(json.dumps({"repo": repo, "number": 5, "reviewed_sha": f"sha-{pack['name']}"}))
+    assert morning_digest(pack) == "digest"
+    text = open(os.path.join(platform_dir(), "digest.md"), encoding="utf-8").read()
+    assert "Pending outbox: 3" in text
+    assert f"blocked {pack['name']}" in text
+    assert f"review {pack['name']}" in text
+    assert other_repo not in text
+    assert perf_sync(pack) == "perf"
+    record = json.load(open(os.path.join(platform_dir(), "perf.json"), encoding="utf-8"))
+    assert any(row["type"] == "jira-comment" for row in record["tracker"])
+    assert any(row["repo"] == repo and row["number"] == 4 for row in record["pull_requests"])
+    assert any(row["sha"] == f"sha-{pack['name']}" and row["repo"] == repo for row in record["approvals"])
+    assert all(row["repo"] != other_repo for row in record["pull_requests"] + record["approvals"])
+
+
 def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
     from cockpitlib.acts import answer_card
     from cockpitlib.cli import main

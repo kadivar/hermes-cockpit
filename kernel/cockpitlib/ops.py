@@ -327,14 +327,79 @@ def with_retry(action):
 
 
 def morning_digest(pack) -> str:
+    """One screen: pending outbox, blocked cards, and the review column."""
+    from .kanban import board_cards
+    pending = [row for row in all_intents() if row.get("status") in ("pending", "endorsed", "held", "returned", "posted")]
+    cards = board_cards(pack["board"])
+    blocked = [card for card in cards if card.get("status") == "blocked"]
+    review = [card for card in cards if card.get("status") == "review"]
+    lines = [
+        f"# Digest {pack['name']}",
+        "",
+        f"Pending outbox: {len(pending)}",
+        f"Blocked: {len(blocked)}",
+        f"Review: {len(review)}",
+        "",
+    ]
+    for card in blocked[:8]:
+        lines.append(f"- blocked {card.get('ticket') or ''} {card.get('title') or ''}".rstrip())
+    for card in review[:8]:
+        lines.append(f"- review {card.get('ticket') or ''} {card.get('title') or ''}".rstrip())
+    for row in pending[:8]:
+        lines.append(f"- outbox {row.get('ticket') or ''} {row.get('type') or ''} {row.get('status') or ''}".rstrip())
     path = os.path.join(platform_dir(), "digest.md")
-    _write(path, f"# Digest {pack['name']}\n")
+    _write(path, "\n".join(lines).rstrip() + "\n")
     return require_record("morning-digest", path, "digest")
 
 
+def _approvals() -> list:
+    from .paths import qa
+    found = []
+    root = qa()
+    if not os.path.isdir(root):
+        return found
+    for ticket in sorted(os.listdir(root)):
+        folder = os.path.join(root, ticket, "pr")
+        if not os.path.isdir(folder):
+            continue
+        for name in sorted(os.listdir(folder)):
+            if not name.endswith(".json"):
+                continue
+            record = _read_json(os.path.join(folder, name))
+            sha = str(record.get("reviewed_sha") or "")
+            if not sha:
+                continue
+            found.append({
+                "ticket": ticket,
+                "repo": record.get("repo") or "",
+                "number": record.get("number") or 0,
+                "sha": sha,
+            })
+    return found
+
+
 def perf_sync(pack) -> str:
+    """Tracker writes, pull requests, and approvals already on this machine."""
+    tracker = []
+    pull_requests = []
+    for row in all_intents():
+        payload = row.get("payload") or {}
+        kind = str(row.get("type") or "")
+        if kind.startswith("jira-"):
+            tracker.append({"ticket": row.get("ticket") or "", "type": kind})
+        if kind == "open-pr":
+            pull_requests.append({
+                "ticket": row.get("ticket") or "",
+                "repo": payload.get("repo") or "",
+                "number": payload.get("number") or 0,
+            })
     path = os.path.join(platform_dir(), "perf.json")
-    _write(path, {"name": pack["name"], "turns": 0})
+    _write(path, {
+        "name": pack["name"],
+        "tracker": tracker[:20],
+        "pull_requests": pull_requests[:20],
+        "approvals": _approvals()[:20],
+    })
     return require_record("perf-sync", path, "perf")
 
 
