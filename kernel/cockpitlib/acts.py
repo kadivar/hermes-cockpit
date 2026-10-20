@@ -130,20 +130,16 @@ def _task(connection, card_id):
 
 
 def _logout_ticket(pack, title: str) -> None:
-    """The lane logs out of the ticket's slot before a block or a complete. Slot 1 is the fallback."""
+    """The lane logs out of every slot holding the ticket before a block or a complete. Slot 1 is the fallback."""
     from .kanban import ticket_of
-    from .slots import read_ticket
     from .vault import logout
     ticket = ticket_of(title or "")
-    count = int((pack.get("seats") or {}).get("slots") or 1)
-    matched = False
-    for slot in range(1, count + 1):
-        if ticket and read_ticket(slot) == ticket:
-            logout(slot)
-            matched = True
-    if matched:
+    matched = _slots_holding(ticket)
+    if not matched:
+        logout(1)
         return
-    logout(1)
+    for slot in matched:
+        logout(slot)
 
 
 def answer_card(pack, card_id, text, unblock=True) -> dict:

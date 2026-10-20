@@ -1508,6 +1508,16 @@ def test_the_lane_logs_out_of_the_ticket_slot(env, pack_file):
     assert other["name"] not in link
     assert not os.path.isfile(os.path.join(state_dir(2), "login.json"))
     assert open(os.path.join(state_dir(1), "login.json"), encoding="utf-8").read() == f"keep {pack['name']}\n"
+    shaped["seats"]["slots"] = 1
+    write_ticket(2, ticket)
+    write_ticket(1, "TASK-1")
+    for slot, body in ((1, f"keep {pack['name']}"), (2, f"drop {pack['name']}")):
+        open(os.path.join(state_dir(slot), "login.json"), "w", encoding="utf-8").write(body + "\n")
+    time.sleep(0.01)
+    narrowed = place_card(shaped["board"], f"{ticket}: test again", "tester-1", "blocked")
+    assert answer_card(shaped, narrowed, "block missing the form. who: the human")["ok"]
+    assert not os.path.isfile(os.path.join(state_dir(2), "login.json"))
+    assert open(os.path.join(state_dir(1), "login.json"), encoding="utf-8").read() == f"keep {pack['name']}\n"
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
