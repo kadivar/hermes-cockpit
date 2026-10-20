@@ -2705,6 +2705,25 @@ def test_a_demo_password_is_set_on_the_slot_copy(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_each_pack_refuses_only_its_own_hosts(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    from cockpitlib.egress import check_bound
+    mine = pack["egress"]["production_hosts"][0].replace("\\.", ".")
+    theirs = other["egress"]["production_hosts"][0].replace("\\.", ".")
+    assert mine != theirs
+    assert check_bound(f"curl https://{mine}") == "blocked"
+    assert check_bound(f"curl https://{theirs}") == ""
+    refused = pack["refused"]["hosts"][0]
+    other_refused = other["refused"]["hosts"][0]
+    assert refused != other_refused
+    assert check_bound(f"curl https://{refused}") == "blocked"
+    assert check_bound(f"curl https://{other_refused}") == ""
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_demo_login_copies_the_vault_secret_onto_the_slot(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

@@ -1,6 +1,6 @@
 terminal_deny: []
 production_hosts:
-  - "app\\.acme\\.example"
+  - "app\\.north\\.example"
 sacred: []
 infra_paths: []
 destructive_http: []
