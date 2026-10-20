@@ -2301,7 +2301,7 @@ def finish_open_runs(pack, ticket: str) -> list:
             title = str(card.get("title") or "")
             if not assignee.startswith("tester") and ": test" not in title:
                 continue
-            if card.get("status") not in ("ready", "running", "in_progress", "claimed"):
+            if card.get("status") not in ("ready", "todo", "running", "in_progress", "claimed"):
                 continue
             _status(connection, card["id"], "failed", f"failed {pack.get('name') or ''}")
             failed.append(card["id"])

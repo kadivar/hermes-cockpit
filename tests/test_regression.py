@@ -6070,6 +6070,10 @@ def test_a_tester_run_without_complete_or_block_is_failed(env, pack_file, monkey
     time.sleep(0.01)
     ready = place_card(pack["board"], f"TASK-997: test {pack['name']}", "tester-1", "ready")
     time.sleep(0.01)
+    todo = place_card(pack["board"], f"TASK-997: test todo {pack['name']}", "tester-1", "todo")
+    time.sleep(0.01)
+    worker = place_card(pack["board"], f"TASK-997: work {pack['name']}", "worker-1", "todo")
+    time.sleep(0.01)
     blocked = place_card(pack["board"], "TASK-997: test blocked", "tester-1", "blocked")
     time.sleep(0.01)
     done = place_card(pack["board"], "TASK-997: test done", "tester-1", "done")
@@ -6081,13 +6085,15 @@ def test_a_tester_run_without_complete_or_block_is_failed(env, pack_file, monkey
     cards = {item["id"]: item["status"] for item in board_cards(pack["board"])}
     assert cards[running] == "failed"
     assert cards[ready] == "failed"
+    assert cards[todo] == "failed"
+    assert cards[worker] == "todo"
     assert cards[blocked] == "blocked"
     assert cards[done] == "done"
     assert cards[other_ticket] == "ready"
     record = json.load(open(os.path.join(qa(), "TASK-997", "run-ended.json"), encoding="utf-8"))
-    assert record["pack"] == pack["name"] and set(record["failed"]) == {running, ready}
+    assert record["pack"] == pack["name"] and set(record["failed"]) == {running, ready, todo}
     assert session_close(pack, 1).startswith("closed")
-    assert set(json.load(open(os.path.join(qa(), "TASK-997", "run-ended.json"), encoding="utf-8"))["failed"]) == {running, ready}
+    assert set(json.load(open(os.path.join(qa(), "TASK-997", "run-ended.json"), encoding="utf-8"))["failed"]) == {running, ready, todo}
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
