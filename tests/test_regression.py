@@ -208,6 +208,47 @@ def test_stray_arguments_do_not_run(env, pack_file, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_failed_records_commit_is_a_red_watcher(env, pack_file, monkeypatch):
+    import subprocess
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["workspace_branch"] != other["workspace_branch"]
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.ops import workspace_watch
+    from cockpitlib.paths import watch_dir
+    workspace = env["workspace"]
+    subprocess.run(["git", "init", "-b", pack["workspace_branch"], str(workspace)], check=True, capture_output=True)
+    ticket = f"{pack['jira_project']}-1043"
+    folder = workspace / "hermes" / "qa" / ticket / "notes"
+    folder.mkdir(parents=True)
+    note = folder / "row.txt"
+    note.write_text(pack["name"] + "\n", encoding="utf-8")
+    os.utime(note, (1_000_000, 1_000_000))
+
+    def fail(*_args, **_kwargs):
+        raise CockpitError(f"commit failed {pack['name']}")
+
+    monkeypatch.setattr("cockpitlib.statecommit._commit", fail)
+    message = workspace_watch(pack)
+    assert message == f"commit failed {pack['name']}"
+    assert other["name"] not in message
+    record = json.load(open(os.path.join(watch_dir(), "workspace-watch.json"), encoding="utf-8"))
+    assert record["ok"] is False
+    assert record["summary"] == message
+    status = subprocess.run(["git", "-C", str(workspace), "status", "--porcelain", "--untracked-files=all"], capture_output=True, text=True, check=True)
+    assert "row.txt" in status.stdout
+    note.unlink()
+    census = workspace / "hermes" / "platform" / "census.json"
+    census.parent.mkdir(parents=True, exist_ok=True)
+    census.write_text(pack["name"] + "\n", encoding="utf-8")
+    os.utime(census, (1_000_000, 1_000_000))
+    again = workspace_watch(pack)
+    assert again == f"commit failed {pack['name']}"
+    assert other["name"] not in again
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_both_fixtures_match(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

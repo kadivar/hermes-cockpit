@@ -131,6 +131,13 @@ def state_commit(pack, now=None, quiet_seconds=300) -> str:
         return "workspace-watch: nothing new"
     moment = time.time() if now is None else now
     lines = []
+
+    def commit(paths, subject) -> str:
+        try:
+            return _commit(root, paths, subject)
+        except (CockpitError, OSError) as exc:
+            return "HOLD " + str(exc)
+
     for concern in sorted(groups, key=lambda name: (name == "receipts", name)):
         paths = groups[concern]
         if not quiet(_newest(root, paths), moment, quiet_seconds):
@@ -142,10 +149,16 @@ def state_commit(pack, now=None, quiet_seconds=300) -> str:
             if running:
                 lines.append(f"{ticket}: still running")
                 continue
-            lines.append(_commit(root, paths, f"{ticket}: pipeline records"))
+            made = commit(paths, f"{ticket}: pipeline records")
+            if made.startswith("HOLD "):
+                return made
+            lines.append(made)
             continue
         if concern == "receipts" and moment - _last_commit(root, paths) < 3600:
             lines.append("receipts: committed within the hour")
             continue
-        lines.append(_commit(root, paths, _record_subject(concern, paths)))
+        made = commit(paths, _record_subject(concern, paths))
+        if made.startswith("HOLD "):
+            return made
+        lines.append(made)
     return "workspace-watch: " + "; ".join(lines)
