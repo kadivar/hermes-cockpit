@@ -666,6 +666,11 @@ def test_remaining_branches(env, monkeypatch):
     open(os.path.join(watch, "shared-chrome.json"), "w", encoding="utf-8").write(json.dumps({"ticket": "TASK-100", "until": 1}))
     assert check_bound("curl http://127.0.0.1:9222") == "blocked"
     open(os.path.join(watch, "shared-chrome.json"), "w", encoding="utf-8").write(json.dumps({"ticket": "TASK-100", "until": 9_999_999_999}))
+    assert check_bound("curl http://127.0.0.1:9222") == "blocked"
+    from cockpitlib.acts import note_card
+    from cockpitlib.kanban import place_card
+    lent = place_card(pack["board"], "TASK-100: work", "worker-1", "ready")
+    note_card(pack["board"], lent, "browser lent\n", [])
     assert check_bound("curl http://127.0.0.1:9222") == ""
     from cockpitlib.housekeeping import warm_waiting
     assert warm_waiting({"stores": [{"name": "x", "present": False}], "seats": {"slots": 1}, "board": pack["board"]}) == "0"
@@ -724,6 +729,9 @@ def test_resume_reviewer_and_shared_tabs(env, monkeypatch):
     assert "tool dump" not in logged
 
     monkeypatch.setenv("COCKPIT_LANE", "tester-1")
+    from cockpitlib.acts import note_card
+    lent = place_card(pack["board"], "TASK-910: work", "worker-1", "ready")
+    note_card(pack["board"], lent, "browser lent\n", [])
     loan = {"ticket": "TASK-910", "until": 9_999_999_999, "tabs": []}
     open(os.path.join(watch_dir(), "shared-chrome.json"), "w", encoding="utf-8").write(json.dumps(loan))
     assert check_bound("curl http://127.0.0.1:9222 close-tab other") == "blocked"
@@ -754,6 +762,42 @@ def test_resume_reviewer_and_shared_tabs(env, monkeypatch):
     app.include_router(api_router)
     kicked = TestClient(app).post("/kickoff", json={"ticket": "TASK-910", "mode": "review"})
     assert kicked.status_code == 200
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_browser_stays_closed_until_the_card_says_so(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert int(pack["shared_chrome_hours"]) != int(other["shared_chrome_hours"])
+    from cockpitlib.acts import _comment, _open, note_card
+    from cockpitlib.egress import check_bound
+    from cockpitlib.kanban import place_card
+    from cockpitlib.paths import watch_dir
+    from cockpitlib.settings import lend_chrome
+    port = pack["human_browser_port"]
+    command = f"curl http://127.0.0.1:{port}"
+    loan = lend_chrome(pack, "TASK-880")
+    assert loan["hours"] == float(pack["shared_chrome_hours"])
+    assert check_bound(command) == "blocked"
+    card = place_card(pack["board"], "TASK-880: work", "worker-1", "ready")
+    note_card(pack["board"], card, "edit the checkout\n", [])
+    assert check_bound(command) == "blocked"
+    note_card(pack["board"], card, "browser lent for the step\n", [])
+    assert check_bound(command) == ""
+    note_card(pack["board"], card, "edit the checkout\n", [])
+    assert check_bound(command) == "blocked"
+    connection = _open(pack["board"])
+    _comment(connection, card, "human", "chrome: shared")
+    connection.commit()
+    connection.close()
+    assert check_bound(command) == ""
+    path = os.path.join(watch_dir(), "shared-chrome.json")
+    record = json.load(open(path, encoding="utf-8"))
+    record["until"] = 1
+    json.dump(record, open(path, "w", encoding="utf-8"))
+    assert check_bound(command) == "blocked"
 
 
 def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):

@@ -509,6 +509,9 @@ def note_card(slug, card_id, body, skills) -> None:
         return
     try:
         columns = _columns(connection, "tasks")
+        if "body" not in columns and "id" in columns:
+            connection.execute("alter table tasks add column body text")
+            columns.add("body")
         if "body" in columns:
             connection.execute("update tasks set body = ? where id = ?", (body, card_id))
         if "skills" in columns:

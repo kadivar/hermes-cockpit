@@ -71,6 +71,7 @@ def board_cards(slug: str) -> list:
             "ticket": ticket,
             "flow": card_flow(title),
             "created_at": row["created_at"] if "created_at" in columns else "",
+            "body": row["body"] if "body" in columns else "",
         })
     return found
 

@@ -192,6 +192,47 @@ def _worker_write(command: str, pack) -> str:
     return ""
 
 
+def _lend_phrase(text: str) -> bool:
+    lowered = (text or "").lower()
+    return "browser lent" in lowered or "chrome: shared" in lowered
+
+
+def _card_says_lent(pack, ticket: str) -> bool:
+    """The human browser stays closed until a card for this ticket says it was lent."""
+    from .kanban import board_cards, db_path
+    slug = str((pack or {}).get("board") or "")
+    if not slug or not ticket:
+        return False
+    matched = []
+    for card in board_cards(slug):
+        if card.get("ticket") != ticket:
+            continue
+        matched.append(card["id"])
+        if _lend_phrase(card.get("body") or ""):
+            return True
+    if not matched:
+        return False
+    path = db_path(slug)
+    if not os.path.isfile(path):
+        return False
+    import sqlite3
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        columns = {row[1] for row in connection.execute("pragma table_info(task_comments)")}
+        if "body" not in columns or "task_id" not in columns:
+            return False
+        for card_id in matched:
+            rows = connection.execute("select body from task_comments where task_id = ?", (card_id,)).fetchall()
+            for row in rows:
+                if _lend_phrase(row[0] or ""):
+                    return True
+    except sqlite3.Error:
+        return False
+    finally:
+        connection.close()
+    return False
+
+
 def _shared_browser(command: str, pack) -> str:
     """A lane may use the human browser port only while the card's loan is current."""
     if not os.environ.get("COCKPIT_LANE"):
@@ -213,6 +254,8 @@ def _shared_browser(command: str, pack) -> str:
         return "blocked"
     until = int(record.get("until") or 0)
     if until and int(time.time()) > until:
+        return "blocked"
+    if not _card_says_lent(pack, str(record.get("ticket") or "")):
         return "blocked"
     closing = re.search(r"\bclose-tab\s+(\S+)", str(command or ""))
     opening = re.search(r"\bopen-tab\s+(\S+)", str(command or ""))
