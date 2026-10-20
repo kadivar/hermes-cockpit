@@ -263,20 +263,26 @@ def init_vault(fingerprint: str = "") -> str:
     return f"vault sealed to {chosen}"
 
 
+def entry_records() -> list:
+    """Each encrypted login with the file that holds it. A non-dict file stays put and does not shift the next file."""
+    found = []
+    for path in _entry_paths():
+        try:
+            data = json.loads(_decrypt(path).decode("utf-8") or "null")
+        except json.JSONDecodeError as exc:
+            raise CockpitError("vault is unreadable") from exc
+        if not isinstance(data, dict):
+            continue
+        found.append((data, path))
+    return found
+
+
 def _items() -> list:
     if not sealed_to():
         raise CockpitError("vault is not sealed. cockpit vault init --key <fingerprint>")
     paths = _entry_paths()
     if paths:
-        items = []
-        for path in paths:
-            try:
-                data = json.loads(_decrypt(path).decode("utf-8") or "null")
-            except json.JSONDecodeError as exc:
-                raise CockpitError("vault is unreadable") from exc
-            if isinstance(data, dict):
-                items.append(data)
-        return items
+        return [item for item, _path in entry_records()]
     try:
         data = json.loads(_decrypt().decode("utf-8") or "[]")
     except json.JSONDecodeError as exc:

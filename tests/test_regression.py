@@ -3087,7 +3087,8 @@ def test_a_second_approval_removes_the_previous_lend(env, pack_file, monkeypatch
     import time
     import yaml
     from cockpitlib.lend import _drop_previous_lend, approve, deny, take_back
-    from cockpitlib.vault import _items, login_metadata, store_login
+    from cockpitlib.pack import policy
+    from cockpitlib.vault import _encrypt, _entry_dir, _items, entry_records, login_metadata, sealed_to, store_login
     from tests.test_vault import seal_ephemeral
 
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -3100,21 +3101,33 @@ def test_a_second_approval_removes_the_previous_lend(env, pack_file, monkeypatch
     assert origin != other_origin
     email = f"admin@{pack['name']}.test"
     assert store_login(origin, email, f"secret-{pack['privileged']['label']}", otp="JBSWY3DPEHPK3PXP", privileged=True) == "vault stored"
+    scope = policy(pack)["privileged_scope"]
+    assert scope == pack["privileged"]["scope"]
+    note = os.path.join(_entry_dir(scope), "000.gpg")
+    _encrypt(sealed_to(), b"[]", note)
     card = "card-lend"
     assert approve(card, "tester-1") == "lent"
     assert sum(1 for item in _items() if item.get("lent") == card) == 1
     assert approve(card, "worker-1") == "lent"
-    lent = [item for item in _items() if item.get("lent") == card]
+    assert os.path.isfile(note)
+    lent = [(item, path) for item, path in entry_records() if item.get("lent") == card]
     assert len(lent) == 1
-    assert lent[0]["lane"] == "worker-1"
-    assert lent[0]["origin"] == origin
+    assert lent[0][0]["lane"] == "worker-1"
+    assert lent[0][0]["origin"] == origin
+    assert any(item.get("privileged") and item.get("email") == email for item, _path in entry_records())
     returned = take_back(now=time.time(), status_of=lambda _card: (None, 0))
     assert any(row[2] == "the card is gone" for row in returned)
+    assert not any(item.get("lent") == card for item, _path in entry_records())
+    assert any(item.get("privileged") and item.get("email") == email for item, _path in entry_records())
+    assert os.path.isfile(note)
     assert all(row.get("email") != email for row in login_metadata("worker-1"))
     assert all(row.get("email") != email for row in login_metadata("tester-1"))
     before = len(_items())
     assert deny(card) == "denied"
     assert len(_items()) == before
+    _encrypt(sealed_to(), b"not-json", os.path.join(_entry_dir(scope), "bad.gpg"))
+    with pytest.raises(CockpitError, match="unreadable"):
+        entry_records()
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

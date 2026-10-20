@@ -84,11 +84,8 @@ def inbox_rows() -> list:
 
 def _drop_previous_lend(card: str) -> None:
     """One lend per card. The previous vault copy is removed before the next approval."""
-    from .vault import _entry_paths, _items
-    paths = _entry_paths()
-    if not paths:
-        return
-    for item, path in zip(_items(), paths):
+    from .vault import entry_records
+    for item, path in entry_records():
         if item.get("lent") == card and os.path.isfile(path):
             os.remove(path)
 
@@ -242,7 +239,7 @@ def deny(card: str, pack=None) -> str:
 
 def take_back(now=None, status_of=None) -> list:
     """Return lends whose card ended, blocked again, or aged out. A lend with no record is dropped."""
-    from .vault import _entry_paths, _items
+    from .vault import entry_records
     moment = int(now or time.time())
     keep = []
     returned = []
@@ -265,7 +262,7 @@ def take_back(now=None, status_of=None) -> list:
     if returned:
         _write("admin-lends.json", keep)
     held = {row.get("card") for row in keep}
-    for item, path in zip(_items() if _entry_paths() else [], _entry_paths()):
+    for item, path in entry_records():
         if item.get("lent") and item.get("lent") not in held and os.path.isfile(path):
             os.remove(path)
             returned.append((item.get("lent"), item.get("lane"), "no lend record"))
