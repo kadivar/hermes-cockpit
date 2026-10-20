@@ -264,8 +264,8 @@ def _checkout_roots(pack) -> list:
     return found
 
 
-READ_TOOLS = {"read", "read_file", "grep", "search", "list", "glob"}
-WRITE_TOOLS = {"write", "write_file", "edit", "search_replace", "apply_patch", "str_replace", "strreplace"}
+READ_TOOLS = {"read", "read_file", "grep", "search", "search_files", "list", "glob"}
+WRITE_TOOLS = {"write", "write_file", "edit", "patch", "search_replace", "apply_patch", "str_replace", "strreplace"}
 
 
 def _edit_path(name: str, tool_input) -> str:
@@ -456,6 +456,7 @@ def _shared_browser(command: str, pack) -> str:
 
 
 FILE_TOOLS = ("read_file", "grep")
+SEAT_FILE_TOOLS = ("read_file", "grep", "search_files", "write_file", "patch")
 DELEGATE_SEATS = ("intake", "analyst", "reviewer")
 
 

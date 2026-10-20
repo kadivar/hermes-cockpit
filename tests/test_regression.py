@@ -284,6 +284,8 @@ def test_the_egress_hook_refuses_a_write_outside_the_lane_tree(env, pack_file, m
     monkeypatch.setenv("COCKPIT_LANE", "intake")
     assert hook("write_file", {"path": "/tmp/outside.txt", "contents": "x"})["action"] == "block"
     assert hook("write_file", {"path": inside, "contents": pack["name"]}) is None
+    assert hook("patch", {"path": "/tmp/outside.txt", "patch": pack["name"]})["action"] == "block"
+    assert hook("patch", {"path": inside, "patch": pack["name"]}) is None
     monkeypatch.setenv("COCKPIT_LANE", "reviewer")
     assert hook("write_file", {"path": "/tmp/outside.txt", "contents": "x"})["action"] == "block"
     assert hook("write_file", {"path": inside, "contents": pack["name"]}) is None
@@ -4667,7 +4669,8 @@ def test_intake_delegates_are_three_file_line_asks(env, pack_file, monkeypatch, 
 
     pack = load(pack_file)
     text = open(os.path.join(_profile(pack, "intake", "intake"), "config.yaml"), encoding="utf-8").read()
-    assert "read_file" in text and "max: 3" in text and "mcp: false" in text
+    assert "read_file" in text and "write_file" in text and "patch" in text and "search_files" in text
+    assert "max: 3" in text and "mcp: false" in text
     worker = open(os.path.join(_profile(pack, "worker-1", "worker"), "config.yaml"), encoding="utf-8").read()
     assert "delegation:" not in worker
     monkeypatch.setenv("COCKPIT_LANE", "intake")

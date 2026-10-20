@@ -153,10 +153,10 @@ def _config_text(pack, lane: str, kind: str) -> str:
         "",
     ]
     if kind in ("intake", "analyst", "reviewer"):
-        from .egress import FILE_TOOLS
+        from .egress import SEAT_FILE_TOOLS
         lines += [
             "tools:",
-            *[f"  - {name}" for name in FILE_TOOLS],
+            *[f"  - {name}" for name in SEAT_FILE_TOOLS],
             "delegation:",
             "  max: 3",
             "  ask: file-line",
