@@ -33,3 +33,12 @@ def describe(ticket: str, record) -> str:
     note = (record or {}).get("note") or ""
     extra = f" ({note})" if note else ""
     return f"{ticket} is halted{extra}"
+
+
+def refuse(ticket: str) -> None:
+    """A halted ticket accepts no new creator. Resume lifts this."""
+    record = halted(ticket or "")
+    if not record:
+        return
+    from .errors import Conflict
+    raise Conflict(describe(ticket, record))

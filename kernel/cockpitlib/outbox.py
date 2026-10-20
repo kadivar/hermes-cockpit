@@ -32,11 +32,8 @@ def implied_after(ticket: str, kind: str, payload) -> str:
 
 def create(pack, ticket, kind, card, summary, payload, created_by="human", risk="low") -> dict:
     check_ticket(ticket, pack.get("ticket_pattern"))
-    from .errors import Conflict
-    from .halt import describe, halted
-    marker = halted(ticket)
-    if marker:
-        raise Conflict(describe(ticket, marker))
+    from .halt import refuse
+    refuse(ticket)
     if kind not in TYPES:
         raise CockpitError(f"unknown type {kind}")
     hits = find_local_refs(_payload_text(payload))

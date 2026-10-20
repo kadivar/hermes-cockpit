@@ -417,6 +417,8 @@ def _accept_plan(ticket: str, pack) -> None:
 
 def post_test_plan(pack, ticket: str, body: str) -> dict:
     """A test kickoff has no cheap gate. The plan is posted on the card and the lane blocks."""
+    from .halt import refuse
+    refuse(ticket)
     from .localrefs import find_local_refs
     hits = find_local_refs(body or "")
     if hits:
@@ -600,6 +602,8 @@ def begin_change(pack, ticket: str, text: str, lane: str) -> dict:
     ticket = (ticket or "").strip()
     if not ticket:
         raise CockpitError("no ticket")
+    from .halt import refuse
+    refuse(ticket)
     from .paths import qa
     from .slots import free_slots, warm_slot
     folder = os.path.join(qa(), ticket)
@@ -2050,12 +2054,15 @@ def session_close(pack, slot) -> str:
 
 
 def session_handoff(pack, slot, lane) -> str:
+    from .halt import refuse
     from .kanban import place_card
     from .slots import read_ticket, write_owner
     number = int(slot)
+    ticket = read_ticket(number)
+    if ticket:
+        refuse(ticket)
     owner = lane if str(lane).startswith("lane:") else f"lane:{lane}"
     write_owner(number, owner)
-    ticket = read_ticket(number)
     if ticket:
         place_card(pack["board"], f"{ticket}: work", lane, "ready")
         _set_push_mode(pack, ticket, False)

@@ -2568,6 +2568,22 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file)
     kept = create(pack, other_ticket, "push-branch", "c", "ship", {"repo": repo})
     assert kept["ticket"] == other_ticket and kept["status"] == "pending"
     assert other_repo not in kept["payload"]["repo"]
+    from cockpitlib.acts import begin_change, post_test_plan, session_handoff
+    with pytest.raises(Conflict, match="halted"):
+        begin_change(pack, ticket, f"read {pack['name']}", "intake")
+    assert not os.path.isfile(os.path.join(qa(), ticket, "ticket.md"))
+    with pytest.raises(Conflict, match="halted"):
+        post_test_plan(pack, ticket, f"plan {pack['name']}")
+    assert not os.path.isfile(os.path.join(qa(), ticket, "test-kickoff.md"))
+    assert all(": test kickoff" not in (item.get("title") or "") for item in board_cards(pack["board"]))
+    write_owner(1, "human")
+    write_ticket(1, ticket)
+    with pytest.raises(Conflict, match="halted"):
+        session_handoff(pack, 1, "worker-1")
+    assert read_owner(1) == "human"
+    assert all(item.get("title") != f"{ticket}: work" for item in board_cards(pack["board"]))
+    write_owner(1, "free")
+    write_ticket(1, "")
     assert resume_ticket(ticket).startswith("resumed")
     released = create(pack, ticket, "push-branch", "c", "ship", {"repo": repo})
     assert released["status"] == "pending" and released["payload"]["repo"] == repo
