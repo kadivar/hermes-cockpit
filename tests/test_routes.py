@@ -238,7 +238,7 @@ def test_error_branches_and_command_usage(env, monkeypatch):
     assert main(["slot"]) == 2
     assert main(["not-a-command"]) == 2
     assert main(["vault", "get", "https://app.acme.test", "a@acme.test"]) == 2
-    assert main(["session", "close", "1", "TASK-100"]) == 0
+    assert main(["session", "close", "1"]) == 0
     assert main(["worktree", "list", "TASK-100"]) == 2
     assert main(["ide", "file", "TASK-100"]) == 2
     assert main(["doctor"]) == 1

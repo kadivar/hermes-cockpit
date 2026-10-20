@@ -38,6 +38,104 @@ def test_examples_parse_and_a_bad_flag_does_not_run(capsys):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_stray_arguments_do_not_run(env, pack_file, monkeypatch, capsys):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    from cockpitlib.intents import all_intents
+    before = len(all_intents())
+    stray = [
+        ["pack", "check", "extra"],
+        ["outbox", "new", "TASK-100", "push-branch", "card", "summary", "extra"],
+        ["outbox", "list", "TASK-100", "extra"],
+        ["outbox", "endorse", "id", "low", "ok", "extra"],
+        ["outbox", "hold", "id", "wait", "extra"],
+        ["outbox", "drop", "id", "no", "extra"],
+        ["outbox", "verify", "id", "extra"],
+        ["outbox", "ack", "id", "extra"],
+        ["publish", "--id", "TASK-100/001", "extra"],
+        ["plan", "init", "TASK-100", "outline", "go", "extra"],
+        ["plan", "append", "TASK-100", "Reviewed", "clean", "extra"],
+        ["plan", "show", "TASK-100", "extra"],
+        ["plan", "sections", "TASK-100", "extra"],
+        ["migrate", "discover", "extra"],
+        ["migrate", "draft", "extra"],
+        ["migrate", "rollback", "snap", "extra"],
+        ["slot", "gc", "extra"],
+        ["slot", "free", "extra"],
+        ["slot", "status", "extra"],
+        ["slot", "up", "1", "TASK-100", "extra"],
+        ["advise", "C0", "note", "extra"],
+        ["ticket", "list", "extra"],
+        ["ticket", "status", "TASK-100", "extra"],
+        ["ticket", "resume", "TASK-100", "extra"],
+        ["ticket", "archive", "TASK-100", "extra"],
+        ["ticket", "delete", "TASK-100", "--force", "extra"],
+        ["bumps", "scan", "extra"],
+        ["standup", "draft", "extra"],
+        ["vault", "restore", "path", "extra"],
+        ["vault", "init", "extra"],
+        ["vault", "init", "--key", "ABCD", "extra"],
+        ["vault", "list", "extra"],
+        ["vault", "put", "https://app.example", "a@example.test", "extra"],
+        ["session", "open", "1", "TASK-100", "extra"],
+        ["session", "close", "1", "extra"],
+        ["session", "handoff", "1", "worker-1", "extra"],
+        ["worktree", "add", "TASK-100", "api", "extra"],
+        ["ide", "open", "TASK-100", "extra"],
+        ["map", "build", "extra"],
+        ["map", "check", "extra"],
+        ["map", "nodes", "extra"],
+        ["gate", "api", "extra"],
+        ["export", "extra"],
+        ["export", "--keep", "4", "extra"],
+    ]
+    for argv in stray:
+        assert main(argv) == 2, argv
+        captured = capsys.readouterr()
+        assert captured.out == "", argv
+        assert "stray argument" in captured.err, (argv, captured.err)
+        assert "Examples:" in captured.err, argv
+    missing = [
+        ["advise"],
+        ["bumps"],
+        ["standup"],
+        ["map"],
+        ["plan"],
+        ["migrate"],
+        ["ticket", "halt"],
+        ["ticket", "delete"],
+        ["vault", "init", "--key"],
+        ["publish"],
+        ["publish", "--id"],
+        ["publish", "--id", "--dry-run"],
+        ["export", "--keep"],
+        ["outbox", "new"],
+        ["session", "open", "1"],
+        ["worktree"],
+        ["worktree", "add"],
+        ["ide"],
+        ["ide", "open"],
+        ["pack"],
+    ]
+    for argv in missing:
+        assert main(argv) == 2, argv
+        captured = capsys.readouterr()
+        assert captured.out == "", argv
+        assert "missing argument" in captured.err, (argv, captured.err)
+        assert "Examples:" in captured.err, argv
+    invalid = [
+        ["pack", "nope"],
+        ["slot", "up", "no", "TASK-100"],
+    ]
+    for argv in invalid:
+        assert main(argv) == 2, argv
+        captured = capsys.readouterr()
+        assert captured.out == "", argv
+        assert "invalid value" in captured.err, (argv, captured.err)
+        assert "Examples:" in captured.err, argv
+    assert len(all_intents()) == before
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_both_fixtures_match(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

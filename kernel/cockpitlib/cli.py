@@ -107,8 +107,13 @@ def _pack():
 
 
 def cmd_pack(argv) -> int:
-    if not argv or argv[0] != "check":
+    if not argv:
         _header("missing argument", "cockpit pack check")
+        return 2
+    if argv[0] != "check":
+        _header("invalid value", "cockpit pack check")
+        return 2
+    if _fits(argv, 1, 1, "cockpit pack check"):
         return 2
     data = _pack()
     if os.environ.get("COCKPIT_ROOT") or os.environ.get("COCKPIT_WORKSPACE"):
@@ -165,12 +170,27 @@ def cmd_status(_argv) -> int:
 
 
 def cmd_outbox(argv) -> int:
-    from .outbox import ack, create, drop, endorse, hold, verify
+    bounds = {
+        "new": (5, 5),
+        "list": (1, 2),
+        "endorse": (3, 4),
+        "hold": (3, 3),
+        "drop": (2, 3),
+        "verify": (2, 2),
+        "ack": (2, 2),
+    }
     if not argv:
         _header("missing argument", EXAMPLES["outbox"])
         return 2
-    data = _pack()
     action = argv[0]
+    if action not in bounds:
+        _header("invalid value", EXAMPLES["outbox"])
+        return 2
+    low, high = bounds[action]
+    if _fits(argv, low, high, EXAMPLES["outbox"]):
+        return 2
+    from .outbox import ack, create, drop, endorse, hold, verify
+    data = _pack()
     if action == "new":
         intent = create(data, argv[1], argv[2], argv[3], argv[4], {})
         print(intent["id"])
@@ -196,23 +216,37 @@ def cmd_outbox(argv) -> int:
         problems = verify(argv[1])
         print("\n".join(problems) if problems else "ok")
         return 1 if problems else 0
-    if action == "ack":
-        ack(argv[1])
-        print("acknowledged")
-        return 0
-    _header("invalid value", EXAMPLES["outbox"])
-    return 2
+    ack(argv[1])
+    print("acknowledged")
+    return 0
 
 
 def cmd_publish(argv) -> int:
     from .intents import load, save
     from .publish import MemoryForge, execute
-    dry = "--dry-run" in argv
-    approve = "--approve" in argv
+    dry = False
+    approve = False
     ident = ""
-    for index, token in enumerate(argv):
-        if token == "--id" and index + 1 < len(argv):
+    index = 0
+    while index < len(argv):
+        token = argv[index]
+        if token in ("--dry-run", "--approve"):
+            dry = dry or token == "--dry-run"
+            approve = approve or token == "--approve"
+            index += 1
+            continue
+        if token == "--id":
+            if index + 1 >= len(argv) or str(argv[index + 1]).startswith("-"):
+                _header("missing argument", EXAMPLES["publish"])
+                return 2
             ident = argv[index + 1]
+            index += 2
+            continue
+        _header("stray argument", EXAMPLES["publish"])
+        return 2
+    if not ident:
+        _header("missing argument", EXAMPLES["publish"])
+        return 2
     intent = load(ident)
     try:
         receipt = execute(intent, MemoryForge(), dry_run=dry, explicit_approve=approve, pack=_pack())
@@ -230,27 +264,23 @@ def cmd_publish(argv) -> int:
 
 def cmd_plan(argv) -> int:
     from .plan import append, init, sections, show
-    if not argv or argv[0] not in ("init", "append", "show", "sections"):
-        _header("invalid value", EXAMPLES["plan"])
+    allowed = {"init": (3, 4), "append": (4, 4), "show": (2, 2), "sections": (2, 2)}
+    if not argv or argv[0] not in allowed:
+        _header("missing argument" if not argv else "invalid value", EXAMPLES["plan"])
+        return 2
+    low, high = allowed[argv[0]]
+    if _fits(argv, low, high, EXAMPLES["plan"]):
         return 2
     if argv[0] == "init":
-        if not _need(argv, 3, EXAMPLES["plan"]):
-            return 2
         print(init(argv[1], argv[2], argv[3] if len(argv) > 3 else "go"))
         return 0
     if argv[0] == "append":
-        if not _need(argv, 4, EXAMPLES["plan"]):
-            return 2
         print(append(argv[1], argv[2], argv[3]))
         return 0
     if argv[0] == "show":
-        if not _need(argv, 2, EXAMPLES["plan"]):
-            return 2
         print(show(argv[1]))
         return 0
     if argv[0] == "sections":
-        if not _need(argv, 2, EXAMPLES["plan"]):
-            return 2
         print("\n".join(sections(argv[1])))
         return 0
 
@@ -258,71 +288,98 @@ def cmd_plan(argv) -> int:
 def cmd_migrate(argv) -> int:
     from .migrate import discover, draft, rollback
     if not argv or argv[0] not in ("discover", "draft", "rollback"):
-        _header("invalid value", EXAMPLES["migrate"])
+        _header("missing argument" if not argv else "invalid value", EXAMPLES["migrate"])
+        return 2
+    if argv[0] == "rollback":
+        if _fits(argv, 2, 2, EXAMPLES["migrate"]):
+            return 2
+        print("\n".join(rollback(argv[1])))
+        return 0
+    if _fits(argv, 1, 1, EXAMPLES["migrate"]):
         return 2
     if argv[0] == "discover":
         print(json.dumps(discover(workspace())))
         return 0
-    if argv[0] == "draft":
-        dest = os.path.join(workspace(), "cockpit-pack")
-        written = draft(discover(workspace()), dest)
-        print("\n".join(written))
-        return 0
-    if argv[0] == "rollback":
-        if not _need(argv, 2, EXAMPLES["migrate"]):
-            return 2
-        print("\n".join(rollback(argv[1])))
-        return 0
+    dest = os.path.join(workspace(), "cockpit-pack")
+    written = draft(discover(workspace()), dest)
+    print("\n".join(written))
+    return 0
 
 
 def cmd_slot(argv) -> int:
+    if not argv:
+        _header("missing argument", EXAMPLES["slot"])
+        return 2
+    if argv[0] not in ("gc", "free", "status", "up"):
+        _header("invalid value", EXAMPLES["slot"])
+        return 2
+    if argv[0] == "up":
+        if _fits(argv, 3, 3, EXAMPLES["slot"]):
+            return 2
+        if not str(argv[1]).isdigit():
+            _header("invalid value", EXAMPLES["slot"])
+            return 2
+    elif _fits(argv, 1, 1, EXAMPLES["slot"]):
+        return 2
     from .ops import slot_gc
     from .slots import free_slots, provider_for
     data = _pack()
     provider = provider_for(data.get("slot_provider"))
-    if argv and argv[0] == "gc":
+    if argv[0] == "gc":
         print(slot_gc(data))
         return 0
-    if not argv:
-        _header("missing argument", EXAMPLES["slot"])
-        return 2
     if argv[0] == "free":
         print(" ".join(str(slot) for slot in free_slots(data["seats"]["slots"])))
         return 0
     if argv[0] == "status":
         print(json.dumps(provider.status(count=max(1, data["seats"]["slots"]))))
         return 0
-    if argv[0] == "up":
-        if len(argv) < 3 or not str(argv[1]).isdigit():
-            _header("invalid value", EXAMPLES["slot"])
-            return 2
-        provider.up(int(argv[1]), argv[2])
-        print("up")
-        return 0
-    _header("invalid value", EXAMPLES["slot"])
-    return 2
+    provider.up(int(argv[1]), argv[2])
+    print("up")
+    return 0
 
 
 def _header(reason: str, usage: str) -> None:
     print(f"{reason}\n{usage}\nExamples:\n  {usage}", file=sys.stderr)
 
 
-def _need(argv, count, usage):
-    if len(argv) < count:
-        _header("missing argument", usage)
+def _fits(argv, low, high, usage) -> bool:
+    """True when the token count is refused. The caller returns 2 and does not run."""
+    if low <= len(argv) <= high:
         return False
+    _header("stray argument" if len(argv) > high else "missing argument", usage)
     return True
 
 
 def cmd_ticket(argv) -> int:
     from .halt import halted
     from .intents import all_intents
-    if not _need(argv, 1, "cockpit ticket <list|status|halt|resume>"):
+    usage = "cockpit ticket <list|status|halt|resume>"
+    if not argv:
+        _header("missing argument", usage)
         return 2
-    if argv[0] == "list":
+    action = argv[0]
+    if action not in ("list", "status", "halt", "resume", "archive", "delete"):
+        _header("invalid value", usage)
+        return 2
+    if action == "list":
+        if _fits(argv, 1, 1, EXAMPLES["ticket"]):
+            return 2
         print(json.dumps([{"ticket": row.get("ticket"), "id": row.get("id"), "status": row.get("status")} for row in all_intents()]))
         return 0
-    if not _need(argv, 2, "cockpit ticket <status|halt|resume> <ticket>"):
+    ticket_usage = "cockpit ticket <status|halt|resume> <ticket>"
+    if action == "halt":
+        if len(argv) < 2:
+            _header("missing argument", ticket_usage)
+            return 2
+    elif action == "delete":
+        if len(argv) < 2:
+            _header("missing argument", usage)
+            return 2
+        if any(token != "--force" for token in argv[2:]):
+            _header("stray argument", usage)
+            return 2
+    elif _fits(argv, 2, 2, ticket_usage):
         return 2
     ticket = argv[1]
     if argv[0] == "halt":
@@ -366,8 +423,10 @@ def cmd_watch_base(_argv) -> int:
 
 def cmd_bumps(argv) -> int:
     from .ops import bumps_scan
-    if argv and argv[0] not in ("scan",):
-        _header("invalid value", EXAMPLES["bumps"])
+    if not argv or argv[0] != "scan":
+        _header("missing argument" if not argv else "invalid value", EXAMPLES["bumps"])
+        return 2
+    if _fits(argv, 1, 1, EXAMPLES["bumps"]):
         return 2
     print(bumps_scan(_pack()))
     return 0
@@ -375,8 +434,10 @@ def cmd_bumps(argv) -> int:
 
 def cmd_standup(argv) -> int:
     from .ops import standup_draft
-    if argv and argv[0] not in ("draft",):
-        _header("invalid value", EXAMPLES["standup"])
+    if not argv or argv[0] != "draft":
+        _header("missing argument" if not argv else "invalid value", EXAMPLES["standup"])
+        return 2
+    if _fits(argv, 1, 1, EXAMPLES["standup"]):
         return 2
     print(standup_draft(_pack()))
     return 0
@@ -441,24 +502,36 @@ def cmd_vault(argv) -> int:
         _header("missing argument", EXAMPLES["vault"])
         return 2
     if argv[0] == "restore":
+        if _fits(argv, 1, 2, EXAMPLES["vault"]):
+            return 2
         from .vault import restore_vault
         print(restore_vault(argv[1] if len(argv) > 1 else ""))
         return 0
     if argv[0] == "init":
         fingerprint = ""
-        if "--key" in argv:
-            fingerprint = argv[argv.index("--key") + 1]
+        if len(argv) == 1:
+            fingerprint = ""
+        elif argv[1] == "--key" and len(argv) == 2:
+            _header("missing argument", EXAMPLES["vault"])
+            return 2
+        elif argv[1] == "--key" and len(argv) == 3:
+            fingerprint = argv[2]
+        else:
+            _header("stray argument", EXAMPLES["vault"])
+            return 2
         message = init_vault(fingerprint)
         print(message)
         return 1 if message.startswith("vault init pending") else 0
     if argv[0] == "list":
+        if _fits(argv, 1, 1, EXAMPLES["vault"]):
+            return 2
         for item in login_metadata():
             print(f"{item['origin']} {item['email']}")
         return 0
     if argv[0] != "put":
         _header("invalid value", EXAMPLES["vault"])
         return 2
-    if not _need(argv, 3, "cockpit vault put <origin> <email>"):
+    if _fits(argv, 3, 3, "cockpit vault put <origin> <email>"):
         return 2
     print(vault_put(_pack(), argv[1], argv[2]))
     return 0
@@ -471,17 +544,17 @@ def cmd_session(argv) -> int:
         return 2
     data = _pack()
     if argv[0] == "open":
-        if not _need(argv, 3, "cockpit session open <slot> <ticket>"):
+        if _fits(argv, 3, 3, "cockpit session open <slot> <ticket>"):
             return 2
         print(session_open(data, argv[1], argv[2]))
         return 0
     if argv[0] == "close":
-        if not _need(argv, 2, "cockpit session close <slot>"):
+        if _fits(argv, 2, 2, "cockpit session close <slot>"):
             return 2
         print(session_close(data, argv[1]))
         return 0
     if argv[0] == "handoff":
-        if not _need(argv, 3, "cockpit session handoff <slot> <lane>"):
+        if _fits(argv, 3, 3, "cockpit session handoff <slot> <lane>"):
             return 2
         print(session_handoff(data, argv[1], argv[2]))
         return 0
@@ -490,33 +563,49 @@ def cmd_session(argv) -> int:
 
 
 def cmd_worktree(argv) -> int:
-    from .ops import worktree_add
-    if not _need(argv, 2, "cockpit worktree add <ticket> [repo]"):
+    usage = "cockpit worktree add <ticket> [repo]"
+    if not argv:
+        _header("missing argument", usage)
         return 2
     if argv[0] != "add":
         _header("invalid value", EXAMPLES["worktree"])
         return 2
+    if _fits(argv, 2, 3, usage):
+        return 2
+    from .ops import worktree_add
     repo = argv[2] if len(argv) > 2 else ""
     print("\n".join(worktree_add(_pack(), argv[1], repo)))
     return 0
 
 
 def cmd_ide(argv) -> int:
-    from .ops import ide_open
-    if not _need(argv, 2, "cockpit ide open <ticket>"):
+    usage = "cockpit ide open <ticket>"
+    if not argv:
+        _header("missing argument", usage)
         return 2
     if argv[0] != "open":
         _header("invalid value", EXAMPLES["ide"])
         return 2
+    if _fits(argv, 2, 2, usage):
+        return 2
+    from .ops import ide_open
     print(ide_open(_pack(), argv[1]))
     return 0
 
 
 def cmd_map(argv) -> int:
+    if not argv:
+        _header("missing argument", EXAMPLES["map"])
+        return 2
+    if argv[0] not in ("build", "check", "nodes"):
+        _header("invalid value", EXAMPLES["map"])
+        return 2
+    if _fits(argv, 1, 1, EXAMPLES["map"]):
+        return 2
     from .mapbuild import map_check, map_nodes_text
     from .ops import map_build
     pack = _pack()
-    if not argv or argv[0] == "build":
+    if argv[0] == "build":
         print(map_build(pack))
         return 0
     if argv[0] == "check":
@@ -526,14 +615,13 @@ def cmd_map(argv) -> int:
             return 0
         print("\n".join(misses))
         return 1
-    if argv[0] == "nodes":
-        print(map_nodes_text(pack))
-        return 0
-    _header("invalid value", EXAMPLES["map"])
-    return 2
+    print(map_nodes_text(pack))
+    return 0
 
 
 def cmd_gate(argv) -> int:
+    if _fits(argv, 0, 1, EXAMPLES["gate"]):
+        return 2
     from .gates import run_gates
     code, lines = run_gates(_pack(), argv[0] if argv else "")
     print("\n".join(lines))
@@ -549,12 +637,21 @@ def cmd_workspace_watch(_argv) -> int:
 def cmd_export(argv) -> int:
     from .ops import export_keep
     keep = 4
-    if "--keep" in argv:
-        raw = argv[argv.index("--keep") + 1] if argv.index("--keep") + 1 < len(argv) else ""
+    index = 0
+    while index < len(argv):
+        token = argv[index]
+        if token != "--keep":
+            _header("stray argument", EXAMPLES["export"])
+            return 2
+        if index + 1 >= len(argv):
+            _header("missing argument", EXAMPLES["export"])
+            return 2
+        raw = argv[index + 1]
         if not str(raw).isdigit():
             _header("invalid value", EXAMPLES["export"])
             return 2
         keep = int(raw)
+        index += 2
     print(export_keep(_pack(), keep))
     return 0
 
@@ -572,6 +669,8 @@ def cmd_perf(_argv) -> int:
 
 
 def cmd_advise(argv) -> int:
+    if _fits(argv, 1, 2, EXAMPLES["advise"]):
+        return 2
     from .advise import advise
     result = advise(_pack(), argv[0], argv[1] if len(argv) > 1 else "")
     print(json.dumps(result))
