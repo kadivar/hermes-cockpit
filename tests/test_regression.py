@@ -1960,6 +1960,11 @@ def test_review_waits_while_a_person_still_has_a_row(env, pack_file, monkeypatch
     with pytest.raises(CockpitError, match="open rows"):
         open_test_rows(ticket)
     open(results, "w", encoding="utf-8").write("1 ✅ evidences/a.png\n2 ✅ evidences/b.png\n")
+    open(results, "w", encoding="utf-8").write("2 Blocked\n")
+    with pytest.raises(CockpitError, match="open rows"):
+        open_test_rows(ticket)
+    open(results, "w", encoding="utf-8").write("\n1 Unblocked ✅ evidences/a.png\n2 no longer waiting on the human\n")
+    open_test_rows(ticket)
     human = os.path.join(folder, "human-rows.json")
     open(human, "w", encoding="utf-8").write("{")
     open_test_rows(ticket)
@@ -2176,6 +2181,7 @@ def test_a_tool_result_does_not_contain_the_code(env, pack_file, monkeypatch):
     seed = "JBSWY3DPEHPK3PXP"
     assert pack["privileged"]["label"] != other["privileged"]["label"]
     assert store_login(origin, email, secret, otp=seed, lane="tester-1") == "vault stored"
+    monkeypatch.setattr("time.time", lambda: 1_700_000_000)
     code = current_code(origin, email)
     assert code
     shown = scrub_result(f"tool said {code} and {secret} seed {seed}")
@@ -3683,6 +3689,7 @@ def test_unfinished_review_returns_to_the_tester(env, pack_file):
     connection.execute("insert into tasks values ('done-review', 'TASK-981: review', 'blocked', 'reviewer')")
     connection.execute("insert into tasks values ('human', 'TASK-983: review', 'blocked', 'reviewer')")
     connection.execute("insert into tasks values ('person', 'TASK-984: review', 'blocked', 'reviewer')")
+    connection.execute("insert into tasks values ('cleared', 'TASK-985: review', 'blocked', 'reviewer')")
     connection.commit()
     connection.close()
     open_rows = os.path.join(qa(), "TASK-980")
@@ -3697,6 +3704,11 @@ def test_unfinished_review_returns_to_the_tester(env, pack_file):
     person = os.path.join(qa(), "TASK-984")
     os.makedirs(person, exist_ok=True)
     open(os.path.join(person, "test-results.md"), "w", encoding="utf-8").write("3 👤\n")
+    cleared = os.path.join(qa(), "TASK-985")
+    os.makedirs(cleared, exist_ok=True)
+    open(os.path.join(cleared, "test-results.md"), "w", encoding="utf-8").write(
+        f"1 Unblocked ✅ evidences/a.png\n2 no longer waiting on the human {pack['name']}\n"
+    )
     assert return_unfinished(pack) == "3"
     connection = sqlite3.connect(path)
     review = connection.execute("select assignee, status from tasks where id = 'review'").fetchone()
@@ -3705,6 +3717,7 @@ def test_unfinished_review_returns_to_the_tester(env, pack_file):
     missing = connection.execute("select assignee, status from tasks where id = 'missing'").fetchone()
     human = connection.execute("select assignee, status from tasks where id = 'human'").fetchone()
     marked = connection.execute("select assignee, status from tasks where id = 'person'").fetchone()
+    cleared_row = connection.execute("select assignee, status from tasks where id = 'cleared'").fetchone()
     connection.close()
     assert review == ("tester-1", "ready")
     assert tester == ("tester-1", "blocked")
@@ -3712,6 +3725,7 @@ def test_unfinished_review_returns_to_the_tester(env, pack_file):
     assert missing == ("reviewer", "blocked")
     assert human == ("tester-1", "ready")
     assert marked == ("tester-1", "ready")
+    assert cleared_row == ("reviewer", "blocked")
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

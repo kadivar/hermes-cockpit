@@ -17,6 +17,22 @@ def row_state(cell: str) -> str:
     return "open"  # a result that is neither pass, fail, nor an open marker
 
 
+def results_still_open(text: str) -> bool:
+    """A row is still open, blocked, or waiting on the human. A cleared row is not."""
+    for line in (text or "").splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        lowered = stripped.lower()
+        if "Not run" in stripped or "👤" in stripped:
+            return True
+        if "waiting on the human" in lowered and "no longer waiting on the human" not in lowered:
+            return True
+        if re.search(r"(?<![A-Za-z])Blocked(?![A-Za-z])", stripped):
+            return True
+    return False
+
+
 def unfinished(rows) -> list:
     """rows are dicts with keys n, result, evidence."""
     open_rows = []

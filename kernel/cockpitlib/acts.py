@@ -660,8 +660,8 @@ def open_test_rows(ticket: str) -> None:
     folder = os.path.join(qa(), ticket)
     path = os.path.join(folder, "test-results.md")
     text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
-    lowered = text.lower()
-    if "Not run" in text or "Blocked" in text or "waiting on the human" in lowered or "👤" in text:
+    from .testflow import results_still_open
+    if results_still_open(text):
         raise CockpitError("review waits for open rows")
     _require_fail_recordings(ticket)
     human = os.path.join(folder, "human-rows.json")
