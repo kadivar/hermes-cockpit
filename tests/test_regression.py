@@ -864,6 +864,75 @@ def test_new_comments_are_one_inbox_row(env, pack_file, monkeypatch):
     assert [row for row in client.get("/screen").json()["inbox"] if row.get("kind") == "new comments"] == []
 
 
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_reviewed_pull_request_is_rereviewed_once_per_head(env, pack_file, monkeypatch):
+    import subprocess
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    assert repo != other["repos"]["repos"][0]["name"]
+    from cockpitlib.acts import pr_state, scan_prs
+    from cockpitlib.kanban import board_cards
+    from cockpitlib.outbox import create
+    source = env["root"] / "repos" / repo
+    if not (source / ".git").exists():
+        source.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "init", str(source)], check=True, capture_output=True)
+        git_env = os.environ.copy()
+        git_env["GIT_AUTHOR_NAME"] = "Dev"
+        git_env["GIT_AUTHOR_EMAIL"] = "dev@example.test"
+        git_env["GIT_COMMITTER_NAME"] = "Dev"
+        git_env["GIT_COMMITTER_EMAIL"] = "dev@example.test"
+        (source / "README").write_text("hello\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(source), "add", "README"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(source), "commit", "-m", "init"], check=True, capture_output=True, env=git_env)
+    ticket = "TASK-8830"
+    create(pack, ticket, "pr-comment", "c", "note", {"repo": repo, "number": 11, "body": pack["name"]})
+
+    class Reply:
+        def __init__(self, head):
+            self.returncode = 0
+            self.stderr = ""
+            self.stdout = json.dumps({
+                "comments": [{"id": "1", "body": "old"}],
+                "headRefOid": head,
+                "url": "",
+                "state": "OPEN",
+                "reviews": ["skip", {"commit": "nope"}, {"commit": {"oid": "aaa"}}],
+                "threads_resolved": head == "aaa",
+            })
+
+    def open_reviews():
+        return [card for card in board_cards(pack["board"]) if card["title"].endswith("review the PR") and card["status"] != "done"]
+
+    start = 1_000_000
+    scan_prs(pack, runner=lambda _argv: Reply("aaa"), now=start)
+    assert open_reviews() == []
+    scan_prs(pack, runner=lambda _argv: Reply("aaa"), now=start + 100)
+    assert pr_state(ticket, repo, 11)["quiet_since"] == start
+    assert pr_state(ticket, repo, 11)["reviewed_sha"] == "aaa"
+    assert open_reviews() == []
+    scan_prs(pack, runner=lambda _argv: Reply("aaa"), now=start + 7200)
+    opened = open_reviews()
+    assert len(opened) == 1
+    scan_prs(pack, runner=lambda _argv: Reply("aaa"), now=start + 8000)
+    assert len(open_reviews()) == 1
+    scan_prs(pack, runner=lambda _argv: Reply("bbb"), now=start + 8000)
+    assert pr_state(ticket, repo, 11)["quiet_since"] == start + 8000
+    assert len(open_reviews()) == 1
+    scan_prs(pack, runner=lambda _argv: Reply("bbb"), now=start + 8000 + 7200)
+    assert len(open_reviews()) == 1
+    from cockpitlib.acts import _open
+    connection = _open(pack["board"])
+    connection.execute("update tasks set status = ? where id = ?", ("done", opened[0]["id"]))
+    connection.commit()
+    connection.close()
+    scan_prs(pack, runner=lambda _argv: Reply("bbb"), now=start + 8000 + 7200)
+    assert len(open_reviews()) == 1
+    assert open_reviews()[0]["id"] != opened[0]["id"]
+
+
 def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
     from cockpitlib.acts import answer_card
     from cockpitlib.cli import main

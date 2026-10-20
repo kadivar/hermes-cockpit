@@ -1268,10 +1268,37 @@ def acknowledge_closed(pack) -> list:
     return done
 
 
-def scan_prs(pack, runner=None) -> str:
+def _stamp_review(record, previous, viewed, ids, now: int) -> None:
+    """Remember the review and start the quiet clock when the head or the comments change."""
+    reviews = viewed.get("reviews") if isinstance(viewed, dict) else None
+    sha = previous.get("reviewed_sha") or ""
+    if isinstance(reviews, list):
+        for review in reviews:
+            if not isinstance(review, dict):
+                continue
+            commit = review.get("commit") or {}
+            oid = commit.get("oid") if isinstance(commit, dict) else ""
+            if oid:
+                sha = oid
+    record["reviewed_sha"] = sha
+    record["rereviewed_sha"] = previous.get("rereviewed_sha") or ""
+    if isinstance(viewed, dict) and "threads_resolved" in viewed:
+        record["threads_resolved"] = bool(viewed.get("threads_resolved"))
+    else:
+        record["threads_resolved"] = bool(previous.get("threads_resolved"))
+    signature = [record.get("head_sha") or "", list(ids)]
+    if previous.get("quiet_signature") == signature and previous.get("quiet_since"):
+        record["quiet_since"] = previous.get("quiet_since")
+    else:
+        record["quiet_since"] = now
+    record["quiet_signature"] = signature
+
+
+def scan_prs(pack, runner=None, now=None) -> str:
     from .intents import all_intents
     rows = []
     org = pack["github_org"]
+    moment = int(now or time.time())
     for intent in all_intents():
         payload = intent.get("payload") or {}
         repo = payload.get("repo") or ""
@@ -1281,7 +1308,7 @@ def scan_prs(pack, runner=None) -> str:
         previous = _read(_pr_path(intent.get("ticket") or "", repo, number)) if intent.get("ticket") else {}
         record = {"ticket": intent.get("ticket"), "repo": repo, "number": number, "comments": [], "head_sha": ""}
         try:
-            viewed = run_json(["gh", "pr", "view", str(number), "--repo", f"{org}/{repo}", "--json", "comments,headRefOid,url,state"], runner=runner)
+            viewed = run_json(["gh", "pr", "view", str(number), "--repo", f"{org}/{repo}", "--json", "comments,headRefOid,url,state,reviews"], runner=runner)
         except (ForgeError, json.JSONDecodeError):
             viewed = None
         if isinstance(viewed, dict):
@@ -1298,12 +1325,13 @@ def scan_prs(pack, runner=None) -> str:
         else:
             record["baseline"] = list(baseline)
             record["new_comments"] = [comment for comment, ident in zip(comments, ids) if ident not in baseline]
-        record["reviewed_sha"] = previous.get("reviewed_sha") or ""
-        record["rereviewed_sha"] = previous.get("rereviewed_sha") or ""
-        record["quiet_since"] = previous.get("quiet_since") or 0
-        record["threads_resolved"] = previous.get("threads_resolved") or False
+        _stamp_review(record, previous, viewed, ids, moment)
         if intent.get("ticket"):
             _write(_pr_path(intent["ticket"], repo, number), record)
+            try:
+                quiet_rereview(pack, intent["ticket"], repo, number, now=moment)
+            except (Conflict, CockpitError):
+                pass
         if record["new_comments"]:
             rows.append({"ticket": intent.get("ticket"), "repo": repo, "number": number, "new": len(record["new_comments"])})
     seen = {(row["repo"], row["number"]) for row in rows}
@@ -1444,6 +1472,8 @@ def quiet_rereview(pack, ticket, repo, number, now=None) -> dict:
     reviewed = state.get("reviewed_sha") or ""
     moment = int(now or time.time())
     quiet = int(state.get("quiet_since") or 0)
+    if not reviewed:
+        return {"ok": True, "opened": False}
     moved = bool(head and head != reviewed)
     if not state.get("threads_resolved") and not moved:
         return {"ok": True, "opened": False}
