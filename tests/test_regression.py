@@ -1284,6 +1284,38 @@ def test_a_worker_edit_stays_in_the_ticket_checkout(env, pack_file, monkeypatch)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_review_waits_while_a_person_still_has_a_row(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.acts import open_test_rows
+    from cockpitlib.paths import qa
+    ticket = "TASK-8923"
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    results = os.path.join(folder, "test-results.md")
+    open(results, "w", encoding="utf-8").write(f"1 ✅ evidences/a.png\n2 waiting on the human {pack['name']}\n")
+    with pytest.raises(CockpitError, match="open rows"):
+        open_test_rows(ticket)
+    open(results, "w", encoding="utf-8").write("1 ✅ evidences/a.png\n2 👤 evidences/b.png\n")
+    with pytest.raises(CockpitError, match="open rows"):
+        open_test_rows(ticket)
+    open(results, "w", encoding="utf-8").write("1 ✅ evidences/a.png\n2 ✅ evidences/b.png\n")
+    human = os.path.join(folder, "human-rows.json")
+    open(human, "w", encoding="utf-8").write("{")
+    open_test_rows(ticket)
+    open(human, "w", encoding="utf-8").write("{}")
+    open_test_rows(ticket)
+    json.dump([{"n": 1, "human": False}, {"n": 3, "human": True, "steps": [pack["name"]]}], open(human, "w", encoding="utf-8"))
+    with pytest.raises(CockpitError, match="open rows"):
+        open_test_rows(ticket)
+    open(results, "a", encoding="utf-8").write("3 ✅ evidences/c.png\n")
+    open_test_rows(ticket)
+    assert other["name"] not in open(results, encoding="utf-8").read()
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_release_returns_a_bump_to_the_candidates(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

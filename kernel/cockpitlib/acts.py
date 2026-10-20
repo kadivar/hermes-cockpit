@@ -433,13 +433,29 @@ def run_listed(ticket: str, request: str) -> str:
 
 
 def open_test_rows(ticket: str) -> None:
-    """Review waits while a posted run still has an open or blocked row."""
+    """Review waits while a posted run still has an open, blocked, or human row."""
     from .paths import qa
-    path = os.path.join(qa(), ticket, "test-results.md")
-    if not os.path.isfile(path):
+    folder = os.path.join(qa(), ticket)
+    path = os.path.join(folder, "test-results.md")
+    text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
+    lowered = text.lower()
+    if "Not run" in text or "Blocked" in text or "waiting on the human" in lowered or "👤" in text:
+        raise CockpitError("review waits for open rows")
+    human = os.path.join(folder, "human-rows.json")
+    if not os.path.isfile(human):
         return
-    text = open(path, encoding="utf-8").read()
-    if "Not run" in text or "Blocked" in text:
+    try:
+        rows = json.loads(open(human, encoding="utf-8").read() or "[]")
+    except json.JSONDecodeError:
+        return
+    if not isinstance(rows, list):
+        return
+    for row in rows:
+        if not isinstance(row, dict) or not row.get("human"):
+            continue
+        mark = str(row.get("n") or "")
+        if mark and (f"{mark} ✅" in text or f"{mark} ❌" in text):
+            continue
         raise CockpitError("review waits for open rows")
 
 
