@@ -1275,6 +1275,39 @@ def test_a_worker_edit_stays_in_the_ticket_checkout(env, pack_file, monkeypatch)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_the_router_adds_one_skill(env, pack_file):
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    from cockpitlib.pack import agent_launch
+    assert open(agent_launch(pack)["router"], encoding="utf-8").read() != open(agent_launch(other)["router"], encoding="utf-8").read()
+    from cockpitlib.acts import answer_card
+    from cockpitlib.kanban import place_card
+    from cockpitlib.outbox import extra_skills, record_skill
+    from cockpitlib.paths import qa
+    from cockpitlib.plan import append
+    ticket = "TASK-8920"
+    assert record_skill(pack, ticket, "worker", "outbox") == "outbox"
+    assert record_skill(pack, ticket, "worker", "outbox") == "outbox"
+    assert record_skill(pack, ticket, "worker", "pr-review") == "pr-review"
+    with pytest.raises(CockpitError, match="one skill"):
+        record_skill(pack, ticket, "worker", "test")
+    with pytest.raises(CockpitError, match="skill"):
+        record_skill(pack, ticket, "worker", " ")
+    log = os.path.join(qa(), ticket, "skills.log")
+    assert "skill:test" not in open(log, encoding="utf-8").read()
+    assert extra_skills(pack, "worker", ["outbox", "pr-review"]) == ["pr-review"]
+    assert extra_skills(pack, "worker", ["", "pr-review", "pr-review"]) == ["pr-review"]
+    assert other["skills"]["kickoff"]["worker"] == pack["skills"]["kickoff"]["worker"]
+    open(log, "w", encoding="utf-8").write("skill:outbox\nskill:pr-review\nskill:test\n")
+    append(ticket, "Delivered", f"shipped {pack['name']}")
+    card = place_card(pack["board"], f"{ticket}: work", "worker-1", "blocked")
+    with pytest.raises(CockpitError, match="one skill"):
+        answer_card(pack, card, "complete")
+    open(log, "w", encoding="utf-8").write("skill:outbox\nskill:pr-review\n")
+    assert answer_card(pack, card, "complete")["ok"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_dev_card_needs_every_plan_row(env, pack_file):
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])

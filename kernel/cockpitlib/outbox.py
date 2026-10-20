@@ -169,6 +169,52 @@ def skills_exit(log_text, required) -> int:
     return 0
 
 
+def skills_named(log_text) -> list:
+    names = []
+    for line in (log_text or "").splitlines():
+        text = line.strip()
+        if not text.startswith("skill:"):
+            continue
+        name = text.split(":", 1)[1].strip()
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def extra_skills(pack, mode: str, names) -> list:
+    """Skills beyond the mode's kickoff list. The router may add one of these."""
+    kickoff = ((pack.get("skills") or {}).get("kickoff") or {}).get(mode) or []
+    base = {str(item) for item in kickoff}
+    extras = []
+    for name in names or []:
+        label = str(name or "").strip()
+        if not label or label in base or label in extras:
+            continue
+        extras.append(label)
+    return extras
+
+
+def record_skill(pack, ticket: str, mode: str, name: str) -> str:
+    """Record a skill the lane loaded. A second skill outside the kickoff list is refused."""
+    from .paths import qa
+    label = (name or "").strip()
+    if not ticket or not label:
+        raise CockpitError("skill")
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "skills.log")
+    current = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
+    loaded = skills_named(current)
+    if label not in loaded:
+        loaded.append(label)
+    if len(extra_skills(pack, mode, loaded)) > 1:
+        raise CockpitError("the router chooses one skill")
+    if f"skill:{label}" not in current:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(f"skill:{label}\n")
+    return label
+
+
 def ack(iid) -> dict:
     intent = load(iid)
     if intent["type"] != "ticket-done":

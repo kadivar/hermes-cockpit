@@ -176,6 +176,14 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
             section = text.split(":", 1)[1].strip() if ":" in text else "Delivered"
             if ticket:
                 require_section(ticket, section or "Delivered")
+                assignee_now = row["assignee"] if "assignee" in row.keys() else ""
+                if str(assignee_now).startswith("worker"):
+                    from .outbox import extra_skills, skills_named
+                    from .paths import qa
+                    log_path = os.path.join(qa(), ticket, "skills.log")
+                    log_text = open(log_path, encoding="utf-8").read() if os.path.isfile(log_path) else ""
+                    if len(extra_skills(pack, "worker", skills_named(log_text))) > 1:
+                        raise CockpitError("the router chooses one skill")
             assignee = row["assignee"] if "assignee" in row.keys() else ""
             title = row["title"] if "title" in row.keys() else ""
             if str(assignee).startswith("tester") or ": test" in title:
