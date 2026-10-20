@@ -41,10 +41,7 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
         record(ticket, kind, card, created_by, hits[0])
         raise CockpitError(f"local reference: {hits[0]}")
     if kind == "pr-review-submit":
-        from .testflow import keep_finding
-        read = set((payload or {}).get("read") or [])
-        for line in (payload or {}).get("cites") or []:
-            keep_finding(str(line), read)
+        refuse_unread({"type": kind, "payload": payload})
     payload = dict(payload or {})
     payload["after"] = implied_after(ticket, kind, payload) or payload.get("after") or ""
     seq = next_seq(ticket)
@@ -126,6 +123,17 @@ def drop(iid, note="") -> dict:
     intent["human"] = {"decision": "drop", "note": note, "time": iso()}
     save(intent)
     return intent
+
+
+def refuse_unread(intent) -> None:
+    """A finding that cites a line the reviewer did not read is refused."""
+    if (intent or {}).get("type") != "pr-review-submit":
+        return
+    from .testflow import keep_finding
+    payload = intent.get("payload") or {}
+    read = set(payload.get("read") or [])
+    for line in payload.get("cites") or []:
+        keep_finding(str(line), read)
 
 
 def verify(iid=None, head_sha=None, remote_tip=None, intent=None) -> list:

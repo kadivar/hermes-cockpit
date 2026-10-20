@@ -5531,6 +5531,39 @@ def test_a_sha_mismatch_does_not_publish(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_publish_refuses_a_finding_that_cites_an_unread_line(env, pack_file):
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    assert repo != other["repos"]["repos"][0]["name"]
+    from cockpitlib.outbox import amend, create, endorse
+    from cockpitlib.paths import qa
+    from cockpitlib.publish import MemoryForge, execute
+    from cockpitlib.intents import load as load_intent
+    ticket = "TASK-884"
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, "skills.log"), "w", encoding="utf-8").write("skill:pr-review\n")
+    seen = f"src/{pack['name']}.py:4"
+    unread = f"src/{other['name']}.py:9"
+    assert seen != unread
+    made = create(pack, ticket, "pr-review-submit", "c", "review", {
+        "repo": repo, "number": 3, "event": "COMMENT", "cites": [seen], "read": [seen],
+    })
+    assert made["status"] == "pending"
+    endorse(made["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    amend(made["id"], payload={"cites": [unread]})
+    endorse(made["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    with pytest.raises(CockpitError, match="unread"):
+        execute(load_intent(made["id"]), MemoryForge(), pack=pack)
+    amend(made["id"], payload={"cites": [seen], "read": [seen]})
+    endorse(made["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    receipt = execute(load_intent(made["id"]), MemoryForge(), pack=pack)
+    assert receipt["ok"] is True
+    assert unread not in json.dumps(receipt)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_human_publish_reads_the_remote_back(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

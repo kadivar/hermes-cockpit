@@ -195,7 +195,8 @@ def execute(intent, forge, dry_run=False, by_id=None, explicit_approve=False, pa
         checked = _maybe_hold_skills(pack, intent)
         if checked.get("status") == "held":
             raise CockpitError("missing skill")
-    from .outbox import verify
+    from .outbox import refuse_unread, verify
+    refuse_unread(intent)
     mismatch = [item for item in verify(intent=intent) if item.startswith("sha does not match")]
     if mismatch:
         raise CockpitError(mismatch[0])
