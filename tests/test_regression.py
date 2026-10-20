@@ -3305,6 +3305,30 @@ def test_standup_update_replaces_an_edit_with_a_fresh_draft(env, pack_file, monk
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_standup_draft_lists_the_receipt_that_left(env, pack_file):
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.ops import standup_draft
+    from cockpitlib.outbox import create, endorse
+    from cockpitlib.paths import platform_dir
+    from cockpitlib.publish import MemoryForge, execute
+    repo = pack["repos"]["repos"][0]["name"]
+    other_repo = other["repos"]["repos"][0]["name"]
+    ticket = f"{pack['jira_project']}-1038"
+    row = create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "sha": "abc", "publish_as": "branch", "remote_sha": ""})
+    row = endorse(row["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    receipt = execute(row, MemoryForge(), pack=pack)
+    assert receipt["ok"] is True
+    assert standup_draft(pack) == "standup draft"
+    draft = open(os.path.join(platform_dir(), "standup.md"), encoding="utf-8").read()
+    assert f"receipt PUBLISH {row['id']}" in draft
+    assert receipt["time"] in draft
+    assert other_repo not in draft
+    assert other["name"] not in draft
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_second_approval_removes_the_previous_lend(env, pack_file, monkeypatch):
     import time
     import yaml

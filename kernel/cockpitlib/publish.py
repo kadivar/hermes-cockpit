@@ -235,7 +235,8 @@ def execute(intent, forge, dry_run=False, by_id=None, explicit_approve=False, pa
         landed = "posted"
     advance(intent, landed, "human")
     intent["receipt"] = receipt
-    log(f"PUBLISH {intent['id']} {receipt.get('sha') or receipt.get('url') or 'ok'}")
+    when = receipt.get("time") or iso()
+    log(f"PUBLISH {intent['id']} {receipt.get('sha') or receipt.get('url') or 'ok'} {when}")
     return receipt
 
 
