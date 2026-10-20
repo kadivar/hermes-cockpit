@@ -3559,6 +3559,8 @@ def test_standup_update_replaces_an_edit_with_a_fresh_draft(env, pack_file, monk
     repo = pack["repos"]["repos"][0]["name"]
     json.dump({"repo": repo, "number": 2, "status": "relevant", "merged_at": "2000-01-01T00:00:00Z"}, open(os.path.join(changes, "old.json"), "w", encoding="utf-8"))
     json.dump({"repo": repo, "number": 3, "status": "relevant", "merged_at": iso()}, open(os.path.join(changes, "new.json"), "w", encoding="utf-8"))
+    json.dump({"repo": repo, "number": 4, "status": "unmapped", "merged_at": iso(), "title": pack["name"]}, open(os.path.join(changes, "unmapped.json"), "w", encoding="utf-8"))
+    json.dump({"repo": repo, "number": 5, "status": "skipped", "merged_at": iso()}, open(os.path.join(changes, "skipped.json"), "w", encoding="utf-8"))
     assert _client().post("/standup-update", json={}).status_code == 200
     again = _client().get("/standup").json()
     assert again["status"] == "draft"
@@ -3566,6 +3568,8 @@ def test_standup_update_replaces_an_edit_with_a_fresh_draft(env, pack_file, monk
     assert "TASK-1013 push-branch" in again["draft"]
     assert "receipt old" not in again["draft"] and "receipt new" in again["draft"]
     assert f"merge {repo}#2" not in again["draft"] and f"merge {repo}#3" in again["draft"]
+    assert f"merge {repo}#4" in again["draft"]
+    assert f"merge {repo}#5" not in again["draft"]
     assert other["repos"]["repos"][0]["name"] not in again["draft"]
     assert os.path.isfile(os.path.join(platform_dir(), "standup.sent"))
     assert "TASK-1012" not in open(os.path.join(platform_dir(), "standup.sent"), encoding="utf-8").read()

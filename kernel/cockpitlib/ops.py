@@ -288,7 +288,7 @@ def standup_draft(pack):
             if not name.endswith(".json"):
                 continue
             row = _read_json(os.path.join(changes, name))
-            if row.get("status") == "relevant" and _since(_stamp(str(row.get("merged_at") or "")), start):
+            if row.get("status") in ("relevant", "unmapped") and _since(_stamp(str(row.get("merged_at") or "")), start):
                 lines.append(f"- merge {row.get('repo')}#{row.get('number')}")
     text = "\n".join(lines) + "\n"
     _write(os.path.join(platform_dir(), "standup.md"), text)
