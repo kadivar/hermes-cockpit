@@ -538,9 +538,9 @@ test('gate: a pane open narrows the list to ticket · status · target · type; 
 })
 test('bumps: the scan\'s candidates are an Inbox row per repo ("start bumps"); its pane picks the batch, Start or Dismiss; nothing runs before that', () => {
   setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false },
-    bumps: { time: ago(60), repos: { 'repo-api': [{ number: 482, title: 'Bump axios from 1.13.4 to 1.13.5', head: 'dependabot/npm_and_yarn/axios-1.13.5', url: 'u' }, { number: 479, title: 'Bump laravel', head: 'dependabot/composer/laravel', url: 'u' }] } } })
+    bumps: { time: ago(60), repos: { 'repo-api': [{ number: 482, title: 'Bump axios from 1.13.4 to 1.13.5', head: 'dependabot/npm_and_yarn/axios-1.13.5', url: 'u' }, { number: 479, title: 'Bump laravel', head: 'dependabot/composer/laravel', url: 'u' }], 'repo-web': [{ number: 9, title: 'Bump leftpad', head: 'renovate/leftpad', url: 'u' }] } } })
   const res = table(render(createElement(OutboxPage, { initialView: 'inbox' })))
-  assert.deepEqual(res.rows.map((r) => [r[0].text, r[1].text, r[4].text]), [['bumps', '📦 start bumps', 'dependabot']])
+  assert.deepEqual(res.rows.map((r) => [r[0].text, r[1].text, r[4].text]), [['bumps', '📦 start bumps', 'dependency'], ['bumps', '📦 start bumps', 'dependency']])
   assert.match(res.rows[0][2].text, /^repo-api: 2 open bump PR\(s\) — #482 Bump axios/)
   assert.ok(!render(createElement(OutboxPage, { initialView: 'inbox' })).includes('#482 ↗'), 'the row stays narrow: the links live in the pane')
   const pane = render(createElement(BumpsPanel, { repo: 'repo-api', prs: [{ number: 482, title: 'Bump axios', head: 'dependabot/x', url: 'u' }], onDone() {} }))
@@ -552,7 +552,7 @@ test('kickoff: the Bumps type takes repos by checkbox, not a ticket', () => {
   setFx({ repos: { repos: ['repo-api', 'repo-editor', 'repo-lab', 'repo-center', 'acme'] } })
   const html = render(createElement(KickoffForm, { onDone() {}, initialMode: 'bumps' }))
   assert.equal((html.match(/type="checkbox"/g) || []).length, 5, 'one checkbox per watched repo')
-  assert.ok(html.includes('repo-lab') && html.includes('organize-bumps on a repo') && !html.includes('placeholder="TASK-13200"'))
+  assert.ok(html.includes('repo-lab') && html.includes('organize-bumps on a repo') && html.includes('dependency-bot') && !html.includes('dependabot') && !html.includes('placeholder="TASK-13200"'))
 })
 test('gate: a published push whose repo ran no CI is not in flight, and its CI cell says so', () => {
   const rows = [intent({ ticket: 'TASK-411', status: 'published', type: 'push-branch', receipt: { time: ago(90), url: 'u' }, ci: ci({ state: 'none', summary: 'no CI runs for this push' }) })]

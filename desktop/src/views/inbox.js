@@ -206,7 +206,7 @@ const GROUPS = [['flight', 'In flight', 'at the gate or in the pipeline: the gat
 // the row of an Inbox item: the Outbox's columns — the type (and its skills mark, PR, CI when an intent is behind it), the action as the status
 function itemRow(it, selected, onClick, compact) {
   const r = it.row || (it.group && it.group.members[0].row) || null
-  const kind = it.group ? it.group.members.map((x) => x.row.type).filter((v, k, a) => a.indexOf(v) === k).join(' + ') : it.card ? `card · ${it.card.assignee}` : it.rereview ? 'pr-review' : it.watcher ? 'watcher' : it.bumps ? 'dependabot' : r ? r.type : ''
+  const kind = it.group ? it.group.members.map((x) => x.row.type).filter((v, k, a) => a.indexOf(v) === k).join(' + ') : it.card ? `card · ${it.card.assignee}` : it.rereview ? 'pr-review' : it.watcher ? 'watcher' : it.bumps ? 'dependency' : r ? r.type : ''
   return trow(compact ? COMPACT_COLS : OUTBOX_COLS, { key: it.key, onClick, selected, children: pickCells([
     h('div', { key: 't', className: 'truncate font-medium' }, it.ticket),
     r && !it.group ? typeCell(r) : h('div', { key: 'ty', className: 'whitespace-nowrap overflow-hidden font-medium', style: { color: r ? typeColor(r.type) : it.color } }, kind),
@@ -216,7 +216,7 @@ function itemRow(it, selected, onClick, compact) {
     prCell(r), ciCell(r),
     h('div', { key: 'a', className: 'truncate text-right', style: sub }, it.ts ? ago(it.ts) : '')], compact) })
 }
-// the open dependabot PRs cockpit bumps found: pick the batch, Start runs the organize-bumps skill on a reviewer card; Dismiss hides a PR until its head moves
+// the open dependency-bot PRs cockpit bumps found: pick the batch, Start runs the organize-bumps skill on a reviewer card; Dismiss hides a PR until its head moves
 function BumpsPanel({ repo, prs, onDone, release }) {
   const [chosen, setChosen] = useState(prs.map((p) => p.number)); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false)
   const act = async (path, body, msg) => { setBusy(true); try { const r = await post(path, body); host.notify({ kind: 'success', title: msg, message: r.out }); onDone() } catch (e) { host.notifyError(e, 'failed') } finally { setBusy(false) } }
