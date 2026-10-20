@@ -509,6 +509,8 @@ def cmd_resume(_argv) -> int:
         if not note:
             return 0
         mark_resume(source)
+        from .resume import write_resume_log
+        write_resume_log(note)
         print(note)
         return 0
     events = data if isinstance(data, list) else (data.get("events") if isinstance(data, dict) else [])
@@ -519,6 +521,8 @@ def cmd_resume(_argv) -> int:
     if shown_resume(raw):
         return 0
     mark_resume(raw)
+    from .resume import write_resume_log
+    write_resume_log(note)
     print(note)
     return 0
 

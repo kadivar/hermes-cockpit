@@ -1733,6 +1733,10 @@ def test_a_crashed_run_is_inserted_once(env, pack_file, monkeypatch, capsys):
     assert f"make {pack['name']} exit 2" in first
     assert "tool dump" not in first
     assert other["name"] not in first
+    logged = open(os.path.join(watch_dir(), "resume.log"), encoding="utf-8").read()
+    assert f"make {pack['name']} exit 2" in logged
+    assert "tool dump" not in logged
+    assert other["name"] not in logged
     monkeypatch.setattr(sys, "stdin", io.StringIO(payload))
     assert main(["resume-context"]) == 0
     assert capsys.readouterr().out == ""
@@ -1751,6 +1755,7 @@ def test_a_crashed_run_is_inserted_once(env, pack_file, monkeypatch, capsys):
     monkeypatch.setattr(sys, "stdin", io.StringIO(again))
     assert main(["resume-context"]) == 0
     assert f"retry {pack['name']} exit 1" in capsys.readouterr().out
+    assert f"retry {pack['name']} exit 1" in open(os.path.join(watch_dir(), "resume.log"), encoding="utf-8").read()
     monkeypatch.setattr(sys, "stdin", io.StringIO(again))
     assert main(["resume-context"]) == 0
     assert capsys.readouterr().out == ""
