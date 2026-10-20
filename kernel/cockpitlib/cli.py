@@ -236,7 +236,7 @@ def cmd_outbox(argv) -> int:
 
 def cmd_publish(argv) -> int:
     from .intents import load, save
-    from .publish import MemoryForge, execute
+    from .publish import execute, forge_for
     dry = False
     approve = False
     ident = ""
@@ -261,8 +261,9 @@ def cmd_publish(argv) -> int:
         _header("missing argument", EXAMPLES["publish"])
         return 2
     intent = load(ident)
+    pack = _pack()
     try:
-        receipt = execute(intent, MemoryForge(), dry_run=dry, explicit_approve=approve, pack=_pack())
+        receipt = execute(intent, forge_for(pack), dry_run=dry, explicit_approve=approve, pack=pack)
     except Exception as exc:
         from .errors import CockpitError
         if not isinstance(exc, CockpitError):

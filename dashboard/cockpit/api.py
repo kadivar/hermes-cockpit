@@ -119,7 +119,7 @@ def publish(body: dict):
     if body.get("confirm") != body.get("id"):
         raise HTTPException(400, "confirm must echo the id")
     from cockpitlib.intents import load, save
-    from cockpitlib.publish import MemoryForge, execute
+    from cockpitlib.publish import execute, forge_for
     row = load(body["id"])
     os.environ.pop("COCKPIT_LANE", None)
     explicit = False
@@ -133,7 +133,7 @@ def publish(body: dict):
         row["payload"] = payload
     from cockpitlib.errors import CockpitError
     try:
-        receipt = execute(row, MemoryForge(), dry_run=bool(body.get("dry_run")), explicit_approve=explicit, pack=pack)
+        receipt = execute(row, forge_for(pack), dry_run=bool(body.get("dry_run")), explicit_approve=explicit, pack=pack)
     except CockpitError as exc:
         raise HTTPException(400, str(exc)) from exc
     if not body.get("dry_run"):

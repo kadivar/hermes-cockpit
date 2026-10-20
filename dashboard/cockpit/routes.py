@@ -360,15 +360,15 @@ def mount(router):
 
     @router.post("/review-discard")
     def review_discard(body: dict):
-        _guard()
+        pack = _guard()
         if body.get("confirm") != body.get("id"):
             raise HTTPException(400, "confirm must echo the id")
         from cockpitlib.intents import load, save
-        from cockpitlib.publish import MemoryForge, discard_pending
+        from cockpitlib.publish import discard_pending, forge_for
         os.environ.pop("COCKPIT_LANE", None)
         try:
             row = load(body.get("id"))
-            discard_pending(row, MemoryForge())
+            discard_pending(row, forge_for(pack))
         except (CockpitError, FileNotFoundError) as exc:
             raise HTTPException(400, str(exc)) from exc
         save(row)

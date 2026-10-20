@@ -1,5 +1,6 @@
 """One publisher per intent type. A mismatch leaves the intent unpublished."""
 import os
+import subprocess
 
 from .errors import CockpitError
 from .intents import MANUAL_TYPES, advance
@@ -72,6 +73,90 @@ class MemoryForge:
 def _refuse_lane() -> None:
     if os.environ.get("COCKPIT_LANE"):
         raise CockpitError("a lane cannot publish")
+
+
+def _subprocess(argv):
+    return subprocess.run(argv, capture_output=True, text=True, check=False)
+
+
+class CommandForge:
+    """The human's forge. A push is sent, then the remote sha is read back."""
+
+    def __init__(self, org, runner=None):
+        self.org = org or ""
+        self.runner = runner or _subprocess
+
+    def _run(self, argv):
+        result = self.runner(argv)
+        if getattr(result, "returncode", 1) != 0:
+            detail = (getattr(result, "stderr", "") or getattr(result, "stdout", "") or "forge failed").strip()
+            raise CockpitError(detail or "forge failed")
+        return result
+
+    def tip(self, repo, branch):
+        result = self._run(["gh", "api", f"repos/{self.org}/{repo}/commits/{branch}", "--jq", ".sha"])
+        return (result.stdout or "").strip()
+
+    def push(self, repo, branch, sha, lease):
+        if lease:
+            current = self.tip(repo, branch)
+            if current and current != lease:
+                raise CockpitError("lease moved")
+        self._run([
+            "gh", "api", "--method", "PATCH",
+            f"repos/{self.org}/{repo}/git/refs/heads/{branch}",
+            "-f", f"sha={sha}",
+        ])
+        return self.tip(repo, branch)
+
+    def open_pr(self, repo, base, head, title):
+        result = self._run([
+            "gh", "pr", "create", "--repo", f"{self.org}/{repo}",
+            "--base", base or "", "--head", head or "", "--title", title or "",
+        ])
+        text = (result.stdout or "").strip()
+        number = 0
+        if text:
+            tail = text.rstrip("/").split("/")[-1]
+            if tail.isdigit():
+                number = int(tail)
+        return {"repo": repo, "base": base, "head": head, "title": title, "number": number}
+
+    def edit_pr(self, repo, number, fields):
+        self._run(["gh", "pr", "edit", str(number), "--repo", f"{self.org}/{repo}", "--title", str((fields or {}).get("title") or "")])
+        return fields
+
+    def comment(self, repo, number, body):
+        self._run(["gh", "pr", "comment", str(number), "--repo", f"{self.org}/{repo}", "--body", body or ""])
+        return {"body": body}
+
+    def review(self, repo, number, event, body, pending=False):
+        argv = ["gh", "pr", "review", str(number), "--repo", f"{self.org}/{repo}", "--body", body or ""]
+        if event:
+            argv.extend(["--event", str(event)])
+        self._run(argv)
+        state = "submitted"
+        if pending:
+            state = "pending"
+        return {"repo": repo, "number": number, "event": event, "body": body, "state": state}
+
+    def discard_review(self, repo, number):
+        self._run(["gh", "api", "--method", "DELETE", f"repos/{self.org}/{repo}/pulls/{number}/reviews"])
+        return {"repo": repo, "number": number}
+
+    def jira_write(self, kind, payload):
+        raise CockpitError("no tracker command")
+
+    def rerun(self, repo, run_id):
+        self._run(["gh", "run", "rerun", str(run_id), "--repo", f"{self.org}/{repo}"])
+        return {"repo": repo, "run_id": run_id}
+
+
+def forge_for(pack):
+    """Tests stay on the in-memory forge. A human publish uses the remote."""
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return MemoryForge()
+    return CommandForge((pack or {}).get("github_org") or "")
 
 
 def _chain_first(intent, by_id):

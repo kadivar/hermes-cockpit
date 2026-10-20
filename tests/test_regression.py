@@ -5531,6 +5531,85 @@ def test_a_sha_mismatch_does_not_publish(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_human_publish_reads_the_remote_back(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    org = pack["github_org"]
+    repo = pack["repos"]["repos"][0]["name"]
+    assert org != other["github_org"]
+    assert repo != other["repos"]["repos"][0]["name"]
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.publish import CommandForge, execute, forge_for
+
+    class Result:
+        def __init__(self, out="", err="", code=0):
+            self.stdout = out
+            self.stderr = err
+            self.returncode = code
+
+    calls = []
+
+    def runner(argv):
+        calls.append(list(argv))
+        joined = " ".join(argv)
+        if argv[0:3] == ["gh", "api", "--method"] and "PATCH" in argv:
+            return Result("")
+        if "/commits/" in joined:
+            return Result("abc\n")
+        if "pr" in argv and "create" in argv:
+            return Result(f"https://github.com/{org}/{repo}/pull/12\n")
+        return Result("")
+
+    forge = CommandForge(org, runner)
+    assert forge.push(repo, "main", "abc", "") == "abc"
+    assert any(f"{org}/{repo}" in " ".join(item) for item in calls)
+    assert all(other["github_org"] not in " ".join(item) for item in calls)
+    with pytest.raises(CockpitError, match="lease moved"):
+        forge.push(repo, "main", "abc", "other-sha")
+    calls.clear()
+
+    def moved(argv):
+        calls.append(list(argv))
+        if "/commits/" in " ".join(argv):
+            return Result("def\n")
+        return Result("")
+
+    drifted = CommandForge(org, moved)
+    receipt = execute({
+        "id": "TASK-1/001-push-branch",
+        "type": "push-branch",
+        "status": "endorsed",
+        "payload": {"repo": repo, "branch": "main", "sha": "abc", "remote_sha": ""},
+    }, drifted)
+    assert receipt["ok"] is False and "read-back" in receipt["error"]
+    opened = forge.open_pr(repo, "main", "work", f"ship {pack['name']}")
+    assert opened["number"] == 12 and opened["repo"] == repo
+    blank = CommandForge(org, lambda argv: Result(""))
+    assert blank.open_pr(repo, "main", "work", "untitled")["number"] == 0
+    assert forge.comment(repo, 12, f"note {pack['name']}")["body"].endswith(pack["name"])
+    reviewed = forge.review(repo, 12, "COMMENT", "looks fine", pending=True)
+    assert reviewed["state"] == "pending" and "--event" in calls[-1]
+    submitted = forge.review(repo, 12, "", "again", pending=False)
+    assert submitted["state"] == "submitted"
+    assert forge.edit_pr(repo, 12, {"title": pack["name"]})["title"] == pack["name"]
+    assert forge.discard_review(repo, 12)["repo"] == repo
+    assert forge.rerun(repo, "99")["run_id"] == "99"
+    with pytest.raises(CockpitError, match="no tracker command"):
+        forge.jira_write("jira-comment", {"body": "hi"})
+    with pytest.raises(CockpitError, match=pack["name"]):
+        CommandForge(org, lambda argv: Result(err=f"down {pack['name']}", code=1)).tip(repo, "main")
+    monkeypatch.setattr("cockpitlib.publish.subprocess.run", lambda argv, **_kwargs: Result("abc\n"))
+    assert CommandForge(org).tip(repo, "main") == "abc"
+    from cockpitlib.publish import MemoryForge
+    assert isinstance(forge_for(pack), MemoryForge)
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    remote = forge_for(pack)
+    assert isinstance(remote, CommandForge)
+    assert remote.org == org and remote.org != other["github_org"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_the_diff_route_returns_the_forge_diff(env, pack_file, monkeypatch):
     import subprocess
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
