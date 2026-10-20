@@ -4689,6 +4689,34 @@ def test_an_unreachable_lift_asks_for_the_privileged_login(env, pack_file, monke
     copied["scratch"] = scratch
     assert lane_reaches(copied, os.path.join(scratch, "value")) is True
     assert lane_reaches(pack, "") is False
+    from cockpitlib.worktree import _remember
+    repo_name = pack["repos"]["repos"][0]["name"]
+    other_name = other["repos"]["repos"][0]["name"]
+    assert repo_name != other_name
+    source = pack["repos"]["repos"][0]["path"]
+    if not os.path.isabs(source):
+        source = os.path.join(os.environ["COCKPIT_ROOT"], source)
+    other_source = other["repos"]["repos"][0]["path"]
+    if not os.path.isabs(other_source):
+        other_source = os.path.join(os.environ["COCKPIT_ROOT"], other_source)
+    os.makedirs(source, exist_ok=True)
+    os.makedirs(other_source, exist_ok=True)
+    held = os.path.join(source, f"held-{pack['name']}.txt")
+    foreign = os.path.join(other_source, f"foreign-{other['name']}.txt")
+    open(held, "w", encoding="utf-8").write("open\n")
+    open(foreign, "w", encoding="utf-8").write("open\n")
+    _remember("TASK-970", repo_name, source)
+    from cockpitlib.paths import wt
+    open(os.path.join(wt(), "note"), "w", encoding="utf-8").write("x\n")
+    open(os.path.join(wt(), "TASK-970", "plan.md"), "w", encoding="utf-8").write("x\n")
+    open(os.path.join(wt(), "TASK-970", "empty.mounted"), "w", encoding="utf-8").write("\n")
+    assert lane_reaches(pack, held) is True
+    assert lane_reaches(pack, foreign) is False
+    time.sleep(0.01)
+    checkout_card = place_card(pack["board"], "TASK-976: test", "tester-1", "blocked")
+    reached_checkout = answer_card(pack, checkout_card, f"go with changes: path: {held} read open")
+    assert reached_checkout["ok"] is True
+    assert environment not in reached_checkout.get("text", "")
     card = place_card(pack["board"], "TASK-970: test", "tester-1", "blocked")
     asked = answer_card(pack, card, "go with changes: path /orders read 1")
     assert asked["ok"] is False and environment in asked["text"]

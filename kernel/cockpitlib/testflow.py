@@ -137,12 +137,33 @@ def named_path(text: str) -> str:
     return ""
 
 
+def _mounted_checkouts() -> list:
+    """Sources checked out in place. The marker lives beside the worktree tree."""
+    from .paths import wt
+    found = []
+    base = wt()
+    if not os.path.isdir(base):
+        return found
+    for ticket in os.listdir(base):
+        folder = os.path.join(base, ticket)
+        if not os.path.isdir(folder):
+            continue
+        for name in os.listdir(folder):
+            marker = os.path.join(folder, name)
+            if not name.endswith(".mounted") or not os.path.isfile(marker):
+                continue
+            recorded = open(marker, encoding="utf-8").read().strip()
+            if recorded:
+                found.append(recorded)
+    return found
+
+
 def lane_reaches(pack, target: str) -> bool:
     """True when the path sits in the lane's record tree, scratch, or ticket checkout."""
     if not target:
         return False
     from .paths import outbox, qa, workspace, wt
-    roots = [qa(), outbox(), wt()]
+    roots = [qa(), outbox(), wt(), *_mounted_checkouts()]
     scratch = str((pack or {}).get("scratch") or "")
     if scratch:
         roots.append(scratch)
