@@ -2087,6 +2087,11 @@ def test_a_dev_card_needs_every_plan_row(env, pack_file):
     with pytest.raises(CockpitError, match="missing plan row 2"):
         answer_card(pack, card, "complete")
     open(os.path.join(folder, "test-results.md"), "w", encoding="utf-8").write(
+        f"open {pack['name']} ✅ evidences/a.png\ncheck the row ✅\n## Delivered ✅ evidences/c.png\ntested ✅ evidences/d.png\n"
+    )
+    with pytest.raises(CockpitError, match="unfinished screenshot"):
+        answer_card(pack, card, "complete")
+    open(os.path.join(folder, "test-results.md"), "w", encoding="utf-8").write(
         f"1 ✅ evidences/a.png\ncheck the row ✅ evidences/b.png\n## Delivered ✅ evidences/c.png\ntested ✅ evidences/d.png\nextra ✅ qa/{ticket}/evidences/e.png\n"
     )
     with pytest.raises(CockpitError, match="unfinished screenshot"):

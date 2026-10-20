@@ -376,7 +376,8 @@ def _require_test_table(ticket: str) -> None:
         raise CockpitError("missing plan row " + ",".join(missing))
     path = os.path.join(qa(), ticket, "test-results.md")
     text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
-    if "Not run" in text or "Blocked" in text or ".png" not in text:
+    bare = [line for line in text.splitlines() if ("✅" in line or "❌" in line) and ".png" not in line]
+    if bare or "Not run" in text or "Blocked" in text or ".png" not in text:
         raise CockpitError("unfinished screenshot")
     _require_fail_recordings(ticket)
     shots = _missing_shots(ticket, text)
