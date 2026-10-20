@@ -5066,6 +5066,24 @@ def test_a_missing_calendar_does_not_copy_the_other_pack(env, pack_file):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_cron_hours_come_from_the_pack(env, pack_file):
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    from cockpitlib.setup import CRON_JOBS, cron_schedule
+    timed = {"standup", "bumps", "export", "morning-digest", "perf-sync"}
+    for name, default, _script in CRON_JOBS:
+        for hour in (8, 9, 11, 12, 15):
+            assert f" {hour} " not in f" {default} "
+        if name not in timed:
+            assert cron_schedule(pack, name, default) == default
+            continue
+        schedule = cron_schedule(pack, name, default)
+        assert schedule != cron_schedule(other, name, default)
+        assert schedule != default
+        assert cron_schedule({}, name, default) == default
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_rejected_login_blocks_once_in_the_pack_environment(env, pack_file, monkeypatch):
     import time
     monkeypatch.setenv("COCKPIT_PACK", pack_file)

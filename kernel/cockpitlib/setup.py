@@ -18,11 +18,11 @@ CRON_JOBS = (
     ("workspace-watch", "10m", "workspace-watch.sh"),
     ("slot-gc", "1h", "slot-gc.sh"),
     ("base-watch", "2h", "base-watch.sh"),
-    ("standup", "0 9 * * *", "standup.sh"),
-    ("bumps", "0 9 * * 1-5", "bumps.sh"),
-    ("export", "0 12 * * 5", "export.sh"),
-    ("morning-digest", "0 9 * * 1-5", "morning-digest.sh"),
-    ("perf-sync", "0 9 * * 1-5", "perf-sync.sh"),
+    ("standup", "0 0 * * *", "standup.sh"),
+    ("bumps", "0 0 * * 1-5", "bumps.sh"),
+    ("export", "0 0 * * 5", "export.sh"),
+    ("morning-digest", "0 0 * * 1-5", "morning-digest.sh"),
+    ("perf-sync", "0 0 * * 1-5", "perf-sync.sh"),
 )
 
 
