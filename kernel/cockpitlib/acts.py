@@ -1681,6 +1681,14 @@ def change_detail(repo, number) -> dict:
     if not record.get("body_html") and record.get("body"):
         import html
         record["body_html"] = "<pre>" + html.escape(str(record["body"])[:20000]) + "</pre>"
+    current = record.get("diff")
+    if not (isinstance(current, dict) and current.get("diff")):
+        from .pack import load
+        from .paths import pack_path
+        org = load(pack_path()).get("github_org") or ""
+        text = pr_diff_text(org, repo, number) if org else ""
+        if text:
+            record["diff"] = {"diff": text}
     return record
 
 

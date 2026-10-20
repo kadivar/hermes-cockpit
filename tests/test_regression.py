@@ -1755,6 +1755,15 @@ def test_a_copy_only_merge_is_skipped(env, pack_file, monkeypatch):
     assert f"notes {pack['name']}" in shown["body_html"]
     assert "&lt;kept&gt;" in shown["body_html"]
     assert other["name"] not in shown["body_html"]
+    assert shown["diff"] == ""
+    from cockpitlib.paths import platform_dir
+    folder = platform_dir()
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, f"pr-{repo}-2.diff"), "w", encoding="utf-8").write(f"diff --git a/src/{pack['name']}.ts b/src/{pack['name']}.ts\n")
+    forged = change_detail(repo, 2)
+    assert forged["diff"]["diff"].startswith("diff --git")
+    assert pack["name"] in forged["diff"]["diff"]
+    assert other["name"] not in forged["diff"]["diff"]
     bot = json.load(open(os.path.join(changes_dir(), f"{repo}-3.json"), encoding="utf-8"))
     bump = json.load(open(os.path.join(changes_dir(), f"{repo}-4.json"), encoding="utf-8"))
     assert bot["status"] == "skipped" and bump["status"] == "skipped"
