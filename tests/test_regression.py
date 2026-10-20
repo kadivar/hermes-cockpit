@@ -4874,20 +4874,26 @@ def test_a_tester_run_without_complete_or_block_is_failed(env, pack_file, monkey
     assert pack["name"] != other["name"]
     running = place_card(pack["board"], "TASK-997: test", "tester-1", "running")
     time.sleep(0.01)
+    ready = place_card(pack["board"], f"TASK-997: test {pack['name']}", "tester-1", "ready")
+    time.sleep(0.01)
     blocked = place_card(pack["board"], "TASK-997: test blocked", "tester-1", "blocked")
     time.sleep(0.01)
     done = place_card(pack["board"], "TASK-997: test done", "tester-1", "done")
+    time.sleep(0.01)
+    other_ticket = place_card(pack["board"], "TASK-996: test", "tester-1", "ready")
     write_owner(1, "lane:tester-1")
     write_ticket(1, "TASK-997")
     assert session_close(pack, 1).startswith("closed")
     cards = {item["id"]: item["status"] for item in board_cards(pack["board"])}
     assert cards[running] == "failed"
+    assert cards[ready] == "failed"
     assert cards[blocked] == "blocked"
     assert cards[done] == "done"
+    assert cards[other_ticket] == "ready"
     record = json.load(open(os.path.join(qa(), "TASK-997", "run-ended.json"), encoding="utf-8"))
-    assert record["pack"] == pack["name"] and record["failed"] == [running]
+    assert record["pack"] == pack["name"] and set(record["failed"]) == {running, ready}
     assert session_close(pack, 1).startswith("closed")
-    assert json.load(open(os.path.join(qa(), "TASK-997", "run-ended.json"), encoding="utf-8"))["failed"] == [running]
+    assert set(json.load(open(os.path.join(qa(), "TASK-997", "run-ended.json"), encoding="utf-8"))["failed"]) == {running, ready}
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
