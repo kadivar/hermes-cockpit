@@ -440,7 +440,15 @@ def slot_ready(slot: int) -> int:
 
 
 def ready_answer(slot: int) -> str:
-    """Ready, the bring-up log tail when the slot failed, or still warming."""
+    """Ready, the bring-up log tail when the slot failed, or still warming. An empty copy stays unmarked."""
+    stores = _stores_path(slot)
+    if os.path.isfile(stores):
+        try:
+            copied = json.load(open(stores, encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            copied = None
+        if copied == []:
+            return "not ready empty copy"
     path = os.path.join(state_dir(slot), "state")
     if not os.path.isfile(path):
         return "ready"

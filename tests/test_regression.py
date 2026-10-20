@@ -5393,9 +5393,16 @@ def test_ready_answers_the_log_tail_when_bringup_failed(env, pack_file, monkeypa
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     store = pack["stores"][0]["name"]
     assert store != other["stores"][0]["name"]
-    from cockpitlib.slots import ready_answer, state_dir
+    from cockpitlib.slots import _stores_path, ready_answer, state_dir
     folder = state_dir(1)
     os.makedirs(folder, exist_ok=True)
+    stores = _stores_path(1)
+    open(os.path.join(folder, "state"), "w", encoding="utf-8").write("warming\n")
+    open(stores, "w", encoding="utf-8").write("{")
+    assert ready_answer(1) == "still warming"
+    json.dump([], open(stores, "w", encoding="utf-8"))
+    assert ready_answer(1) == "not ready empty copy"
+    os.remove(stores)
     open(os.path.join(folder, "state"), "w", encoding="utf-8").write("warming\n")
     assert ready_answer(1) == "still warming"
     open(os.path.join(folder, "state"), "w", encoding="utf-8").write("failed\n")
