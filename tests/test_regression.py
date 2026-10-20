@@ -3296,6 +3296,11 @@ def test_a_second_approval_removes_the_previous_lend(env, pack_file, monkeypatch
     assert approve(card, "tester-1") == "lent"
     assert sum(1 for item in _items() if item.get("lent") == card) == 1
     assert approve(card, "worker-1") == "lent"
+    from cockpitlib.paths import watch_dir
+    returned_log = open(os.path.join(watch_dir(), "admin-lends.log"), encoding="utf-8").read()
+    assert "RETURN card-lend ← tester-1: replaced" in returned_log
+    assert "LEND card-lend → worker-1" in returned_log
+    assert other_origin not in returned_log
     assert os.path.isfile(note)
     lent = [(item, path) for item, path in entry_records() if item.get("lent") == card]
     assert len(lent) == 1

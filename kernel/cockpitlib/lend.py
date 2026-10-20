@@ -88,6 +88,7 @@ def _drop_previous_lend(card: str) -> None:
     for item, path in entry_records():
         if item.get("lent") == card and os.path.isfile(path):
             os.remove(path)
+            _log(f"RETURN {card} ← {item.get('lane') or ''}: replaced")
 
 
 def _slot_login_path(slot: int) -> str:
