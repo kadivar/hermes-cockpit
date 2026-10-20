@@ -1141,14 +1141,20 @@ def scan_base(pack, runner=None, days=7) -> str:
             errors.append(f"{name}: {exc}")
             continue
         for pr in listed:
-            if is_bump(pr):
-                continue
             number = pr.get("number")
             path = os.path.join(changes_dir(), f"{name}-{number}.json")
             previous = _read(path)
             files = _files(pr)
             nodes = attribute(pack, name, files)
-            status = "skipped" if _noise_only(files) else ("relevant" if nodes else "unmapped")
+            login = _login(pr)
+            if is_bump(pr) or login.endswith("[bot]"):
+                status = "skipped"
+            elif _noise_only(files):
+                status = "skipped"
+            elif nodes:
+                status = "relevant"
+            else:
+                status = "unmapped"
             record = {
                 "repo": name,
                 "number": number,

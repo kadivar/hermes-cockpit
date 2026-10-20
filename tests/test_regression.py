@@ -1227,6 +1227,8 @@ def test_a_copy_only_merge_is_skipped(env, pack_file, monkeypatch):
         return Reply([
             {"number": 1, "title": "copy", "files": ["locales/en.json", "i18n/app.json"], "author": {"login": "dev"}, "mergedAt": "2026-10-01T00:00:00Z"},
             {"number": 2, "title": "product", "files": [f"src/{pack['name']}.ts"], "author": {"login": "dev"}, "mergedAt": "2026-10-02T00:00:00Z"},
+            {"number": 3, "title": "release", "files": [f"src/{pack['name']}.ts"], "author": {"login": "release[bot]"}, "mergedAt": "2026-10-03T00:00:00Z"},
+            {"number": 4, "title": "deps", "headRefName": "dependabot/npm", "files": [f"src/{pack['name']}.ts"], "author": {"login": "dependabot"}, "mergedAt": "2026-10-04T00:00:00Z"},
         ])
 
     assert scan_base(pack, runner=runner).startswith("base-watch")
@@ -1234,6 +1236,10 @@ def test_a_copy_only_merge_is_skipped(env, pack_file, monkeypatch):
     product = json.load(open(os.path.join(changes_dir(), f"{repo}-2.json"), encoding="utf-8"))
     assert skipped["status"] == "skipped"
     assert product["status"] == "unmapped"
+    bot = json.load(open(os.path.join(changes_dir(), f"{repo}-3.json"), encoding="utf-8"))
+    bump = json.load(open(os.path.join(changes_dir(), f"{repo}-4.json"), encoding="utf-8"))
+    assert bot["status"] == "skipped" and bump["status"] == "skipped"
+    assert other_repo not in bot["repo"] and other_repo not in bump["repo"]
     import sqlite3
     from cockpitlib.kanban import db_path
     connection = sqlite3.connect(db_path(pack["board"]))
@@ -1241,6 +1247,8 @@ def test_a_copy_only_merge_is_skipped(env, pack_file, monkeypatch):
     connection.close()
     assert f"{repo}#1: analysis" not in titles
     assert f"{repo}#2: analysis" in titles
+    assert f"{repo}#3: analysis" not in titles
+    assert f"{repo}#4: analysis" not in titles
     assert other_repo not in " ".join(titles)
 
 
