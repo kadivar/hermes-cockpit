@@ -393,12 +393,17 @@ def unstrand(pack, now=None) -> str:
     if connection is not None:
         try:
             columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
+            record = _load_rates()
             if "result" in columns and "id" in columns:
                 rows = connection.execute("select id from tasks where status = 'blocked' and result like '%rate-limited%'").fetchall()
                 for row in rows:
-                    connection.execute("update tasks set status = 'ready', result = '' where id = ?", (row[0],))
-                    cleared.add(str(row[0]))
-            record = _load_rates()
+                    card = str(row[0])
+                    entry = record.get(card)
+                    fresh = isinstance(entry, dict) and isinstance(entry.get("at"), int) and moment - entry["at"] < STALE_RATE_LIMIT
+                    if fresh:
+                        continue
+                    connection.execute("update tasks set status = 'ready', result = '' where id = ?", (card,))
+                    cleared.add(card)
             kept = {}
             for card, entry in record.items():
                 if not isinstance(entry, dict) or not isinstance(entry.get("at"), int):

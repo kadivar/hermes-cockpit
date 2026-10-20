@@ -1312,6 +1312,16 @@ def test_a_stale_rate_limit_lets_the_card_run_again(env, pack_file, monkeypatch)
     started = stamped[stale]["at"]
     assert unstrand(pack, now=started + 10) == "0"
     assert any(card["id"] == stale and card["status"] == "blocked" for card in board_cards(pack["board"]))
+    from cockpitlib.kanban import db_path
+    connection = sqlite3.connect(db_path(pack["board"]))
+    columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
+    if "result" not in columns:
+        connection.execute("alter table tasks add column result text")
+    connection.execute("update tasks set result = ? where id = ?", (f"rate-limited {pack['name']}", stale))
+    connection.commit()
+    connection.close()
+    assert unstrand(pack, now=started + 10) == "0"
+    assert any(card["id"] == stale and card["status"] == "blocked" for card in board_cards(pack["board"]))
     stamp_rate_limit(pack, fresh, ticket, now=started + STALE_RATE_LIMIT)
     assert unstrand(pack, now=started + STALE_RATE_LIMIT) == "1"
     cards = {card["id"]: card["status"] for card in board_cards(pack["board"])}
