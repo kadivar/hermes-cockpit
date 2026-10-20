@@ -5043,6 +5043,35 @@ def test_tracker_evidence_is_attached_as_public_links(env, pack_file, monkeypatc
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_only_a_failed_watcher_is_an_inbox_row(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    from cockpitlib.health import failing_records
+    from cockpitlib.ops import _health, _health_hold
+    from cockpitlib.paths import watch_dir
+    from dashboard.cockpit.screen import build
+    assert pack["name"] != other["name"]
+    assert failing_records(os.path.join(watch_dir(), "missing")) == []
+    folder = watch_dir()
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, "settings.json"), "w", encoding="utf-8").write(json.dumps({"seats": {"slots": 1}}))
+    open(os.path.join(folder, "notes.json"), "w", encoding="utf-8").write("{")
+    open(os.path.join(folder, "list.json"), "w", encoding="utf-8").write("[]")
+    _health("pr-watch", f"quiet {pack['name']}")
+    _health_hold("bumps", f"forge 503 {pack['name']}")
+    client = _client()
+    watchers = client.get("/needs-you").json()["watchers"]
+    assert [row["name"] for row in watchers] == ["bumps"]
+    assert watchers[0]["reason"] == "the forge returned an error"
+    assert pack["name"] in watchers[0]["error"]
+    assert other["name"] not in watchers[0]["error"]
+    inbox = build(pack, {})["inbox"]
+    assert any(row.get("id") == "bumps" and row.get("output") == watchers[0]["error"] for row in inbox)
+    assert all(row.get("id") not in ("settings", "notes", "list", "pr-watch") for row in inbox)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_red_gate_does_not_start_the_manual_plan(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

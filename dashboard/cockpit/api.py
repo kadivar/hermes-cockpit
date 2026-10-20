@@ -336,29 +336,22 @@ def run_setup():
 @router.get("/needs-you")
 def needs_you():
     _guard()
-    from cockpitlib.health import reason
+    from cockpitlib.health import failing_records
     from cockpitlib.paths import watch_dir
-    import os
-    folder = watch_dir()
     rows = []
-    if os.path.isdir(folder):
-        for name in sorted(os.listdir(folder)):
-            if not name.endswith(".json"):
-                continue
-            import json
-            record = json.load(open(os.path.join(folder, name), encoding="utf-8"))
-            text = reason(record)
-            if text:
-                rows.append({
-                    "name": name[:-5],
-                    "ok": False,
-                    "reason": text,
-                    "summary": text,
-                    "fails": record.get("fails") or 0,
-                    "last_ok": record.get("last_ok"),
-                    "last_error": record.get("last_error"),
-                    "error": record.get("output") or "",
-                })
+    for item in failing_records(watch_dir()):
+        record = item["record"]
+        text = item["reason"]
+        rows.append({
+            "name": item["name"],
+            "ok": False,
+            "reason": text,
+            "summary": text,
+            "fails": record.get("fails") or 0,
+            "last_ok": record.get("last_ok"),
+            "last_error": record.get("last_error"),
+            "error": record.get("output") or "",
+        })
     from cockpitlib.lend import inbox_rows
     return {"rows": rows, "cards": [], "watchers": rows, "privileged": inbox_rows()}
 

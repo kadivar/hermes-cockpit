@@ -2,7 +2,6 @@
 import os
 import sqlite3
 
-from cockpitlib.health import reason
 from cockpitlib.intents import all_intents
 from cockpitlib.kanban import OPEN, db_path
 from cockpitlib.lanes import seats_from
@@ -113,19 +112,20 @@ def _comment_rows() -> list:
 
 
 def _watcher_rows() -> list:
-    folder = os.path.join(watch_dir())
+    from cockpitlib.health import failing_records
     rows = []
-    if not os.path.isdir(folder):
-        return rows
-    for name in sorted(os.listdir(folder)):
-        if not name.endswith(".json"):
-            continue
-        import json
-        record = json.load(open(os.path.join(folder, name), encoding="utf-8"))
-        text = reason(record)
-        if not text:
-            continue
-        rows.append({"kind": "fix watcher", "id": name[:-5], "ticket": "", "lane": "", "summary": text, "output": record.get("output") or "", "ask": "", "options": []})
+    for item in failing_records(watch_dir()):
+        record = item["record"]
+        rows.append({
+            "kind": "fix watcher",
+            "id": item["name"],
+            "ticket": "",
+            "lane": "",
+            "summary": item["reason"],
+            "output": record.get("output") or "",
+            "ask": "",
+            "options": [],
+        })
     return rows
 
 

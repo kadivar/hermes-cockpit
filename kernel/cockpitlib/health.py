@@ -5,6 +5,28 @@ import os
 TRANSIENT = ("timeout", "timed out", "429", "502", "503", "504", "unreachable")
 
 
+def failing_records(folder: str) -> list:
+    """Watcher health files that are not ok. Other JSON in the watch directory is not an Inbox row."""
+    found = []
+    if not folder or not os.path.isdir(folder):
+        return found
+    for name in sorted(os.listdir(folder)):
+        if not name.endswith(".json"):
+            continue
+        path = os.path.join(folder, name)
+        try:
+            record = json.load(open(path, encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(record, dict) or "ok" not in record:
+            continue
+        text = reason(record)
+        if not text:
+            continue
+        found.append({"name": name[:-5], "record": record, "reason": text})
+    return found
+
+
 def reason(record) -> str:
     if not record:
         return "no successful run yet"
