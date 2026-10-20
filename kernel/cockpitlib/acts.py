@@ -1892,6 +1892,19 @@ def resolve_slot(pack, slot):
         raise CockpitError("slot 1-n or auto") from exc
 
 
+def _set_push_mode(pack, ticket: str, human: bool) -> None:
+    """Lane mode cannot push. Human mode can."""
+    from .worktree import mode
+    for repo in (pack.get("repos") or {}).get("repos") or []:
+        name = repo.get("name") or ""
+        if not name:
+            continue
+        try:
+            mode(ticket, name, human)
+        except CockpitError:
+            continue
+
+
 def session_open(pack, slot, ticket) -> str:
     from .ops import worktree_add
     from .slots import caller, data_ready, warm_slot
@@ -1899,11 +1912,13 @@ def session_open(pack, slot, ticket) -> str:
     if ready != "ready":
         raise CockpitError(ready)
     number = resolve_slot(pack, slot)
-    warm_slot(number, ticket, caller())
+    who = caller()
+    warm_slot(number, ticket, who)
     provider = _provider(pack)
     provider.up(number, ticket)
     if (pack.get("slot_provider") or "none") in ("none", "", "pack"):
         worktree_add(pack, ticket)
+        _set_push_mode(pack, ticket, who == "human")
     from .slots import capture_baseline, start_slot_runtime
     start_slot_runtime(pack, number)
     capture_baseline(pack, number)
@@ -1964,6 +1979,7 @@ def session_handoff(pack, slot, lane) -> str:
     ticket = read_ticket(number)
     if ticket:
         place_card(pack["board"], f"{ticket}: work", lane, "ready")
+        _set_push_mode(pack, ticket, False)
     return f"handoff {number} {owner}"
 
 

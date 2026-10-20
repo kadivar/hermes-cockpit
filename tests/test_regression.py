@@ -1284,6 +1284,51 @@ def test_a_worker_edit_stays_in_the_ticket_checkout(env, pack_file, monkeypatch)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_human_can_push_and_a_lane_cannot(env, pack_file, monkeypatch):
+    import subprocess
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    name = pack["repos"]["repos"][0]["name"]
+    assert name != other["repos"]["repos"][0]["name"]
+    git_env = os.environ.copy()
+    git_env.update({
+        "GIT_AUTHOR_NAME": "Dev",
+        "GIT_AUTHOR_EMAIL": "dev@example.test",
+        "GIT_COMMITTER_NAME": "Dev",
+        "GIT_COMMITTER_EMAIL": "dev@example.test",
+    })
+    for repo in pack["repos"]["repos"]:
+        source = env["root"] / "repos" / repo["name"]
+        source.mkdir(parents=True, exist_ok=True)
+        if (source / ".git").exists():
+            continue
+        subprocess.run(["git", "init", str(source)], check=True, capture_output=True)
+        (source / "README").write_text(f"{pack['name']}\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(source), "add", "README"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(source), "commit", "-m", "init"], check=True, capture_output=True, env=git_env)
+    from cockpitlib.acts import session_handoff, session_open
+    from cockpitlib.worktree import _checkout
+
+    def pushurl(path):
+        for args in (["--worktree", "--get"], ["--get"]):
+            done = subprocess.run(["git", "-C", path, "config", *args, "remote.origin.pushurl"], capture_output=True, text=True)
+            if done.returncode == 0:
+                return done.stdout.strip()
+        return ""
+
+    assert session_open(pack, 1, "TASK-8943").startswith("session")
+    folder = _checkout("TASK-8943", name)
+    assert pushurl(folder) == "ALLOWED"
+    assert other["name"] not in folder
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    assert "worker-1" in session_handoff(pack, 1, "worker-1")
+    assert pushurl(folder) == "DISABLED"
+    from cockpitlib.acts import _set_push_mode
+    _set_push_mode({"repos": {"repos": [{"name": ""}, {"name": "missing-repo"}]}}, "TASK-8943", True)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_fail_has_one_recording(env, pack_file):
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
