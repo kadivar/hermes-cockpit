@@ -1247,7 +1247,7 @@ def taken_over(pr, pack, repo_default) -> bool:
 def list_prs(org, repo, state, runner=None, base="") -> list:
     args = [
         "gh", "pr", "list", "--repo", f"{org}/{repo}", "--state", state, "--limit", "40",
-        "--json", "number,title,headRefName,headRefOid,baseRefName,url,createdAt,mergedAt,author,files",
+        "--json", "number,title,body,headRefName,headRefOid,baseRefName,url,createdAt,mergedAt,author,files",
     ]
     if base:
         args.extend(["--base", base])
@@ -1572,6 +1572,7 @@ def scan_base(pack, runner=None, days=7) -> str:
                 "title": pr.get("title") or "",
                 "author": _login(pr),
                 "url": str(pr.get("url") or ""),
+                "body": str(pr.get("body") or ""),
                 "merged_at": pr.get("mergedAt") or pr.get("createdAt") or "",
                 "files": files,
                 "nodes": nodes,
@@ -1677,6 +1678,9 @@ def change_detail(repo, number) -> dict:
     if not record:
         return {"repo": repo, "number": number, "diff": "", "seen": False}
     record.setdefault("diff", "")
+    if not record.get("body_html") and record.get("body"):
+        import html
+        record["body_html"] = "<pre>" + html.escape(str(record["body"])[:20000]) + "</pre>"
     return record
 
 
