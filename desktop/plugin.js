@@ -2917,7 +2917,7 @@ function Usage() {
       h("label", { className: "flex items-center gap-1 cursor-pointer" }, h("input", { type: "checkbox", checked: stackOnly, onChange: (e) => setStackOnly(e.target.checked) }), "Hermes stack only"),
       h("span", { style: sub }, stackOnly ? "the numbers below count the lanes, the concierge and the lanes' coding tool runs; your own coding tool sessions are left out" : "the numbers below count everything, your own coding tool sessions included")
     ),
-    h("div", { className: "flex flex-col gap-1 rounded border px-3 py-2", style: { borderColor: stroke } }, h("div", { className: "cockpit-head" }, "provider plan windows (the real budget on the Team subscription)"), ...(d.windows || []).map((w) => bar(w))),
+    (d.windows || []).length ? h("div", { className: "flex flex-col gap-1 rounded border px-3 py-2", style: { borderColor: stroke } }, h("div", { className: "cockpit-head" }, "provider plan windows"), ...(d.windows || []).map((w) => bar(w))) : null,
     h("div", { className: "flex flex-col gap-1 rounded border px-3 py-2", style: { borderColor: stroke } }, h("div", { className: "cockpit-head" }, "providers"), ...(d.providers || []).map((p) => h(
       "div",
       { key: p.provider, className: "flex items-center gap-3 text-xs" },

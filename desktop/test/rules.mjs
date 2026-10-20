@@ -779,6 +779,11 @@ test('tickets and usage: a duration column — the ticket\'s span since its firs
   assert.ok(html.includes('duration') && html.includes('1h 30m'), 'the Tickets tab shows 5400 s as 1h 30m')
   const u = render(createElement(Usage, {}))
   assert.ok(u.includes('>time<') && u.includes('1h 02m') && u.includes('>1m<'), 'the Usage tables show the sessions\' running time (3725 s → 1h 02m, 61 s → 1m)')
+  assert.ok(u.includes('provider plan windows') && u.includes('42% used') && !u.includes('Team subscription'), u)
+  setFx({ usage: { ...BASE.usage, windows: [], providers: [{ provider: 'fixture-a', turns: 3, time: 90, plan_window: '5h' }, { provider: 'fixture-b', turns: 1, time: 10 }] } })
+  const named = render(createElement(Usage, {}))
+  assert.ok(!named.includes('provider plan windows') && named.includes('window 5h') && named.includes('fixture-a') && named.includes('fixture-b'), named)
+  assert.equal(named.split('window ').length - 1, 1)
 })
 
 test('board: a test card\'s pill is its environment only — local or stg — and other cards keep their flow', () => {
