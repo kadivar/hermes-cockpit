@@ -1629,6 +1629,27 @@ def acknowledge_closed(pack) -> list:
     return done
 
 
+def _threads_resolved(viewed, previous) -> bool:
+    """True when every review thread is resolved. A forge flag wins. No threads keeps the previous answer."""
+    if isinstance(viewed, dict) and "threads_resolved" in viewed:
+        return bool(viewed.get("threads_resolved"))
+    raw = []
+    if isinstance(viewed, dict):
+        candidate = viewed.get("reviewThreads")
+        if not isinstance(candidate, list):
+            candidate = viewed.get("threads")
+        if isinstance(candidate, list):
+            raw = candidate
+    threads = [row for row in raw if isinstance(row, dict)]
+    if not threads:
+        return bool((previous or {}).get("threads_resolved"))
+    for row in threads:
+        if row.get("isResolved") or row.get("resolved"):
+            continue
+        return False
+    return True
+
+
 def _stamp_review(record, previous, viewed, ids, now: int) -> None:
     """Remember the review and start the quiet clock when the head or the comments change."""
     reviews = viewed.get("reviews") if isinstance(viewed, dict) else None
@@ -1643,10 +1664,7 @@ def _stamp_review(record, previous, viewed, ids, now: int) -> None:
                 sha = oid
     record["reviewed_sha"] = sha
     record["rereviewed_sha"] = previous.get("rereviewed_sha") or ""
-    if isinstance(viewed, dict) and "threads_resolved" in viewed:
-        record["threads_resolved"] = bool(viewed.get("threads_resolved"))
-    else:
-        record["threads_resolved"] = bool(previous.get("threads_resolved"))
+    record["threads_resolved"] = _threads_resolved(viewed, previous)
     signature = [record.get("head_sha") or "", list(ids)]
     if previous.get("quiet_signature") == signature and previous.get("quiet_since"):
         record["quiet_since"] = previous.get("quiet_since")

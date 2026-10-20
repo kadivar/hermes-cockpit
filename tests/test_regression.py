@@ -4626,6 +4626,60 @@ def test_an_unreachable_lift_asks_for_the_privileged_login(env, pack_file, monke
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_resolved_threads_rereview_once_per_head(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    assert repo != other["repos"]["repos"][0]["name"]
+    from cockpitlib.acts import _write, pr_state, scan_prs
+    from cockpitlib.kanban import board_cards
+    from cockpitlib.outbox import create
+    monkeypatch.setattr("cockpitlib.ops.worktree_add", lambda *_args, **_kwargs: [])
+    ticket = "TASK-882"
+    create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "number": 4, "sha": "eee"})
+    previous = {
+        "ticket": ticket,
+        "repo": repo,
+        "number": 4,
+        "head_sha": "eee",
+        "reviewed_sha": "eee",
+        "rereviewed_sha": "",
+        "threads_resolved": False,
+        "quiet_since": 10,
+        "quiet_signature": ["eee", ["c1"]],
+        "baseline": ["c1"],
+        "comments": [{"id": "c1", "body": "please"}],
+    }
+    _write(os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "qa", ticket, "pr", f"{repo}-4.json"), previous)
+
+    def view(threads):
+        return type("R", (), {
+            "returncode": 0,
+            "stdout": json.dumps({
+                "comments": [{"id": "c1", "body": f"please {pack['name']}"}],
+                "headRefOid": "eee",
+                "state": "OPEN",
+                "reviews": [{"commit": {"oid": "eee"}}],
+                "reviewThreads": threads,
+            }),
+            "stderr": "",
+        })()
+
+    assert scan_prs(pack, runner=lambda _argv: view([{"isResolved": False}]), now=100000).endswith("0")
+    assert pr_state(ticket, repo, 4)["threads_resolved"] is False
+    assert not any(card["title"] == f"{ticket}: review the PR" for card in board_cards(pack["board"]))
+    scan_prs(pack, runner=lambda _argv: view([{"isResolved": True}]), now=100000)
+    assert pr_state(ticket, repo, 4)["threads_resolved"] is True
+    opened = [card for card in board_cards(pack["board"]) if card["title"] == f"{ticket}: review the PR"]
+    assert len(opened) == 1
+    assert other["name"] not in (opened[0].get("body") or "")
+    assert pr_state(ticket, repo, 4)["rereviewed_sha"] == "eee"
+    scan_prs(pack, runner=lambda _argv: view([{"isResolved": True}]), now=200000)
+    assert len([card for card in board_cards(pack["board"]) if card["title"] == f"{ticket}: review the PR"]) == 1
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_forget_removes_both_pull_request_watch_files(env, pack_file):
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
