@@ -399,8 +399,8 @@ def unstrand(pack, now=None) -> str:
                 for row in rows:
                     card = str(row[0])
                     entry = record.get(card)
-                    fresh = isinstance(entry, dict) and isinstance(entry.get("at"), int) and moment - entry["at"] < STALE_RATE_LIMIT
-                    if fresh:
+                    stale = isinstance(entry, dict) and isinstance(entry.get("at"), int) and moment - entry["at"] >= STALE_RATE_LIMIT
+                    if not stale:
                         continue
                     connection.execute("update tasks set status = 'ready', result = '' where id = ?", (card,))
                     cleared.add(card)

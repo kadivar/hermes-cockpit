@@ -1377,6 +1377,15 @@ def test_a_stale_rate_limit_lets_the_card_run_again(env, pack_file, monkeypatch)
     cards = {card["id"]: card["status"] for card in board_cards(pack["board"])}
     assert cards[stale] == "ready"
     assert cards[fresh] == "blocked"
+    import sqlite3
+    from cockpitlib.kanban import db_path
+    unmarked = place_card(pack["board"], f"{ticket}: unmarked {pack['name']}", "worker-1", "blocked")
+    connection = sqlite3.connect(db_path(pack["board"]))
+    connection.execute("update tasks set result = ? where id = ?", (f"rate-limited {pack['name']}", unmarked))
+    connection.commit()
+    connection.close()
+    assert unstrand(pack, now=started + STALE_RATE_LIMIT) == "0"
+    assert any(card["id"] == unmarked and card["status"] == "blocked" for card in board_cards(pack["board"]))
     left = json.load(open(os.path.join(watch_dir(), "rate-limits.json"), encoding="utf-8"))
     assert stale not in left and fresh in left
     open(os.path.join(watch_dir(), "rate-limits.json"), "w", encoding="utf-8").write("[]")
