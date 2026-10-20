@@ -1365,6 +1365,40 @@ def test_a_rerun_runs_only_the_named_rows(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_publish_holds_an_intent_whose_run_missed_a_skill(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    assert repo != other["repos"]["repos"][0]["name"]
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.outbox import create, endorse
+    from cockpitlib.paths import qa
+    from cockpitlib.publish import execute
+    ticket = "TASK-1016"
+    made = create(pack, ticket, "pr-comment", "c", "note", {"repo": repo, "number": 2, "body": f"note {pack['name']}"})
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, "skills.log"), "w", encoding="utf-8").write(f"skill:other {pack['name']}\n")
+    row = endorse(made["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    refused = _client().post("/publish", json={"id": row["id"], "confirm": row["id"]})
+    assert refused.status_code == 400 and "missing skill" in refused.text
+    held = load_intent(row["id"])
+    assert held["status"] == "held"
+    assert held["hold"]["reason"] == "missing skill"
+    open(os.path.join(folder, "skills.log"), "w", encoding="utf-8").write("skill:pr-review\n")
+    ready = create(pack, ticket, "pr-comment", "c", "note", {"repo": repo, "number": 2, "body": f"ready {pack['name']}"})
+    ready = endorse(ready["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    from cockpitlib.intents import save
+    from cockpitlib.publish import MemoryForge
+    receipt = execute(ready, MemoryForge(), pack=pack)
+    assert receipt["ok"] is True
+    save(ready)
+    assert load_intent(ready["id"])["status"] == "published"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_unfinished_review_returns_to_the_tester(env, pack_file):
     import sqlite3
     from cockpitlib.housekeeping import return_unfinished

@@ -80,7 +80,11 @@ def publish(body: dict):
         if "summary" in body:
             payload["body"] = body.get("summary") or ""
         row["payload"] = payload
-    receipt = execute(row, MemoryForge(), dry_run=bool(body.get("dry_run")), explicit_approve=explicit)
+    from cockpitlib.errors import CockpitError
+    try:
+        receipt = execute(row, MemoryForge(), dry_run=bool(body.get("dry_run")), explicit_approve=explicit, pack=pack)
+    except CockpitError as exc:
+        raise HTTPException(400, str(exc)) from exc
     if not body.get("dry_run"):
         save(row)
     return {"pack": pack["name"], "receipt": receipt}

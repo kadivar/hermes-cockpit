@@ -95,7 +95,7 @@ def publish_all(rows, forge, confirms=None) -> list:
     return done
 
 
-def execute(intent, forge, dry_run=False, by_id=None, explicit_approve=False):
+def execute(intent, forge, dry_run=False, by_id=None, explicit_approve=False, pack=None):
     _refuse_lane()
     from .localrefs import find_local_refs
     hits = find_local_refs("\n".join(str(value) for value in (intent.get("payload") or {}).values() if isinstance(value, str)))
@@ -105,6 +105,11 @@ def execute(intent, forge, dry_run=False, by_id=None, explicit_approve=False):
         raise CockpitError(f"{intent['type']} is not executed")
     if intent.get("status") not in ("endorsed", "posted"):
         raise CockpitError("not endorsed")
+    if pack:
+        from .outbox import _maybe_hold_skills
+        checked = _maybe_hold_skills(pack, intent)
+        if checked.get("status") == "held":
+            raise CockpitError("missing skill")
     from .outbox import verify
     mismatch = [item for item in verify(intent=intent) if item.startswith("sha does not match")]
     if mismatch:
@@ -113,7 +118,7 @@ def execute(intent, forge, dry_run=False, by_id=None, explicit_approve=False):
         raise CockpitError("APPROVE must be named by the human")
     parent = _chain_first(intent, by_id or {})
     if parent and parent.get("status") != "published":
-        execute(parent, forge, dry_run=dry_run, by_id=by_id, explicit_approve=explicit_approve)
+        execute(parent, forge, dry_run=dry_run, by_id=by_id, explicit_approve=explicit_approve, pack=pack)
     planned = plan_actions(intent)
     if dry_run:
         return {"dry_run": True, "actions": planned, "id": intent["id"]}

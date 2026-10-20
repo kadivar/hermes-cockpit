@@ -214,7 +214,14 @@ def cmd_publish(argv) -> int:
         if token == "--id" and index + 1 < len(argv):
             ident = argv[index + 1]
     intent = load(ident)
-    receipt = execute(intent, MemoryForge(), dry_run=dry, explicit_approve=approve)
+    try:
+        receipt = execute(intent, MemoryForge(), dry_run=dry, explicit_approve=approve, pack=_pack())
+    except Exception as exc:
+        from .errors import CockpitError
+        if not isinstance(exc, CockpitError):
+            raise
+        print(str(exc))
+        return 1
     if not dry:
         save(intent)
     print(json.dumps(receipt))
