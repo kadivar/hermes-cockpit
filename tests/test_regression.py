@@ -2705,6 +2705,41 @@ def test_a_demo_password_is_set_on_the_slot_copy(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_demo_login_copies_the_vault_secret_onto_the_slot(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    from cockpitlib.paths import qa
+    from cockpitlib.slots import read_slot_secret
+    from cockpitlib.vault import store_login
+    from tests.test_vault import seal_ephemeral
+    seal_ephemeral(monkeypatch, str(env["home"]))
+    origin = pack["logins"]["shared"][0]["origin"]
+    other_origin = other["logins"]["shared"][0]["origin"]
+    assert origin != other_origin
+    user = f"qa@{pack['name']}.test"
+    secret = f"secret-{pack['name']}"
+    store_login(origin, user, secret)
+    store_login(other_origin, user, f"secret-{other['name']}")
+    ticket = f"{pack['jira_project']}-1014"
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    demo = os.path.join(folder, "demo.json")
+    json.dump({"account": user, "slot": 1, "env": pack["name"], "links": [], "steps": ["sign in"]}, open(demo, "w", encoding="utf-8"))
+    posted = _client().post("/demo-login", json={"ticket": ticket, "user": user, "slot": 1})
+    assert posted.status_code == 200
+    assert "password" not in posted.json()
+    assert secret not in json.dumps(posted.json())
+    stored = read_slot_secret(1)
+    assert stored["password"] == secret
+    assert other["name"] not in stored["password"]
+    assert secret not in open(demo, encoding="utf-8").read()
+    page = _client().get("/demo", params={"ticket": ticket}).json()
+    assert page["login"]["password"] == secret
+    assert other["name"] not in page["login"]["password"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_deny_leaves_the_row_blocked(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

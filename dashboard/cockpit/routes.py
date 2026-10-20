@@ -985,10 +985,13 @@ def mount(router):
         user = body.get("user") or ""
         login = provider_for(pack.get("slot_provider"), pack).login(ticket, user)
         slot = int(body.get("slot") or 1)
+        origin = (_staging(pack).get("origins") or {}).get("app") or ""
+        from cockpitlib.vault import human_secret
+        secret = human_secret(origin, user) if origin and user else ""
         write_slot_secret(slot, {
             "email": login.get("user") or user,
             "username": login.get("user") or user,
-            "password": login.get("password") or "",
+            "password": secret or login.get("password") or "",
         })
         return {"ok": True, "user": login.get("user") or user, "slot": slot, "out": "set on the slot"}
 
