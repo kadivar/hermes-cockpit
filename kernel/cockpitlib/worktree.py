@@ -105,6 +105,8 @@ def add(ticket: str, repo: str, prefix: str, source: str, branch_from: str = "",
     branch = f"{prefix}/{ticket}"
     subprocess.run(["git", "-C", source, "worktree", "add", "-b", branch, target], check=False, capture_output=True)
     if not os.path.isdir(target):
+        subprocess.run(["git", "-C", source, "worktree", "add", target, branch], check=False, capture_output=True)
+    if not os.path.isdir(target):
         subprocess.run(["git", "-C", source, "worktree", "add", target, branch_from or "HEAD"], check=False, capture_output=True)
     if os.path.isdir(target):
         _push(target, "DISABLED")

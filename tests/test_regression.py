@@ -1284,6 +1284,56 @@ def test_a_worker_edit_stays_in_the_ticket_checkout(env, pack_file, monkeypatch)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_one_checkout_per_repo_stays_on_the_ticket_branch(env, pack_file, monkeypatch):
+    import subprocess
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    name = pack["repos"]["repos"][0]["name"]
+    assert name != other["repos"]["repos"][0]["name"]
+    from cockpitlib.ops import worktree_add
+    from cockpitlib.worktree import dest
+    source = env["root"] / "repos" / name
+    source.mkdir(parents=True, exist_ok=True)
+    if not (source / ".git").exists():
+        subprocess.run(["git", "init", str(source)], check=True, capture_output=True)
+        (source / "README").write_text(f"{pack['name']}\n", encoding="utf-8")
+        git = os.environ.copy()
+        git["GIT_AUTHOR_NAME"] = "Dev"
+        git["GIT_AUTHOR_EMAIL"] = "dev@example.test"
+        git["GIT_COMMITTER_NAME"] = "Dev"
+        git["GIT_COMMITTER_EMAIL"] = "dev@example.test"
+        subprocess.run(["git", "-C", str(source), "add", "README"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(source), "commit", "-m", "init"], check=True, capture_output=True, env=git)
+    branch = f"{pack['branch_prefix']}/TASK-8940"
+    subprocess.run(["git", "-C", str(source), "branch", branch], check=False, capture_output=True)
+    first = worktree_add(pack, "TASK-8940", name)
+    second = worktree_add(pack, "TASK-8940", name)
+    assert first == second
+    assert len(first) == 1
+    folder = first[0]
+    current = subprocess.run(["git", "-C", folder, "rev-parse", "--abbrev-ref", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    assert current == branch
+    if pack["runtime"] == "worktree":
+        assert folder == dest("TASK-8940", name)
+        assert other["name"] not in folder
+    if pack["runtime"] == "mounted":
+        assert os.path.realpath(folder) == os.path.realpath(source)
+
+    def _noop(*_args, **_kwargs):
+        class Result:
+            returncode = 1
+            stdout = ""
+            stderr = ""
+        return Result()
+
+    monkeypatch.setattr("cockpitlib.worktree.subprocess.run", _noop)
+    from cockpitlib.worktree import add
+    missed = add("TASK-8941", name, pack["branch_prefix"], str(source))
+    assert missed.endswith(os.path.join("TASK-8941", name))
+    assert not os.path.isdir(missed)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_review_waits_while_a_person_still_has_a_row(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
