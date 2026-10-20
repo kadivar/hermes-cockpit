@@ -3828,6 +3828,11 @@ def test_a_timeout_is_retried_once_before_it_is_recorded(env, pack_file, monkeyp
     assert export_keep(pack) == "export"
     assert calls["export"] == 2
     assert json.load(open(os.path.join(watch_dir(), "export.json"), encoding="utf-8"))["ok"] is True
+    monkeypatch.setattr("cockpitlib.vault.backup_vault", lambda _keep=4: "vault backup 0")
+    assert export_keep(pack) == "failed"
+    empty = json.load(open(os.path.join(watch_dir(), "export.json"), encoding="utf-8"))
+    assert empty["ok"] is False and empty["summary"] == "exit 0 with no record"
+    assert other["name"] not in empty["summary"]
 
     import subprocess
     timeouts = {"n": 0}

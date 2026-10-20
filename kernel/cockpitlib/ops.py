@@ -490,18 +490,20 @@ def export_keep(pack, keep=4):
     def go():
         record = {"keep": keep, "name": pack["name"], "org": pack["github_org"]}
         _write(os.path.join(platform_dir(), "export.json"), record)
-        backup_vault(keep)
-        return "export"
+        return backup_vault(keep)
 
     import subprocess
     try:
-        with_retry(go)
+        copied = with_retry(go)
     except (OSError, subprocess.TimeoutExpired) as exc:
         _health_hold("export", str(exc))
         return "export"
     if needs_seal():
         _health_hold("export", "vault key not sealed")
         return "export"
+    if str(copied).strip() == "vault backup 0":
+        _health_hold("export", "exit 0 with no record")
+        return "failed"
     _health("export", f"keep {keep}")
     return "export"
 
