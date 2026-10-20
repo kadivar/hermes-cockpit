@@ -2207,6 +2207,25 @@ def test_the_router_adds_one_skill(env, pack_file):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_worker_finish_appends_its_delivered_section(env, pack_file):
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.acts import answer_card
+    from cockpitlib.kanban import place_card
+    from cockpitlib.plan import show
+    ticket = "TASK-1029"
+    card = place_card(pack["board"], f"{ticket}: work", "worker-1", "blocked")
+    with pytest.raises(CockpitError, match="missing section"):
+        answer_card(pack, card, "complete")
+    done = answer_card(pack, card, f"complete: shipped {pack['name']}")
+    assert done["ok"]
+    text = show(ticket)
+    assert "## Delivered" in text and f"shipped {pack['name']}" in text
+    assert other["name"] not in text
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_dev_card_needs_every_plan_row(env, pack_file):
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])

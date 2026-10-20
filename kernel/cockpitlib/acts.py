@@ -172,8 +172,15 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
             ticket = ticket_of(row["title"] or "")
             section = text.split(":", 1)[1].strip() if ":" in text else "Delivered"
             if ticket:
-                require_section(ticket, section or "Delivered")
                 assignee_now = row["assignee"] if "assignee" in row.keys() else ""
+                if str(assignee_now).startswith("worker"):
+                    from .plan import append, sections
+                    delivered = text.split(":", 1)[1].strip() if ":" in text else ""
+                    if "Delivered" not in sections(ticket) and delivered and delivered.lower() != "delivered":
+                        append(ticket, "Delivered", delivered)
+                    require_section(ticket, "Delivered")
+                else:
+                    require_section(ticket, section or "Delivered")
                 if str(assignee_now).startswith("worker"):
                     from .outbox import extra_skills, skills_named
                     from .paths import qa
