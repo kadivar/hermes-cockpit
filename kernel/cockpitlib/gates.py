@@ -96,6 +96,36 @@ def _baseline() -> set:
     return {line.strip() for line in open(path, encoding="utf-8") if line.strip()}
 
 
+def _gate_folder(pack, repo) -> str:
+    """The ticket checkout when the slot has one. Otherwise the workspace."""
+    name = str((repo or {}).get("name") or "")
+    from .paths import wt
+    from .slots import read_ticket
+    count = int(((pack or {}).get("seats") or {}).get("slots") or 0)
+    seen = []
+    for slot in range(1, count + 1):
+        ticket = read_ticket(slot)
+        if not ticket or ticket in seen:
+            continue
+        seen.append(ticket)
+        folder = os.path.join(wt(), ticket, name)
+        if name and os.path.isdir(folder):
+            return folder
+    source = str((repo or {}).get("path") or "")
+    base = os.environ.get("COCKPIT_ROOT") or ""
+    if source and not os.path.isabs(source) and base:
+        source = os.path.join(base, source)
+    if source and os.path.isdir(source):
+        prefix = str((pack or {}).get("branch_prefix") or "work") + "/"
+        try:
+            done = subprocess.run(["git", "-C", source, "branch", "--show-current"], capture_output=True, text=True, check=False)
+        except OSError:
+            done = None
+        if done is not None and (done.stdout or "").strip().startswith(prefix):
+            return source
+    return workspace()
+
+
 def run_gates(pack, repo_name: str = "") -> tuple:
     repos = (pack.get("repos") or {}).get("repos") or []
     if repo_name:
@@ -110,12 +140,12 @@ def run_gates(pack, repo_name: str = "") -> tuple:
     if _alive(held) and held != os.getpid():
         return 1, ["gate already running"]
     try:
-        return _run(repos, workspace(), _baseline())
+        return _run(pack, repos, _baseline())
     finally:
         _release_gate()
 
 
-def _run(repos, folder, known) -> tuple:
+def _run(pack, repos, known) -> tuple:
     lines = []
     failed = False
     ran = False
@@ -125,6 +155,7 @@ def _run(repos, folder, known) -> tuple:
         gates = repo.get("gates") or []
         if not gates:
             continue
+        folder = _gate_folder(pack, repo)
         for command in gates:
             ran = True
             proc = _spawn(command, folder)

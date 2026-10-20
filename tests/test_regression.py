@@ -2106,6 +2106,42 @@ def test_a_dev_card_needs_every_plan_row(env, pack_file):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_the_gate_runs_in_the_ticket_checkout(env, pack_file, monkeypatch):
+    import subprocess
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = dict(pack["repos"]["repos"][0])
+    name = repo["name"]
+    assert name != other["repos"]["repos"][0]["name"]
+    from cockpitlib.gates import _gate_folder, run_gates
+    from cockpitlib.paths import workspace
+    from cockpitlib.slots import write_ticket
+    ticket = "TASK-885"
+    if pack.get("runtime") == "worktree":
+        checkout = env["root"] / "wt" / ticket / name
+        checkout.mkdir(parents=True)
+    else:
+        checkout = env["root"] / "repos" / name
+        subprocess.run(["git", "-C", str(checkout), "checkout", "-B", f"{pack['branch_prefix']}/{ticket}"], check=True, capture_output=True)
+    shaped = dict(pack)
+    shaped["seats"] = dict(pack["seats"])
+    shaped["seats"]["slots"] = 2
+    shaped["repos"] = {"repos": [dict(repo, gates=["pwd"])]}
+    write_ticket(1, ticket)
+    write_ticket(2, ticket)
+    code, lines = run_gates(shaped, name)
+    assert code == 0
+    tail = lines[0].split("—", 1)[-1].strip()
+    assert os.path.realpath(tail) == os.path.realpath(checkout)
+    assert os.path.realpath(tail) != os.path.realpath(workspace())
+    write_ticket(1, "")
+    write_ticket(2, "")
+    monkeypatch.setattr("cockpitlib.gates.subprocess.run", lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("down")))
+    assert _gate_folder(shaped, repo) == workspace()
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_later_gate_runs_list_only_new_failures(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
