@@ -1284,6 +1284,71 @@ def test_a_worker_edit_stays_in_the_ticket_checkout(env, pack_file, monkeypatch)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_crashed_run_is_inserted_once(env, pack_file, monkeypatch, capsys):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.cli import main
+    from cockpitlib.paths import watch_dir
+    from cockpitlib.resume import shown_resume
+    folder = env["workspace"] / "transcripts"
+    folder.mkdir()
+    path = folder / "dead.jsonl"
+    path.write_text(
+        '{"command": "make ' + pack["name"] + '", "exit": 2}\n{"output": "tool dump"}\n',
+        encoding="utf-8",
+    )
+    os.makedirs(watch_dir(), exist_ok=True)
+    open(os.path.join(watch_dir(), "resume-shown.json"), "w", encoding="utf-8").write("{")
+    assert shown_resume(str(path)) is False
+    open(os.path.join(watch_dir(), "resume-shown.json"), "w", encoding="utf-8").write("{}")
+    assert shown_resume(str(path)) is False
+    os.remove(os.path.join(watch_dir(), "resume-shown.json"))
+    payload = json.dumps({"transcript": str(path)})
+    monkeypatch.setattr(sys, "stdin", io.StringIO(payload))
+    assert main(["resume-context"]) == 0
+    first = capsys.readouterr().out
+    assert f"make {pack['name']} exit 2" in first
+    assert "tool dump" not in first
+    assert other["name"] not in first
+    monkeypatch.setattr(sys, "stdin", io.StringIO(payload))
+    assert main(["resume-context"]) == 0
+    assert capsys.readouterr().out == ""
+    done = folder / "done.jsonl"
+    done.write_text('{"command": "true", "exit": 0, "outcome": "done"}\n', encoding="utf-8")
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"transcript": str(done)})))
+    assert main(["resume-context"]) == 0
+    assert capsys.readouterr().out == ""
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    assert main(["resume-context"]) == 0
+    assert capsys.readouterr().out == ""
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps([{"output": "tool dump"}])))
+    assert main(["resume-context"]) == 0
+    assert capsys.readouterr().out == ""
+    again = json.dumps([{"command": f"retry {pack['name']}", "exit": 1}])
+    monkeypatch.setattr(sys, "stdin", io.StringIO(again))
+    assert main(["resume-context"]) == 0
+    assert f"retry {pack['name']} exit 1" in capsys.readouterr().out
+    monkeypatch.setattr(sys, "stdin", io.StringIO(again))
+    assert main(["resume-context"]) == 0
+    assert capsys.readouterr().out == ""
+    from cockpitlib.resume import mark_resume
+    open(os.path.join(watch_dir(), "resume-shown.json"), "w", encoding="utf-8").write("{")
+    mark_resume("recovered")
+    fresh = folder / "fresh.jsonl"
+    fresh.write_text('{"command": "boom", "exit": 3}\n', encoding="utf-8")
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("stamp")
+
+    monkeypatch.setattr("cockpitlib.housekeeping.stamp_from_transcript", _boom)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    assert main(["resume-context"]) == 0
+    assert "boom exit 3" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_human_can_push_and_a_lane_cannot(env, pack_file, monkeypatch):
     import subprocess
     monkeypatch.delenv("COCKPIT_LANE", raising=False)

@@ -130,6 +130,41 @@ def latest_transcript() -> str:
     return newest
 
 
+def shown_resume(key: str) -> bool:
+    """True when this run's note was already inserted on an earlier turn."""
+    import json
+    from .paths import watch_dir
+    path = os.path.join(watch_dir(), "resume-shown.json")
+    if not key or not os.path.isfile(path):
+        return False
+    try:
+        data = json.load(open(path, encoding="utf-8"))
+    except json.JSONDecodeError:
+        return False
+    if not isinstance(data, list):
+        return False
+    return key in data
+
+
+def mark_resume(key: str) -> None:
+    import json
+    from .paths import watch_dir
+    folder = watch_dir()
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "resume-shown.json")
+    shown = []
+    if os.path.isfile(path):
+        try:
+            loaded = json.load(open(path, encoding="utf-8"))
+        except json.JSONDecodeError:
+            loaded = []
+        if isinstance(loaded, list):
+            shown = [str(item) for item in loaded]
+    if key and key not in shown:
+        shown.append(key)
+    json.dump(shown, open(path, "w", encoding="utf-8"))
+
+
 def write_resume_log(note: str) -> None:
     """The resume log lives under the workspace, never in the plugin tree."""
     from .paths import watch_dir

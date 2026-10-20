@@ -392,26 +392,45 @@ def cmd_resume(_argv) -> int:
         path = latest_transcript()
         if not path:
             return 0
+        from .resume import mark_resume, shown_resume
+        if shown_resume(path):
+            return 0
         note = note_from_transcript(path)
+        if not note:
+            return 0
+        mark_resume(path)
         write_resume_log(note)
         try:
             from .housekeeping import stamp_from_transcript
             stamp_from_transcript(_pack(), path)
         except Exception:
             pass
-        if note:
-            print(note)
+        print(note)
         return 0
     try:
         data = json.loads(raw)
     except json.JSONDecodeError:
         return 0
     if isinstance(data, dict) and data.get("transcript"):
-        from .resume import note_from_transcript
-        print(note_from_transcript(data["transcript"]))
+        from .resume import mark_resume, note_from_transcript, shown_resume
+        source = str(data.get("transcript"))
+        if shown_resume(source):
+            return 0
+        note = note_from_transcript(source)
+        if not note:
+            return 0
+        mark_resume(source)
+        print(note)
         return 0
     events = data if isinstance(data, list) else (data.get("events") if isinstance(data, dict) else [])
-    print(progress_note(events or []))
+    note = progress_note(events or [])
+    if not note:
+        return 0
+    from .resume import mark_resume, shown_resume
+    if shown_resume(raw):
+        return 0
+    mark_resume(raw)
+    print(note)
     return 0
 
 
