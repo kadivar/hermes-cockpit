@@ -3396,6 +3396,48 @@ def test_a_demo_password_is_set_on_the_slot_copy(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_lane_writes_the_demo_record_without_a_secret(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.paths import qa
+    from cockpitlib.slots import read_slot_secret
+    ticket = f"{pack['jira_project']}-1034"
+    secret = f"secret-{pack['privileged']['label']}"
+    account = f"qa@{pack['name']}.test"
+    link = pack["logins"]["shared"][0]["origin"]
+    assert _client().post("/demo", json={"env": pack["name"]}).status_code == 400
+    posted = _client().post("/demo", json={
+        "ticket": ticket,
+        "env": pack["privileged"]["environment"],
+        "account": account,
+        "links": [link],
+        "steps": [f"open {pack['name']}"],
+        "password": secret,
+        "slot": 1,
+    })
+    assert posted.status_code == 200
+    body = posted.json()
+    assert body["record"]["account"] == account
+    assert secret not in json.dumps(body)
+    assert other["name"] not in json.dumps(body)
+    text = open(os.path.join(qa(), ticket, "demo.json"), encoding="utf-8").read()
+    assert secret not in text
+    assert "password" not in text
+    assert other["name"] not in text
+    assert pack["privileged"]["environment"] in text
+    assert read_slot_secret(1)["password"] == secret
+    page = _client().get("/demo", params={"ticket": ticket}).json()
+    assert page["login"]["password"] == secret
+    assert other["name"] not in page["login"]["password"]
+    monkeypatch.setenv("COCKPIT_LANE", "tester-1")
+    hidden = _client().get("/demo", params={"ticket": ticket}).json()
+    assert "password" not in hidden["login"]
+    assert secret not in json.dumps(hidden)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_each_pack_refuses_only_its_own_hosts(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")

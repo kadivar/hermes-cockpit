@@ -1052,6 +1052,18 @@ def mount(router):
             "apps": _page_apps(origins, up),
         }
 
+    @router.post("/demo")
+    def demo_write(body: dict):
+        """The lane writes the demo record. A secret is stored on the slot, not in the file."""
+        _guard()
+        ticket = str((body or {}).get("ticket") or "").strip()
+        if not ticket:
+            raise HTTPException(400, "missing ticket")
+        from cockpitlib.acts import save_demo
+        slot = body.get("slot") or 1
+        clean = save_demo(ticket, body, int(slot))
+        return {"ok": True, "ticket": ticket, "record": clean}
+
     @router.post("/demo-login")
     def demo_login(body: dict):
         pack = _guard()
