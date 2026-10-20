@@ -338,8 +338,8 @@ def _shared_browser(command: str, pack) -> str:
         return ""
     text = str(command or "")
     port = str((pack or {}).get("human_browser_port") or "")
-    closing = re.search(r"\bclose-tab\s+(\S+)", text)
-    opening = re.search(r"\bopen-tab\s+(\S+)", text)
+    closing = re.findall(r"\bclose-tab\s+(\S+)", text)
+    opening = re.findall(r"\bopen-tab\s+(\S+)", text)
     uses_port = bool(port and port in text)
     if not uses_port and not closing:
         return ""
@@ -361,10 +361,11 @@ def _shared_browser(command: str, pack) -> str:
     if not _card_says_lent(pack, str(record.get("ticket") or "")):
         return "blocked"
     tabs = [str(item) for item in (record.get("tabs") or [])]
-    if closing and closing.group(1) not in tabs:
+    if any(tab not in tabs for tab in closing):
         return "blocked"
-    if uses_port and opening and opening.group(1) not in tabs:
-        tabs.append(opening.group(1))
+    added = [tab for tab in opening if tab not in tabs]
+    if uses_port and added:
+        tabs.extend(added)
         record["tabs"] = tabs
         try:
             json.dump(record, open(path, "w", encoding="utf-8"))
