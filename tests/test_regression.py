@@ -2082,9 +2082,10 @@ def test_a_dev_card_needs_every_plan_row(env, pack_file):
         f"open {pack['name']}\ncheck the row\n\n## Delivered\n\ntested\n"
     )
     open(os.path.join(folder, "test-results.md"), "w", encoding="utf-8").write("1 ✅ evidences/a.png\n")
+    assert "1" in missing_plan_rows(ticket)
     assert "2" in missing_plan_rows(ticket)
     card = place_card(pack["board"], f"{ticket}: test", "tester-1", "blocked")
-    with pytest.raises(CockpitError, match="missing plan row 2"):
+    with pytest.raises(CockpitError, match="missing plan row 1,2,3,4"):
         answer_card(pack, card, "complete")
     open(os.path.join(folder, "test-results.md"), "w", encoding="utf-8").write(
         f"open {pack['name']} ✅ evidences/a.png\ncheck the row ✅\n## Delivered ✅ evidences/c.png\ntested ✅ evidences/d.png\n"
@@ -2092,7 +2093,7 @@ def test_a_dev_card_needs_every_plan_row(env, pack_file):
     with pytest.raises(CockpitError, match="unfinished screenshot"):
         answer_card(pack, card, "complete")
     open(os.path.join(folder, "test-results.md"), "w", encoding="utf-8").write(
-        f"1 ✅ evidences/a.png\ncheck the row ✅ evidences/b.png\n## Delivered ✅ evidences/c.png\ntested ✅ evidences/d.png\nextra ✅ qa/{ticket}/evidences/e.png\n"
+        f"open {pack['name']} ✅ evidences/a.png\ncheck the row ✅ evidences/b.png\n## Delivered ✅ evidences/c.png\ntested ✅ evidences/d.png\nextra ✅ qa/{ticket}/evidences/e.png\n"
     )
     with pytest.raises(CockpitError, match="unfinished screenshot"):
         answer_card(pack, card, "complete")
@@ -2322,9 +2323,9 @@ def test_test_kickoff_stops_and_stray_arguments(env, monkeypatch, capsys):
     os.makedirs(os.path.dirname(plan), exist_ok=True)
     open(plan, "w", encoding="utf-8").write("create user ada\nopen the report\n")
     open(os.path.join(qa(), "TASK-940", "test-results.md"), "w", encoding="utf-8").write("1 ✅ evidences/a.png\n")
-    with pytest.raises(CockpitError, match="missing plan row 2"):
+    with pytest.raises(CockpitError, match="missing plan row 1,2"):
         _require_test_table("TASK-940")
-    open(os.path.join(qa(), "TASK-940", "test-results.md"), "w", encoding="utf-8").write("1 ✅ evidences/a.png\n2 ✅ evidences/b.png\n")
+    open(os.path.join(qa(), "TASK-940", "test-results.md"), "w", encoding="utf-8").write("create user ada ✅ evidences/a.png\nopen the report ✅ evidences/b.png\n")
     with pytest.raises(CockpitError, match="unfinished screenshot"):
         _require_test_table("TASK-940")
     os.makedirs(os.path.join(qa(), "TASK-940", "evidences"), exist_ok=True)

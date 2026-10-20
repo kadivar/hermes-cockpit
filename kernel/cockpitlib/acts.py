@@ -306,10 +306,9 @@ def missing_plan_rows(ticket: str) -> list:
     lines = [line.strip() for line in open(plan_path, encoding="utf-8") if line.strip()]
     results_path = os.path.join(qa(), ticket, "test-results.md")
     results = open(results_path, encoding="utf-8").read() if os.path.isfile(results_path) else ""
-    words = set(results.split())
     missing = []
     for index, line in enumerate(lines, 1):
-        if str(index) in words or line in results:
+        if line in results:
             continue
         missing.append(str(index))
     return missing
