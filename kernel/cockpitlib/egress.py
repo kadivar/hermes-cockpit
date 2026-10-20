@@ -241,6 +241,27 @@ def _edit_path(name: str, tool_input) -> str:
     return ""
 
 
+def _note_review_read(name, tool_input) -> None:
+    """A reviewer read of path and line is the record a finding may cite."""
+    lane = os.environ.get("COCKPIT_LANE") or ""
+    ticket = os.environ.get("COCKPIT_TICKET") or ""
+    if not lane.startswith("reviewer") or not ticket or not isinstance(tool_input, dict):
+        return
+    if (name or "").lower() not in READ_TOOLS:
+        return
+    path = ""
+    for key in ("path", "file_path", "file"):
+        value = tool_input.get(key)
+        if isinstance(value, str) and value.strip():
+            path = value.strip()
+            break
+    line = tool_input.get("line")
+    if line in (None, "") or not path:
+        return
+    from .outbox import note_read
+    note_read(ticket, f"{path}:{line}")
+
+
 def check_tool(name: str, tool_input) -> str:
     """Shell commands and file-edit paths. A worker edit outside a ticket checkout is refused."""
     command = ""
@@ -259,6 +280,7 @@ def check_tool(name: str, tool_input) -> str:
         return reason
     target = _edit_path(name, tool_input)
     if not target:
+        _note_review_read(name, tool_input)
         return ""
     pack = {}
     try:

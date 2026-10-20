@@ -41,7 +41,7 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
         record(ticket, kind, card, created_by, hits[0])
         raise CockpitError(f"local reference: {hits[0]}")
     if kind == "pr-review-submit":
-        refuse_unread({"type": kind, "payload": payload})
+        refuse_unread({"type": kind, "ticket": ticket, "payload": payload})
     payload = dict(payload or {})
     payload["after"] = implied_after(ticket, kind, payload) or payload.get("after") or ""
     seq = next_seq(ticket)
@@ -125,13 +125,40 @@ def drop(iid, note="") -> dict:
     return intent
 
 
+def _reads_path(ticket: str) -> str:
+    from .paths import qa
+    return os.path.join(qa(), ticket, "reads.log")
+
+
+def lines_read(ticket: str) -> set:
+    """Lines a reviewer tool actually read for this ticket."""
+    path = _reads_path(ticket)
+    if not ticket or not os.path.isfile(path):
+        return set()
+    return {line.strip() for line in open(path, encoding="utf-8") if line.strip()}
+
+
+def note_read(ticket: str, line: str) -> str:
+    """Record one line the reviewer read. A repeated read stays a single line."""
+    text = str(line or "").strip()
+    if not ticket or not text:
+        return ""
+    if text in lines_read(ticket):
+        return text
+    path = _reads_path(ticket)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(text + "\n")
+    return text
+
+
 def refuse_unread(intent) -> None:
     """A finding that cites a line the reviewer did not read is refused."""
     if (intent or {}).get("type") != "pr-review-submit":
         return
     from .testflow import keep_finding
-    payload = intent.get("payload") or {}
-    read = set(payload.get("read") or [])
+    payload = (intent or {}).get("payload") or {}
+    read = lines_read((intent or {}).get("ticket") or "")
     for line in payload.get("cites") or []:
         keep_finding(str(line), read)
 

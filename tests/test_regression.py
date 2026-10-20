@@ -5926,12 +5926,13 @@ def test_a_sha_mismatch_does_not_publish(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_publish_refuses_a_finding_that_cites_an_unread_line(env, pack_file):
+def test_publish_refuses_a_finding_that_cites_an_unread_line(env, pack_file, monkeypatch):
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     repo = pack["repos"]["repos"][0]["name"]
     assert repo != other["repos"]["repos"][0]["name"]
-    from cockpitlib.outbox import amend, create, endorse
+    from cockpitlib.egress import check_tool
+    from cockpitlib.outbox import amend, create, endorse, lines_read, note_read
     from cockpitlib.paths import qa
     from cockpitlib.publish import MemoryForge, execute
     from cockpitlib.intents import load as load_intent
@@ -5942,9 +5943,23 @@ def test_publish_refuses_a_finding_that_cites_an_unread_line(env, pack_file):
     seen = f"src/{pack['name']}.py:4"
     unread = f"src/{other['name']}.py:9"
     assert seen != unread
-    made = create(pack, ticket, "pr-review-submit", "c", "review", {
-        "repo": repo, "number": 3, "event": "COMMENT", "cites": [seen], "read": [seen],
-    })
+    claimed = {"repo": repo, "number": 3, "event": "COMMENT", "cites": [seen], "read": [seen]}
+    with pytest.raises(CockpitError, match="unread"):
+        create(pack, ticket, "pr-review-submit", "c", "review", claimed)
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    monkeypatch.setenv("COCKPIT_TICKET", ticket)
+    assert check_tool("read_file", {"path": f"src/{pack['name']}.py", "line": 4}) == ""
+    assert seen not in lines_read(ticket)
+    assert note_read("", seen) == ""
+    assert note_read(ticket, seen) == seen
+    assert note_read(ticket, seen) == seen
+    monkeypatch.setenv("COCKPIT_LANE", "reviewer")
+    assert check_tool("read_file", {"path": f"src/{pack['name']}.py"}) == ""
+    tool_line = f"src/{pack['name']}.py:8"
+    assert check_tool("read_file", {"path": f"src/{pack['name']}.py", "line": 8}) == ""
+    assert tool_line in lines_read(ticket)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    made = create(pack, ticket, "pr-review-submit", "c", "review", claimed)
     assert made["status"] == "pending"
     endorse(made["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     amend(made["id"], payload={"cites": [unread]})
