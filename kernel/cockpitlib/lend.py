@@ -136,15 +136,27 @@ def _restore_own_login(row) -> None:
     logout(slot)
 
 
+def _labelled_login(items) -> dict:
+    """The pack's labelled privileged login. Another privileged login is not lent in its place."""
+    from .pack import load
+    from .paths import pack_path
+    label = str((load(pack_path()).get("privileged") or {}).get("label") or "")
+    privileged = [item for item in items or [] if isinstance(item, dict) and item.get("privileged") and not item.get("lent")]
+    if label:
+        for item in privileged:
+            if str(item.get("email") or "") == label or str(item.get("label") or "") == label:
+                return item
+    if privileged:
+        return privileged[0]
+    return {}
+
+
 def approve(card: str, lane: str, slot: int = 1) -> str:
     """Copy the privileged login into the lane vault for this card. The slot uses it for this step only."""
     from .vault import _items, sealed_to, store_login
     if not sealed_to():
         raise CockpitError("vault is not sealed. cockpit vault init --key <fingerprint>")
-    source = None
-    for item in _items():
-        if item.get("privileged") and not item.get("lent"):
-            source = item
+    source = _labelled_login(_items())
     if not source:
         raise CockpitError("no privileged login stored")
     _drop_previous_lend(card)

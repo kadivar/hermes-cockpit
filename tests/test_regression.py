@@ -3596,6 +3596,32 @@ def test_a_standup_draft_lists_the_receipt_that_left(env, pack_file):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_approve_lends_the_pack_label_not_another_privileged_login(env, pack_file, monkeypatch):
+    import yaml
+    from cockpitlib.lend import _labelled_login, approve
+    from cockpitlib.vault import entry_records, store_login
+    from tests.test_vault import seal_ephemeral
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["privileged"]["label"] != other["privileged"]["label"]
+    assert _labelled_login([]) == {}
+    assert _labelled_login(["skip", {"privileged": True, "email": "plain@test"}])["email"] == "plain@test"
+    seal_ephemeral(monkeypatch, str(env["home"]))
+    staging = yaml.safe_load(open(os.path.join(os.path.dirname(pack_file), "staging.yaml"), encoding="utf-8"))
+    origin = staging["origins"]["app"]
+    store_login(origin, other["privileged"]["label"], "other-secret", otp="OTHERSEED2", privileged=True)
+    store_login(origin, pack["privileged"]["label"], f"secret-{pack['name']}", otp="JBSWY3DPEHPK3PXP", privileged=True)
+    assert approve("card-label", "tester-1") == "lent"
+    lent = [item for item, _path in entry_records() if item.get("lent") == "card-label"]
+    assert len(lent) == 1
+    assert lent[0]["email"] == pack["privileged"]["label"]
+    assert lent[0]["otp"] == "JBSWY3DPEHPK3PXP"
+    assert lent[0]["email"] != other["privileged"]["label"]
+    assert "other-secret" not in lent[0].get("secret", "")
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_second_approval_removes_the_previous_lend(env, pack_file, monkeypatch):
     import time
     import yaml
