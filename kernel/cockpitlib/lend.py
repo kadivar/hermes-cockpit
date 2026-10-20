@@ -93,8 +93,53 @@ def _drop_previous_lend(card: str) -> None:
             os.remove(path)
 
 
-def approve(card: str, lane: str) -> str:
-    """Copy the privileged login into the lane vault for this card."""
+def _slot_login_path(slot: int) -> str:
+    from .slots import state_dir
+    return os.path.join(state_dir(int(slot or 1)), "login.json")
+
+
+def _read_slot_login(slot: int) -> dict:
+    path = _slot_login_path(slot)
+    if not os.path.isfile(path):
+        return {}
+    try:
+        loaded = json.loads(open(path, encoding="utf-8").read() or "{}")
+    except json.JSONDecodeError:
+        return {}
+    if not isinstance(loaded, dict):
+        return {}
+    return loaded
+
+
+def _write_slot_login(slot: int, record: dict) -> None:
+    path = _slot_login_path(slot)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, json.dumps(record).encode())
+    finally:
+        os.close(fd)
+
+
+def _restore_own_login(row) -> None:
+    """The privileged step is over. The slot goes back to the lane's own login."""
+    slot = int(row.get("slot") or 1)
+    previous = row.get("previous") if isinstance(row.get("previous"), dict) else {}
+    origin = previous.get("origin") or ""
+    email = previous.get("email") or ""
+    if origin and email:
+        from .vault import fill_login
+        try:
+            fill_login(row.get("lane") or "", origin, email, slot)
+            return
+        except CockpitError:
+            pass
+    from .vault import logout
+    logout(slot)
+
+
+def approve(card: str, lane: str, slot: int = 1) -> str:
+    """Copy the privileged login into the lane vault for this card. The slot uses it for this step only."""
     from .vault import _items, sealed_to, store_login
     if not sealed_to():
         raise CockpitError("vault is not sealed. cockpit vault init --key <fingerprint>")
@@ -114,8 +159,24 @@ def approve(card: str, lane: str) -> str:
         lane=lane,
         lent=card,
     )
+    number = int(slot or 1)
+    current = _read_slot_login(number)
+    previous = {"origin": current.get("origin") or "", "email": current.get("email") or ""}
+    _write_slot_login(number, {
+        "origin": source.get("origin") or "",
+        "email": source.get("email") or "",
+        "secret": source.get("secret") or "",
+        "privileged": True,
+    })
     rows = [row for row in _read("admin-lends.json") if row.get("card") != card]
-    rows.append({"card": card, "lane": lane, "email": source.get("email") or "", "at": int(time.time())})
+    rows.append({
+        "card": card,
+        "lane": lane,
+        "email": source.get("email") or "",
+        "at": int(time.time()),
+        "slot": number,
+        "previous": previous,
+    })
     _write("admin-lends.json", rows)
     _log(f"LEND {card} → {lane}")
     _write("blocks.json", [row for row in _read("blocks.json") if row.get("card") != card])
@@ -162,6 +223,7 @@ def take_back(now=None, status_of=None) -> list:
                 reason = "the card blocked again"
         if reason:
             returned.append((row.get("card"), row.get("lane"), reason))
+            _restore_own_login(row)
             _log(f"RETURN {row.get('card')} ← {row.get('lane')}: {reason}")
             continue
         keep.append(row)

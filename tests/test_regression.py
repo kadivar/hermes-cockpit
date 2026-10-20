@@ -1295,6 +1295,48 @@ def test_deny_leaves_the_row_blocked(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_the_lane_returns_to_its_own_login_after_the_privileged_step(env, pack_file, monkeypatch):
+    import time
+    import yaml
+    from cockpitlib.lend import approve, take_back
+    from cockpitlib.vault import login_metadata, store_login
+    from tests.test_vault import seal_ephemeral
+
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    seal_ephemeral(monkeypatch, str(env["home"]))
+    staging = yaml.safe_load(open(os.path.join(os.path.dirname(pack_file), "staging.yaml"), encoding="utf-8"))
+    origin = staging["origins"]["app"]
+    assert origin != yaml.safe_load(open(os.path.join(os.path.dirname(PACKS[0] if pack["name"] == "bravo" else PACKS[1]), "staging.yaml"), encoding="utf-8"))["origins"]["app"]
+    own = f"lane@{pack['name']}.test"
+    admin = f"admin@{pack['name']}.test"
+    assert store_login(origin, own, f"own-{pack['privileged']['label']}", lane="tester-1") == "vault stored"
+    assert store_login(origin, admin, f"secret-{pack['privileged']['label']}", privileged=True) == "vault stored"
+    from cockpitlib.lend import _read_slot_login, _slot_login_path
+    from cockpitlib.vault import fill_login
+    slot_path = _slot_login_path(1)
+    os.makedirs(os.path.dirname(slot_path), exist_ok=True)
+    open(slot_path, "w", encoding="utf-8").write("{")
+    assert _read_slot_login(1) == {}
+    open(slot_path, "w", encoding="utf-8").write("[]")
+    assert _read_slot_login(1) == {}
+    assert fill_login("tester-1", origin, own, 1)["filled"] is True
+    card = "card-step"
+    assert approve(card, "tester-1", 1) == "lent"
+    from cockpitlib.lend import _read_slot_login
+    during = _read_slot_login(1)
+    assert during["email"] == admin and during.get("privileged") is True
+    assert other["name"] not in during["email"]
+    assert all(row.get("email") != admin for row in login_metadata("tester-1"))
+    returned = take_back(now=time.time(), status_of=lambda _card: ("done", 0))
+    assert any(row[0] == card for row in returned)
+    restored = _read_slot_login(1)
+    assert restored["email"] == own
+    assert restored.get("privileged") is not True
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_unfinished_review_returns_to_the_tester(env, pack_file):
     import sqlite3
     from cockpitlib.housekeeping import return_unfinished
