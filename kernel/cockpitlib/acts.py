@@ -990,6 +990,24 @@ def _open_bump(data, repo, pr) -> bool:
     return True
 
 
+def started_bumps() -> dict:
+    """Pull requests an accept is holding. Release returns these to the candidates."""
+    data = _read(bumps_path()) or {}
+    repos = {}
+    for name, rows in (data.get("repos") or {}).items():
+        held = []
+        for row in rows or []:
+            if not isinstance(row, dict):
+                continue
+            key = f"{name}#{row.get('number')}"
+            started = (data.get("started") or {}).get(key) or {}
+            if started.get("card") and str(started.get("sha") or "") == str(row.get("sha") or ""):
+                held.append(dict(row, card=started.get("card")))
+        if held:
+            repos[name] = held
+    return repos
+
+
 def visible_bumps(pack=None) -> dict:
     data = _read(bumps_path()) or {"time": None, "repos": {}}
     repos = {}

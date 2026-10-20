@@ -1283,6 +1283,41 @@ def test_a_worker_edit_stays_in_the_ticket_checkout(env, pack_file, monkeypatch)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_release_returns_a_bump_to_the_candidates(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    other_repo = other["repos"]["repos"][0]["name"]
+    assert repo != other_repo
+    from cockpitlib.acts import bumps_path, take_bumps, visible_bumps
+    os.makedirs(os.path.dirname(bumps_path()), exist_ok=True)
+    json.dump({
+        "repos": {
+            repo: [{"number": 4, "sha": "abc", "title": f"deps {pack['name']}"}],
+            other_repo: [{"number": 9, "sha": "zzz", "title": "other"}],
+        },
+        "started": {},
+    }, open(bumps_path(), "w", encoding="utf-8"))
+    take_bumps(pack, repo, "card-a", [4])
+    assert all(row.get("number") != 4 for row in visible_bumps().get("repos", {}).get(repo, []))
+    client = _client()
+    listed = client.get("/bumps").json()
+    assert listed["started"][repo][0]["card"] == "card-a"
+    assert other_repo not in listed["started"]
+    released = client.post("/bumps-release", json={"repo": repo, "numbers": [4]})
+    assert released.status_code == 200
+    assert any(row.get("number") == 4 for row in visible_bumps()["repos"][repo])
+    assert all(row.get("number") != 4 for row in client.get("/bumps").json().get("started", {}).get(repo, []))
+    assert other_repo in visible_bumps()["repos"]
+    data = json.load(open(bumps_path(), encoding="utf-8"))
+    data["repos"][repo].append("skip")
+    json.dump(data, open(bumps_path(), "w", encoding="utf-8"))
+    from cockpitlib.acts import started_bumps
+    assert repo not in started_bumps()
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_dismissed_bump_returns_when_the_head_moves(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

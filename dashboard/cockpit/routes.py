@@ -774,14 +774,24 @@ def mount(router):
     @router.get("/bumps")
     def bumps():
         pack = _guard()
-        from cockpitlib.acts import visible_bumps
-        return visible_bumps(pack)
+        from cockpitlib.acts import started_bumps, visible_bumps
+        shown = visible_bumps(pack)
+        shown["started"] = started_bumps()
+        return shown
 
     @router.post("/bumps-dismiss")
     def bumps_dismiss(body: dict):
         pack = _guard()
         from cockpitlib.acts import dismiss_bumps
         return _act(lambda: dismiss_bumps(pack, body.get("repo") or "", body.get("numbers") or []))
+
+    @router.post("/bumps-release")
+    def bumps_release(body: dict):
+        _guard()
+        from cockpitlib.acts import release_bumps, visible_bumps
+        released = release_bumps(body.get("repo") or "", body.get("numbers") or [])
+        released["repos"] = list((visible_bumps().get("repos") or {}).keys())
+        return released
 
     @router.get("/shared-chrome")
     def shared_chrome():

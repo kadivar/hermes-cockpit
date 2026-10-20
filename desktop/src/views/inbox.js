@@ -213,7 +213,7 @@ function itemRow(it, selected, onClick, compact) {
     h('div', { key: 'a', className: 'truncate text-right', style: sub }, it.ts ? ago(it.ts) : '')], compact) })
 }
 // the open dependabot PRs cockpit bumps found: pick the batch, Start runs the organize-bumps skill on a reviewer card; Dismiss hides a PR until its head moves
-function BumpsPanel({ repo, prs, onDone }) {
+function BumpsPanel({ repo, prs, onDone, release }) {
   const [chosen, setChosen] = useState(prs.map((p) => p.number)); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false)
   const act = async (path, body, msg) => { setBusy(true); try { const r = await post(path, body); host.notify({ kind: 'success', title: msg, message: r.out }); onDone() } catch (e) { host.notifyError(e, 'failed') } finally { setBusy(false) } }
   return h('div', { className: 'flex flex-col gap-3 p-3 text-xs' },
@@ -225,8 +225,8 @@ function BumpsPanel({ repo, prs, onDone }) {
       h('a', { href: p.url, onClick: (e) => { e.preventDefault(); CTX.os.openExternal(p.url) }, style: mono }, `#${p.number}`), h('span', null, p.title), h('span', { style: sub }, p.head)))),
     h(ClearableTextarea, { value: note, onChange: (e) => setNote(e.target.value), rows: 2, placeholder: 'optional: a note for the lane (skip the major bump, …)', className: 'rounded border bg-transparent px-1.5 py-1', style: { borderColor: stroke } }),
     h('div', { className: 'flex gap-1.5' },
-      h('button', { type: 'button', disabled: busy || !chosen.length, onClick: () => act('/kickoff', { mode: 'bumps', repo, prs: chosen, prompt: note }, `${repo}: bumps started`), className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : `Start ${chosen.length} PR(s)`),
-      btn('Dismiss selected', () => act('/bumps-dismiss', { repo, numbers: chosen }, `${repo}: dismissed`), { title: 'hidden until the PR\'s head moves (a new bump)', disabled: busy || !chosen.length })))
+      release ? btn('Release selected', () => act('/bumps-release', { repo, numbers: chosen }, `${repo}: released`), { title: 'return the selected pull requests to the candidates', disabled: busy || !chosen.length }) : h('button', { type: 'button', disabled: busy || !chosen.length, onClick: () => act('/kickoff', { mode: 'bumps', repo, prs: chosen, prompt: note }, `${repo}: bumps started`), className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : `Start ${chosen.length} PR(s)`),
+      release ? null : btn('Dismiss selected', () => act('/bumps-dismiss', { repo, numbers: chosen }, `${repo}: dismissed`), { title: 'hidden until the PR\'s head moves (a new bump)', disabled: busy || !chosen.length })))
 }
 // the day's standup note: the cron's draft, editable; Update drafts again from the records, Confirm sends it (the human's act)
 function StandupPanel({ d, onDone }) {
@@ -329,6 +329,7 @@ function Inbox({ rows, refresh, openAll }) {
   const su = stq.data || {}
   if (su.day && su.status === 'draft') items.push({ key: 'standup' + su.day, icon: '📝', ticket: 'standup', what: `standup note for ${su.day}: ${su.items} item(s) since ${(su.since || '').replace('T', ' ').slice(5, 16)} — review, then Confirm sends it to Slack`, action: 'confirm standup', ts: su.drafted_at, color: 'var(--ui-accent)', standup: su })
   for (const [repo, prs] of Object.entries((bq.data && bq.data.repos) || {})) { if (!prs || !prs.length) continue; items.push({ key: 'bumps' + repo, icon: '📦', ticket: 'bumps', what: `${repo}: ${prs.length} open bump PR(s) — ${prs.map((p) => `#${p.number} ${p.title}`).join(' · ')}`, action: 'start bumps', ts: bq.data.time, color: 'var(--ui-accent)', bumps: { repo, prs } }) }
+  for (const [repo, prs] of Object.entries((bq.data && bq.data.started) || {})) { if (!prs || !prs.length) continue; items.push({ key: 'bumpheld' + repo, icon: '📦', ticket: 'bumps', what: `${repo}: ${prs.length} bump PR(s) in progress — release returns them to the candidates`, action: 'release bumps', ts: bq.data.time, color: 'var(--ui-accent)', bumps: { repo, prs, release: true } }) }
   // the row says why in plain words (cockpitlib.health reads the run's output); the pane keeps the raw output behind a fold
   for (const w of ((q.data && q.data.watchers) || []).filter((w) => !w.ok)) items.push({ key: 'w' + w.name, icon: '⚠', ticket: 'platform', what: `watcher ${w.name}: ${w.reason || 'is not running properly'} — ${w.fails} failure(s) in a row, last success ${w.last_ok ? ago(w.last_ok) + ' ago' : 'never'}`, action: 'fix watcher', ts: w.last_error || w.last_ok, color: 'var(--ui-danger, #d33)', watcher: w })
   // the gate behind your rows: what is in flight, what left, what was dropped — the Outbox, under the to-do, collapsed
@@ -357,7 +358,7 @@ function Inbox({ rows, refresh, openAll }) {
       detail: sel && sel.group ? h(PrGroupPanel, { g: sel.group, ticket: sel.ticket, goOutbox: openIntent, onDone: () => { refresh(); setSel(null) } })
         : sel && sel.decide ? h('div', { className: 'flex h-full min-h-0 flex-col gap-2 overflow-auto p-3' }, detailHead(`${sel.decide.ticket} · ${sel.decide.type}`, { text: 'held · your decision', color: 'var(--ui-warning, #c98a00)' }, sel.decide.id),
           h(DecidePanel, { r: sel.decide, onDone: () => { refresh(); setSel(null) } }), h(TicketTools, { ticket: sel.decide.ticket, card: intentCard(sel.decide), part: 'demo' }), h('div', null, btn('Open the intent', () => openIntent(sel.decide.id), { title: 'the full intent: Brief, what leaves, the gatekeeper check, diffs' })))
-        : sel && sel.bumps ? h(BumpsPanel, { repo: sel.bumps.repo, prs: sel.bumps.prs, onDone: () => { refresh(); setSel(null) } })
+        : sel && sel.bumps ? h(BumpsPanel, { repo: sel.bumps.repo, prs: sel.bumps.prs, release: sel.bumps.release, onDone: () => { refresh(); setSel(null) } })
         : sel && sel.refusal ? h(RefusalPanel, { r: sel.refusal, onDone: () => { rfq.refetch && rfq.refetch(); refresh(); setSel(null) } })
         : sel && sel.standup ? h(StandupPanel, { d: sel.standup, onDone: () => { stq.refetch && stq.refetch(); refresh(); setSel(null) } })
         : sel && sel.rereview ? h(ReReviewPanel, { ticket: sel.rereview.ticket, pr: sel.rereview.pr, onDone: () => { refresh(); setSel(null) } })

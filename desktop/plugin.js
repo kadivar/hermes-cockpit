@@ -2009,7 +2009,7 @@ function itemRow(it, selected, onClick, compact) {
     h("div", { key: "a", className: "truncate text-right", style: sub }, it.ts ? ago(it.ts) : "")
   ], compact) });
 }
-function BumpsPanel({ repo, prs, onDone }) {
+function BumpsPanel({ repo, prs, onDone, release }) {
   const [chosen, setChosen] = useState9(prs.map((p) => p.number));
   const [note, setNote] = useState9("");
   const [busy, setBusy] = useState9(false);
@@ -2047,8 +2047,8 @@ ${p.url}`, className: "rounded border px-2 py-0.5 text-xs whitespace-nowrap", st
     h(
       "div",
       { className: "flex gap-1.5" },
-      h("button", { type: "button", disabled: busy || !chosen.length, onClick: () => act("/kickoff", { mode: "bumps", repo, prs: chosen, prompt: note }, `${repo}: bumps started`), className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? "working" : `Start ${chosen.length} PR(s)`),
-      btn("Dismiss selected", () => act("/bumps-dismiss", { repo, numbers: chosen }, `${repo}: dismissed`), { title: "hidden until the PR's head moves (a new bump)", disabled: busy || !chosen.length })
+      release ? btn("Release selected", () => act("/bumps-release", { repo, numbers: chosen }, `${repo}: released`), { title: "return the selected pull requests to the candidates", disabled: busy || !chosen.length }) : h("button", { type: "button", disabled: busy || !chosen.length, onClick: () => act("/kickoff", { mode: "bumps", repo, prs: chosen, prompt: note }, `${repo}: bumps started`), className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? "working" : `Start ${chosen.length} PR(s)`),
+      release ? null : btn("Dismiss selected", () => act("/bumps-dismiss", { repo, numbers: chosen }, `${repo}: dismissed`), { title: "hidden until the PR's head moves (a new bump)", disabled: busy || !chosen.length })
     )
   );
 }
@@ -2221,6 +2221,10 @@ function Inbox({ rows, refresh, openAll }) {
     if (!prs || !prs.length) continue;
     items.push({ key: "bumps" + repo, icon: "\u{1F4E6}", ticket: "bumps", what: `${repo}: ${prs.length} open bump PR(s) \u2014 ${prs.map((p) => `#${p.number} ${p.title}`).join(" \xB7 ")}`, action: "start bumps", ts: bq.data.time, color: "var(--ui-accent)", bumps: { repo, prs } });
   }
+  for (const [repo, prs] of Object.entries(bq.data && bq.data.started || {})) {
+    if (!prs || !prs.length) continue;
+    items.push({ key: "bumpheld" + repo, icon: "\u{1F4E6}", ticket: "bumps", what: `${repo}: ${prs.length} bump PR(s) in progress \u2014 release returns them to the candidates`, action: "release bumps", ts: bq.data.time, color: "var(--ui-accent)", bumps: { repo, prs, release: true } });
+  }
   for (const w of (q.data && q.data.watchers || []).filter((w2) => !w2.ok)) items.push({ key: "w" + w.name, icon: "\u26A0", ticket: "platform", what: `watcher ${w.name}: ${w.reason || "is not running properly"} \u2014 ${w.fails} failure(s) in a row, last success ${w.last_ok ? ago(w.last_ok) + " ago" : "never"}`, action: "fix watcher", ts: w.last_error || w.last_ok, color: "var(--ui-danger, #d33)", watcher: w });
   const yours = new Set(items.flatMap((it) => it.group ? it.group.members.map((x) => x.row.id) : it.intent ? [it.intent] : []));
   const digestOrder = (a, b) => (a.type === "ticket-done" ? 0 : 1) - (b.type === "ticket-done" ? 0 : 1) || (a.digest_no || 999) - (b.digest_no || 999) || a.id.localeCompare(b.id);
@@ -2276,7 +2280,7 @@ function Inbox({ rows, refresh, openAll }) {
         } }),
         h(TicketTools, { ticket: sel.decide.ticket, card: intentCard(sel.decide), part: "demo" }),
         h("div", null, btn("Open the intent", () => openIntent(sel.decide.id), { title: "the full intent: Brief, what leaves, the gatekeeper check, diffs" }))
-      ) : sel && sel.bumps ? h(BumpsPanel, { repo: sel.bumps.repo, prs: sel.bumps.prs, onDone: () => {
+      ) : sel && sel.bumps ? h(BumpsPanel, { repo: sel.bumps.repo, prs: sel.bumps.prs, release: sel.bumps.release, onDone: () => {
         refresh();
         setSel(null);
       } }) : sel && sel.refusal ? h(RefusalPanel, { r: sel.refusal, onDone: () => {
