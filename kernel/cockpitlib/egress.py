@@ -92,6 +92,45 @@ def _allowed(command: str, reads) -> bool:
     return all(part in allowed for part in parts)
 
 
+def _perl_inplace(word: str) -> bool:
+    """perl -i, -i.bak, and clustered flags such as -pi rewrite the file."""
+    if word == "-i" or word.startswith("-i"):
+        return True
+    if len(word) < 2 or not word.startswith("-") or word.startswith("--"):
+        return False
+    return "i" in word[1:].split(".", 1)[0]
+
+
+def _editor_target(words: list) -> str:
+    """The file an in-place editor rewrites. A filter that only prints is not a write."""
+    tool = os.path.basename(words[0])
+    if tool == "dd":
+        for word in words[1:]:
+            if word.startswith("of="):
+                return word.split("=", 1)[1]
+        return ""
+    if tool == "truncate":
+        args = [word for word in words[1:] if not word.startswith("-")]
+        return args[-1] if args else ""
+    if tool not in ("sed", "perl"):
+        return ""
+    inplace = False
+    args = []
+    for word in words[1:]:
+        if tool == "sed" and (word == "-i" or word.startswith("-i") or word.startswith("--in-place")):
+            inplace = True
+            continue
+        if tool == "perl" and _perl_inplace(word):
+            inplace = True
+            continue
+        if word.startswith("-"):
+            continue
+        args.append(word)
+    if not inplace or not args:
+        return ""
+    return args[-1]
+
+
 def _write_targets(command: str) -> list:
     found = []
     text = str(command or "")
@@ -101,6 +140,9 @@ def _write_targets(command: str) -> list:
         words = segment.split()
         if not words:
             continue
+        edited = _editor_target(words)
+        if edited:
+            found.append(edited)
         tool = os.path.basename(words[0])
         if tool not in ("cp", "mv", "install"):
             continue

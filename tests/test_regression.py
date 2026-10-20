@@ -1596,6 +1596,19 @@ def test_a_worker_edit_stays_in_the_ticket_checkout(env, pack_file, monkeypatch)
     assert check_tool("bash", {"command": f"echo hi > {inside}"}) == ""
     assert check_tool("bash", {"command": f"cp /tmp/outside.txt {inside}"}) == ""
     assert check_tool("bash", {"command": f"mv {inside} /tmp/outside.txt"}) == "blocked"
+    assert check_tool("bash", {"command": f"sed -i s/a/b/ {inside}"}) == ""
+    assert check_tool("bash", {"command": "sed -i s/a/b/ /tmp/outside.txt"}) == "blocked"
+    assert check_tool("bash", {"command": "sed s/a/b/ /tmp/outside.txt"}) == ""
+    assert check_tool("bash", {"command": "sed -i -n"}) == ""
+    assert check_tool("bash", {"command": f"perl -pi -e s/a/b/ {inside}"}) == ""
+    assert check_tool("bash", {"command": "perl -i.bak -e s/a/b/ /tmp/outside.txt"}) == "blocked"
+    assert check_tool("bash", {"command": "perl -pe s/a/b/ /tmp/outside.txt"}) == ""
+    assert check_tool("bash", {"command": "perl --version"}) == ""
+    assert check_tool("bash", {"command": f"dd of={inside} if=/tmp/outside.txt"}) == ""
+    assert check_tool("bash", {"command": "dd of=/tmp/outside.txt"}) == "blocked"
+    assert check_tool("bash", {"command": "dd if=/tmp/outside.txt"}) == ""
+    assert check_tool("bash", {"command": "truncate -s 0 /tmp/outside.txt"}) == "blocked"
+    assert check_tool("bash", {"command": "truncate -s"}) == ""
     assert check_tool("write", "echo hi") == ""
     assert check_tool("write", {"contents": "x"}) == ""
     from cockpitlib.pack import policy as real_policy
@@ -1618,6 +1631,8 @@ def test_a_worker_edit_stays_in_the_ticket_checkout(env, pack_file, monkeypatch)
         assert check_tool("write", {"path": str(own_scratch / "note.txt"), "contents": pack["name"]}) == ""
         assert check_tool("bash", {"command": f"cp {record} {own_scratch / 'note.txt'}"}) == ""
         assert check_tool("bash", {"command": f"install {record} /tmp/outside.txt"}) == "blocked"
+        assert check_tool("bash", {"command": f"sed --in-place s/a/b/ {record}"}) == ""
+        assert check_tool("bash", {"command": "sed --in-place s/a/b/ /tmp/outside.txt"}) == "blocked"
         assert check_tool("write_file", {"file_path": str(other_scratch / "note.txt"), "contents": "x"}) == "blocked"
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     monkeypatch.setattr("cockpitlib.pack.load", lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("no pack")))
