@@ -17,6 +17,30 @@ def _pack():
     return load(path)
 
 
+def _with_new_comments(item):
+    """The list row carries the new comments so the inbox shows one row per pull request."""
+    payload = item.get("payload") or {}
+    pr = dict(item.get("pr") or {})
+    repo = str(payload.get("repo") or pr.get("repo") or "")
+    number = payload.get("number") or pr.get("number")
+    if not repo or not number:
+        return pr or None
+    from cockpitlib.acts import new_comment_rows
+    ticket = str(item.get("ticket") or "")
+    for row in new_comment_rows():
+        if str(row.get("repo") or "") != repo or str(row.get("number")) != str(number):
+            continue
+        if row.get("ticket") and row.get("ticket") != ticket:
+            continue
+        comments = row.get("new") or []
+        pr["repo"] = repo
+        pr["number"] = number
+        pr["new_count"] = len(comments)
+        pr["new"] = [comment for comment in comments if isinstance(comment, dict)]
+        return pr
+    return pr or None
+
+
 def _guard():
     try:
         return _pack()
@@ -49,7 +73,7 @@ def list_intents():
             "digest_no": item.get("digest_no") or 0,
             "endorsed": item.get("endorsement"),
             "ci": item.get("ci"),
-            "pr": item.get("pr"),
+            "pr": _with_new_comments(item),
             "prs": item.get("prs") or [],
         })
     return {"name": pack["name"], "intents": [row["id"] for row in rows], "counts": counts, "rows": rows}

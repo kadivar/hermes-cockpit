@@ -30,7 +30,7 @@ def build(pack, capacity) -> dict:
     hidden = _chain_hidden(raw)
     intents = [_public(row) for row in raw]
     counts = _card_counts(pack["board"])
-    inbox = _inbox([row for row in intents if row["id"] not in hidden]) + _watcher_rows()
+    inbox = _inbox([row for row in intents if row["id"] not in hidden]) + _watcher_rows() + _comment_rows()
     return {
         "name": pack["name"],
         "display_name": pack["providers"]["coding"].get("display_name") or "Chat",
@@ -91,6 +91,24 @@ def _inbox_kind(row) -> str:
     if status == "held":
         return "resolve hold"
     return ""
+
+
+def _comment_rows() -> list:
+    """New comments are one inbox row per pull request. A scan with none adds nothing."""
+    from cockpitlib.acts import new_comment_rows
+    rows = []
+    for item in new_comment_rows():
+        count = len(item.get("new") or [])
+        rows.append({
+            "kind": "new comments",
+            "id": f"{item['repo']}#{item['number']}",
+            "ticket": item.get("ticket") or "",
+            "lane": "",
+            "summary": f"{count} new comments on {item['repo']}#{item['number']}",
+            "ask": "",
+            "options": [],
+        })
+    return rows
 
 
 def _watcher_rows() -> list:

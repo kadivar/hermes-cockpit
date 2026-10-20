@@ -800,6 +800,70 @@ def test_the_browser_stays_closed_until_the_card_says_so(env, pack_file, monkeyp
     assert check_bound(command) == "blocked"
 
 
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_new_comments_are_one_inbox_row(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    assert repo != other["repos"]["repos"][0]["name"]
+    from cockpitlib.acts import mark_pr_seen, scan_prs
+    from cockpitlib.kanban import board_cards
+    from cockpitlib.outbox import create
+    ticket = "TASK-8820"
+
+    class Reply:
+        def __init__(self, comments):
+            self.returncode = 0
+            self.stderr = ""
+            self.stdout = json.dumps({
+                "comments": comments,
+                "headRefOid": "abc",
+                "url": "",
+                "state": "OPEN",
+            })
+
+    create(pack, ticket, "pr-comment", "c", "note", {"repo": repo, "number": 9, "body": f"note {pack['name']}"})
+    scan_prs(pack, runner=lambda _argv: Reply([{"id": "1", "body": "old"}]))
+    client = _client()
+    assert [row for row in client.get("/screen").json()["inbox"] if row.get("kind") == "new comments"] == []
+    fresh = [{"id": "1", "body": "old"}, {"id": "2", "body": pack["name"]}]
+    scan_prs(pack, runner=lambda _argv: Reply(fresh))
+    scan_prs(pack, runner=lambda _argv: Reply(fresh))
+    inbox = [row for row in client.get("/screen").json()["inbox"] if row.get("kind") == "new comments"]
+    assert len(inbox) == 1
+    assert repo in inbox[0]["summary"] and pack["name"] not in inbox[0]["id"]
+    listed = [row for row in client.get("/list").json()["rows"] if (row.get("pr") or {}).get("new_count")]
+    assert len(listed) == 1 and listed[0]["pr"]["new_count"] == 1
+    create(pack, ticket, "pr-comment", "c", "again", {"repo": repo, "number": 9, "body": "again"})
+    create(pack, "TASK-8821", "push-branch", "c", "ship", {"repo": repo})
+    create(pack, "TASK-8821", "pr-comment", "c", "other", {"repo": repo, "number": 9, "body": "other"})
+    from cockpitlib.paths import platform_dir, qa
+    folder = os.path.join(qa(), ticket, "pr")
+    open(os.path.join(folder, "note.txt"), "w", encoding="utf-8").write("x\n")
+    open(os.path.join(folder, "bare.json"), "w", encoding="utf-8").write('{"new_comments": ["x"]}\n')
+    graduated = os.path.join(platform_dir(), "pr")
+    os.makedirs(graduated, exist_ok=True)
+    open(os.path.join(graduated, f"{repo}-9.json"), "w", encoding="utf-8").write(json.dumps({"repo": repo, "number": 9, "ticket": "", "new_comments": [{"id": "2"}]}))
+    assert any(row.get("type") == "push-branch" and not row.get("pr") for row in client.get("/list").json()["rows"])
+    again = [row for row in client.get("/screen").json()["inbox"] if row.get("kind") == "new comments"]
+    assert len(again) == 1
+    assert len([row for row in client.get("/list").json()["rows"] if (row.get("pr") or {}).get("new_count")]) == 2
+    create(pack, ticket, "pr-comment", "c", "elsewhere", {"repo": repo, "number": 3, "body": "x"})
+    open(os.path.join(folder, "weird.json"), "w", encoding="utf-8").write(json.dumps({"repo": repo, "number": 8, "ticket": ticket, "new_comments": "nope"}))
+    extra = os.path.join(graduated, f"{repo}-4.json")
+    open(extra, "w", encoding="utf-8").write(json.dumps({"repo": repo, "number": 4, "ticket": "", "new_comments": [{"id": "z"}]}))
+    from cockpitlib.acts import new_comment_rows
+    assert any(row["number"] == 4 and row["ticket"] == "" for row in new_comment_rows())
+    client.get("/list")
+    os.remove(extra)
+    before = len(board_cards(pack["board"]))
+    assert mark_pr_seen(ticket, repo, 9)["out"] == "seen"
+    assert len(board_cards(pack["board"])) == before
+    scan_prs(pack, runner=lambda _argv: Reply(fresh))
+    assert [row for row in client.get("/screen").json()["inbox"] if row.get("kind") == "new comments"] == []
+
+
 def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
     from cockpitlib.acts import answer_card
     from cockpitlib.cli import main

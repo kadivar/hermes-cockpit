@@ -1343,6 +1343,50 @@ def pr_state(ticket, repo, number) -> dict:
     return _read(_pr_path(ticket, repo, number)) or {"ticket": ticket, "repo": repo, "number": number, "comments": []}
 
 
+def new_comment_rows() -> list:
+    """One row per pull request that has comments after its baseline."""
+    folders = []
+    root = qa()
+    if os.path.isdir(root):
+        for name in os.listdir(root):
+            folder = os.path.join(root, name, "pr")
+            if os.path.isdir(folder):
+                folders.append(folder)
+    folders.append(os.path.join(platform_dir(), "pr"))
+    found = {}
+    ticket_keys = set()
+    later = []
+    for folder in folders:
+        if not os.path.isdir(folder):
+            continue
+        for name in os.listdir(folder):
+            if not name.endswith(".json"):
+                continue
+            record = _read(os.path.join(folder, name))
+            comments = record.get("new_comments") or []
+            if not isinstance(comments, list):
+                comments = []
+            repo = str(record.get("repo") or "")
+            number = record.get("number")
+            if not repo or not number:
+                continue
+            key = (repo, str(number))
+            ticket = str(record.get("ticket") or "")
+            if ticket:
+                ticket_keys.add(key)
+                if comments:
+                    found[key] = {"ticket": ticket, "repo": repo, "number": number, "new": comments}
+                else:
+                    found.pop(key, None)
+                continue
+            later.append((key, repo, number, comments))
+    for key, repo, number, comments in later:
+        if key in ticket_keys or not comments:
+            continue
+        found[key] = {"ticket": "", "repo": repo, "number": number, "new": comments}
+    return list(found.values())
+
+
 def _comment_id(comment, index) -> str:
     if isinstance(comment, dict) and comment.get("id") not in (None, ""):
         return str(comment.get("id"))
