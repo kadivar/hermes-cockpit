@@ -2023,6 +2023,55 @@ def test_a_human_can_push_and_a_lane_cannot(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_pull_request_card_puts_the_checkout_back_in_lane_mode(env, pack_file, monkeypatch):
+    import subprocess
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    name = pack["repos"]["repos"][0]["name"]
+    assert name != other["repos"]["repos"][0]["name"]
+    git_env = os.environ.copy()
+    git_env.update({
+        "GIT_AUTHOR_NAME": "Dev",
+        "GIT_AUTHOR_EMAIL": "dev@example.test",
+        "GIT_COMMITTER_NAME": "Dev",
+        "GIT_COMMITTER_EMAIL": "dev@example.test",
+    })
+    for repo in pack["repos"]["repos"]:
+        source = env["root"] / "repos" / repo["name"]
+        source.mkdir(parents=True, exist_ok=True)
+        if (source / ".git").exists():
+            continue
+        subprocess.run(["git", "init", str(source)], check=True, capture_output=True)
+        (source / "README").write_text(f"{pack['name']}\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(source), "add", "README"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(source), "commit", "-m", "init"], check=True, capture_output=True, env=git_env)
+    origin = f"https://git.{pack['name']}.test/{name}.git"
+    source = env["root"] / "repos" / name
+    subprocess.run(["git", "-C", str(source), "remote", "remove", "origin"], capture_output=True)
+    subprocess.run(["git", "-C", str(source), "remote", "add", "origin", origin], check=True, capture_output=True)
+    from cockpitlib.acts import session_open, treat_pr
+    from cockpitlib.worktree import _checkout
+    ticket = f"{pack['jira_project']}-8944"
+    assert session_open(pack, 1, ticket).startswith("session")
+    folder = _checkout(ticket, name)
+
+    def push_target(path):
+        done = subprocess.run(["git", "-C", path, "remote", "get-url", "--push", "origin"], capture_output=True, text=True)
+        return (done.stdout or "").strip()
+
+    assert push_target(folder) == origin
+    opened = treat_pr(pack, ticket, name, 4, note=pack["name"])
+    assert opened["card_id"]
+    assert push_target(folder) == "DISABLED"
+    mode = subprocess.run(["git", "-C", folder, "config", "--worktree", "--get", "cockpit.push"], capture_output=True, text=True)
+    assert mode.stdout.strip() == "disabled"
+    assert other["name"] not in push_target(folder)
+    assert other["name"] not in opened["out"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_fail_has_one_recording(env, pack_file):
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])

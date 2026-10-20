@@ -2022,6 +2022,7 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
         raise Conflict(f"already open: card {twin}")
     from .ops import worktree_add
     kept = worktree_add(pack, ticket, repo)
+    _set_push_mode(pack, ticket, False)
     lane = free_lane("worker", pack, open_cards(pack["board"]))
     from .intents import all_intents
     from .outbox import amend
