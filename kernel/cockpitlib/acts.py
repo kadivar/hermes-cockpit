@@ -272,7 +272,10 @@ def fail_login(pack, card: str, reason: str) -> dict:
 def missing_plan_rows(ticket: str) -> list:
     """Plan rows that never appear in the run. No plan means nothing is missing."""
     from .paths import qa
-    plan_path = os.path.join(qa(), ticket, "test-kickoff.md")
+    folder = os.path.join(qa(), ticket)
+    plan_path = os.path.join(folder, "test-kickoff.md")
+    if not os.path.isfile(plan_path):
+        plan_path = os.path.join(folder, "plan.md")
     if not os.path.isfile(plan_path):
         return []
     lines = [line.strip() for line in open(plan_path, encoding="utf-8") if line.strip()]

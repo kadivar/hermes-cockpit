@@ -748,10 +748,14 @@ def test_resume_reviewer_and_shared_tabs(env, monkeypatch):
     with pytest.raises(CockpitError, match="reviewer waits"):
         reviewer_ready(pack, "TASK-910")
     append("TASK-910", "Delivered", "tested")
+    plan_file = os.path.join(qa(), "TASK-910", "plan.md")
+    plan_rows = [line for line in open(plan_file, encoding="utf-8").read().splitlines() if line.strip()]
+    os.makedirs(os.path.join(qa(), "TASK-910"), exist_ok=True)
+    results = os.path.join(qa(), "TASK-910", "test-results.md")
+    open(results, "w", encoding="utf-8").write("\n".join(plan_rows) + "\n")
     with pytest.raises(CockpitError, match="unfinished"):
         answer_card(pack, tester, "complete")
-    os.makedirs(os.path.join(qa(), "TASK-910"), exist_ok=True)
-    open(os.path.join(qa(), "TASK-910", "test-results.md"), "w", encoding="utf-8").write("row ✅ evidences/row.png\n")
+    open(results, "w", encoding="utf-8").write("\n".join(f"{line} ✅ evidences/row.png" for line in plan_rows) + "\n")
     assert answer_card(pack, tester, "complete")["ok"]
     connection = sqlite3.connect(db_path(pack["board"]))
     connection.execute("update tasks set status = 'done' where id = ?", (tester,))
@@ -1261,6 +1265,32 @@ def test_a_worker_edit_stays_in_the_ticket_checkout(env, pack_file, monkeypatch)
     assert check_tool("write", {"path": "/tmp/outside.txt", "contents": "x"}) == "blocked"
     monkeypatch.setenv("COCKPIT_LANE", "reviewer")
     assert check_tool("write", {"path": "/tmp/outside.txt", "contents": "x"}) == ""
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_dev_card_needs_every_plan_row(env, pack_file):
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.acts import answer_card, missing_plan_rows
+    from cockpitlib.kanban import place_card
+    from cockpitlib.paths import qa
+    ticket = "TASK-8910"
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, "plan.md"), "w", encoding="utf-8").write(
+        f"open {pack['name']}\ncheck the row\n\n## Delivered\n\ntested\n"
+    )
+    open(os.path.join(folder, "test-results.md"), "w", encoding="utf-8").write("1 ✅ evidences/a.png\n")
+    assert "2" in missing_plan_rows(ticket)
+    card = place_card(pack["board"], f"{ticket}: test", "tester-1", "blocked")
+    with pytest.raises(CockpitError, match="missing plan row 2"):
+        answer_card(pack, card, "complete")
+    open(os.path.join(folder, "test-results.md"), "w", encoding="utf-8").write(
+        f"1 ✅ evidences/a.png\ncheck the row ✅ evidences/b.png\n## Delivered ✅ evidences/c.png\ntested ✅ evidences/d.png\n"
+    )
+    assert answer_card(pack, card, "complete")["ok"]
+    assert other["name"] not in open(os.path.join(folder, "plan.md"), encoding="utf-8").read()
 
 
 def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
