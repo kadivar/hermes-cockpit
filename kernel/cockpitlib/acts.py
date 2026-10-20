@@ -244,6 +244,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
                 _accept_plan(ticket, pack)
             elif plain_go(text):
                 from .outbox import create
+                attach_evidence(pack, ticket)
                 published = create(pack, ticket, "ticket-done", card_id, "test run finished", {})["id"]
         if ticket:
             from .testflow import rerun_rows
@@ -456,6 +457,56 @@ def _public_origin(pack) -> str:
     if not isinstance(origins, dict):
         return ""
     return str(origins.get("app") or "").rstrip("/")
+
+
+def attach_evidence(pack, ticket: str) -> list:
+    """Store public evidence links on the tracker comment. A local path is refused."""
+    from .intents import all_intents, save
+    from .localrefs import find_local_refs
+    from .paths import qa
+    origin = _public_origin(pack)
+    links = []
+    shots = os.path.join(qa(), ticket, "evidences")
+    if os.path.isdir(shots):
+        for name in sorted(os.listdir(shots)):
+            if not name.endswith(".png"):
+                continue
+            link = f"{origin}/evidence/{ticket}/{name}" if origin else name
+            hits = find_local_refs(link)
+            if hits:
+                raise CockpitError(f"local reference: {hits[0]}")
+            if link not in links:
+                links.append(link)
+    created = os.path.join(qa(), ticket, "created")
+    if os.path.isdir(created):
+        for name in sorted(os.listdir(created)):
+            if not name.endswith(".json"):
+                continue
+            try:
+                row = json.loads(open(os.path.join(created, name), encoding="utf-8").read() or "{}")
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(row, dict):
+                continue
+            link = str(row.get("link") or "")
+            if not link:
+                continue
+            hits = find_local_refs(link)
+            if hits:
+                raise CockpitError(f"local reference: {hits[0]}")
+            if link not in links:
+                links.append(link)
+    for intent in all_intents(ticket):
+        if intent.get("type") != "jira-comment":
+            continue
+        payload = dict(intent.get("payload") or {})
+        hits = find_local_refs(str(payload.get("body") or ""))
+        if hits:
+            raise CockpitError(f"local reference: {hits[0]}")
+        payload["evidence"] = list(links)
+        intent["payload"] = payload
+        save(intent)
+    return links
 
 
 def keep_created(ticket: str, name: str, body, pack=None) -> dict:

@@ -4985,6 +4985,64 @@ def test_a_test_kickoff_publishes_only_on_the_second_go(env, pack_file):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_tracker_evidence_is_attached_as_public_links(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    from cockpitlib.acts import _public_origin, attach_evidence, keep_created, post_test_plan
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import save
+    from cockpitlib.outbox import create
+    from cockpitlib.paths import qa
+    ticket = "TASK-881"
+    posted = post_test_plan(pack, ticket, f"plan {pack['name']}\n")
+    repo = pack["repos"]["repos"][0]["name"]
+    assert repo != other["repos"]["repos"][0]["name"]
+    create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "sha": "abc"})
+    shots = os.path.join(qa(), ticket, "evidences")
+    os.makedirs(shots, exist_ok=True)
+    open(os.path.join(shots, "row.png"), "wb").write(pack["name"].encode())
+    created = keep_created(ticket, "ada", {"id": 1}, pack)
+    created_dir = os.path.join(qa(), ticket, "created")
+    open(os.path.join(created_dir, "dup.json"), "w", encoding="utf-8").write(json.dumps({"link": created["link"]}))
+    open(os.path.join(created_dir, "empty.json"), "w", encoding="utf-8").write(json.dumps({"link": ""}))
+    open(os.path.join(created_dir, "list.json"), "w", encoding="utf-8").write("[]")
+    open(os.path.join(created_dir, "zzz.json"), "w", encoding="utf-8").write("{")
+    links = attach_evidence(pack, ticket)
+    shot = f"{created['link'].split('/data/')[0]}/evidence/{ticket}/row.png"
+    assert links[0] == shot
+    assert links.count(created["link"]) == 1
+    assert _public_origin(other) not in "".join(links)
+    tracker = load_intent(posted["intent"])
+    assert tracker["payload"]["evidence"] == links
+    assert tracker["payload"]["body"] == "test kickoff started"
+    assert "qa/" not in json.dumps(tracker["payload"])
+    bare = dict(pack)
+    bare["_dir"] = str(env["root"] / "no-staging-evidence")
+    os.makedirs(bare["_dir"], exist_ok=True)
+    named = attach_evidence(bare, ticket)
+    assert "row.png" in named
+    assert shot not in named
+    intent = load_intent(posted["intent"])
+    intent["payload"]["body"] = "see qa/local"
+    save(intent)
+    with pytest.raises(CockpitError, match="local reference"):
+        attach_evidence(pack, ticket)
+    intent["payload"]["body"] = "test kickoff started"
+    save(intent)
+    open(os.path.join(created_dir, "local.json"), "w", encoding="utf-8").write(json.dumps({"link": "see localhost"}))
+    with pytest.raises(CockpitError, match="local reference"):
+        attach_evidence(pack, ticket)
+    other_ticket = "TASK-882"
+    post_test_plan(pack, other_ticket, f"plan {pack['name']}\n")
+    other_shots = os.path.join(qa(), other_ticket, "evidences")
+    os.makedirs(other_shots, exist_ok=True)
+    open(os.path.join(other_shots, "localhost.png"), "wb").write(b"png")
+    with pytest.raises(CockpitError, match="local reference"):
+        attach_evidence(pack, other_ticket)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_red_gate_does_not_start_the_manual_plan(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
