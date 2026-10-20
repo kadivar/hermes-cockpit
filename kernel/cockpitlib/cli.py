@@ -218,10 +218,14 @@ def cmd_outbox(argv) -> int:
         print("endorsed")
         return 0
     if action == "hold":
+        from .outbox import human_gate
+        human_gate()
         hold(argv[1], argv[2])
         print("held")
         return 0
     if action == "drop":
+        from .outbox import human_gate
+        human_gate()
         drop(argv[1], argv[2] if len(argv) > 2 else "")
         print("dropped")
         return 0

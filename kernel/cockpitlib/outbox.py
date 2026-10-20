@@ -87,6 +87,13 @@ def endorse(iid, risk, notes, lane, provider, model) -> dict:
     return intent
 
 
+def human_gate() -> None:
+    """Hold and drop are human acts. A lane does not take them."""
+    if os.environ.get("COCKPIT_LANE"):
+        from .errors import CockpitError
+        raise CockpitError("hold and drop stay with the human")
+
+
 def hold(iid, reason, waits="human", rework="", ask="", options=None) -> dict:
     intent = load(iid)
     advance(intent, "held", "gatekeeper")

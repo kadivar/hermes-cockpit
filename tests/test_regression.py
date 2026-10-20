@@ -3656,6 +3656,36 @@ def test_a_rerun_runs_only_the_named_rows(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_lane_cannot_hold_or_drop(env, pack_file, monkeypatch, capsys):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    assert repo != other["repos"]["repos"][0]["name"]
+    from cockpitlib.cli import main
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.outbox import create
+    ticket = "TASK-1018"
+    row = create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "sha": "abc"})
+    client = _client()
+    held = client.post("/hold", json={"id": row["id"], "reason": f"wait {pack['name']}"})
+    dropped = client.post("/drop", json={"id": row["id"], "note": "no"})
+    assert held.status_code == 400 and "human" in held.text
+    assert dropped.status_code == 400 and "human" in dropped.text
+    assert other["name"] not in held.text
+    assert main(["outbox", "hold", row["id"], "why"]) == 1
+    assert "human" in capsys.readouterr().err
+    assert main(["outbox", "drop", row["id"]]) == 1
+    assert load_intent(row["id"])["status"] == "pending"
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    assert client.post("/hold", json={"id": row["id"], "reason": f"wait {pack['name']}"}).status_code == 200
+    assert load_intent(row["id"])["status"] == "held"
+    assert client.post("/drop", json={"id": row["id"], "note": "no"}).status_code == 200
+    assert load_intent(row["id"])["status"] == "dropped"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_publish_stops_when_the_remote_readback_does_not_match(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)

@@ -341,8 +341,9 @@ def mount(router):
     @router.post("/hold")
     def hold(body: dict):
         _guard()
-        from cockpitlib.outbox import hold as do_hold
+        from cockpitlib.outbox import hold as do_hold, human_gate
         try:
+            human_gate()
             row = do_hold(body.get("id"), body.get("reason") or "held", waits=body.get("waits") or "human")
         except (CockpitError, FileNotFoundError) as exc:
             raise HTTPException(400, str(exc)) from exc
@@ -351,8 +352,9 @@ def mount(router):
     @router.post("/drop")
     def drop(body: dict):
         _guard()
-        from cockpitlib.outbox import drop as do_drop
+        from cockpitlib.outbox import drop as do_drop, human_gate
         try:
+            human_gate()
             row = do_drop(body.get("id"), body.get("note") or "")
         except (CockpitError, FileNotFoundError) as exc:
             raise HTTPException(400, str(exc)) from exc
