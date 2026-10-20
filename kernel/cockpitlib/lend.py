@@ -151,8 +151,24 @@ def _labelled_login(items) -> dict:
     return {}
 
 
-def approve(card: str, lane: str, slot: int = 1) -> str:
+def _card_lane(pack, card: str) -> str:
+    """The seat on this card. An Inbox approval that omits the lane still lends to that seat."""
+    found = ""
+    if not pack or not card:
+        return found
+    from .kanban import board_cards
+    for row in board_cards((pack or {}).get("board") or ""):
+        if str(row.get("id") or "") != str(card):
+            continue
+        found = str(row.get("assignee") or "")
+        break
+    return found
+
+
+def approve(card: str, lane: str, slot: int = 1, pack=None) -> str:
     """Copy the privileged login into the lane vault for this card. The slot uses it for this step only."""
+    if not str(lane or "").strip():
+        lane = _card_lane(pack, card)
     from .vault import _items, sealed_to, store_login
     if not sealed_to():
         raise CockpitError("vault is not sealed. cockpit vault init --key <fingerprint>")

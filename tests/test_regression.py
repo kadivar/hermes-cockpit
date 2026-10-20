@@ -3711,6 +3711,19 @@ def test_approve_lends_the_pack_label_not_another_privileged_login(env, pack_fil
     assert lent[0]["otp"] == "JBSWY3DPEHPK3PXP"
     assert lent[0]["email"] != other["privileged"]["label"]
     assert "other-secret" not in lent[0].get("secret", "")
+    from cockpitlib.kanban import place_card
+    from cockpitlib.lend import _card_lane
+    card_id = place_card(pack["board"], f"{pack['jira_project']}-1047: test", "tester-1", "blocked")
+    assert _card_lane(None, card_id) == ""
+    assert _card_lane(pack, "missing") == ""
+    assert _card_lane(pack, card_id) == "tester-1"
+    posted = _client().post("/privileged-approve", json={"card": card_id})
+    assert posted.status_code == 200
+    copied = [item for item, _path in entry_records() if item.get("lent") == card_id]
+    assert len(copied) == 1
+    assert copied[0]["lane"] == "tester-1"
+    assert copied[0]["email"] == pack["privileged"]["label"]
+    assert copied[0]["email"] != other["privileged"]["label"]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

@@ -761,9 +761,9 @@ def mount(router):
 
     @router.post("/privileged-approve")
     def privileged_approve(body: dict):
-        _guard()
+        pack = _guard()
         from cockpitlib.lend import approve
-        return _act(lambda: {"ok": True, "out": approve(body.get("card") or "", body.get("lane") or "", body.get("slot") or 1)})
+        return _act(lambda: {"ok": True, "out": approve(body.get("card") or "", body.get("lane") or "", body.get("slot") or 1, pack)})
 
     @router.post("/privileged-deny")
     def privileged_deny(body: dict):
