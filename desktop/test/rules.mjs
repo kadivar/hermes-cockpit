@@ -764,7 +764,7 @@ test('tables and panes: a visible, styled horizontal scrollbar — the CSS draws
 
 
 test('inbox: the standup draft is a row with Confirm; its pane previews the note, keeps the text editable, and offers Update and Confirm & send', () => {
-  const draft = { day: '2026-10-16', status: 'draft', items: 3, since: '2026-10-15T11:00+02:00', drafted_at: new Date().toISOString(), markdown: '**Standup**\n- we tested [TASK-1](https://j/browse/TASK-1)\n', markdown_html: '<p><strong>Standup</strong></p>', slack: '*Standup*\n- we tested <https://j/browse/TASK-1|TASK-1>\n' }
+  const draft = { day: '2026-10-16', status: 'draft', items: 3, since: '2026-10-15T11:00+02:00', drafted_at: new Date().toISOString(), markdown: '**Standup**\n- we tested [TASK-1](https://j/browse/TASK-1)\n', markdown_html: '<p><strong>Standup</strong></p>', note: '*Standup*\n- we tested <https://j/browse/TASK-1|TASK-1>\n' }
   setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false }, standup: draft })
   const t = table(render(createElement(OutboxPage, { initialView: 'inbox' })))
   assert.equal(t.rows.length, 1); const [tk, a, w] = t.rows[0]; assert.equal(tk.text, 'standup'); assert.ok(a.text.endsWith('confirm standup') && w.text.includes('standup note for 2026-10-16: 3 item(s) since 10-15 11:00'), a.text + ' | ' + w.text)

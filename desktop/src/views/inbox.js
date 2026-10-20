@@ -234,8 +234,8 @@ function BumpsPanel({ repo, prs, onDone, release }) {
 }
 // the day's standup note: the cron's draft, editable; Update drafts again from the records, Confirm sends it (the human's act)
 function StandupPanel({ d, onDone }) {
-  const [text, setText] = useState(d.slack || ''); const [busy, setBusy] = useState(false)
-  useEffect(() => { setText(d.slack || '') }, [d.day, d.drafted_at])
+  const [text, setText] = useState(d.note || d.draft || ''); const [busy, setBusy] = useState(false)
+  useEffect(() => { setText(d.note || d.draft || '') }, [d.day, d.drafted_at, d.note, d.draft])
   const act = async (path, body, msg) => { setBusy(true); try { const r = await post(path, body); host.notify({ kind: 'success', title: msg, message: r.out }); onDone() } catch (e) { host.notifyError(e, 'standup failed') } finally { setBusy(false) } }
   return h('div', { className: 'flex h-full min-h-0 flex-col gap-2 p-3 text-xs' },
     detailHead(`standup · ${d.day}`, { text: `${d.items} item(s) · draft`, color: 'var(--ui-accent)' }, `since ${(d.since || '').replace('T', ' ').slice(0, 16)} · drafted ${d.drafted_at ? ago(d.drafted_at) + ' ago' : ''}`),

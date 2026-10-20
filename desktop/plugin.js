@@ -2072,11 +2072,11 @@ ${p.url}`, className: "rounded border px-2 py-0.5 text-xs whitespace-nowrap", st
   );
 }
 function StandupPanel({ d, onDone }) {
-  const [text, setText] = useState9(d.slack || "");
+  const [text, setText] = useState9(d.note || d.draft || "");
   const [busy, setBusy] = useState9(false);
   useEffect6(() => {
-    setText(d.slack || "");
-  }, [d.day, d.drafted_at]);
+    setText(d.note || d.draft || "");
+  }, [d.day, d.drafted_at, d.note, d.draft]);
   const act = async (path, body, msg) => {
     setBusy(true);
     try {

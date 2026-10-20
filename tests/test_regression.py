@@ -389,6 +389,11 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     note = os.path.join(platform_dir(), "standup.md")
     standup_draft(pack)
     mine = open(note, encoding="utf-8").read()
+    listed = _client().get("/standup").json()
+    assert "slack" not in listed
+    assert listed["note"] == mine == listed["draft"]
+    assert pack["name"] in listed["note"]
+    assert other["name"] not in listed["note"]
     standup_draft(other)
     theirs = open(note, encoding="utf-8").read()
     assert f"T{int(pack['hours']['standup']):02d}:00:00" in mine

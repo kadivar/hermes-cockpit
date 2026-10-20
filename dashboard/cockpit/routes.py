@@ -834,9 +834,9 @@ def mount(router):
                 break
         return {
             "draft": text,
+            "note": text,
             "sent": bool(sent_body.strip()) and status == "sent",
             "status": status,
-            "slack": text,
             "markdown_html": text,
             "items": text.count("\n- "),
             "day": text.split("\n", 1)[0].replace("# Standup ", "").strip(),
