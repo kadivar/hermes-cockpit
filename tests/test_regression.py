@@ -68,6 +68,25 @@ def test_a_missing_ticket_is_not_invented(env, pack_file, monkeypatch):
     assert f"{other}: rework" not in titles
 
 
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_scripted_walk_uses_the_pack_repo(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.walk import scripted_walk
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    walked = scripted_walk(pack)
+    intent = load_intent(walked["id"])
+    repo = pack["repos"]["repos"][0]["name"]
+    other_repo = other["repos"]["repos"][0]["name"]
+    assert walked["status"] == "published"
+    assert intent["ticket"] == f"{pack['jira_project']}-100"
+    assert intent["payload"]["repo"] == repo
+    assert repo != other_repo
+    assert other_repo not in intent["payload"]["branch"]
+    assert intent["payload"]["branch"] == f"{pack['branch_prefix']}/{intent['ticket']}"
+
+
 def test_a_bad_flag_on_every_command_does_not_run(env, capsys):
     from cockpitlib.cli import COMMANDS
     from cockpitlib.intents import all_intents

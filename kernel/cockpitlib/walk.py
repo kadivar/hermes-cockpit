@@ -6,18 +6,22 @@ from .publish import MemoryForge, execute
 
 
 def scripted_walk(pack) -> dict:
-    init("TASK-100", "# Plan TASK-100\n\n## Brief\nIssue: example.\n", "go")
+    """One publish using this pack's project, branch prefix, and first repo."""
+    ticket = f"{pack['jira_project']}-100"
+    repo = pack["repos"]["repos"][0]["name"]
+    branch = f"{pack.get('branch_prefix') or 'work'}/{ticket}"
+    init(ticket, f"# Plan {ticket}\n\n## Brief\nIssue: example.\n", "go")
     verdict = advise(pack, "C0", "plan matches")
     intent = create(
         pack,
-        "TASK-100",
+        ticket,
         "push-branch",
         "t_worker",
         "push the branch",
         {
-            "repo": "api",
-            "branch": "work/TASK-100",
-            "publish_as": "work/TASK-100",
+            "repo": repo,
+            "branch": branch,
+            "publish_as": branch,
             "sha": "abc123",
             "remote_sha": "",
         },
