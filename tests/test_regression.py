@@ -2616,6 +2616,16 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file)
         session_open(pack, 1, ticket)
     assert read_owner(1) == "human" and read_ticket(1) == ticket
     assert not os.path.isfile(os.path.join(qa(), ticket, "session.json"))
+    from cockpitlib.acts import mark_ci, open_analyst
+    before_cards = len(board_cards(pack["board"]))
+    assert open_analyst(pack, f"{ticket}: diagnose CI abc") == ""
+    assert len(board_cards(pack["board"])) == before_cards
+    with pytest.raises(Conflict, match="halted"):
+        mark_ci(pack, ticket, "abc", "real", repo)
+    assert all(item.get("title") != f"{ticket}: intake" for item in board_cards(pack["board"]))
+    diagnosed = open_analyst(pack, f"{other_ticket}: diagnose CI abc")
+    assert diagnosed
+    assert any(item["id"] == diagnosed and item["ticket"] == other_ticket for item in board_cards(pack["board"]))
     write_owner(1, "free")
     write_ticket(1, "")
     assert resume_ticket(ticket).startswith("resumed")

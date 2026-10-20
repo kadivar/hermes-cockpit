@@ -1815,8 +1815,12 @@ def dismiss_ci(pack, ticket, repo, sha) -> dict:
 
 def open_analyst(pack, title) -> str:
     """One analyst card for a title. A second call returns the card already open."""
-    from .kanban import open_cards, open_same, place_card
+    from .halt import halted
+    from .kanban import open_cards, open_same, place_card, ticket_of
     from .lanes import free_lane
+    ticket = ticket_of(title)
+    if ticket and halted(ticket):
+        return ""
     existing = open_same(pack["board"], title)
     if existing:
         return existing
@@ -1885,6 +1889,8 @@ def _mark_flaky(pack, ticket: str, sha: str, repo: str) -> dict:
 
 
 def _mark_real(pack, ticket: str) -> dict:
+    from .halt import refuse
+    refuse(ticket)
     from .kanban import open_cards, open_same, place_card
     from .lanes import free_lane
     title = f"{ticket}: intake"
