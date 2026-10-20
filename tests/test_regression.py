@@ -4996,6 +4996,13 @@ def test_an_unreachable_lift_asks_for_the_privileged_login(env, pack_file, monke
     done = answer_card(pack, reached, f"go with changes: path: {target} read open")
     assert done["ok"] is True
     assert any(item["id"] == reached and item["status"] == "ready" for item in board_cards(pack["board"]))
+    import sqlite3
+    from cockpitlib.kanban import db_path
+    connection = sqlite3.connect(db_path(pack["board"]))
+    comments = [row[0] for row in connection.execute("select body from task_comments where task_id = ?", (reached,)).fetchall()]
+    connection.close()
+    assert comments == [f"path: {target} read open"]
+    assert other["name"] not in comments[0]
     time.sleep(0.01)
     missing = place_card(pack["board"], "TASK-973: test", "tester-1", "blocked")
     wrong = os.path.join(folder, "closed")

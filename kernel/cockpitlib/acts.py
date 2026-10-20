@@ -160,6 +160,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
             from .testflow import accept_block
             accept_block(text)
         lifted = text.lower().startswith("go with changes") and "rerun" not in text.lower()
+        restated = False
         if lifted:
             from .testflow import require_restatement
             require_restatement(text, text)
@@ -209,6 +210,9 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
                 connection.commit()
                 return {"ok": False, "blocked": True, "text": line, "id": card_id}
             wanted = expected_read(text)
+            _comment(connection, card_id, "human", f"path: {target} read {wanted}")
+            _event(connection, card_id, "comment", f"path: {target} read {wanted}")
+            restated = True
             if wanted:
                 try:
                     have = open(target, encoding="utf-8").read()
@@ -216,13 +220,12 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
                     have = ""
                 if wanted not in have:
                     line = f"read back {wanted}"
-                    _comment(connection, card_id, "human", f"Human: {text}")
-                    _event(connection, card_id, "comment", text)
                     _status(connection, card_id, "blocked", line)
                     connection.commit()
                     return {"ok": False, "blocked": True, "text": line, "id": card_id}
-        _comment(connection, card_id, "human", f"Human: {text}")
-        _event(connection, card_id, "comment", text)
+        if not restated:
+            _comment(connection, card_id, "human", f"Human: {text}")
+            _event(connection, card_id, "comment", text)
         if STOP.match(text):
             _status(connection, card_id, "done", text)
             _event(connection, card_id, "completed", text)
