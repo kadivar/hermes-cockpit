@@ -1322,6 +1322,38 @@ def test_later_gate_runs_list_only_new_failures(env, pack_file, monkeypatch):
     assert "known" not in lines[0]
 
 
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_analyst_writes_a_verdict_without_a_new_card(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    other_repo = other["repos"]["repos"][0]["name"]
+    assert repo != other_repo
+    from cockpitlib.acts import changes_dir
+    from cockpitlib.kanban import board_cards
+    os.makedirs(changes_dir(), exist_ok=True)
+    open(os.path.join(changes_dir(), f"{repo}-6.json"), "w", encoding="utf-8").write(
+        json.dumps({"repo": repo, "number": 6, "status": "relevant", "seen": False})
+    )
+    before = len(board_cards(pack["board"]))
+    client = _client()
+    assert client.post("/platform-verdict", json={"repo": repo, "number": 6, "text": ""}).status_code == 400
+    written = client.post("/platform-verdict", json={"repo": repo, "number": 6, "text": f"real {pack['name']}"})
+    assert written.status_code == 200
+    record = json.load(open(os.path.join(changes_dir(), f"{repo}-6.json"), encoding="utf-8"))
+    assert record["verdict"] == f"real {pack['name']}"
+    assert other_repo not in record["verdict"]
+    assert len(board_cards(pack["board"])) == before
+    shown = client.get("/platform-change", params={"repo": repo, "number": 6}).json()
+    assert shown["verdict"] == record["verdict"]
+    from cockpitlib.acts import write_verdict
+    with pytest.raises(CockpitError, match="no change"):
+        write_verdict(repo, 99, "x")
+    with pytest.raises(CockpitError, match="repo and number"):
+        write_verdict("", 0, "x")
+
+
 def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
     from cockpitlib.acts import answer_card
     from cockpitlib.cli import main

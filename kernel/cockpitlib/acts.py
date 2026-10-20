@@ -1190,6 +1190,22 @@ def _noise_only(files) -> bool:
     return True
 
 
+def write_verdict(repo, number, text: str) -> dict:
+    """The analyst's verdict on one change. It does not open a card."""
+    body = (text or "").strip()
+    if not repo or not number:
+        raise CockpitError("repo and number")
+    if not body:
+        raise CockpitError("verdict")
+    path = os.path.join(changes_dir(), f"{repo}-{number}.json")
+    record = _read(path)
+    if not record:
+        raise CockpitError("no change")
+    record["verdict"] = body
+    _write(path, record)
+    return {"ok": True, "repo": repo, "number": number, "verdict": body}
+
+
 def mark_seen(pack, repo, number, mark_all=False) -> dict:
     folder = changes_dir()
     names = []

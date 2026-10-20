@@ -491,6 +491,12 @@ def mount(router):
         from cockpitlib.acts import change_detail
         return change_detail(repo, number)
 
+    @router.post("/platform-verdict")
+    def platform_verdict(body: dict):
+        _guard()
+        from cockpitlib.acts import write_verdict
+        return _act(lambda: write_verdict(body.get("repo") or "", body.get("number") or 0, body.get("text") or ""))
+
     @router.post("/platform-seen")
     def platform_seen(body: dict):
         pack = _guard()
