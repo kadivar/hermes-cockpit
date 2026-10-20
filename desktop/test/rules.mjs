@@ -276,9 +276,11 @@ test('outbox: a PR\'s skipped comments (no tag, no change requested) are listed 
 })
 test('demo: a staging Test run shows its prepared survey, your steps and the test account (password masked); a slot demo is unchanged', () => {
   setFx({ demo: { env: 'staging', ticket: 'TASK-1', links: [{ label: 'QA TASK-1 run 001 · #11 · voiceover', url: 'https://s.stg.acme.test/abc123' }],
+    apps: [{ name: 'app', url: 'https://app.example.test', up: true }, { name: 'api', url: 'https://api.example.test', up: false }],
     steps: ['Open the survey with VoiceOver on', 'Swipe to the mandatory question'], notes: 'Reply with what VoiceOver read', login: { username: 'qa+admin@acme.test', password: 's3cret' }, login_error: '' } })
   const html = render(createElement(DemoSection, { ticket: 'TASK-1' }))
   assert.match(html, /Demo · staging/); assert.match(html, /https:\/\/s\.stg\.acme\.test\/abc123/); assert.match(html, /your steps/)
+  assert.match(html, /●/); assert.match(html, /○/); assert.match(html, />app</); assert.match(html, />api</)
   assert.match(html, /<li>Open the survey with VoiceOver on<\/li><li>Swipe to the mandatory question<\/li>/); assert.match(html, /qa\+admin@acme\.test/)
   assert.doesNotMatch(html, /s3cret/); assert.match(html, /••••••••••••/)                       // masked until "show"
   setFx({ demo: { env: 'staging', links: [], steps: ['Open it'], login: null, login_error: 'no stored staging login for x@acme.test' } })

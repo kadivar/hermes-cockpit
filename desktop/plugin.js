@@ -872,12 +872,14 @@ function CredRows({ username, password }) {
 function StagingDemo({ d }) {
   const open = (url) => CTX.os.openExternal(url);
   const steps = d.steps || [];
+  const apps = d.apps || [];
   return h(
     Section,
     { title: "Demo \xB7 staging", open: steps.length > 0, extra: (d.links || []).slice(0, 2).map((l) => h("button", { key: l.url, type: "button", onClick: () => open(l.url), title: l.url, className: "rounded px-1.5 py-0.5 text-[0.6875rem]", style: { border: `1px solid ${stroke}`, color: "var(--ui-accent)" } }, "open " + (l.label || "link"))) },
     h(
       "div",
       { className: "cockpit-staging flex flex-col gap-3 text-xs" },
+      apps.length ? h("div", { className: "flex flex-wrap gap-3" }, ...apps.map((a) => h("span", { key: a.name, className: "flex items-center gap-1" }, h("span", { style: { color: a.up ? "var(--ui-success, #2a9d5c)" : "var(--ui-text-quaternary)" } }, a.up ? "\u25CF" : "\u25CB"), a.name))) : null,
       (d.links || []).length ? h(
         "div",
         { className: "grid items-center gap-x-3 gap-y-1", style: { gridTemplateColumns: "12rem 1fr auto" } },
@@ -897,7 +899,7 @@ function StagingDemo({ d }) {
         { className: "flex flex-col gap-1 rounded border px-2.5 py-2", style: { borderColor: stroke } },
         h("div", { className: "cockpit-head" }, "login on staging (the test account)"),
         d.login ? h(CredRows, { username: d.login.username, password: d.login.password }) : h("div", { style: { color: "var(--ui-warning, #c98a00)" } }, d.login_error || "no login"),
-        h("div", { style: sub }, "Editor first, then LAB in the same browser (the session is shared). A staging test account only.")
+        h("div", { style: sub }, "One browser session is shared across these origins. A staging test account only.")
       ),
       d.notes ? h("div", { style: sub }, d.notes) : null
     )
