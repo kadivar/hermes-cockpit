@@ -1337,6 +1337,34 @@ def test_the_lane_returns_to_its_own_login_after_the_privileged_step(env, pack_f
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_rerun_runs_only_the_named_rows(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.acts import answer_card
+    from cockpitlib.intents import all_intents
+    from cockpitlib.kanban import place_card
+    from cockpitlib.paths import qa
+    ticket = "TASK-1015"
+    card = place_card(pack["board"], f"{ticket}: test", "tester-1", "blocked")
+    answered = answer_card(pack, card, "go with changes: rerun 2, 4")
+    assert answered["published"] == ""
+    assert answered["rerun"] == ["2", "4"]
+    recorded = json.load(open(os.path.join(qa(), ticket, "rerun.json"), encoding="utf-8"))
+    assert recorded["rows"] == ["2", "4"]
+    assert recorded["pack"] == pack["name"]
+    assert "1" not in recorded["rows"] and "3" not in recorded["rows"]
+    assert other["name"] != recorded["pack"]
+    assert not any(item.get("type") == "ticket-done" for item in all_intents(ticket))
+    again = place_card(pack["board"], f"{ticket}: test again", "tester-1", "blocked")
+    finished = answer_card(pack, again, "go")
+    assert finished["rerun"] == []
+    assert finished["published"]
+    assert any(item["id"] == finished["published"] and item["type"] == "ticket-done" for item in all_intents(ticket))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_unfinished_review_returns_to_the_tester(env, pack_file):
     import sqlite3
     from cockpitlib.housekeeping import return_unfinished

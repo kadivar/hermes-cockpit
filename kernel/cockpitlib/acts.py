@@ -135,6 +135,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
     text = (text or "").strip()
     if not card_id or not text:
         raise CockpitError("write the answer")
+    rerun = []
     connection = _open(pack["board"])
     if connection is None:
         raise CockpitError(f"no card {card_id}")
@@ -204,10 +205,18 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
             if plain_go(text):
                 from .outbox import create
                 published = create(pack, ticket, "ticket-done", card_id, "test run finished", {})["id"]
+        if ticket:
+            from .testflow import rerun_rows
+            rerun = rerun_rows(text)
+            if rerun:
+                from .paths import qa
+                folder = os.path.join(qa(), ticket)
+                os.makedirs(folder, exist_ok=True)
+                _write(os.path.join(folder, "rerun.json"), {"rows": rerun, "pack": pack.get("name") or ""})
         connection.commit()
     finally:
         connection.close()
-    return {"ok": True, "out": out, "id": card_id, "published": published}
+    return {"ok": True, "out": out, "id": card_id, "published": published, "rerun": rerun}
 
 
 def fail_login(pack, card: str, reason: str) -> dict:
