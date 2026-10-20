@@ -580,6 +580,7 @@ def warm_waiting(pack) -> str:
         connection.close()
         raise RuntimeError(str(exc)) from exc
     connection.close()
+    pool = list(free)
     warmed = 0
     for title, assignee in rows:
         kind = (assignee or "").split("-")[0]
@@ -588,13 +589,15 @@ def warm_waiting(pack) -> str:
         ticket = (title or "").split(":", 1)[0].strip()
         if _has_slot(ticket, slots):
             continue
+        if not pool:
+            break
+        slot = pool.pop(0)
         owner = str(assignee or kind)
         if not owner.startswith("lane:"):
             owner = f"lane:{owner}"
-        warm_slot(free[0], ticket, owner)
-        claim(free[0])
+        warm_slot(slot, ticket, owner)
+        claim(slot)
         warmed += 1
-        break
     return str(warmed)
 
 

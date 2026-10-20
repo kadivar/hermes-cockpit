@@ -1514,8 +1514,23 @@ def test_a_ticket_that_has_a_slot_is_not_warmed_again(env, pack_file, monkeypatc
     assert 2 not in provider_for(pack.get("slot_provider") or "none").gc(60, 2)
     assert read_owner(2) == "lane:tester-1"
     assert other["stores"][0]["name"] not in read_owner(2)
-    import sqlite3
     shaped["seats"]["slots"] = 3
+    write_owner(1, "free")
+    write_ticket(1, "")
+    write_owner(3, "free")
+    write_ticket(3, "")
+    place_card(shaped["board"], "TASK-8875: work", "worker-2", "ready")
+    time.sleep(0.01)
+    place_card(shaped["board"], "TASK-8876: test", "tester-2", "ready")
+    assert warm_waiting(shaped) == "2"
+    taken = {read_ticket(1), read_ticket(3)}
+    assert "" not in taken and len(taken) == 2
+    assert read_ticket(2) == "TASK-8871"
+    assert other["name"] not in read_owner(1) and other["name"] not in read_owner(3)
+    shaped["seats"]["slots"] = 4
+    write_owner(4, "free")
+    write_ticket(4, "")
+    import sqlite3
 
     class _Boom:
         def execute(self, *_args, **_kwargs):
