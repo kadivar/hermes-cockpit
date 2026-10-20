@@ -1157,8 +1157,27 @@ def test_a_ticket_that_has_a_slot_is_not_warmed_again(env, pack_file, monkeypatc
     assert warm_waiting(shaped) == "1"
     assert read_ticket(1) == "TASK-8870"
     assert read_ticket(2) == "TASK-8871"
-    assert read_owner(2) == "tester-1"
+    assert read_owner(2) == "lane:tester-1"
     assert read_owner(1) == "lane:worker-1"
+    from cockpitlib.slots import check_access, provider_for
+    with pytest.raises(CockpitError, match="pipeline"):
+        check_access(2, "TASK-8871")
+    assert 2 not in provider_for(pack.get("slot_provider") or "none").gc(60, 2)
+    assert read_owner(2) == "lane:tester-1"
+    assert other["stores"][0]["name"] not in read_owner(2)
+    import sqlite3
+    shaped["seats"]["slots"] = 3
+
+    class _Boom:
+        def execute(self, *_args, **_kwargs):
+            raise sqlite3.Error("down")
+
+        def close(self):
+            return None
+
+    monkeypatch.setattr("cockpitlib.housekeeping._db", lambda _pack: _Boom())
+    with pytest.raises(RuntimeError, match="down"):
+        warm_waiting(shaped)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

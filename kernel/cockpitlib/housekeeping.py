@@ -6,7 +6,7 @@ import sqlite3
 from .kanban import db_path
 from .lend import take_back
 from .ops import _health, _health_hold
-from .slots import data_ready, free_slots, warm_slot
+from .slots import claim, data_ready, free_slots, warm_slot
 
 
 def _db(pack):
@@ -449,7 +449,11 @@ def warm_waiting(pack) -> str:
         ticket = (title or "").split(":", 1)[0].strip()
         if _has_slot(ticket, slots):
             continue
-        warm_slot(free[0], ticket, assignee or kind)
+        owner = str(assignee or kind)
+        if not owner.startswith("lane:"):
+            owner = f"lane:{owner}"
+        warm_slot(free[0], ticket, owner)
+        claim(free[0])
         warmed += 1
         break
     return str(warmed)
