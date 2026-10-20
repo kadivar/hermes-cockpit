@@ -168,25 +168,122 @@ def clear_own_session(pack) -> str:
     return "1"
 
 
-def unstrand(pack) -> str:
-    """A ready card parked on a stale rate-limit stamp becomes ready again."""
+STALE_RATE_LIMIT = 900
+
+
+def _rate_path() -> str:
+    from .paths import watch_dir
+    return os.path.join(watch_dir(), "rate-limits.json")
+
+
+def _load_rates() -> dict:
+    path = _rate_path()
+    if not os.path.isfile(path):
+        return {}
+    try:
+        loaded = json.loads(open(path, encoding="utf-8").read() or "{}")
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(loaded, dict):
+        return {}
+    return loaded
+
+
+def _save_rates(record: dict) -> None:
+    path = _rate_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    json.dump(record, open(path, "w", encoding="utf-8"))
+
+
+def stamp_rate_limit(pack, card: str, ticket: str = "", now=None) -> dict:
+    """Park a card on a rate-limit stamp. Housekeeping releases it once the stamp is stale."""
+    import time
+    moment = int(time.time() if now is None else now)
+    record = _load_rates()
+    entry = {"ticket": ticket, "at": moment}
+    record[str(card)] = entry
+    _save_rates(record)
     connection = _db(pack)
     if connection is None:
-        return "0"
+        return entry
     try:
-        columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
-        if "result" not in columns:
-            connection.close()
-            return "0"
-        rows = connection.execute("select id from tasks where status = 'blocked' and result like '%rate-limited%'").fetchall()
-        for row in rows:
-            connection.execute("update tasks set status = 'ready', result = '' where id = ?", (row[0],))
+        connection.execute("update tasks set status = 'blocked' where id = ?", (str(card),))
         connection.commit()
-        return str(len(rows))
-    except sqlite3.Error as exc:
-        raise RuntimeError(str(exc)) from exc
+    except sqlite3.Error:
+        return entry
     finally:
         connection.close()
+    return entry
+
+
+def stamp_from_transcript(pack, path: str, now=None) -> str:
+    """A transcript that names a rate limit stamps that card. A finished note with no card does not."""
+    if not path or not os.path.isfile(path):
+        return ""
+    try:
+        lines = open(path, encoding="utf-8").read().splitlines()
+    except OSError:
+        return ""
+    for line in lines:
+        text = line.strip()
+        if not text:
+            continue
+        try:
+            row = json.loads(text)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(row, dict):
+            continue
+        note = str(row.get("text") or row.get("note") or row.get("outcome") or "")
+        lowered = note.lower()
+        if "rate-limited" not in lowered and "rate limit" not in lowered:
+            continue
+        card = str(row.get("card") or "")
+        if not card:
+            continue
+        stamp_rate_limit(pack, card, str(row.get("ticket") or ""), now=now)
+        return card
+    return ""
+
+
+def _release_card(connection, card: str) -> None:
+    connection.execute("update tasks set status = 'ready' where id = ? and status = 'blocked'", (card,))
+
+
+def unstrand(pack, now=None) -> str:
+    """A card parked on a stale rate-limit stamp becomes ready again. A fresh stamp stays."""
+    import time
+    moment = int(time.time() if now is None else now)
+    cleared = set()
+    connection = _db(pack)
+    if connection is not None:
+        try:
+            columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
+            if "result" in columns and "id" in columns:
+                rows = connection.execute("select id from tasks where status = 'blocked' and result like '%rate-limited%'").fetchall()
+                for row in rows:
+                    connection.execute("update tasks set status = 'ready', result = '' where id = ?", (row[0],))
+                    cleared.add(str(row[0]))
+            record = _load_rates()
+            kept = {}
+            for card, entry in record.items():
+                if not isinstance(entry, dict) or not isinstance(entry.get("at"), int):
+                    kept[card] = entry
+                    continue
+                if moment - entry["at"] < STALE_RATE_LIMIT:
+                    kept[card] = entry
+                    continue
+                if "id" in columns:
+                    _release_card(connection, str(card))
+                cleared.add(str(card))
+            if record != kept:
+                _save_rates(kept)
+            connection.commit()
+        except sqlite3.Error as exc:
+            raise RuntimeError(str(exc)) from exc
+        finally:
+            connection.close()
+    return str(len(cleared))
 
 
 def return_lends(pack) -> str:

@@ -1010,6 +1010,88 @@ def test_housekeeping_completes_a_review_from_the_lane_report(env, pack_file, mo
     assert other["name"] not in open(os.path.join(folder, "review.md"), encoding="utf-8").read()
 
 
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_stale_rate_limit_lets_the_card_run_again(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["board"] != other["board"]
+    from cockpitlib.cli import main
+    from cockpitlib.housekeeping import STALE_RATE_LIMIT, stamp_rate_limit, unstrand
+    from cockpitlib.kanban import board_cards, place_card
+    from cockpitlib.paths import watch_dir
+    ticket = "TASK-8860"
+    import sqlite3
+    import time
+    stale = place_card(pack["board"], f"{ticket}: work {pack['name']}", "worker-1", "running")
+    time.sleep(0.01)
+    fresh = place_card(pack["board"], f"{ticket}: other", "worker-1", "running")
+    folder = env["workspace"] / "hermes" / "watch" / "transcripts"
+    folder.mkdir(parents=True)
+    transcript = folder / "rate.jsonl"
+    transcript.write_text(
+        "\n".join([
+            "not json",
+            "",
+            "[]",
+            json.dumps({"text": "rate limit", "ticket": ticket}),
+            json.dumps({"text": "still working", "card": stale}),
+            json.dumps({"text": f"rate limit from {pack['name']}", "card": stale, "ticket": ticket}),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    assert main(["resume-context"]) == 0
+    assert any(card["id"] == stale and card["status"] == "blocked" for card in board_cards(pack["board"]))
+    stamped = json.load(open(os.path.join(watch_dir(), "rate-limits.json"), encoding="utf-8"))
+    started = stamped[stale]["at"]
+    assert unstrand(pack, now=started + 10) == "0"
+    assert any(card["id"] == stale and card["status"] == "blocked" for card in board_cards(pack["board"]))
+    stamp_rate_limit(pack, fresh, ticket, now=started + STALE_RATE_LIMIT)
+    assert unstrand(pack, now=started + STALE_RATE_LIMIT) == "1"
+    cards = {card["id"]: card["status"] for card in board_cards(pack["board"])}
+    assert cards[stale] == "ready"
+    assert cards[fresh] == "blocked"
+    left = json.load(open(os.path.join(watch_dir(), "rate-limits.json"), encoding="utf-8"))
+    assert stale not in left and fresh in left
+    open(os.path.join(watch_dir(), "rate-limits.json"), "w", encoding="utf-8").write("[]")
+    assert unstrand(pack, now=started + STALE_RATE_LIMIT) == "0"
+    open(os.path.join(watch_dir(), "rate-limits.json"), "w", encoding="utf-8").write("{")
+    assert unstrand(pack, now=started + STALE_RATE_LIMIT) == "0"
+    open(os.path.join(watch_dir(), "rate-limits.json"), "w", encoding="utf-8").write(json.dumps({"ghost": "nope", "late": {"at": "soon"}}))
+    assert unstrand(pack, now=started + STALE_RATE_LIMIT) == "0"
+    from cockpitlib.housekeeping import stamp_from_transcript, stamp_rate_limit as stamp_again
+    assert stamp_from_transcript(pack, os.path.join(watch_dir(), "absent.jsonl")) == ""
+    assert stamp_again({"board": "no-such-board"}, "missing", ticket, now=1)["at"] == 1
+    from cockpitlib import housekeeping as housekeeping_mod
+    real_db = housekeeping_mod._db
+
+    class Boom:
+        def execute(self, *_args, **_kwargs):
+            raise sqlite3.Error("down")
+
+        def close(self):
+            return None
+
+    monkeypatch.setattr(housekeeping_mod, "_db", lambda _pack: Boom())
+    assert stamp_again(pack, fresh, ticket, now=1)["ticket"] == ticket
+    monkeypatch.setattr(housekeeping_mod, "_db", real_db)
+    unreadable = os.path.join(watch_dir(), "unreadable.jsonl")
+    open(unreadable, "w", encoding="utf-8").write('{"text": "rate limit", "card": "c"}\n')
+    real_open = open
+
+    def fail_open(path, *args, **kwargs):
+        if str(path).endswith("unreadable.jsonl"):
+            raise OSError("read")
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", fail_open)
+    assert stamp_from_transcript(pack, unreadable) == ""
+    monkeypatch.setattr("cockpitlib.housekeeping.stamp_from_transcript", lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("boom")))
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    assert main(["resume-context"]) == 0
+
+
 def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
     from cockpitlib.acts import answer_card
     from cockpitlib.cli import main

@@ -394,6 +394,11 @@ def cmd_resume(_argv) -> int:
             return 0
         note = note_from_transcript(path)
         write_resume_log(note)
+        try:
+            from .housekeeping import stamp_from_transcript
+            stamp_from_transcript(_pack(), path)
+        except Exception:
+            pass
         if note:
             print(note)
         return 0
