@@ -2558,7 +2558,19 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file)
     assert any(item["id"] == card and item["status"] == "done" for item in board_cards(pack["board"]))
     blocked = _client().post("/kickoff", json={"ticket": ticket, "mode": "intake"})
     assert blocked.status_code == 409 and "halted" in blocked.text
+    from cockpitlib.errors import Conflict
+    repo = pack["repos"]["repos"][0]["name"]
+    other_repo = other["repos"]["repos"][0]["name"]
+    assert repo != other_repo
+    with pytest.raises(Conflict, match="halted"):
+        create(pack, ticket, "push-branch", "c", "ship", {"repo": repo})
+    other_ticket = f"{pack['jira_project']}-971"
+    kept = create(pack, other_ticket, "push-branch", "c", "ship", {"repo": repo})
+    assert kept["ticket"] == other_ticket and kept["status"] == "pending"
+    assert other_repo not in kept["payload"]["repo"]
     assert resume_ticket(ticket).startswith("resumed")
+    released = create(pack, ticket, "push-branch", "c", "ship", {"repo": repo})
+    assert released["status"] == "pending" and released["payload"]["repo"] == repo
     assert any(item["id"] == card and item["status"] == "done" for item in board_cards(pack["board"]))
     opened = _client().post("/kickoff", json={"ticket": ticket, "mode": "intake"})
     assert opened.status_code == 200

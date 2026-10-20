@@ -29,6 +29,8 @@ def _client():
 
 
 def _intent(pack, kind="push-branch"):
+    from cockpitlib.halt import clear
+    clear("TASK-100")
     return create(pack, "TASK-100", kind, "c1", "ship", {"repo": "api", "number": 1})
 
 
