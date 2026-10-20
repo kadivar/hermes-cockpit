@@ -2168,6 +2168,31 @@ def test_a_tool_result_does_not_contain_the_code(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_session_open_stays_unmarked_when_the_copy_is_empty(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["stores"][0]["name"] != other["stores"][0]["name"]
+    from cockpitlib.acts import session_open
+    from cockpitlib.paths import qa
+    from cockpitlib.slots import _stores_path, read_ticket
+    monkeypatch.setattr("cockpitlib.ops.worktree_add", lambda *_args, **_kwargs: [])
+    quiet = dict(pack)
+    quiet["slot_browser"] = []
+    quiet["dev_servers"] = []
+    path = _stores_path(1)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    json.dump([], open(path, "w", encoding="utf-8"))
+    with pytest.raises(CockpitError, match="not ready empty copy"):
+        session_open(quiet, 1, "TASK-886")
+    assert not os.path.isfile(os.path.join(qa(), "TASK-886", "session.json"))
+    assert read_ticket(1) in ("",)
+    json.dump([dict(pack["stores"][0])], open(path, "w", encoding="utf-8"))
+    assert session_open(quiet, 1, "TASK-886").startswith("session")
+    assert read_ticket(1) == "TASK-886"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_the_gate_runs_in_the_ticket_checkout(env, pack_file, monkeypatch):
     import subprocess
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
