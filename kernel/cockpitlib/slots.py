@@ -327,6 +327,8 @@ def apply_capacity(pack, slot: int) -> list:
         }
         row["name"] = name
         row["capacity"] = item.get("capacity")
+        row["minimum"] = int(item.get("minimum") or 0)
+        row["names"] = [str(label) for label in (item.get("names") or [])]
         written.append(row)
     os.makedirs(state_dir(slot), exist_ok=True)
     json.dump(written, open(path, "w", encoding="utf-8"))

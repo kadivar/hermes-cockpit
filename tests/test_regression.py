@@ -4893,6 +4893,39 @@ def test_garbage_collection_stops_an_idle_slot_runtime(env, pack_file):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_the_next_up_applies_the_pack_store_rules(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    store = pack["stores"][0]
+    assert store["name"] != other["stores"][0]["name"]
+    from cockpitlib.slots import _stores_path, data_ready, slot_up, state_dir
+    folder = state_dir(1)
+    os.makedirs(folder, exist_ok=True)
+    have = [str(label) for label in (store.get("have") or [])]
+    have.append(f"kept-{pack['name']}")
+    json.dump([{
+        "name": store["name"],
+        "present": True,
+        "capacity": 0,
+        "minimum": 99,
+        "names": ["stale"],
+        "have": have,
+    }], open(_stores_path(1), "w", encoding="utf-8"))
+    ticket = f"{pack['jira_project']}-1046"
+    slot_up(1, ticket, pack)
+    written = json.load(open(_stores_path(1), encoding="utf-8"))
+    assert written[0]["capacity"] == store["capacity"]
+    assert written[0]["minimum"] == int(store.get("minimum") or 0)
+    assert written[0]["names"] == [str(label) for label in (store.get("names") or [])]
+    assert f"kept-{pack['name']}" in written[0]["have"]
+    assert "stale" not in written[0]["names"]
+    assert all(row["name"] != other["stores"][0]["name"] for row in written)
+    assert data_ready(pack, 1) == "ready"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_reset_restores_the_provider_baseline(env, pack_file, monkeypatch):
     import signal
     from cockpitlib.acts import cleanup_settings, session_open
