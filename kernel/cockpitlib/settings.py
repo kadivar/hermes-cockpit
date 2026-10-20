@@ -160,7 +160,7 @@ def ensure_seat_profiles(pack) -> list:
     created = []
     for kind, lanes in seats_from(shaped).items():
         for lane in lanes:
-            if os.path.isdir(profile_dir(lane)):
+            if os.path.isfile(os.path.join(profile_dir(lane), "config.yaml")):
                 continue
             _profile(shaped, lane, kind)
             created.append(lane)

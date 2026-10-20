@@ -3906,6 +3906,10 @@ def test_lowering_a_seat_keeps_the_profile_and_assigns_no_card(env, pack_file, k
     from cockpitlib.setup import setup
     setup(pack)
     client = _client()
+    intake_config = os.path.join(profile_dir("intake"), "config.yaml")
+    os.remove(intake_config)
+    assert "intake" in client.post("/settings-apply").json()["created"]
+    assert os.path.isfile(intake_config)
     seats = {"slots": 1, "intake": 1, "reviewer": 1, "analyst": 1}
     seats[key] = 2
     assert client.post("/settings", json={"seats": seats}).status_code == 200
