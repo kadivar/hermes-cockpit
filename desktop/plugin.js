@@ -1209,7 +1209,19 @@ function PrBox({ pr, ticket, repo, refresh }) {
           } finally {
             setBusy(false);
           }
-        }, { title: "you handled them yourself on the forge: advance the baseline, no card" })
+        }, { title: "you handled them yourself on the forge: advance the baseline, no card" }),
+        btn("Forget", async () => {
+          setBusy(true);
+          try {
+            await post("/pr-forget", { ticket, repo, number: pr.number });
+            host.notify({ kind: "info", message: "watch file removed" });
+            refresh();
+          } catch (e) {
+            host.notifyError(e, "failed");
+          } finally {
+            setBusy(false);
+          }
+        }, { title: "delete this pull request's watch file" })
       ) : pr.role === "reviewer" && !pr.merged ? h("div", { className: "ml-auto" }, btn("Re-review what changed", async () => {
         setBusy(true);
         try {
@@ -1579,7 +1591,12 @@ function Detail({ id }) {
             "div",
             { className: "flex items-center gap-2" },
             h("div", { className: "font-medium" }, `CI on ${r.ci.branch || ""} @ ${r.ci.sha}: ${r.ci.summary} \xB7 checked ${ago(r.ci.last_check)} ago`),
-            r.ci.state === "failed" ? h("span", { className: "ml-auto flex items-center gap-1" }, r.ci.handled ? h("span", { style: sub }, r.ci.dismissed ? "dismissed" : "analysed") : btn("Dismiss", () => act("/ci-dismiss", { ticket: r.ticket, repo: r.ci.repo || p.repo, sha: r.ci.sha }, "CI failure dismissed"), { title: "drop it from the Inbox (you dealt with it, or it does not matter)" })) : null
+            r.ci.state === "failed" ? h(
+              "span",
+              { className: "ml-auto flex items-center gap-1" },
+              r.ci.handled ? h("span", { style: sub }, r.ci.dismissed ? "dismissed" : "analysed") : btn("Dismiss", () => act("/ci-dismiss", { ticket: r.ticket, repo: r.ci.repo || p.repo, sha: r.ci.sha }, "CI failure dismissed"), { title: "drop it from the Inbox (you dealt with it, or it does not matter)" }),
+              btn("Forget", () => act("/ci-forget", { ticket: r.ticket, sha: r.ci.sha }, "CI state forgotten"), { title: "delete this sha's check-watch state" })
+            ) : null
           ),
           ...r.ci.runs.map((x) => h("div", { key: x.id, className: "flex gap-2" }, h("span", { style: { color: x.conclusion === "success" ? "var(--ui-success, #2a9d5c)" : x.status !== "completed" ? "var(--ui-warning, #c98a00)" : "var(--ui-danger, #d33)" } }, x.conclusion || x.status), h("a", { href: x.url, onClick: (e) => {
             e.preventDefault();

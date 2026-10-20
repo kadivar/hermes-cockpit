@@ -1066,6 +1066,40 @@ def test_new_comments_are_one_inbox_row(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_forget_removes_only_that_watch_file(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    other_repo = other["repos"]["repos"][0]["name"]
+    assert repo != other_repo
+    from cockpitlib.paths import platform_dir, qa
+    ticket = f"{pack['jira_project']}-880"
+    other_ticket = f"{other['jira_project']}-880"
+    own = os.path.join(qa(), ticket, "pr", f"{repo}-3.json")
+    theirs = os.path.join(qa(), other_ticket, "pr", f"{other_repo}-3.json")
+    os.makedirs(os.path.dirname(own), exist_ok=True)
+    os.makedirs(os.path.dirname(theirs), exist_ok=True)
+    open(own, "w", encoding="utf-8").write("{}\n")
+    open(theirs, "w", encoding="utf-8").write("{}\n")
+    client = _client()
+    assert client.post("/pr-forget", json={}).status_code == 400
+    removed = client.post("/pr-forget", json={"ticket": ticket, "repo": repo, "number": 3})
+    assert removed.status_code == 200
+    assert not os.path.isfile(own)
+    assert os.path.isfile(theirs)
+    green = os.path.join(platform_dir(), "ci-green.json")
+    os.makedirs(os.path.dirname(green), exist_ok=True)
+    json.dump({"announced": [f"{ticket}@abc", f"{other_ticket}@abc"]}, open(green, "w", encoding="utf-8"))
+    assert client.post("/ci-forget", json={}).status_code == 400
+    forgotten = client.post("/ci-forget", json={"ticket": ticket, "sha": "abc"})
+    assert forgotten.status_code == 200
+    left = json.load(open(green, encoding="utf-8"))["announced"]
+    assert f"{ticket}@abc" not in left
+    assert f"{other_ticket}@abc" in left
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_reviewed_pull_request_is_rereviewed_once_per_head(env, pack_file, monkeypatch):
     import subprocess
     monkeypatch.setenv("COCKPIT_PACK", pack_file)

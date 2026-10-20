@@ -565,6 +565,12 @@ def mount(router):
         from cockpitlib.acts import treat_pr
         return _act(lambda: treat_pr(pack, body.get("ticket") or "", body.get("repo") or "", body.get("number") or 0, body.get("note") or ""))
 
+    @router.post("/pr-forget")
+    def pr_forget(body: dict):
+        _guard()
+        from cockpitlib.acts import forget_pr
+        return _act(lambda: forget_pr(body.get("ticket") or "", body.get("repo") or "", body.get("number") or 0))
+
     @router.post("/pr-seen")
     def pr_seen(body: dict):
         _guard()
@@ -582,6 +588,12 @@ def mount(router):
             body.get("verdict") or "",
             body.get("repo") or "",
         ))
+
+    @router.post("/ci-forget")
+    def ci_forget(body: dict):
+        _guard()
+        from cockpitlib.acts import forget_ci
+        return _act(lambda: forget_ci(body.get("ticket") or "", body.get("sha") or ""))
 
     @router.post("/ci-dismiss")
     def ci_dismiss(body: dict):

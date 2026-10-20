@@ -1666,6 +1666,8 @@ def _comment_id(comment, index) -> str:
 
 
 def forget_pr(ticket, repo, number) -> dict:
+    if not ticket or not repo or not number:
+        raise CockpitError("bad ticket/repo/number")
     path = _pr_path(ticket, repo, number)
     if os.path.isfile(path):
         os.remove(path)
@@ -1913,6 +1915,8 @@ def _mark_real(pack, ticket: str) -> dict:
 
 
 def forget_ci(ticket, sha) -> dict:
+    if not ticket or not sha:
+        raise CockpitError("bad ticket/sha")
     path = os.path.join(platform_dir(), "ci-green.json")
     record = _read(path)
     key = f"{ticket}@{sha}"
