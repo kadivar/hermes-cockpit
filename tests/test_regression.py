@@ -1092,6 +1092,41 @@ def test_a_stale_rate_limit_lets_the_card_run_again(env, pack_file, monkeypatch)
     assert main(["resume-context"]) == 0
 
 
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_ticket_that_has_a_slot_is_not_warmed_again(env, pack_file, monkeypatch):
+    import time
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    store = pack["stores"][0]["name"]
+    assert store != other["stores"][0]["name"]
+    from cockpitlib.housekeeping import warm_waiting
+    from cockpitlib.kanban import place_card
+    from cockpitlib.slots import read_owner, read_ticket, write_owner, write_ticket
+    shaped = dict(pack)
+    shaped["seats"] = dict(pack["seats"])
+    shaped["seats"]["slots"] = 2
+    shaped["stores"] = [dict(pack["stores"][0], present=True, capacity=pack["stores"][0]["capacity"], have=list(pack["stores"][0].get("names") or pack["stores"][0].get("have") or ["app"]))]
+    place_card(shaped["board"], "TASK-8870: work", "worker-1", "ready")
+    time.sleep(0.01)
+    place_card(shaped["board"], "TASK-8871: test", "tester-1", "ready")
+    time.sleep(0.01)
+    place_card(shaped["board"], "TASK-8872: review", "reviewer", "ready")
+    write_owner(1, "lane:worker-1")
+    write_ticket(1, "TASK-8870")
+    write_owner(2, "free")
+    write_ticket(2, "TASK-8869")
+    assert warm_waiting(shaped) == "0"
+    assert read_ticket(1) == "TASK-8870"
+    assert read_ticket(2) == "TASK-8869"
+    write_ticket(2, "")
+    assert warm_waiting(shaped) == "1"
+    assert read_ticket(1) == "TASK-8870"
+    assert read_ticket(2) == "TASK-8871"
+    assert read_owner(2) == "tester-1"
+    assert read_owner(1) == "lane:worker-1"
+
+
 def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
     from cockpitlib.acts import answer_card
     from cockpitlib.cli import main

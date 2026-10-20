@@ -355,11 +355,33 @@ def unblock_logins(pack) -> str:
         connection.close()
 
 
+def _has_slot(ticket: str, count: int) -> bool:
+    from .slots import read_ticket
+    if not ticket:
+        return False
+    for slot in range(1, count + 1):
+        if read_ticket(slot) == ticket:
+            return True
+    return False
+
+
+def _unbound(count: int) -> list:
+    """A free slot with no ticket. A bound slot is left."""
+    from .slots import read_ticket
+    found = []
+    for slot in free_slots(count):
+        if read_ticket(slot):
+            continue
+        found.append(slot)
+    return found
+
+
 def warm_waiting(pack) -> str:
+    """A waiting worker or tester with no slot gets one cold unbound slot. A ticket that already has a slot is left."""
     if data_ready(pack) != "ready":
         return "0"
     slots = (pack.get("seats") or {}).get("slots") or 0
-    free = free_slots(slots)
+    free = _unbound(slots)
     if not free:
         return "0"
     connection = _db(pack)
@@ -376,7 +398,10 @@ def warm_waiting(pack) -> str:
         kind = (assignee or "").split("-")[0]
         if kind not in ("worker", "tester"):
             continue
-        warm_slot(free[0], (title or "").split(":", 1)[0].strip(), assignee or kind)
+        ticket = (title or "").split(":", 1)[0].strip()
+        if _has_slot(ticket, slots):
+            continue
+        warm_slot(free[0], ticket, assignee or kind)
         warmed += 1
         break
     return str(warmed)
