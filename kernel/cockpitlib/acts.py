@@ -308,10 +308,20 @@ def missing_plan_rows(ticket: str) -> list:
     results = open(results_path, encoding="utf-8").read() if os.path.isfile(results_path) else ""
     missing = []
     for index, line in enumerate(lines, 1):
-        if line in results:
+        if _plan_line_present(line, results):
             continue
         missing.append(str(index))
     return missing
+
+
+def _plan_line_present(line: str, results: str) -> bool:
+    """The plan row appears as its own text. A longer word that merely contains it does not count."""
+    needle = f" {line} "
+    for row in results.splitlines():
+        padded = f" {row.strip()} "
+        if needle in padded:
+            return True
+    return False
 
 
 def _fail_rows(text: str) -> list:

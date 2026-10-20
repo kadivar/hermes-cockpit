@@ -2081,9 +2081,9 @@ def test_a_dev_card_needs_every_plan_row(env, pack_file):
     open(os.path.join(folder, "plan.md"), "w", encoding="utf-8").write(
         f"open {pack['name']}\ncheck the row\n\n## Delivered\n\ntested\n"
     )
-    open(os.path.join(folder, "test-results.md"), "w", encoding="utf-8").write("1 ✅ evidences/a.png\n")
+    open(os.path.join(folder, "test-results.md"), "w", encoding="utf-8").write("untested ✅ evidences/a.png\n")
     assert "1" in missing_plan_rows(ticket)
-    assert "2" in missing_plan_rows(ticket)
+    assert "4" in missing_plan_rows(ticket)
     card = place_card(pack["board"], f"{ticket}: test", "tester-1", "blocked")
     with pytest.raises(CockpitError, match="missing plan row 1,2,3,4"):
         answer_card(pack, card, "complete")
