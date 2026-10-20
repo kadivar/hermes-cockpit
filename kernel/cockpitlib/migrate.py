@@ -139,8 +139,20 @@ def rollback(snapshot: str, home: str = "") -> list:
             shutil.rmtree(dest)
         shutil.copytree(profiles, dest)
         restored.append(dest)
+    kanban = os.path.join(snapshot, "kanban")
+    if os.path.isdir(kanban):
+        dest = os.path.join(home, "kanban")
+        if os.path.isdir(dest):
+            shutil.rmtree(dest)
+        shutil.copytree(kanban, dest)
+        restored.append(dest)
+    binding_src = os.path.join(snapshot, "cockpit.yaml")
     binding = os.path.join(home, "cockpit.yaml")
-    if os.path.isfile(binding):
+    if os.path.isfile(binding_src):
+        os.makedirs(home, exist_ok=True)
+        shutil.copy(binding_src, binding)
+        restored.append(binding)
+    elif os.path.isfile(binding):
         os.remove(binding)
         restored.append("binding-removed")
     return restored

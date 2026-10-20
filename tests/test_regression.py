@@ -1968,6 +1968,35 @@ def test_a_forge_timeout_is_retried_once(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_rollback_restores_the_board_and_keeps_hermes_records(env, pack_file):
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["board"] != other["board"]
+    from cockpitlib.migrate import rollback
+    home = env["home"]
+    snap = env["root"] / f"snap-{pack['name']}"
+    board = snap / "kanban" / "boards" / pack["board"]
+    board.mkdir(parents=True)
+    (board / "board.json").write_text(pack["name"] + "\n", encoding="utf-8")
+    (snap / "cockpit.yaml").write_text(f"pack: {pack['name']}\n", encoding="utf-8")
+    live = home / "kanban" / "boards" / pack["board"]
+    live.mkdir(parents=True)
+    (live / "board.json").write_text("changed\n", encoding="utf-8")
+    (home / "cockpit.yaml").write_text("pack: changed\n", encoding="utf-8")
+    records = env["workspace"] / "hermes" / "qa"
+    records.mkdir(parents=True)
+    kept = records / "stay.txt"
+    kept.write_text(pack["name"] + "\n", encoding="utf-8")
+    restored = rollback(str(snap), str(home))
+    assert str(home / "kanban") in restored
+    assert (live / "board.json").read_text(encoding="utf-8") == pack["name"] + "\n"
+    assert other["name"] not in (live / "board.json").read_text(encoding="utf-8")
+    assert (home / "cockpit.yaml").read_text(encoding="utf-8") == f"pack: {pack['name']}\n"
+    assert kept.read_text(encoding="utf-8") == pack["name"] + "\n"
+    assert (env["workspace"] / "hermes").is_dir()
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_human_can_push_and_a_lane_cannot(env, pack_file, monkeypatch):
     import subprocess
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
