@@ -1064,6 +1064,17 @@ def mount(router):
         clean = save_demo(ticket, body, int(slot))
         return {"ok": True, "ticket": ticket, "record": clean}
 
+    @router.post("/created")
+    def created_data(body: dict):
+        """Name created test data and link it on the pack's public origin."""
+        pack = _guard()
+        ticket = str((body or {}).get("ticket") or "").strip()
+        if not ticket:
+            raise HTTPException(400, "missing ticket")
+        from cockpitlib.acts import keep_created
+        saved = _act(lambda: keep_created(ticket, (body or {}).get("name") or "", body.get("body"), pack))
+        return {"ok": True, "ticket": ticket, "name": saved["name"], "link": saved["link"]}
+
     @router.post("/demo-login")
     def demo_login(body: dict):
         pack = _guard()

@@ -3438,6 +3438,31 @@ def test_a_lane_writes_the_demo_record_without_a_secret(env, pack_file, monkeypa
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_created_test_data_is_named_on_the_pack_origin(env, pack_file, monkeypatch):
+    import yaml
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    origin = str(yaml.safe_load(open(os.path.join(pack["_dir"], "staging.yaml"), encoding="utf-8"))["origins"]["app"]).rstrip("/")
+    other_origin = str(yaml.safe_load(open(os.path.join(other["_dir"], "staging.yaml"), encoding="utf-8"))["origins"]["app"]).rstrip("/")
+    assert origin != other_origin
+    ticket = f"{pack['jira_project']}-1035"
+    assert _client().post("/created", json={"name": f"ada {pack['name']}"}).status_code == 400
+    assert _client().post("/created", json={"ticket": ticket, "name": "  "}).status_code == 400
+    posted = _client().post("/created", json={"ticket": ticket, "name": f"ada {pack['name']}", "body": {"id": 1}})
+    assert posted.status_code == 200
+    body = posted.json()
+    assert body["link"] == f"{origin}/data/ada-{pack['name']}"
+    assert other_origin not in body["link"]
+    assert other["name"] not in json.dumps(body)
+    from cockpitlib.paths import qa
+    text = open(os.path.join(qa(), ticket, "created", f"ada-{pack['name']}.json"), encoding="utf-8").read()
+    assert body["link"] in text
+    assert other["name"] not in text
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_each_pack_refuses_only_its_own_hosts(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
