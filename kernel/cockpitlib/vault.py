@@ -481,6 +481,25 @@ def fill_login(lane: str, origin: str, email: str, slot: int, pack=None, card: s
     return result
 
 
+def block_text(pack, email: str = "", why: str = "") -> str:
+    """The login block. The environment word comes from the pack."""
+    environment = str(((pack or {}).get("privileged") or {}).get("environment") or "").strip() or "login"
+    parts = ["CREDENTIALS NEEDED", environment]
+    if str(email or "").strip():
+        parts.append(str(email).strip())
+    if str(why or "").strip():
+        parts.append(str(why).strip())
+    return " · ".join(parts)
+
+
+def reject_login(pack, card: str, email: str = "") -> dict:
+    """The site refused the login. Block the card once. The secret is not returned."""
+    from .acts import fail_login
+    reason = block_text(pack, email, "login rejected")
+    result = fail_login(pack, card, reason)
+    return {"ok": bool(result.get("ok")), "blocked": bool(result.get("blocked")), "reason": reason, "card": card}
+
+
 def logout(slot: int) -> str:
     """Drop the slot's login copy. Called before a block that ends the run and before complete."""
     from .slots import state_dir

@@ -42,9 +42,13 @@ function CardView({ c }) {
     comments.length ? h(Section, { title: `Comments (${comments.length})` }, ...comments.map((m, i) => h('div', { key: i, className: 'rounded border px-2.5 py-1.5', style: { borderColor: stroke } }, h('div', { style: sub }, `${m.author} · ${m.ts ? ago(m.ts) + ' ago' : ''}`), h(RichMd, { className: '', html: m.html })))) : null,
     events.length ? h('div', { style: sub }, 'events: ' + events.map((e) => `${e.kind} ${ago(e.ts)}`).join(' · ')) : null)
 }
-// a lane that cannot log in to staging blocks with "CREDENTIALS NEEDED · staging · <email> · <why>" (cockpitlib.vault.block_text)
-const CRED = /^CREDENTIALS NEEDED\s*·\s*staging\s*·\s*([^\s·]+)\s*(?:·\s*([\s\S]*))?$/
-const credentialAsk = (q) => { const m = CRED.exec((q || '').trim()); return m ? { email: m[1], why: (m[2] || '').trim() } : null }
+// a lane that cannot log in blocks with "CREDENTIALS NEEDED · <environment> · <email> · <why>" (cockpitlib.vault.block_text)
+const CRED = /^CREDENTIALS NEEDED\s*·\s*(\S+)\s*·\s*([^\s·]+)\s*(?:·\s*([\s\S]*))?$/
+const credentialAsk = (q) => {
+  const m = CRED.exec((q || '').trim())
+  if (!m || !String(m[2]).includes('@')) return null
+  return { email: m[2], why: (m[3] || '').trim() }
+}
 
 // the masked form: the login goes into the tester lanes' Hermes vaults (model-blind autofill), never onto the board
 function CredentialsForm({ c, ask, refresh }) {

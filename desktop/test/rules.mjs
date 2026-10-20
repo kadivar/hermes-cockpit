@@ -199,6 +199,9 @@ test('inbox: a lane that cannot log in to staging → "staging login", and its p
   const q = 'CREDENTIALS NEEDED · staging · qa+admin@acme.test · login rejected: invalid credentials'
   assert.deepEqual(credentialAsk(q), { email: 'qa+admin@acme.test', why: 'login rejected: invalid credentials' })
   assert.deepEqual(credentialAsk('CREDENTIALS NEEDED · staging · qa@acme.test'), { email: 'qa@acme.test', why: '' })
+  assert.deepEqual(credentialAsk('CREDENTIALS NEEDED · lab · lane@acme.test · login rejected'), { email: 'lane@acme.test', why: 'login rejected' })
+  assert.deepEqual(credentialAsk('CREDENTIALS NEEDED · desk · lane@north.test · login rejected'), { email: 'lane@north.test', why: 'login rejected' })
+  assert.equal(credentialAsk('CREDENTIALS NEEDED · lab'), null)
   assert.equal(credentialAsk('Follow the page background?'), null)
   const r = only(inbox([], { cards: [card({ ticket: 'TASK-703', assignee: 'tester-2', question: q })] }))
   assert.deepEqual([r.ticket, r.action], ['TASK-703', 'staging login'])

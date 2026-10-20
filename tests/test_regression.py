@@ -5049,6 +5049,34 @@ def test_the_diff_route_returns_the_forge_diff(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_rejected_login_blocks_once_in_the_pack_environment(env, pack_file, monkeypatch):
+    import time
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    from cockpitlib.kanban import place_card
+    from cockpitlib.vault import block_text, reject_login
+    email = f"lane@{pack['name']}.test"
+    text = block_text(pack, email, "login rejected")
+    assert text.startswith("CREDENTIALS NEEDED · " + pack["privileged"]["environment"])
+    assert other["privileged"]["environment"] not in text
+    assert "secret" not in text
+    card = place_card(pack["board"], f"{pack['jira_project']}-1011: test", "tester-1", "ready")
+    time.sleep(0.01)
+    first = reject_login(pack, card, email)
+    assert first["blocked"] is True
+    assert first["reason"] == text
+    assert "secret" not in json.dumps(first)
+    assert reject_login(pack, card, email)["blocked"] is False
+    again = place_card(pack["board"], f"{pack['jira_project']}-1012: test", "tester-1", "ready")
+    posted = _client().post("/login-rejected", json={"card": again, "email": email})
+    assert posted.status_code == 200
+    assert posted.json()["blocked"] is True
+    assert pack["privileged"]["environment"] in posted.json()["reason"]
+    assert other["name"] not in posted.json()["reason"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_ci_watch_reads_an_open_pull_request_head(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

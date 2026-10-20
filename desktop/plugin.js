@@ -1698,10 +1698,11 @@ function CardView({ c }) {
     events.length ? h("div", { style: sub }, "events: " + events.map((e) => `${e.kind} ${ago(e.ts)}`).join(" \xB7 ")) : null
   );
 }
-var CRED = /^CREDENTIALS NEEDED\s*·\s*staging\s*·\s*([^\s·]+)\s*(?:·\s*([\s\S]*))?$/;
+var CRED = /^CREDENTIALS NEEDED\s*·\s*(\S+)\s*·\s*([^\s·]+)\s*(?:·\s*([\s\S]*))?$/;
 var credentialAsk = (q) => {
   const m = CRED.exec((q || "").trim());
-  return m ? { email: m[1], why: (m[2] || "").trim() } : null;
+  if (!m || !String(m[2]).includes("@")) return null;
+  return { email: m[2], why: (m[3] || "").trim() };
 };
 function CredentialsForm({ c, ask, refresh }) {
   const [email, setEmail] = useState9(ask.email);

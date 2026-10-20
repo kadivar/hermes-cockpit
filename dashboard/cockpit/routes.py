@@ -720,6 +720,12 @@ def mount(router):
         from cockpitlib.acts import mark_unseen
         return _act(lambda: mark_unseen(body.get("repo") or "", body.get("number") or 0, bool(body.get("all"))))
 
+    @router.post("/login-rejected")
+    def login_rejected(body: dict):
+        pack = _guard()
+        from cockpitlib.vault import reject_login
+        return _act(lambda: reject_login(pack, body.get("card") or "", body.get("email") or ""))
+
     @router.post("/staging-credentials")
     def staging_credentials(body: dict):
         pack = _guard()
