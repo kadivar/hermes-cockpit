@@ -1628,7 +1628,7 @@ def test_a_crashed_run_is_inserted_once(env, pack_file, monkeypatch, capsys):
     folder.mkdir()
     path = folder / "dead.jsonl"
     path.write_text(
-        '{"command": "make ' + pack["name"] + '", "exit": 2}\n{"output": "tool dump"}\n',
+        '{"command": "make ' + pack["name"] + '", "exit": 2, "output": "tool dump ' + other["name"] + '"}\n',
         encoding="utf-8",
     )
     os.makedirs(watch_dir(), exist_ok=True)
@@ -4422,7 +4422,7 @@ def test_a_ticket_chat_forks_the_lane_run(env, pack_file, monkeypatch):
         '{"card":"c9","prompt":"older ' + pack["name"] + '"}\n'
         '{"type":"tool_result","output":"secret-tool"}\n'
         "[]\n"
-        '{"command":"make check"}\n'
+        '{"command":"make check","output":"secret-tool","exit":1}\n'
         + "\n".join(["{}"] * 41) + "\n"
         '{"prompt":"too late"}\n'
     )

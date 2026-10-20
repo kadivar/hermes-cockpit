@@ -107,11 +107,11 @@ def events_from_transcript(path: str) -> list:
             continue
         if row.get("outcome"):
             outcome = row.get("outcome") or ""
-        if row.get("output") or row.get("type") == "tool_result":
-            events.append({"output": row.get("output") or "tool"})
-            continue
         if row.get("command"):
             events.append({"command": row.get("command"), "exit": row.get("exit")})
+            continue
+        if row.get("output") or row.get("type") == "tool_result":
+            events.append({"output": row.get("output") or "tool"})
             continue
         beat = _heartbeat_text(row)
         narration = _narration_text(row)

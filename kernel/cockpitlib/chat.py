@@ -253,11 +253,11 @@ def _context(path: str) -> str:
                 continue
             if not isinstance(row, dict):
                 continue
-            if row.get("output") or row.get("type") == "tool_result":
-                continue
             command = row.get("command") or ""
             if command:
                 lines.append(str(command)[:180])
+                continue
+            if row.get("output") or row.get("type") == "tool_result":
                 continue
             note = row.get("text") or row.get("note") or row.get("prompt") or ""
             if note:
