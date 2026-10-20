@@ -2558,6 +2558,53 @@ def test_the_lane_returns_to_its_own_login_after_the_privileged_step(env, pack_f
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_open_starts_the_pack_browser(env, pack_file):
+    import signal
+    import subprocess
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["slot_browser"] != other["slot_browser"]
+    assert pack["dev_servers"] != other["dev_servers"]
+    git_env = os.environ.copy()
+    git_env.update({
+        "GIT_AUTHOR_NAME": "Dev",
+        "GIT_AUTHOR_EMAIL": "dev@example.test",
+        "GIT_COMMITTER_NAME": "Dev",
+        "GIT_COMMITTER_EMAIL": "dev@example.test",
+    })
+    for repo in pack["repos"]["repos"]:
+        source = env["root"] / "repos" / repo["name"]
+        source.mkdir(parents=True, exist_ok=True)
+        if (source / ".git").exists():
+            continue
+        subprocess.run(["git", "init", str(source)], check=True, capture_output=True)
+        (source / "README").write_text(f"{pack['name']}\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(source), "add", "README"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(source), "commit", "-m", "init"], check=True, capture_output=True, env=git_env)
+    from cockpitlib.acts import session_close, session_open
+    from cockpitlib.slots import _read_runtime, _runtime_path
+    pids = []
+    try:
+        assert session_open(pack, 1, "TASK-9964").startswith("session")
+        record = _read_runtime(1)
+        assert record["browser_command"] == [str(part) for part in pack["slot_browser"]]
+        assert record["server_commands"] == [[str(part) for part in command] for command in pack["dev_servers"]]
+        assert other["slot_browser"][0] not in record["browser_command"] or pack["slot_browser"] == other["slot_browser"]
+        assert other["name"] not in " ".join(record["browser_command"])
+        pids = [record.get("browser"), *(record.get("servers") or [])]
+        assert session_close(pack, 1).startswith("closed")
+        assert not os.path.isfile(_runtime_path(1))
+    finally:
+        for pid in pids:
+            if not pid:
+                continue
+            try:
+                os.kill(int(pid), signal.SIGKILL)
+            except OSError:
+                pass
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_undo_seen_brings_the_change_back(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

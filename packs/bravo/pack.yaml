@@ -54,6 +54,9 @@ notify:
 skills_dir: '@skills'
 slot_provider: none
 runtime: worktree
+slot_browser: ["printf", "north-browser"]
+dev_servers:
+  - ["printf", "north-server"]
 agent:
   home: homes/bravo
 providers:
