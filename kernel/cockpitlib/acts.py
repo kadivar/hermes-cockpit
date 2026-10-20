@@ -193,7 +193,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
             raise Conflict(f"card {card_id} is {status}: not waiting for an answer")
         if lifted:
             from .lend import note_block, request_line
-            from .testflow import lane_reaches, named_path
+            from .testflow import expected_read, lane_reaches, named_path
             target = named_path(text)
             if not lane_reaches(pack, target):
                 why = f"no path to {target or 'the value'}"
@@ -204,6 +204,19 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
                 note_block(line, card_id)
                 connection.commit()
                 return {"ok": False, "blocked": True, "text": line, "id": card_id}
+            wanted = expected_read(text)
+            if wanted:
+                try:
+                    have = open(target, encoding="utf-8").read()
+                except OSError:
+                    have = ""
+                if wanted not in have:
+                    line = f"read back {wanted}"
+                    _comment(connection, card_id, "human", f"Human: {text}")
+                    _event(connection, card_id, "comment", text)
+                    _status(connection, card_id, "blocked", line)
+                    connection.commit()
+                    return {"ok": False, "blocked": True, "text": line, "id": card_id}
         _comment(connection, card_id, "human", f"Human: {text}")
         _event(connection, card_id, "comment", text)
         if STOP.match(text):

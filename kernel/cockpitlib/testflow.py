@@ -102,6 +102,14 @@ def complete(rows) -> str:
     return banner(rows)
 
 
+def expected_read(text: str) -> str:
+    """The value a lifted rule says it will read back."""
+    match = re.search(r"\bread\s+(\S+)", text or "", re.I)
+    if match:
+        return match.group(1)
+    return ""
+
+
 def named_path(text: str) -> str:
     """The path a lifted rule says it will read."""
     match = re.search(r"\bpath:\s*(\S+)", text or "", re.I)

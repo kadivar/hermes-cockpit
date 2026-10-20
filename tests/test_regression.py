@@ -4136,6 +4136,18 @@ def test_an_unreachable_lift_asks_for_the_privileged_login(env, pack_file, monke
     done = answer_card(pack, reached, f"go with changes: path: {target} read open")
     assert done["ok"] is True
     assert any(item["id"] == reached and item["status"] == "ready" for item in board_cards(pack["board"]))
+    time.sleep(0.01)
+    missing = place_card(pack["board"], "TASK-973: test", "tester-1", "blocked")
+    wrong = os.path.join(folder, "closed")
+    open(wrong, "w", encoding="utf-8").write("closed\n")
+    held = answer_card(pack, missing, f"go with changes: path: {wrong} read open")
+    assert held["ok"] is False and held["text"] == "read back open"
+    assert other["privileged"]["environment"] not in held["text"]
+    assert any(item["id"] == missing and item["status"] == "blocked" for item in board_cards(pack["board"]))
+    time.sleep(0.01)
+    absent = place_card(pack["board"], "TASK-974: test", "tester-1", "blocked")
+    missing_file = answer_card(pack, absent, f"go with changes: path: {os.path.join(folder, 'missing')} read open")
+    assert missing_file["text"] == "read back open"
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
