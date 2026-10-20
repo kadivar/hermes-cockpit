@@ -485,7 +485,7 @@ def lane_logins(lane: str, origin: str, pack=None) -> list:
 
 def fill_login(lane: str, origin: str, email: str, slot: int, pack=None, card: str = "") -> dict:
     """The lane typed the identifier. The secret is written on the slot, not returned."""
-    rows = lane_logins(lane, origin)
+    rows = lane_logins(lane, origin, pack)
     match = next((row for row in rows if row.get("email") == email), None)
     if match is None:
         if pack and card:

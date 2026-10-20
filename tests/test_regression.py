@@ -3219,6 +3219,7 @@ def test_each_lane_fills_only_its_own_origin(env, monkeypatch):
     store_login(origins["bravo"], "bravo@example.test", "bravo-secret", lane="reviewer")
     from cockpitlib.vault import _pack_shared
     acme = load(PACKS[0])
+    bravo = load(PACKS[1])
     seen = lane_logins("tester-1", origins["acme"], pack=acme)
     assert [row["email"] for row in seen] == ["acme@example.test", "shared@acme.test"]
     assert lane_logins("tester-1", origins["bravo"], pack=load(PACKS[1])) == [{"origin": origins["bravo"], "email": "shared@north.test", "two_factor": False, "lane": "shared"}]
@@ -3235,6 +3236,13 @@ def test_each_lane_fills_only_its_own_origin(env, monkeypatch):
     assert "shared@acme.test" in [row["email"] for row in lane_logins("tester-1", origins["acme"])]
     with pytest.raises(CockpitError, match="no login"):
         fill_login("tester-1", origins["bravo"], "bravo@example.test", 1)
+    with pytest.raises(CockpitError, match="no login"):
+        fill_login("tester-1", origins["bravo"], "shared@north.test", 2)
+    shared = fill_login("tester-1", origins["bravo"], "shared@north.test", 2, pack=bravo)
+    assert shared["filled"] is True and shared["email"] == "shared@north.test"
+    assert shared["origin"] == origins["bravo"] and "secret" not in shared
+    acme_shared = fill_login("tester-1", origins["acme"], "shared@acme.test", 1, pack=acme)
+    assert acme_shared["origin"] == origins["acme"] and acme_shared["email"] == "shared@acme.test"
     filled = fill_login("tester-1", origins["acme"], "acme@example.test", 1)
     visible = json.dumps(filled)
     assert "acme-secret" not in visible
