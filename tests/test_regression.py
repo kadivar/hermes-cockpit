@@ -1354,6 +1354,34 @@ def test_the_analyst_writes_a_verdict_without_a_new_card(env, pack_file, monkeyp
         write_verdict("", 0, "x")
 
 
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_automatic_two_factor_submits_without_showing_the_code(env, pack_file, monkeypatch):
+    import yaml
+    from cockpitlib.vault import current_code, fill_login, store_login
+    from tests.test_vault import seal_ephemeral
+
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    staging = yaml.safe_load(open(os.path.join(os.path.dirname(pack_file), "staging.yaml"), encoding="utf-8"))
+    other_staging = yaml.safe_load(open(os.path.join(os.path.dirname(PACKS[0] if pack["name"] == "bravo" else PACKS[1]), "staging.yaml"), encoding="utf-8"))
+    origin = staging["origins"]["app"]
+    assert origin != other_staging["origins"]["app"]
+    seal_ephemeral(monkeypatch, str(env["home"]))
+    email = f"qa@{pack['name']}.test"
+    store_login(origin, email, f"secret-{pack['name']}", otp="JBSWY3DPEHPK3PXP", lane="tester-1")
+    store_login(origin, f"plain@{pack['name']}.test", "secret", lane="tester-1")
+    code = current_code(origin, email, moment=1_700_000_000)
+    filled = fill_login("tester-1", origin, email, 1)
+    visible = json.dumps(filled)
+    assert filled["submitted"] is True
+    assert code not in visible
+    assert f"secret-{pack['name']}" not in visible
+    plain = fill_login("tester-1", origin, f"plain@{pack['name']}.test", 1)
+    assert "submitted" not in plain
+    assert other["name"] != pack["name"]
+
+
 def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
     from cockpitlib.acts import answer_card
     from cockpitlib.cli import main

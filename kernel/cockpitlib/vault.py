@@ -368,7 +368,9 @@ def lane_logins(lane: str, origin: str) -> list:
 
 def fill_login(lane: str, origin: str, email: str, slot: int, pack=None, card: str = "") -> dict:
     """The lane typed the identifier. The secret is written on the slot, not returned."""
-    if not any(row.get("email") == email for row in lane_logins(lane, origin)):
+    rows = lane_logins(lane, origin)
+    match = next((row for row in rows if row.get("email") == email), None)
+    if match is None:
         if pack and card:
             from .acts import fail_login
             return fail_login(pack, card, "no login for this lane")
@@ -382,7 +384,11 @@ def fill_login(lane: str, origin: str, email: str, slot: int, pack=None, card: s
         os.write(fd, json.dumps(record).encode())
     finally:
         os.close(fd)
-    return {"ok": True, "origin": origin, "email": email, "filled": True}
+    result = {"ok": True, "origin": origin, "email": email, "filled": True}
+    if match.get("two_factor"):
+        submitted = submit_code(origin, email)
+        result["submitted"] = submitted.get("submitted") is True
+    return result
 
 
 def logout(slot: int) -> str:
