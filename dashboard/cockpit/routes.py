@@ -40,8 +40,12 @@ MAX_BYTES = 40 * 1024 * 1024
 
 
 def _secret(text: str) -> bool:
+    """A password, a key, a private-key block, or a one-time seed. The match itself is not returned."""
+    from cockpitlib.migrate import secrets_scan
+    if secrets_scan(text):
+        return True
     lowered = (text or "").lower()
-    return "password=" in lowered or "otp=" in lowered or "seed=" in lowered
+    return "otp=" in lowered or "seed=" in lowered
 
 
 def _under(*roots):

@@ -3025,6 +3025,19 @@ def test_evidence_refuses_a_secret_past_the_old_window(env, pack_file, monkeypat
     uploaded = client.post("/upload", json={"ticket": "TASK-100", "name": "leak.txt", "text": f"otp={pack['name']}"})
     assert uploaded.status_code == 400
     assert not os.path.isfile(os.path.join(folder, "leak.txt"))
+    key = "AKIAIOSFODNN7EXAMPLE"
+    private = "-----BEGIN PRIVATE KEY-----\nabc\n"
+    token = f"api_key={pack['privileged']['label']}-token"
+    for name, text in (("key.txt", f"token {key}"), ("block.txt", private), ("token.txt", token), ("seed.txt", f"seed={pack['name']}")):
+        posted = client.post("/upload", json={"ticket": "TASK-100", "name": name, "text": text})
+        assert posted.status_code == 400
+        assert key not in posted.text and "PRIVATE KEY" not in posted.text and token not in posted.text
+        assert not os.path.isfile(os.path.join(folder, name))
+    planted = os.path.join(folder, "planted.txt")
+    open(planted, "w", encoding="utf-8").write(private)
+    served_secret = client.get("/qa-file", params={"path": planted})
+    assert served_secret.status_code == 400
+    assert "PRIVATE KEY" not in served_secret.text
     body = ("y" * 50000) + pack["name"]
     clean = os.path.join(outbox(), f"{pack['name']}-note.txt")
     open(clean, "w", encoding="utf-8").write(body)
