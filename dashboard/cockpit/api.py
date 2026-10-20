@@ -48,6 +48,33 @@ def _guard():
         raise HTTPException(409, str(exc)) from exc
 
 
+_CHAIN_SHOWN = {"endorsed", "posted", "published", "published-manually"}
+
+
+def _with_chain(rows) -> list:
+    """Publish order, and a hidden first step until the following intent is endorsed."""
+    from cockpitlib.intents import ORDER
+    by_id = {row.get("id"): row for row in rows}
+    follower = {}
+    for row in rows:
+        parent = (row.get("payload") or {}).get("after") or ""
+        if parent and parent not in follower:
+            follower[parent] = row
+    for row in rows:
+        row["order"] = ORDER.get(row.get("type"), 99)
+        chain = {}
+        child = follower.get(row.get("id"))
+        if child and child.get("status") not in _CHAIN_SHOWN:
+            chain["followed_by"] = child.get("id") or ""
+        parent_id = (row.get("payload") or {}).get("after") or ""
+        if parent_id:
+            chain["role"] = "content"
+            chain["step1_status"] = (by_id.get(parent_id) or {}).get("status") or ""
+        if chain:
+            row["chain"] = chain
+    return rows
+
+
 @router.get("/list")
 def list_intents():
     pack = _guard()
@@ -76,7 +103,7 @@ def list_intents():
             "pr": _with_new_comments(item),
             "prs": item.get("prs") or [],
         })
-    return {"name": pack["name"], "intents": [row["id"] for row in rows], "counts": counts, "rows": rows}
+    return {"name": pack["name"], "intents": [row["id"] for row in rows], "counts": counts, "rows": _with_chain(rows)}
 
 
 @router.get("/intent")

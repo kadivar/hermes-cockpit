@@ -4040,6 +4040,38 @@ def test_a_tester_run_without_complete_or_block_is_failed(env, pack_file, monkey
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_chain_stays_hidden_until_the_next_intent_is_endorsed(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    assert repo != other["repos"]["repos"][0]["name"]
+    from cockpitlib.intents import ORDER
+    from cockpitlib.outbox import create, endorse
+    ticket = "TASK-9950"
+    push = create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "sha": "abc"})
+    comment = create(pack, ticket, "pr-comment", "c", f"note {pack['name']}", {"repo": repo, "number": 3, "body": "hi"})
+    assert comment["payload"]["after"] == push["id"]
+    assert comment["status"] == "held"
+    endorse(push["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    client = _client()
+    rows = {row["id"]: row for row in client.get("/list").json()["rows"]}
+    assert rows[push["id"]]["order"] == ORDER["push-branch"]
+    assert rows[comment["id"]]["order"] == ORDER["pr-comment"]
+    assert rows[push["id"]]["order"] < rows[comment["id"]]["order"]
+    assert rows[push["id"]]["chain"]["followed_by"] == comment["id"]
+    assert rows[comment["id"]]["chain"]["step1_status"] == "endorsed"
+    assert other["name"] not in rows[comment["id"]]["summary"]
+    inbox = [row["id"] for row in client.get("/screen").json()["inbox"]]
+    assert push["id"] not in inbox
+    endorse(comment["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    shown = {row["id"]: row for row in client.get("/list").json()["rows"]}
+    assert "followed_by" not in shown[push["id"]].get("chain", {})
+    inbox = [row["id"] for row in client.get("/screen").json()["inbox"]]
+    assert push["id"] in inbox
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_test_kickoff_publishes_only_on_the_second_go(env, pack_file):
     import sqlite3
     pack = load(pack_file)

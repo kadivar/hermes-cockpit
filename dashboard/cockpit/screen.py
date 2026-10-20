@@ -17,10 +17,11 @@ PANES = ("inbox", "outbox", "board", "live", "tickets", "qa", "platform", "usage
 
 def _chain_hidden(rows) -> set:
     """A chain's first step stays hidden until the following intent is endorsed."""
+    shown = {"endorsed", "posted", "published", "published-manually"}
     hidden = set()
     for row in rows:
         parent = (row.get("payload") or {}).get("after") or ""
-        if parent and row.get("status") != "endorsed":
+        if parent and row.get("status") not in shown:
             hidden.add(parent)
     return hidden
 
