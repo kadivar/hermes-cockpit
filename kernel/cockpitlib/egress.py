@@ -423,7 +423,7 @@ def _shared_browser(command: str, pack) -> str:
     closing = re.findall(r"\bclose-tab\s+(\S+)", text)
     opening = re.findall(r"\bopen-tab\s+(\S+)", text)
     uses_port = bool(port and port in text)
-    if not uses_port and not closing:
+    if not uses_port and not closing and not opening:
         return ""
     import json
     import time
@@ -445,7 +445,7 @@ def _shared_browser(command: str, pack) -> str:
     if any(tab not in tabs for tab in closing):
         return "blocked"
     added = [tab for tab in opening if tab not in tabs]
-    if uses_port and added:
+    if added:
         tabs.extend(added)
         record["tabs"] = tabs
         try:

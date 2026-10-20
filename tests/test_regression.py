@@ -4216,6 +4216,10 @@ def test_a_lane_closes_only_a_tab_it_opened(env, pack_file, monkeypatch):
     assert check_bound(f"close-tab {theirs}") == "blocked"
     assert check_bound(f"curl http://127.0.0.1:{port} open-tab {mine}") == ""
     assert check_bound(f"close-tab {mine}") == ""
+    plain = f"plain-{pack['name']}"
+    assert check_bound(f"open-tab {plain}") == ""
+    assert check_bound(f"close-tab {plain}") == ""
+    assert other["name"] not in plain
     assert check_bound(f"close-tab {mine} && close-tab {theirs}") == "blocked"
     assert check_bound(f"close-tab {theirs}") == "blocked"
 
