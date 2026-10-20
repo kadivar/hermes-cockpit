@@ -2180,6 +2180,19 @@ def test_a_dev_card_needs_every_plan_row(env, pack_file):
     os.makedirs(shot, exist_ok=True)
     for name in ("a.png", "b.png", "c.png", "d.png", "e.png"):
         open(os.path.join(shot, name), "wb").write(pack["name"].encode())
+    finished = (
+        f"open {pack['name']} ✅ evidences/a.png\n"
+        "check the row ✅ evidences/b.png\n"
+        "## Delivered ✅ evidences/c.png\n"
+        "tested ✅ evidences/d.png\n"
+        f"extra ✅ qa/{ticket}/evidences/e.png\n"
+    )
+    open(os.path.join(folder, "test-results.md"), "w", encoding="utf-8").write(finished + "9 Blocked ✅ evidences/a.png\n")
+    with pytest.raises(CockpitError, match="unfinished screenshot"):
+        answer_card(pack, card, "complete")
+    open(os.path.join(folder, "test-results.md"), "w", encoding="utf-8").write(
+        finished + "9 Unblocked ✅ evidences/a.png\n2 no longer waiting on the human ✅ evidences/a.png\n"
+    )
     assert answer_card(pack, card, "complete")["ok"]
     assert other["name"] not in open(os.path.join(folder, "plan.md"), encoding="utf-8").read()
 
