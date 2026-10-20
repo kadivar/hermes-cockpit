@@ -975,6 +975,41 @@ def test_the_morning_digest_is_one_screen_of_local_records(env, pack_file, monke
     assert all(row["repo"] != other_repo for row in record["pull_requests"] + record["approvals"])
 
 
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_housekeeping_completes_a_review_from_the_lane_report(env, pack_file, monkeypatch):
+    import time
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["board"] != other["board"]
+    from cockpitlib.housekeeping import run, settle_reviews
+    from cockpitlib.kanban import board_cards, place_card
+    from cockpitlib.paths import qa
+    ticket = "TASK-8850"
+    waiting = place_card(pack["board"], f"{ticket}: review {pack['name']}", "reviewer", "review")
+    assert settle_reviews(pack) == "0"
+    assert any(card["id"] == waiting and card["status"] == "review" for card in board_cards(pack["board"]))
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, "review.md"), "w", encoding="utf-8").write(f"findings {pack['name']}\n")
+    assert "settle-reviews: 1" in run(pack)
+    assert any(card["id"] == waiting and card["status"] == "done" for card in board_cards(pack["board"]))
+    time.sleep(0.01)
+    held = place_card(pack["board"], f"{ticket}: review again", "reviewer", "review")
+    open(os.path.join(folder, "review.md"), "w", encoding="utf-8").write(" \n")
+    assert settle_reviews(pack) == "0"
+    assert any(card["id"] == held and card["status"] == "review" for card in board_cards(pack["board"]))
+    from cockpitlib.housekeeping import _db
+    connection = _db(pack)
+    connection.execute("alter table tasks add column result text")
+    connection.execute("update tasks set result = ? where id = ?", (f"report {pack['name']}", held))
+    connection.commit()
+    connection.close()
+    assert settle_reviews(pack) == "1"
+    assert any(card["id"] == held and card["status"] == "done" for card in board_cards(pack["board"]))
+    assert other["name"] not in open(os.path.join(folder, "review.md"), encoding="utf-8").read()
+
+
 def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
     from cockpitlib.acts import answer_card
     from cockpitlib.cli import main

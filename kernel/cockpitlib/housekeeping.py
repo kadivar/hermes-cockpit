@@ -16,20 +16,39 @@ def _db(pack):
     return sqlite3.connect(path)
 
 
+def _report(connection, columns, card_id, title: str) -> str:
+    """The result column, or the lane's review file when the board has no result column."""
+    if "result" in columns:
+        got = connection.execute("select result from tasks where id = ?", (card_id,)).fetchone()
+        text = (got[0] or "") if got else ""
+        if str(text).strip():
+            return str(text)
+    from .paths import qa
+    ticket = (title or "").split(":", 1)[0].strip()
+    path = os.path.join(qa(), ticket, "review.md")
+    if not ticket or not os.path.isfile(path):
+        return ""
+    return open(path, encoding="utf-8").read()
+
+
 def settle_reviews(pack) -> str:
-    """Complete a review-column card that already has a report."""
+    """Complete a review-column card from the lane's last report so the next card can start."""
     connection = _db(pack)
     if connection is None:
         return "0"
     try:
         columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
-        if "result" not in columns:
+        if "id" not in columns or "status" not in columns or "title" not in columns:
             return "0"
-        rows = connection.execute("select id from tasks where status = 'review' and result != ''").fetchall()
-        for row in rows:
-            connection.execute("update tasks set status = 'done' where id = ?", (row[0],))
+        rows = connection.execute("select id, title from tasks where status = 'review'").fetchall()
+        done = 0
+        for card_id, title in rows:
+            if not str(_report(connection, columns, card_id, title or "")).strip():
+                continue
+            connection.execute("update tasks set status = 'done' where id = ?", (card_id,))
+            done += 1
         connection.commit()
-        return str(len(rows))
+        return str(done)
     except sqlite3.Error as exc:
         raise RuntimeError(str(exc)) from exc
     finally:
