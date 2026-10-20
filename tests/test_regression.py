@@ -1004,6 +1004,7 @@ def test_the_browser_stays_closed_until_the_card_says_so(env, pack_file, monkeyp
     assert check_bound(command) == ""
     path = os.path.join(watch_dir(), "shared-chrome.json")
     record = json.load(open(path, encoding="utf-8"))
+    record["at"] = 1
     record["until"] = 1
     json.dump(record, open(path, "w", encoding="utf-8"))
     assert check_bound(command) == "blocked"
@@ -4271,7 +4272,20 @@ def test_the_page_loan_duration_is_the_browser_timer(env, pack_file, hours, seat
     monkeypatch.setenv("COCKPIT_LANE", "analyst")
     port = pack["human_browser_port"]
     assert check_bound(f"curl http://127.0.0.1:{port}") == ""
-    record["until"] = 1
+    client.post("/settings", json={"settings": {
+        "seats": seats,
+        "budget": {"monthly_usd": 12, "plan_window_max_pct": 70},
+        "shared_chrome_hours": 0,
+    }})
+    assert check_bound(f"curl http://127.0.0.1:{port}") == "blocked"
+    client.post("/settings", json={"settings": {
+        "seats": seats,
+        "budget": {"monthly_usd": 12, "plan_window_max_pct": 70},
+        "shared_chrome_hours": hours,
+    }})
+    assert check_bound(f"curl http://127.0.0.1:{port}") == ""
+    record = json.load(open(os.path.join(watch_dir(), "shared-chrome.json"), encoding="utf-8"))
+    record["at"] = 1
     json.dump(record, open(os.path.join(watch_dir(), "shared-chrome.json"), "w", encoding="utf-8"))
     assert check_bound(f"curl http://127.0.0.1:{port}") == "blocked"
 

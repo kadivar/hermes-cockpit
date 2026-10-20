@@ -3,6 +3,7 @@ import json
 import os
 import re
 import subprocess
+import time
 
 KERNEL_DENY = (
     r"\bgit\s+push\b",
@@ -354,6 +355,23 @@ def _card_says_lent(pack, ticket: str) -> bool:
     return False
 
 
+def _loan_expired(record, pack) -> bool:
+    """The page's loan duration is the timer. A record with no start keeps its stored end."""
+    now = int(time.time())
+    started = record.get("at") if isinstance(record, dict) else None
+    if started in (None, ""):
+        deadline = int((record or {}).get("until") or 0)
+        return bool(deadline and now > deadline)
+    try:
+        from .settings import load
+        hours = float(load(pack)["shared_chrome_hours"])
+    except (TypeError, ValueError, KeyError):
+        hours = float((record or {}).get("hours") or 0)
+    if hours <= 0:
+        return True
+    return now > int(started) + int(hours * 3600)
+
+
 def _shared_browser(command: str, pack) -> str:
     """A lane may use the human browser port only while the card's loan is current. It may close only a tab it opened."""
     if not os.environ.get("COCKPIT_LANE"):
@@ -377,8 +395,7 @@ def _shared_browser(command: str, pack) -> str:
             record = {}
     if not isinstance(record, dict) or not record.get("ticket"):
         return "blocked"
-    until = int(record.get("until") or 0)
-    if until and int(time.time()) > until:
+    if _loan_expired(record, pack):
         return "blocked"
     if not _card_says_lent(pack, str(record.get("ticket") or "")):
         return "blocked"

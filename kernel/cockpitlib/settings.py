@@ -138,9 +138,11 @@ def lend_chrome(pack, ticket: str) -> dict:
     import time
     from .paths import watch_dir
     hours = float(load(pack)["shared_chrome_hours"])
+    started = int(time.time())
     record = {
         "ticket": ticket,
-        "until": int(time.time() + hours * 3600),
+        "at": started,
+        "until": started + int(hours * 3600),
         "hours": hours,
         "tabs": [],
     }
