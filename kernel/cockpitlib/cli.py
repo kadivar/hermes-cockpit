@@ -70,13 +70,26 @@ def _unknown_flag(name, argv) -> str:
     return ""
 
 
+def _print_help() -> None:
+    print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf>")
+    print("A wrong argument prints the reason, the usage, and an example, and does not run. This help is the longer explanation.")
+    for example in EXAMPLES.values():
+        print(f"  {example}")
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv or argv[0] in ("-h", "--help", "help"):
-        print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf>")
-        for example in EXAMPLES.values():
-            print(f"  {example}")
-        return 0 if argv else 2
+    if not argv:
+        _print_help()
+        return 2
+    if argv[0] in ("-h", "--help", "help"):
+        if argv[1:]:
+            token = argv[1]
+            reason = "unknown option " + token if token.startswith("-") else "stray argument"
+            _header(reason, "cockpit help")
+            return 2
+        _print_help()
+        return 0
     try:
         if argv[0] == "watch-rc":
             argv[0] = "watch-base"

@@ -35,6 +35,28 @@ def test_examples_parse_and_a_bad_flag_does_not_run(capsys):
     assert main(["doctor", "--nope"]) == 2
     assert "Examples:" in capsys.readouterr().err
     assert main(["help"]) == 0
+    helped = capsys.readouterr().out
+    assert "longer explanation" in helped
+    assert main(["doctor", "--nope"]) == 2
+    assert "longer explanation" not in capsys.readouterr().err
+
+
+def test_a_bad_flag_on_every_command_does_not_run(env, capsys):
+    from cockpitlib.cli import COMMANDS
+    from cockpitlib.intents import all_intents
+    before = all_intents()
+    for name in COMMANDS:
+        assert main([name, "--nope"]) == 2, name
+        captured = capsys.readouterr()
+        assert captured.out == "", name
+        assert "unknown option --nope" in captured.err, (name, captured.err)
+        assert "Examples:" in captured.err, name
+    for argv in (["help", "--nope"], ["help", "extra"], ["-h", "--nope"], ["--help", "extra"]):
+        assert main(argv) == 2, argv
+        captured = capsys.readouterr()
+        assert captured.out == "", argv
+        assert "Examples:" in captured.err, argv
+    assert all_intents() == before
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
