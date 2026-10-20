@@ -1922,6 +1922,52 @@ def test_a_pre_model_call_inserts_the_dead_run_on_the_first_turn(env, pack_file,
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_forge_timeout_is_retried_once(env, pack_file, monkeypatch):
+    import subprocess
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repos = [repo["name"] for repo in pack["repos"]["repos"]]
+    assert repos and repos != [repo["name"] for repo in other["repos"]["repos"]]
+    from cockpitlib.ops import bumps_scan, watch_base
+    from cockpitlib.paths import watch_dir
+    calls = {"n": 0}
+
+    def timeout(*_args, **_kwargs):
+        calls["n"] += 1
+        raise subprocess.TimeoutExpired(cmd="gh", timeout=8)
+
+    monkeypatch.setattr("cockpitlib.gh.subprocess.run", timeout)
+    message = watch_base(pack)
+    assert message.startswith("forge")
+    assert "timeout" in message
+    assert other["name"] not in message
+    assert calls["n"] == len(repos) * 2
+    record = json.load(open(os.path.join(watch_dir(), "base-watch.json"), encoding="utf-8"))
+    assert record["ok"] is False
+    assert "timeout" in record["output"]
+    calls["n"] = 0
+    denied = bumps_scan(pack)
+    assert denied.startswith("forge")
+    assert "timeout" in denied
+    assert calls["n"] == len(repos) * 2
+    bumps = json.load(open(os.path.join(watch_dir(), "bumps.json"), encoding="utf-8"))
+    assert bumps["ok"] is False
+
+    def refuse(*_args, **_kwargs):
+        calls["n"] += 1
+        return type("R", (), {"returncode": 1, "stdout": "", "stderr": f"denied {pack['name']}"})()
+
+    calls["n"] = 0
+    monkeypatch.setattr("cockpitlib.gh.subprocess.run", refuse)
+    plain = watch_base(pack)
+    assert plain.startswith("forge")
+    assert f"denied {pack['name']}" in plain
+    assert "timeout" not in plain
+    assert calls["n"] == len(repos)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_human_can_push_and_a_lane_cannot(env, pack_file, monkeypatch):
     import subprocess
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
