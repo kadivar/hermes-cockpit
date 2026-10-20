@@ -116,6 +116,8 @@ def capture_baseline(pack, slot: int) -> dict:
             "name": str(item.get("name") or ""),
             "present": bool(item.get("present")),
             "capacity": item.get("capacity"),
+            "minimum": int(item.get("minimum") or 0),
+            "names": [str(label) for label in (item.get("names") or [])],
             "have": [str(label) for label in (item.get("have") or [])],
         })
     record = {"provider": str((pack or {}).get("slot_provider") or "none"), "stores": stores}

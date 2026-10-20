@@ -4924,6 +4924,11 @@ def test_reset_restores_the_provider_baseline(env, pack_file, monkeypatch):
     assert restored[0]["name"] == pack["stores"][0]["name"]
     assert restored[0]["present"] is True
     assert restored[0]["capacity"] == pack["stores"][0]["capacity"]
+    assert restored[0]["minimum"] == int(pack["stores"][0].get("minimum") or 0)
+    assert restored[0]["names"] == [str(label) for label in (pack["stores"][0].get("names") or [])]
+    assert restored[0]["have"] == [str(label) for label in (pack["stores"][0].get("have") or [])]
+    from cockpitlib.slots import data_ready
+    assert data_ready(pack, 1) == "ready"
     assert open(os.path.join(state_dir(1), "state"), encoding="utf-8").read().strip() == "ready"
     log = os.path.join(qa(), "TASK-994", "reset.log")
     text = open(log, encoding="utf-8").read()
