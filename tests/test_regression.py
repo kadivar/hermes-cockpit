@@ -3967,6 +3967,10 @@ def test_a_gate_runs_in_the_background_and_the_next_start_is_refused(env, pack_f
     assert all(other_command not in line for line in lines)
     piped = run_gates({"repos": {"repos": [{"name": repo["name"], "gates": ["false | true"]}]}})
     assert piped[0] == 1 and "failed" in piped[1][0]
+    precise = run_gates({"repos": {"repos": [{"name": repo["name"], "gates": ["exit 3 | true"]}]}})
+    assert precise[0] == 3
+    assert repo["name"] in precise[1][0]
+    assert other["repos"]["repos"][0]["name"] not in precise[1][0]
     slow = f"printf %s {shlex.quote(pack['name'])}; sleep 30"
     box = {}
 
@@ -4004,7 +4008,7 @@ def test_a_gate_runs_in_the_background_and_the_next_start_is_refused(env, pack_f
                     pass
         thread.join(timeout=5)
     assert not thread.is_alive()
-    assert box["result"][0] == 1
+    assert box["result"][0] == -signal.SIGKILL
     again, again_lines = run_gates(pack, repo["name"])
     assert again == 0 and command in again_lines[0]
 

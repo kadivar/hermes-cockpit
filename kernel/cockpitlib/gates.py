@@ -120,6 +120,7 @@ def _run(repos, folder, known) -> tuple:
     failed = False
     ran = False
     fresh = []
+    status_code = 0
     for repo in repos:
         gates = repo.get("gates") or []
         if not gates:
@@ -138,6 +139,8 @@ def _run(repos, folder, known) -> tuple:
             status = "ok" if code == 0 else "failed"
             if code != 0:
                 failed = True
+                if not status_code:
+                    status_code = code
             lines.append(f"{repo.get('name')}: {status} {command}" + (f" — {tail}" if tail else ""))
     if not ran:
         return 1, ["no repo gates"]
@@ -147,5 +150,5 @@ def _run(repos, folder, known) -> tuple:
             with open(path, "w", encoding="utf-8") as handle:
                 handle.write("\n".join(line for line in fresh if line) + ("\n" if any(fresh) else ""))
     if failed:
-        return 1, lines
+        return status_code, lines
     return 0, lines
