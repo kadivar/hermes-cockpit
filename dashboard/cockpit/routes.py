@@ -986,7 +986,7 @@ def mount(router):
             out = _act(lambda: session_close(pack, body.get("slot") or 1))
             return {"ok": True, "session": {"action": action, "out": out}}
         if action == "handoff":
-            out = _act(lambda: session_handoff(pack, body.get("slot") or 1, body.get("lane") or "worker-1"))
+            out = _act(lambda: session_handoff(pack, body.get("slot") or 1, body.get("lane") or ""))
             return {"ok": True, "session": {"action": action, "out": out}}
         out = _act(lambda: session_open(pack, body.get("slot") or "auto", body.get("ticket") or ""))
         return {"ok": True, "session": {"action": "open", "out": out, "ticket": body.get("ticket") or ""}}

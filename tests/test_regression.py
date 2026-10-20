@@ -3696,6 +3696,34 @@ def test_a_standup_draft_lists_the_receipt_that_left(env, pack_file):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_handoff_without_a_lane_skips_a_frozen_worker(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    from cockpitlib.acts import session_handoff
+    from cockpitlib.kanban import board_cards
+    from cockpitlib.settings import frozen_path
+    from cockpitlib.paths import watch_dir
+    from cockpitlib.slots import read_owner, write_owner, write_ticket
+    ticket = f"{pack['jira_project']}-1048"
+    write_owner(1, "human")
+    write_ticket(1, ticket)
+    os.makedirs(watch_dir(), exist_ok=True)
+    json.dump({"seats": {"slots": 2, "intake": 1, "reviewer": 1, "analyst": 1}}, open(os.path.join(watch_dir(), "settings.json"), "w", encoding="utf-8"))
+    json.dump(["worker-1"], open(frozen_path(), "w", encoding="utf-8"))
+    posted = _client().post("/session", json={"action": "handoff", "slot": 1})
+    assert posted.status_code == 200
+    assert "lane:worker-2" in posted.json()["session"]["out"]
+    assert read_owner(1) == "lane:worker-2"
+    opened = [card for card in board_cards(pack["board"]) if card.get("title") == f"{ticket}: work"]
+    assert opened and opened[-1]["assignee"] == "worker-2"
+    assert other["name"] not in opened[-1]["title"]
+    again = session_handoff(pack, 1, "lane:worker-2")
+    assert again.endswith("lane:worker-2")
+    assert all(card.get("assignee") != "lane:worker-2" for card in board_cards(pack["board"]))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_watcher_crash_is_a_red_row(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

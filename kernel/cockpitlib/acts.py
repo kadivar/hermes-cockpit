@@ -2362,10 +2362,17 @@ def session_handoff(pack, slot, lane) -> str:
     ticket = read_ticket(number)
     if ticket:
         refuse(ticket)
-    owner = lane if str(lane).startswith("lane:") else f"lane:{lane}"
+    seat = str(lane or "").strip()
+    if seat.startswith("lane:"):
+        seat = seat[len("lane:"):]
+    if not seat:
+        from .kanban import open_cards
+        from .lanes import free_lane
+        seat = free_lane("worker", pack, open_cards(pack["board"]))
+    owner = f"lane:{seat}"
     write_owner(number, owner)
     if ticket:
-        place_card(pack["board"], f"{ticket}: work", lane, "ready")
+        place_card(pack["board"], f"{ticket}: work", seat, "ready")
         _set_push_mode(pack, ticket, False)
     return f"handoff {number} {owner}"
 
