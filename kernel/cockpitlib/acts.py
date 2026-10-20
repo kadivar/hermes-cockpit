@@ -976,12 +976,16 @@ def scan_bumps(pack, runner=None) -> str:
 
 
 def _open_bump(data, repo, pr) -> bool:
+    """A dismissed pull request stays hidden until its head changes."""
     key = f"{repo}#{pr.get('number')}"
     dismissed = (data.get("dismissed") or {}).get(key)
-    if dismissed and dismissed in (pr.get("sha"), "dismissed"):
+    current = str(pr.get("sha") or "")
+    if dismissed == "dismissed" and not current:
+        return False
+    if dismissed and dismissed != "dismissed" and (not current or dismissed == current):
         return False
     started = (data.get("started") or {}).get(key) or {}
-    if started.get("sha") and started.get("sha") == pr.get("sha"):
+    if started.get("sha") and started.get("sha") == current:
         return False
     return True
 

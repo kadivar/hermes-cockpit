@@ -1283,6 +1283,52 @@ def test_a_worker_edit_stays_in_the_ticket_checkout(env, pack_file, monkeypatch)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_dismissed_bump_returns_when_the_head_moves(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    other_repo = other["repos"]["repos"][0]["name"]
+    assert repo != other_repo
+    from cockpitlib.acts import bumps_path, dismiss_bumps, scan_bumps, visible_bumps
+    rows = [{"number": 4, "title": "deps", "headRefName": "dependabot/npm", "headRefOid": "aaa", "author": {"login": "dependabot"}, "files": []}]
+
+    class Result:
+        def __init__(self, body):
+            self.returncode = 0
+            self.stderr = ""
+            self.stdout = body
+
+    def runner(argv):
+        target = argv[argv.index("--repo") + 1]
+        if not target.endswith("/" + repo):
+            return Result("[]")
+        return Result(json.dumps(rows))
+
+    assert scan_bumps(pack, runner=runner).startswith("bumps")
+    assert dismiss_bumps(pack, repo, [4])["dismissed"] == [4]
+    assert all(row.get("number") != 4 for row in visible_bumps().get("repos", {}).get(repo, []))
+    assert scan_bumps(pack, runner=runner).startswith("bumps")
+    assert all(row.get("number") != 4 for row in visible_bumps().get("repos", {}).get(repo, []))
+    rows[0]["headRefOid"] = f"moved-{pack['name']}"
+    assert scan_bumps(pack, runner=runner).startswith("bumps")
+    shown = visible_bumps()["repos"][repo]
+    assert any(row.get("number") == 4 and row.get("sha") == f"moved-{pack['name']}" for row in shown)
+    assert other_repo not in visible_bumps()["repos"]
+    data = json.load(open(bumps_path(), encoding="utf-8"))
+    data["dismissed"][f"{repo}#4"] = "aaa"
+    data["repos"][repo] = [{"number": 4, "sha": ""}]
+    json.dump(data, open(bumps_path(), "w", encoding="utf-8"))
+    assert all(row.get("number") != 4 for row in visible_bumps().get("repos", {}).get(repo, []))
+    data["dismissed"][f"{repo}#4"] = "dismissed"
+    json.dump(data, open(bumps_path(), "w", encoding="utf-8"))
+    assert all(row.get("number") != 4 for row in visible_bumps().get("repos", {}).get(repo, []))
+    data["repos"][repo][0]["sha"] = "now"
+    json.dump(data, open(bumps_path(), "w", encoding="utf-8"))
+    assert any(row.get("number") == 4 for row in visible_bumps()["repos"][repo])
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_second_bump_accept_does_not_open_another_card(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
