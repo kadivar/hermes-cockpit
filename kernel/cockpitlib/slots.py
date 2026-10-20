@@ -318,6 +318,8 @@ def apply_capacity(pack, slot: int) -> list:
 
 
 def slot_up(slot: int, ticket: str, pack=None) -> None:
+    from .halt import refuse
+    refuse(ticket)
     if lock_busy(slot):
         raise CockpitError(f"slot {slot} lock is held")
     with _held(slot):

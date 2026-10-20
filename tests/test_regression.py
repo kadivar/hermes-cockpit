@@ -2638,8 +2638,12 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file)
     with pytest.raises(Conflict, match="halted"):
         create(pack, ticket, "push-branch", "c", "ship", {"repo": repo})
     from cockpitlib.ops import worktree_add as add_checkout
+    from cockpitlib.slots import slot_up
     with pytest.raises(Conflict, match="halted"):
         add_checkout(pack, ticket, repo)
+    with pytest.raises(Conflict, match="halted"):
+        slot_up(1, ticket, pack)
+    assert read_owner(1) == "free" and read_ticket(1) == ""
     other_ticket = f"{pack['jira_project']}-971"
     kept = create(pack, other_ticket, "push-branch", "c", "ship", {"repo": repo})
     assert kept["ticket"] == other_ticket and kept["status"] == "pending"
