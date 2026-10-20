@@ -1161,6 +1161,17 @@ def scan_base(pack, runner=None, days=7) -> str:
     return f"base-watch {len(changes)}"
 
 
+def _copy_only(name: str) -> bool:
+    """User-facing copy: translation files and copy, i18n, or locales trees."""
+    low = name.lower()
+    if low.endswith((".po", ".pot")):
+        return True
+    markers = ("/copy/", "/i18n/", "/locales/")
+    if any(marker in low for marker in markers):
+        return True
+    return low.startswith(("copy/", "i18n/", "locales/"))
+
+
 def _noise_only(files) -> bool:
     if not files:
         return False
@@ -1169,6 +1180,8 @@ def _noise_only(files) -> bool:
         if "/test" in low or low.startswith("test/") or low.startswith("tests/") or "/docs/" in low or low.startswith("docs/"):
             continue
         if low.endswith((".md", ".txt", ".rst")):
+            continue
+        if _copy_only(low):
             continue
         return False
     return True

@@ -1190,6 +1190,49 @@ def test_the_lane_logs_out_of_the_ticket_slot(env, pack_file):
     assert not os.path.isfile(os.path.join(state_dir(1), "login.json"))
 
 
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_copy_only_merge_is_skipped(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    other_repo = other["repos"]["repos"][0]["name"]
+    assert repo != other_repo
+    from cockpitlib.acts import _noise_only, changes_dir, scan_base
+    assert _noise_only(["locales/en.json", "copy/home.md", "messages.po"]) is True
+    assert _noise_only(["src/locales/en.json"]) is True
+    assert _noise_only(["locales/en.json", "src/app.ts"]) is False
+
+    class Reply:
+        def __init__(self, body):
+            self.returncode = 0
+            self.stderr = ""
+            self.stdout = json.dumps(body)
+
+    def runner(argv):
+        target = argv[argv.index("--repo") + 1]
+        if not target.endswith("/" + repo):
+            return Reply([])
+        return Reply([
+            {"number": 1, "title": "copy", "files": ["locales/en.json", "i18n/app.json"], "author": {"login": "dev"}, "mergedAt": "2026-10-01T00:00:00Z"},
+            {"number": 2, "title": "product", "files": [f"src/{pack['name']}.ts"], "author": {"login": "dev"}, "mergedAt": "2026-10-02T00:00:00Z"},
+        ])
+
+    assert scan_base(pack, runner=runner).startswith("base-watch")
+    skipped = json.load(open(os.path.join(changes_dir(), f"{repo}-1.json"), encoding="utf-8"))
+    product = json.load(open(os.path.join(changes_dir(), f"{repo}-2.json"), encoding="utf-8"))
+    assert skipped["status"] == "skipped"
+    assert product["status"] == "unmapped"
+    import sqlite3
+    from cockpitlib.kanban import db_path
+    connection = sqlite3.connect(db_path(pack["board"]))
+    titles = [row[0] for row in connection.execute("select title from tasks")]
+    connection.close()
+    assert f"{repo}#1: analysis" not in titles
+    assert f"{repo}#2: analysis" in titles
+    assert other_repo not in " ".join(titles)
+
+
 def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
     from cockpitlib.acts import answer_card
     from cockpitlib.cli import main
