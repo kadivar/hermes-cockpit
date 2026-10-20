@@ -1522,6 +1522,36 @@ def test_the_lane_logs_out_of_the_ticket_slot(env, pack_file):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_the_manual_plan_remembers_settings_that_already_existed(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.acts import start_manual_plan
+    from cockpitlib.paths import qa
+
+    def remembered(ticket: str):
+        return json.loads(open(os.path.join(qa(), ticket, "settings-before.json"), encoding="utf-8").read())
+
+    start_manual_plan(pack, "TASK-1027")
+    assert remembered("TASK-1027") == {}
+    folder = os.path.join(qa(), "TASK-1028")
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, "settings.json"), "w", encoding="utf-8").write(
+        json.dumps({"theme": pack["name"]})
+    )
+    start_manual_plan(pack, "TASK-1028")
+    assert remembered("TASK-1028") == {"theme": pack["name"]}
+    assert other["name"] not in json.dumps(remembered("TASK-1028"))
+    open(os.path.join(folder, "settings.json"), "w", encoding="utf-8").write("[]")
+    start_manual_plan(pack, "TASK-1028")
+    assert remembered("TASK-1028") == {}
+    open(os.path.join(folder, "settings.json"), "w", encoding="utf-8").write("{")
+    start_manual_plan(pack, "TASK-1028")
+    assert remembered("TASK-1028") == {}
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_person_row_is_handed_over_last(env, pack_file):
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])

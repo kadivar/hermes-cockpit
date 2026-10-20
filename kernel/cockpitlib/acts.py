@@ -458,6 +458,16 @@ def start_manual_plan(pack, ticket: str) -> dict:
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "manual-plan.md")
     open(path, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+    current = {}
+    settings_path = os.path.join(folder, "settings.json")
+    if os.path.isfile(settings_path):
+        try:
+            loaded = json.loads(open(settings_path, encoding="utf-8").read() or "{}")
+        except json.JSONDecodeError:
+            loaded = None
+        if isinstance(loaded, dict):
+            current = loaded
+    snapshot_settings(ticket, current)
     return {"path": path, "started": True}
 
 
