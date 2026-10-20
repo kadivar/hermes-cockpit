@@ -4029,16 +4029,29 @@ def test_a_red_gate_does_not_start_the_manual_plan(env, pack_file, monkeypatch):
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     name = pack["repos"]["repos"][0]["name"]
     assert name != other["repos"]["repos"][0]["name"]
+    from cockpitlib.acts import start_manual_plan
     red = dict(pack)
     red["repos"] = {"repos": [{"name": name, "gates": ["false"]}]}
+    other_gate = other["repos"]["repos"][0]["gates"][0]
+    own_gate = pack["repos"]["repos"][0]["gates"][0]
+    assert own_gate != other_gate
     before = [item["id"] for item in board_cards(pack["board"])]
     with pytest.raises(CockpitError, match=f"gate is red: {name}: failed false"):
-        post_test_plan(red, "TASK-998", "row one\n")
-    assert not os.path.isfile(os.path.join(qa(), "TASK-998", "test-kickoff.md"))
+        start_manual_plan(red, "TASK-998")
+    assert not os.path.isfile(os.path.join(qa(), "TASK-998", "manual-plan.md"))
     assert [item["id"] for item in board_cards(pack["board"])] == before
-    posted = post_test_plan(pack, "TASK-998", "row one\n")
+    posted = post_test_plan(red, "TASK-998", f"row one {pack['name']}\n")
     assert posted["blocked"] is True
-    assert "row one" in open(os.path.join(qa(), "TASK-998", "test-kickoff.md"), encoding="utf-8").read()
+    kickoff = open(os.path.join(qa(), "TASK-998", "test-kickoff.md"), encoding="utf-8").read()
+    assert f"row one {pack['name']}" in kickoff
+    assert other["name"] not in kickoff
+    card = next(item for item in board_cards(pack["board"]) if item["id"] == posted["card"])
+    assert card["status"] == "blocked"
+    assert f"row one {pack['name']}" in (card["body"] or "")
+    started = start_manual_plan(pack, "TASK-998")
+    manual = open(started["path"], encoding="utf-8").read()
+    assert own_gate in manual
+    assert other_gate not in manual
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

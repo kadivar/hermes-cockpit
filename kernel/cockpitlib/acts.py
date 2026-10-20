@@ -341,16 +341,26 @@ def _require_test_table(ticket: str) -> None:
     _require_fail_recordings(ticket)
 
 
-def post_test_plan(pack, ticket: str, body: str) -> dict:
+def start_manual_plan(pack, ticket: str) -> dict:
     """The cheap gate runs first. Red blocks and stops, and the manual plan does not start."""
+    from .gates import run_gates
+    from .paths import qa
+    code, lines = run_gates(pack)
+    if code != 0:
+        raise CockpitError("gate is red: " + "; ".join(lines))
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "manual-plan.md")
+    open(path, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+    return {"path": path, "started": True}
+
+
+def post_test_plan(pack, ticket: str, body: str) -> dict:
+    """A test kickoff has no cheap gate. The plan is posted on the card and the lane blocks."""
     from .localrefs import find_local_refs
     hits = find_local_refs(body or "")
     if hits:
         raise CockpitError(f"local reference: {hits[0]}")
-    from .gates import run_gates
-    code, lines = run_gates(pack)
-    if code != 0:
-        raise CockpitError("gate is red: " + "; ".join(lines))
     from .kanban import open_cards, place_card
     from .lanes import free_lane
     from .outbox import create
@@ -360,6 +370,7 @@ def post_test_plan(pack, ticket: str, body: str) -> dict:
     open(os.path.join(folder, "test-kickoff.md"), "w", encoding="utf-8").write(body or "")
     lane = free_lane("tester", pack, open_cards(pack["board"]))
     card = place_card(pack["board"], f"{ticket}: test kickoff", lane, "blocked")
+    note_card(pack["board"], card, body or "", [])
     intent = create(pack, ticket, "jira-comment", card, "tracker", {"body": "test kickoff started"})
     return {"card": card, "intent": intent["id"], "blocked": True}
 
