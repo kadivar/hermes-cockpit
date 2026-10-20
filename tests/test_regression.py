@@ -2278,7 +2278,7 @@ def test_the_gate_runs_in_the_ticket_checkout(env, pack_file, monkeypatch):
     assert name != other["repos"]["repos"][0]["name"]
     from cockpitlib.gates import _gate_folder, run_gates
     from cockpitlib.paths import workspace
-    from cockpitlib.slots import write_ticket
+    from cockpitlib.slots import write_owner, write_ticket
     ticket = "TASK-885"
     if pack.get("runtime") == "worktree":
         checkout = env["root"] / "wt" / ticket / name
@@ -2297,6 +2297,17 @@ def test_the_gate_runs_in_the_ticket_checkout(env, pack_file, monkeypatch):
     tail = lines[0].split("—", 1)[-1].strip()
     assert os.path.realpath(tail) == os.path.realpath(checkout)
     assert os.path.realpath(tail) != os.path.realpath(workspace())
+    other_ticket = "TASK-886"
+    other_checkout = env["root"] / "wt" / other_ticket / name
+    other_checkout.mkdir(parents=True)
+    (env["root"] / "wt" / ticket / name).mkdir(parents=True, exist_ok=True)
+    write_ticket(1, ticket)
+    write_owner(1, "worker-1")
+    write_ticket(2, other_ticket)
+    write_owner(2, "worker-2")
+    monkeypatch.setenv("COCKPIT_LANE", "worker-2")
+    assert os.path.realpath(_gate_folder(shaped, repo)) == os.path.realpath(other_checkout)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
     write_ticket(1, "")
     write_ticket(2, "")
     monkeypatch.setattr("cockpitlib.gates.subprocess.run", lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("down")))

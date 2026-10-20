@@ -97,20 +97,30 @@ def _baseline() -> set:
 
 
 def _gate_folder(pack, repo) -> str:
-    """The ticket checkout when the slot has one. Otherwise the workspace."""
+    """The lane's ticket checkout when that slot has one. Otherwise another ticket checkout, then the workspace."""
     name = str((repo or {}).get("name") or "")
     from .paths import wt
-    from .slots import read_ticket
+    from .slots import read_owner, read_ticket
     count = int(((pack or {}).get("seats") or {}).get("slots") or 0)
-    seen = []
+    lane = os.environ.get("COCKPIT_LANE") or ""
+    wanted = os.environ.get("COCKPIT_TICKET") or ""
+    found = []
     for slot in range(1, count + 1):
         ticket = read_ticket(slot)
-        if not ticket or ticket in seen:
+        if not ticket:
             continue
-        seen.append(ticket)
         folder = os.path.join(wt(), ticket, name)
-        if name and os.path.isdir(folder):
+        if not (name and os.path.isdir(folder)):
+            continue
+        owner = read_owner(slot)
+        if wanted and ticket == wanted:
             return folder
+        if lane and owner in (lane, f"lane:{lane}"):
+            return folder
+        if folder not in found:
+            found.append(folder)
+    if found:
+        return found[0]
     source = str((repo or {}).get("path") or "")
     base = os.environ.get("COCKPIT_ROOT") or ""
     if source and not os.path.isabs(source) and base:
