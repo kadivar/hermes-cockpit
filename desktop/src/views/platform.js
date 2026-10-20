@@ -5,6 +5,15 @@ import { DiffView } from '../lib/diff.js'
 
 // ---------- Platform: the map of what the platform does (areas → features, cross-cutting components) and what landed on the base branch per node ----------
 const RANGE_LABEL = { 1: '24 h', 7: '1 week', 14: '2 weeks', 30: '1 month' }
+function changeLabel(c) {
+  if (c && typeof c.verdict === 'string' && String(c.verdict).trim()) return c.verdict
+  if (c && c.verdict && c.verdict.user_change) return c.verdict.user_change
+  return (c && c.title) || ''
+}
+function fileOf(f) {
+  if (typeof f === 'string') return f
+  return (f && (f.path || f.filename)) || ''
+}
 const STATUS_MARK = { explained: ['● changed a user flow', 'var(--ui-accent)'], pending: ['◔ analyst reading', 'var(--ui-warning, #c98a00)'], unmapped: ['? unmapped area', 'var(--ui-warning, #c98a00)'], noise: ['· no flow change', 'var(--ui-text-tertiary)'], skipped: ['· skipped', 'var(--ui-text-quaternary)'] }
 function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
   useEffect(() => { window.__cockpitModalOpen = true; return () => { window.__cockpitModalOpen = false } }, [])
@@ -51,8 +60,8 @@ function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
             h('div', { className: 'cockpit-head' }, 'Analyst verdict'),
             h('textarea', { value: text, onChange: (e) => setText(e.target.value), rows: 3, className: 'rounded border bg-transparent px-2 py-1', style: { borderColor: stroke, resize: 'vertical' } }),
             h('div', null, h('button', { type: 'button', disabled: busy || !String(text).trim(), onClick: saveVerdict, className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'saving…' : 'Save verdict'))),
-          h(Section, { key: 'f', title: `Files by area (${(c.functional || []).length} functional of ${(c.files || []).length})` }, h('div', { className: 'flex flex-col gap-0.5' }, ...(c.files || []).map((f) => { const ids = (c.attribution || {})[f.path]; const fn = (c.functional || []).includes(f.path)
-            return h('div', { key: f.path, className: 'flex gap-2' }, h('span', { style: { ...mono, color: fn ? undefined : 'var(--ui-text-quaternary)' } }, f.path), h('span', { style: { color: '#2ea043' } }, `+${f.add}`), h('span', { style: { color: '#f85149' } }, `−${f.del_}`), h('span', { style: sub }, fn ? (ids && ids.length ? ids.map(title).join(', ') : 'unmapped') : 'not functional')) }))),
+          h(Section, { key: 'f', title: `Files by area (${(c.functional || []).length} functional of ${(c.files || []).length})` }, h('div', { className: 'flex flex-col gap-0.5' }, ...(c.files || []).map((f) => { const path = fileOf(f); const row = typeof f === 'string' ? {} : (f || {}); const ids = (c.attribution || {})[path]; const fn = (c.functional || []).includes(path)
+            return h('div', { key: path, className: 'flex gap-2' }, h('span', { style: { ...mono, color: fn ? undefined : 'var(--ui-text-quaternary)' } }, path), row.add == null ? null : h('span', { style: { color: '#2ea043' } }, `+${row.add}`), row.del_ == null ? null : h('span', { style: { color: '#f85149' } }, `−${row.del_}`), h('span', { style: sub }, fn ? (ids && ids.length ? ids.map(title).join(', ') : 'unmapped') : 'not functional')) }))),
           h(Section, { key: 'd', title: 'PR description' }, h(RichMd, { html: c.body_html })),
           h(Section, { key: 'x', title: 'Diff (from the forge)' }, c.diff && c.diff.diff ? h(DiffView, { data: c.diff }) : h('div', { style: sub }, (c.diff && c.diff.note) || 'no diff'))])))
 }
@@ -122,7 +131,7 @@ function MapPopover({ node, byId, changes, onDetails, onClose, onOpenChange, onR
       { label: 'HLD role', text: node.hld },
       { label: node.kind === 'component' ? 'Used by' : 'Depends on', items: (node.kind === 'component' ? node.used_by : node.depends || []).map(title) }] }),
     changes.length ? h('div', { className: 'flex flex-col gap-1' }, h('div', { className: 'cockpit-head' }, `changes on ${base} (${changes.length})`), ...changes.slice(0, 8).map((c) => h('div', { key: c.repo + c.number, className: 'flex items-center gap-2 cockpit-row rounded px-1 cursor-pointer', onClick: () => onOpenChange(c) },
-      !c.seen && c.status !== 'skipped' ? h('span', { style: { color: 'var(--ui-accent)' } }, '●') : h('span', { style: sub }, '·'), h('span', { style: mono }, `${c.repo} #${c.number}`), h('span', { className: 'truncate', title: c.title }, c.verdict && c.verdict.user_change ? c.verdict.user_change : c.title), h('span', { className: 'ml-auto whitespace-nowrap', style: { color: (STATUS_MARK[c.status] || [])[1] } }, (STATUS_MARK[c.status] || [c.status])[0]))),
+      !c.seen && c.status !== 'skipped' ? h('span', { style: { color: 'var(--ui-accent)' } }, '●') : h('span', { style: sub }, '·'), h('span', { style: mono }, `${c.repo} #${c.number}`), h('span', { className: 'truncate', title: c.title }, changeLabel(c)), h('span', { className: 'ml-auto whitespace-nowrap', style: { color: (STATUS_MARK[c.status] || [])[1] } }, (STATUS_MARK[c.status] || [c.status])[0]))),
       changes.length > 8 ? h('div', { style: sub }, `… ${changes.length - 8} more in Details`) : null) : h('div', { style: sub }, `no changes on ${base} in this window`))
 }
 // the anchors card: the anchor list (default) or, on its second tab, what changed on the base branch under those anchors in the window
@@ -171,7 +180,7 @@ function Platform() {
   const relevant = inWindow.filter((c) => showAll || c.status !== 'skipped')
   const changeRow = (c) => { const m = STATUS_MARK[c.status] || [c.status, undefined]
     return h('div', { key: c.repo + c.number, className: 'grid gap-2 cockpit-row rounded px-1 py-0.5 cursor-pointer items-center', style: { gridTemplateColumns: '5.5rem 9rem 1fr 10rem 6rem', opacity: c.seen && c.status !== 'pending' ? 0.75 : 1 }, onClick: () => setOpenChange({ repo: c.repo, number: c.number }) },
-      h('span', { style: sub }, (c.merged_at || '').slice(5, 16).replace('T', ' ')), h('span', { style: mono }, `${c.repo} #${c.number}`), h('span', { className: 'truncate', title: c.title }, !c.seen && c.status !== 'skipped' ? h('span', { style: { color: 'var(--ui-accent)' } }, '● ') : null, c.title),
+      h('span', { style: sub }, (c.merged_at || '').slice(5, 16).replace('T', ' ')), h('span', { style: mono }, `${c.repo} #${c.number}`), h('span', { className: 'truncate', title: c.title }, !c.seen && c.status !== 'skipped' ? h('span', { style: { color: 'var(--ui-accent)' } }, '● ') : null, changeLabel(c)),
       h('span', { className: 'truncate', style: sub }, (c.nodes || []).map((id) => (byId[id] && byId[id].title) || id).join(', ') || c.reason || ''), h('span', { className: 'flex items-center gap-1', style: { color: m[1] } }, m[0], !c.seen && c.status !== 'skipped' ? h('button', { type: 'button', onClick: (e) => { e.stopPropagation(); markRead([c]) }, title: 'mark as read', className: 'rounded px-1 text-[0.6875rem]', style: { border: `1px solid ${stroke}`, color: 'var(--ui-accent)' } }, '✓') : null, c.seen ? h('button', { type: 'button', onClick: (e) => { e.stopPropagation(); markUnread([c]) }, title: 'undo seen', className: 'rounded px-1 text-[0.6875rem]', style: { border: `1px solid ${stroke}` } }, 'undo') : null)) }
   const markRead = async (cs) => { try { for (const c of cs) await post('/platform-seen', { repo: c.repo, number: c.number }); refresh() } catch (e) { host.notifyError(e, 'failed') } }
   const markUnread = async (cs) => { try { for (const c of cs) await post('/platform-unseen', { repo: c.repo, number: c.number }); refresh() } catch (e) { host.notifyError(e, 'undo seen failed') } }
@@ -211,4 +220,4 @@ function Platform() {
     openChange ? h(ChangeModal, { repo: openChange.repo, number: openChange.number, byId, onClose: () => setOpenChange(null), onSeen: async () => { try { await post('/platform-seen', openChange); qc.invalidateQueries({ queryKey: ['cockpit', 'platform-change', openChange.repo, openChange.number] }); refresh() } catch (e) { host.notifyError(e, 'failed') } }, onUnseen: async () => { try { await post('/platform-unseen', openChange); qc.invalidateQueries({ queryKey: ['cockpit', 'platform-change', openChange.repo, openChange.number] }); refresh() } catch (e) { host.notifyError(e, 'undo seen failed') } } }) : null)
 }
 
-export { Platform, MapGraph, MapPopover, ChangeModal, layoutMap, STATUS_MARK, RANGE_LABEL }
+export { Platform, MapGraph, MapPopover, ChangeModal, layoutMap, STATUS_MARK, RANGE_LABEL, changeLabel, fileOf }

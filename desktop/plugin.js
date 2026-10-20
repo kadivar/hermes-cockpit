@@ -3029,6 +3029,15 @@ function Settings() {
 // src/views/platform.js
 import { useState as useState14, useEffect as useEffect9, useMemo as useMemo3, useRef as useRef2 } from "react";
 var RANGE_LABEL = { 1: "24 h", 7: "1 week", 14: "2 weeks", 30: "1 month" };
+function changeLabel(c) {
+  if (c && typeof c.verdict === "string" && String(c.verdict).trim()) return c.verdict;
+  if (c && c.verdict && c.verdict.user_change) return c.verdict.user_change;
+  return c && c.title || "";
+}
+function fileOf(f) {
+  if (typeof f === "string") return f;
+  return f && (f.path || f.filename) || "";
+}
 var STATUS_MARK = { explained: ["\u25CF changed a user flow", "var(--ui-accent)"], pending: ["\u25D4 analyst reading", "var(--ui-warning, #c98a00)"], unmapped: ["? unmapped area", "var(--ui-warning, #c98a00)"], noise: ["\xB7 no flow change", "var(--ui-text-tertiary)"], skipped: ["\xB7 skipped", "var(--ui-text-quaternary)"] };
 function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
   useEffect9(() => {
@@ -3110,9 +3119,11 @@ function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
             h("div", null, h("button", { type: "button", disabled: busy || !String(text).trim(), onClick: saveVerdict, className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? "saving\u2026" : "Save verdict"))
           ),
           h(Section, { key: "f", title: `Files by area (${(c.functional || []).length} functional of ${(c.files || []).length})` }, h("div", { className: "flex flex-col gap-0.5" }, ...(c.files || []).map((f) => {
-            const ids = (c.attribution || {})[f.path];
-            const fn = (c.functional || []).includes(f.path);
-            return h("div", { key: f.path, className: "flex gap-2" }, h("span", { style: { ...mono, color: fn ? void 0 : "var(--ui-text-quaternary)" } }, f.path), h("span", { style: { color: "#2ea043" } }, `+${f.add}`), h("span", { style: { color: "#f85149" } }, `\u2212${f.del_}`), h("span", { style: sub }, fn ? ids && ids.length ? ids.map(title).join(", ") : "unmapped" : "not functional"));
+            const path = fileOf(f);
+            const row = typeof f === "string" ? {} : f || {};
+            const ids = (c.attribution || {})[path];
+            const fn = (c.functional || []).includes(path);
+            return h("div", { key: path, className: "flex gap-2" }, h("span", { style: { ...mono, color: fn ? void 0 : "var(--ui-text-quaternary)" } }, path), row.add == null ? null : h("span", { style: { color: "#2ea043" } }, `+${row.add}`), row.del_ == null ? null : h("span", { style: { color: "#f85149" } }, `\u2212${row.del_}`), h("span", { style: sub }, fn ? ids && ids.length ? ids.map(title).join(", ") : "unmapped" : "not functional"));
           }))),
           h(Section, { key: "d", title: "PR description" }, h(RichMd, { html: c.body_html })),
           h(Section, { key: "x", title: "Diff (from the forge)" }, c.diff && c.diff.diff ? h(DiffView, { data: c.diff }) : h("div", { style: sub }, c.diff && c.diff.note || "no diff"))
@@ -3268,7 +3279,7 @@ function MapPopover({ node, byId, changes, onDetails, onClose, onOpenChange, onR
         { key: c.repo + c.number, className: "flex items-center gap-2 cockpit-row rounded px-1 cursor-pointer", onClick: () => onOpenChange(c) },
         !c.seen && c.status !== "skipped" ? h("span", { style: { color: "var(--ui-accent)" } }, "\u25CF") : h("span", { style: sub }, "\xB7"),
         h("span", { style: mono }, `${c.repo} #${c.number}`),
-        h("span", { className: "truncate", title: c.title }, c.verdict && c.verdict.user_change ? c.verdict.user_change : c.title),
+        h("span", { className: "truncate", title: c.title }, changeLabel(c)),
         h("span", { className: "ml-auto whitespace-nowrap", style: { color: (STATUS_MARK[c.status] || [])[1] } }, (STATUS_MARK[c.status] || [c.status])[0])
       )),
       changes.length > 8 ? h("div", { style: sub }, `\u2026 ${changes.length - 8} more in Details`) : null
@@ -3392,7 +3403,7 @@ function Platform() {
       { key: c.repo + c.number, className: "grid gap-2 cockpit-row rounded px-1 py-0.5 cursor-pointer items-center", style: { gridTemplateColumns: "5.5rem 9rem 1fr 10rem 6rem", opacity: c.seen && c.status !== "pending" ? 0.75 : 1 }, onClick: () => setOpenChange({ repo: c.repo, number: c.number }) },
       h("span", { style: sub }, (c.merged_at || "").slice(5, 16).replace("T", " ")),
       h("span", { style: mono }, `${c.repo} #${c.number}`),
-      h("span", { className: "truncate", title: c.title }, !c.seen && c.status !== "skipped" ? h("span", { style: { color: "var(--ui-accent)" } }, "\u25CF ") : null, c.title),
+      h("span", { className: "truncate", title: c.title }, !c.seen && c.status !== "skipped" ? h("span", { style: { color: "var(--ui-accent)" } }, "\u25CF ") : null, changeLabel(c)),
       h("span", { className: "truncate", style: sub }, (c.nodes || []).map((id) => byId[id] && byId[id].title || id).join(", ") || c.reason || ""),
       h("span", { className: "flex items-center gap-1", style: { color: m[1] } }, m[0], !c.seen && c.status !== "skipped" ? h("button", { type: "button", onClick: (e) => {
         e.stopPropagation();

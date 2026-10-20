@@ -48,7 +48,7 @@ const entry = [
   `export { DecidePanel, decisionText } from ${JSON.stringify(src('views/decide.js'))}`,
   `export { ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS } from ${JSON.stringify(src('views/outbox.js'))}`,
   `export { TerminalModal } from ${JSON.stringify(src('views/chat.js'))}`,
-  `export { ChangeModal } from ${JSON.stringify(src('views/platform.js'))}`,
+  `export { ChangeModal, MapPopover, changeLabel, fileOf } from ${JSON.stringify(src('views/platform.js'))}`,
   `export { calls } from ${JSON.stringify(path.join(here, 'sdk-stub.js'))}`,
   `export { post } from ${JSON.stringify(src('lib/sdk.js'))}`,
 ].join('\n')
@@ -72,7 +72,7 @@ const ctx = {
   registerMany(items) { this.registered.push(...items) },
 }
 const mod = await import(pathToFileURL(outfile).href)
-const { OutboxPage, KickoffForm, DemoSection, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, Usage, Settings, Tickets, credentialAsk, calls } = mod
+const { OutboxPage, KickoffForm, DemoSection, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, Usage, Settings, Tickets, credentialAsk, calls } = mod
 mod.plugin.register(ctx)
 const chip = ctx.registered.find((x) => x.id === 'chip')
 
@@ -687,13 +687,22 @@ test('diff: a worktree\'s uncommitted changes (no intent) are the patch under re
 
 // ================= Platform =================
 test('platform: a stored verdict is text the analyst can replace, and an object verdict still reads as a brief', () => {
-  const change = { title: 'landed', author: 'dev', merged_at: 1, status: 'relevant', nodes: [], files: [], functional: [], seen: false }
+  const change = { title: 'landed', author: 'dev', merged_at: 1, status: 'relevant', nodes: [], files: ['src/app.ts'], functional: ['src/app.ts'], seen: false }
   setFx({ 'platform-change': { ...change, verdict: 'real flow on the pack' } })
   const html = render(createElement(ChangeModal, { repo: 'api', number: 6, byId: {}, onClose() {}, onSeen() {}, onUnseen() {} }))
   assert.match(html, /Analyst verdict/)
   assert.match(html, /real flow on the pack/)
+  assert.match(html, /Files by area \(1 functional of 1\)/)
+  assert.doesNotMatch(html, /undefined/)
   assert.match(html, /Save verdict/)
   assert.doesNotMatch(html, /User change/)
+  assert.equal(changeLabel({ title: 'landed', verdict: 'real flow on the pack' }), 'real flow on the pack')
+  assert.equal(changeLabel({ title: 'landed', verdict: { user_change: 'the button moved' } }), 'the button moved')
+  assert.equal(changeLabel({ title: 'landed' }), 'landed')
+  assert.equal(fileOf('src/app.ts'), 'src/app.ts')
+  assert.equal(fileOf({ path: 'src/web.ts', add: 1, del_: 2 }), 'src/web.ts')
+  const pop = render(createElement(MapPopover, { node: { id: 'n', title: 'Area', kind: 'feature', user: 'opens it' }, byId: {}, changes: [{ repo: 'api', number: 6, title: 'landed', status: 'relevant', seen: false, verdict: 'real flow on the pack' }], onDetails() {}, onClose() {}, onOpenChange() {}, onRead() {} }))
+  assert.match(pop, /real flow on the pack/)
   setFx({ 'platform-change': { ...change, verdict: { user_change: 'the button moved', flow_changed: true, risk: 'low', why_it_matters: 'clicks', notes: [] } } })
   const objectHtml = render(createElement(ChangeModal, { repo: 'api', number: 6, byId: {}, onClose() {}, onSeen() {}, onUnseen() {} }))
   assert.match(objectHtml, /User change/)
