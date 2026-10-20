@@ -683,9 +683,9 @@ def mount(router):
 
     @router.post("/privileged-deny")
     def privileged_deny(body: dict):
-        _guard()
+        pack = _guard()
         from cockpitlib.lend import deny
-        return {"ok": True, "out": deny(body.get("card") or "")}
+        return {"ok": True, "out": deny(body.get("card") or "", pack)}
 
     @router.post("/platform-unseen")
     def platform_unseen(body: dict):

@@ -1270,6 +1270,31 @@ def test_a_demo_password_is_set_on_the_slot_copy(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_deny_leaves_the_row_blocked(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["privileged"]["environment"] != other["privileged"]["environment"]
+    from cockpitlib.kanban import board_cards, place_card
+    from cockpitlib.lend import deny, inbox_rows, note_block, request_line
+    from cockpitlib.paths import watch_dir
+    ticket = "TASK-1014"
+    card = place_card(pack["board"], f"{ticket}: test", "tester-1", "blocked")
+    line = request_line(pack, "open the row", "the value is not on a lane path")
+    assert pack["privileged"]["environment"] in line
+    assert other["privileged"]["environment"] not in line
+    assert note_block(line, card) == "asked"
+    assert inbox_rows()
+    assert deny(card, pack) == "denied"
+    assert inbox_rows() == []
+    stayed = [item for item in board_cards(pack["board"]) if item["id"] == card]
+    assert stayed and stayed[0]["status"] == "blocked"
+    recorded = json.load(open(os.path.join(watch_dir(), "denies.json"), encoding="utf-8"))
+    assert recorded[-1]["undo"] == "a new request"
+    assert recorded[-1]["environment"] == pack["privileged"]["environment"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_unfinished_review_returns_to_the_tester(env, pack_file):
     import sqlite3
     from cockpitlib.housekeeping import return_unfinished

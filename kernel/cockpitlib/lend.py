@@ -3,7 +3,7 @@ import json
 import os
 import time
 
-from .errors import CockpitError
+from .errors import CockpitError, Conflict
 from .paths import watch_dir
 
 MARK = "PRIVILEGED LOGIN NEEDED"
@@ -122,8 +122,24 @@ def approve(card: str, lane: str) -> str:
     return "lent"
 
 
-def deny(card: str) -> str:
+def deny(card: str, pack=None) -> str:
+    """Deny leaves the row blocked. Undoing that denial is a new request."""
+    from .testflow import accept_block
     _write("blocks.json", [row for row in _read("blocks.json") if row.get("card") != card])
+    environment = ""
+    if pack:
+        environment = str((pack.get("privileged") or {}).get("environment") or "")
+    text = f"missing the privileged step in {environment}. who: the human".strip()
+    accept_block(text)
+    if pack and card:
+        from .acts import answer_card
+        try:
+            answer_card(pack, card, f"block {text}", unblock=False)
+        except (CockpitError, Conflict):
+            pass
+    rows = _read("denies.json")
+    rows.append({"card": card, "undo": "a new request", "environment": environment})
+    _write("denies.json", rows)
     _log(f"DENY {card}")
     return "denied"
 
