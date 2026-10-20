@@ -3412,6 +3412,11 @@ def test_a_rerun_runs_only_the_named_rows(env, pack_file, monkeypatch):
     from cockpitlib.kanban import place_card
     from cockpitlib.paths import qa
     ticket = "TASK-1015"
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, "test-results.md"), "w", encoding="utf-8").write(
+        "1 ✅ evidences/a.png\n2 ❌ evidences/b.png\n3 ✅ evidences/c.png\n4 ❌ evidences/d.png\n12 ✅ evidences/e.png\n"
+    )
     card = place_card(pack["board"], f"{ticket}: test", "tester-1", "blocked")
     answered = answer_card(pack, card, "go with changes: rerun 2, 4")
     assert answered["published"] == ""
@@ -3420,7 +3425,15 @@ def test_a_rerun_runs_only_the_named_rows(env, pack_file, monkeypatch):
     assert recorded["rows"] == ["2", "4"]
     assert recorded["pack"] == pack["name"]
     assert "1" not in recorded["rows"] and "3" not in recorded["rows"]
+    results = open(os.path.join(qa(), ticket, "test-results.md"), encoding="utf-8").read()
+    assert "2 Not run" in results and "4 Not run" in results
+    assert "1 ✅ evidences/a.png" in results and "3 ✅ evidences/c.png" in results
+    assert "12 ✅ evidences/e.png" in results
+    assert "2 ❌" not in results and "4 ❌" not in results
     assert other["name"] != recorded["pack"]
+    os.remove(os.path.join(qa(), ticket, "test-results.md"))
+    empty = place_card(pack["board"], f"{ticket}: test empty", "tester-1", "blocked")
+    assert answer_card(pack, empty, "go with changes: rerun 9")["rerun"] == ["9"]
     assert not any(item.get("type") == "ticket-done" for item in all_intents(ticket))
     again = place_card(pack["board"], f"{ticket}: test again", "tester-1", "blocked")
     finished = answer_card(pack, again, "go")

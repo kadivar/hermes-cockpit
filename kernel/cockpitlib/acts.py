@@ -253,6 +253,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
                 from .paths import qa
                 folder = os.path.join(qa(), ticket)
                 os.makedirs(folder, exist_ok=True)
+                _reset_named_rows(ticket, rerun)
                 _write(os.path.join(folder, "rerun.json"), {"rows": rerun, "pack": pack.get("name") or ""})
         connection.commit()
     finally:
@@ -312,6 +313,31 @@ def missing_plan_rows(ticket: str) -> list:
             continue
         missing.append(str(index))
     return missing
+
+
+def _reset_named_rows(ticket: str, rows) -> list:
+    """Put only the named rows back to Not run. Every other row stays as it was."""
+    from .paths import qa
+    path = os.path.join(qa(), ticket, "test-results.md")
+    if not os.path.isfile(path):
+        return []
+    wanted = {str(row) for row in rows}
+    changed = []
+    kept = []
+    for line in open(path, encoding="utf-8"):
+        stripped = line.strip()
+        number = ""
+        if stripped:
+            token = stripped.split()[0]
+            if token.isdigit():
+                number = token
+        if number and number in wanted:
+            kept.append(f"{number} Not run\n")
+            changed.append(number)
+            continue
+        kept.append(line if line.endswith("\n") else line + "\n")
+    open(path, "w", encoding="utf-8").write("".join(kept))
+    return changed
 
 
 def _plan_line_present(line: str, results: str) -> bool:
