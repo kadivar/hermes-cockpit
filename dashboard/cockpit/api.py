@@ -138,6 +138,8 @@ def publish(body: dict):
         raise HTTPException(400, str(exc)) from exc
     if not body.get("dry_run"):
         save(row)
+    if not receipt.get("ok") and not receipt.get("dry_run"):
+        raise HTTPException(400, str(receipt.get("error") or "refused"))
     return {"pack": pack["name"], "receipt": receipt}
 
 

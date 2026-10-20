@@ -3656,6 +3656,31 @@ def test_a_rerun_runs_only_the_named_rows(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_publish_stops_when_the_remote_readback_does_not_match(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    assert repo != other["repos"]["repos"][0]["name"]
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.outbox import create, endorse
+    from cockpitlib.publish import MemoryForge
+    ticket = "TASK-1017"
+    row = create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "sha": "abc", "publish_as": "b", "remote_sha": ""})
+    row = endorse(row["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    forge = MemoryForge()
+    forge.readback_sha = "nope"
+    monkeypatch.setattr("cockpitlib.publish.forge_for", lambda _pack: forge)
+    refused = _client().post("/publish", json={"id": row["id"], "confirm": row["id"]})
+    assert refused.status_code == 400 and "read-back" in refused.text
+    assert other["github_org"] not in refused.text
+    stayed = load_intent(row["id"])
+    assert stayed["status"] == "endorsed"
+    assert stayed.get("receipt", {}).get("ok") is False
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_publish_holds_an_intent_whose_run_missed_a_skill(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)

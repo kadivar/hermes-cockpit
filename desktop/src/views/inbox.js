@@ -178,7 +178,7 @@ function PrGroupPanel({ g, ticket, goOutbox, onDone }) {
   const ready = members.filter((x) => x.action === 'publish' && x.row.status === 'endorsed' && !x.row.stale_head)
   const publishAll = async () => {
     setBusy(true); let done = 0
-    try { for (const x of ready) { const r = await post('/publish', { id: x.row.id, confirm: x.row.id }); done += 1; host.notify({ kind: 'success', title: `Published ${x.row.id}`, message: r.out }) } onDone() }
+    try { for (const x of ready) { const r = await post('/publish', { id: x.row.id, confirm: x.row.id }); if (r && r.receipt && r.receipt.ok === false) throw new Error(r.receipt.error || 'refused'); done += 1; host.notify({ kind: 'success', title: `Published ${x.row.id}`, message: r.out }) } onDone() }
     catch (e) { host.notifyError(e, `publishing stopped after ${done} of ${ready.length}`) } finally { setBusy(false); setAsk(false) }
   }
   return h('div', { className: 'cockpit-prgroup flex h-full min-h-0 flex-col gap-2 overflow-auto p-3' },

@@ -1970,6 +1970,7 @@ function PrGroupPanel({ g, ticket, goOutbox, onDone }) {
     try {
       for (const x of ready) {
         const r = await post("/publish", { id: x.row.id, confirm: x.row.id });
+        if (r && r.receipt && r.receipt.ok === false) throw new Error(r.receipt.error || "refused");
         done += 1;
         host.notify({ kind: "success", title: `Published ${x.row.id}`, message: r.out });
       }
