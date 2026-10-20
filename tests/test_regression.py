@@ -5049,6 +5049,23 @@ def test_the_diff_route_returns_the_forge_diff(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_missing_calendar_does_not_copy_the_other_pack(env, pack_file):
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    from cockpitlib.pack import policy
+    from cockpitlib.settings import load as load_settings
+    from cockpitlib.setup import cron_schedule
+    assert pack["working_days"] != other["working_days"]
+    assert load_settings(pack)["shared_chrome_hours"] == pack["shared_chrome_hours"]
+    assert load_settings(pack)["shared_chrome_hours"] != other["shared_chrome_hours"]
+    bare = {"hours": {"digest": 1}, "seats": pack["seats"]}
+    assert policy(bare)["working_days"] == []
+    assert other["working_days"] not in (policy(bare)["working_days"],)
+    assert cron_schedule(bare, "morning-digest", "0 0 * * *") == "0 0 * * *"
+    assert load_settings(bare)["shared_chrome_hours"] == 0
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_rejected_login_blocks_once_in_the_pack_environment(env, pack_file, monkeypatch):
     import time
     monkeypatch.setenv("COCKPIT_PACK", pack_file)

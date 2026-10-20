@@ -804,7 +804,8 @@ def mount(router):
     @router.get("/shared-chrome")
     def shared_chrome():
         pack = _guard()
-        data = _read(os.path.join(watch_dir(), "shared-chrome.json")) or {"ticket": "", "until": 0, "hours": pack.get("shared_chrome_hours") or 4}
+        from cockpitlib.settings import load as load_settings
+        data = _read(os.path.join(watch_dir(), "shared-chrome.json")) or {"ticket": "", "until": 0, "hours": load_settings(pack)["shared_chrome_hours"]}
         return data
 
     @router.post("/shared-chrome-release")

@@ -14,7 +14,7 @@ def _base(pack) -> dict:
             "monthly_usd": float(budget.get("monthly_usd") or 0),
             "plan_window_max_pct": int(budget.get("plan_window_max_pct") or 90),
         },
-        "shared_chrome_hours": int(pack.get("shared_chrome_hours") or 4),
+        "shared_chrome_hours": int(pack["shared_chrome_hours"]) if pack.get("shared_chrome_hours") not in (None, "") else 0,
     }
 
 

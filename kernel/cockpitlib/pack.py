@@ -34,7 +34,7 @@ def policy(pack) -> dict:
         raise PackError("logins and notify must be mappings")
     days = pack.get("working_days")
     if days is None:
-        days = [0, 1, 2, 3, 4]
+        days = []
     if not isinstance(days, list) or any(not isinstance(day, int) or day < 0 or day > 6 for day in days):
         raise PackError("working_days")
     stores = pack.get("stores") or []

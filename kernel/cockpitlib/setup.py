@@ -72,7 +72,9 @@ def cron_schedule(pack, name: str, default: str) -> str:
         hour = (pack or {}).get("standup_hour")
     if hour is None:
         return default
-    days = (pack or {}).get("working_days") or [0, 1, 2, 3, 4]
+    days = (pack or {}).get("working_days")
+    if not isinstance(days, list) or not days:
+        return default
     span = ",".join(str((int(day) + 1) % 7) for day in days)
     if name == "standup":
         return f"0 {int(hour)} * * *"
