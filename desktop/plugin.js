@@ -2093,13 +2093,13 @@ function StandupPanel({ d, onDone }) {
     "div",
     { className: "flex h-full min-h-0 flex-col gap-2 p-3 text-xs" },
     detailHead(`standup \xB7 ${d.day}`, { text: `${d.items} item(s) \xB7 draft`, color: "var(--ui-accent)" }, `since ${(d.since || "").replace("T", " ").slice(0, 16)} \xB7 drafted ${d.drafted_at ? ago(d.drafted_at) + " ago" : ""}`),
-    h("div", { style: sub }, "What left the machine since yesterday 11:00, from the outbox receipts, the PR watch and the test runs. Edit freely; Update rebuilds it from the records (your edits go); Confirm sends exactly this text to Slack."),
+    h("div", { style: sub }, `What left the machine since ${(d.since || "").replace("T", " ").slice(0, 16) || "the window start"}, from the outbox receipts, the PR watch and the test runs. Edit freely; Update rebuilds it from the records (your edits go); Confirm sends exactly this text.`),
     h(Section, { title: "Preview", open: true }, h(RichMd, { html: d.markdown_html || "" })),
     h(ClearableTextarea, { value: text, onChange: (e) => setText(e.target.value), rows: 12, className: "w-full rounded border bg-transparent px-2 py-1.5 text-xs", style: { borderColor: stroke, resize: "vertical", fontFamily: "var(--ui-font-mono, ui-monospace, Menlo, monospace)" } }),
     h(
       "div",
       { className: "flex items-center gap-2" },
-      h("button", { type: "button", disabled: busy || !text.trim(), onClick: () => act("/standup-confirm", { day: d.day, text }, "standup sent"), className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" }, title: "sends this text to the Slack home channel and closes the row" }, busy ? "working" : "Confirm & send"),
+      h("button", { type: "button", disabled: busy || !text.trim(), onClick: () => act("/standup-confirm", { day: d.day, text }, "standup sent"), className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" }, title: "sends this text through the pack notify command and closes the row" }, busy ? "working" : "Confirm & send"),
       btn("Update", () => act("/standup-update", {}, "standup drafted again"), { title: "draft again from the records, up to this minute (edits are lost)", disabled: busy })
     )
   );
@@ -2235,7 +2235,7 @@ function Inbox({ rows, refresh, openAll }) {
   }
   for (const r of rfq.data && rfq.data.refusals || []) items.push({ key: "rf" + r.key, icon: "\u26D4", ticket: r.ticket, what: `${r.type} refused for ${r.ticket} and nothing fixed it: ${r.reason}`, action: "refused", ts: r.time, color: "var(--ui-danger, #d33)", refusal: r });
   const su = stq.data || {};
-  if (su.day && su.status === "draft") items.push({ key: "standup" + su.day, icon: "\u{1F4DD}", ticket: "standup", what: `standup note for ${su.day}: ${su.items} item(s) since ${(su.since || "").replace("T", " ").slice(5, 16)} \u2014 review, then Confirm sends it to Slack`, action: "confirm standup", ts: su.drafted_at, color: "var(--ui-accent)", standup: su });
+  if (su.day && su.status === "draft") items.push({ key: "standup" + su.day, icon: "\u{1F4DD}", ticket: "standup", what: `standup note for ${su.day}: ${su.items} item(s) since ${(su.since || "").replace("T", " ").slice(5, 16)} \u2014 review, then Confirm sends it`, action: "confirm standup", ts: su.drafted_at, color: "var(--ui-accent)", standup: su });
   for (const [repo, prs] of Object.entries(bq.data && bq.data.repos || {})) {
     if (!prs || !prs.length) continue;
     items.push({ key: "bumps" + repo, icon: "\u{1F4E6}", ticket: "bumps", what: `${repo}: ${prs.length} open bump PR(s) \u2014 ${prs.map((p) => `#${p.number} ${p.title}`).join(" \xB7 ")}`, action: "start bumps", ts: bq.data.time, color: "var(--ui-accent)", bumps: { repo, prs } });
