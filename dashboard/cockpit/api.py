@@ -197,8 +197,14 @@ def kickoff(body: dict):
     seats = load_settings(pack)["seats"]
     caps = compute(len(free_slots(seats["slots"])), open_cards(pack["board"]), seats)
     why = refusal(mode, caps)
-    if why:
+    named_repos = [str(item).strip() for item in (body.get("repos") or []) if str(item).strip()]
+    if why and not (mode == "bumps" and named_repos and not body.get("repo")):
         raise HTTPException(409, why)
+    if why and mode == "bumps" and named_repos and not body.get("repo"):
+        project = str(pack.get("jira_project") or "BATCH")
+        pending = [name for name in named_repos if not open_same(pack["board"], f"{project}-BUMPS: bumps on {name}")]
+        if pending:
+            raise HTTPException(409, why)
     from cockpitlib.kanban import place_card
     from cockpitlib.lanes import free_lane
     if mode in ("worker", "tester", "reviewer", "test", "review", "rework"):
@@ -230,6 +236,30 @@ def kickoff(body: dict):
             begin_change(shaped, ticket, body.get("prompt") or "", lane)
         except CockpitError as exc:
             raise HTTPException(409, str(exc)) from exc
+    named = [str(item).strip() for item in (body.get("repos") or []) if str(item).strip()]
+    if mode == "bumps" and named and not body.get("repo"):
+        import os
+        from cockpitlib.acts import kickoff_text, note_card
+        from cockpitlib.paths import qa
+        project = str(pack.get("jira_project") or "BATCH")
+        made = []
+        for repo_name in named:
+            repo_title = f"{project}-BUMPS: bumps on {repo_name}"
+            twin_card = open_same(pack["board"], repo_title)
+            if twin_card:
+                made.append({"repo": repo_name, "card_id": twin_card, "already": True})
+                continue
+            repo_lane = free_lane("reviewer", pack, open_cards(pack["board"]))
+            repo_card = place_card(pack["board"], repo_title, repo_lane, "ready")
+            text = kickoff_text(pack, f"{project}-BUMPS", "bumps", body.get("prompt") or "")
+            folder = os.path.join(qa(), f"{project}-BUMPS", "human")
+            os.makedirs(folder, exist_ok=True)
+            with open(os.path.join(folder, f"{repo_name}.md"), "w", encoding="utf-8") as handle:
+                handle.write(text)
+            skills = ((pack.get("skills") or {}).get("kickoff") or {}).get("bumps") or []
+            note_card(pack["board"], repo_card, text, skills)
+            made.append({"repo": repo_name, "card_id": repo_card, "lane": repo_lane, "already": False})
+        return {"ok": True, "cards": made, "card_id": made[-1]["card_id"], "title": f"{project}-BUMPS: bumps on {named[-1]}", "lane": made[-1].get("lane") or ""}
     card_id = place_card(pack["board"], title, lane, "ready")
     from cockpitlib.acts import kickoff_text, note_card, take_bumps
     import os

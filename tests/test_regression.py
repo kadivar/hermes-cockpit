@@ -1284,6 +1284,37 @@ def test_a_worker_edit_stays_in_the_ticket_checkout(env, pack_file, monkeypatch)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_bump_kickoff_opens_one_card_per_repo(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    names = [item["name"] for item in pack["repos"]["repos"]]
+    other_names = [item["name"] for item in other["repos"]["repos"]]
+    assert names != other_names
+    assert pack["jira_project"] != other["jira_project"]
+    from cockpitlib.kanban import board_cards
+    client = _client()
+    first = client.post("/kickoff", json={"mode": "bumps", "repos": names, "prompt": f"batch {pack['name']}"})
+    assert first.status_code == 200
+    cards = first.json()["cards"]
+    assert [row["repo"] for row in cards] == names
+    assert all(row["already"] is False for row in cards)
+    titles = [item["title"] for item in board_cards(pack["board"])]
+    for name in names:
+        assert f"{pack['jira_project']}-BUMPS: bumps on {name}" in titles
+    assert all(other["jira_project"] not in title for title in titles)
+    second = client.post("/kickoff", json={"mode": "bumps", "repos": names})
+    assert second.status_code == 200, second.text
+    again = second.json()["cards"]
+    assert [row["card_id"] for row in again] == [row["card_id"] for row in cards]
+    assert all(row["already"] is True for row in again)
+    assert titles == [item["title"] for item in board_cards(pack["board"])]
+    blocked = client.post("/kickoff", json={"mode": "bumps", "repos": names + ["extra"]})
+    assert blocked.status_code == 409
+    assert "bumps on extra" not in " ".join(item["title"] for item in board_cards(pack["board"]))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_one_checkout_per_repo_stays_on_the_ticket_branch(env, pack_file, monkeypatch):
     import subprocess
     pack = load(pack_file)
