@@ -69,6 +69,25 @@ def _staging(pack):
     return data
 
 
+def _page_links(raw) -> list:
+    """The demo page reads url and label. A bare string is that url."""
+    found = []
+    for item in raw or []:
+        if isinstance(item, str) and item.strip():
+            found.append({"url": item, "label": item})
+            continue
+        if isinstance(item, dict) and item.get("url"):
+            found.append({"url": str(item["url"]), "label": str(item.get("label") or item["url"])})
+    return found
+
+
+def _page_apps(origins, up) -> list:
+    apps = []
+    for name, url in (origins or {}).items():
+        apps.append({"name": str(name), "url": str(url or ""), "up": bool((up or {}).get(name))})
+    return apps
+
+
 def _repos(pack):
     return [repo.get("name") for repo in pack["repos"]["repos"] if repo.get("name")]
 
@@ -954,27 +973,30 @@ def mount(router):
         else:
             from cockpitlib.acts import origins_up
             up = origins_up(origins)
-        login = record.get("login")
         origin = origins.get("app") or ""
+        secret = ""
         if account and origin:
             from cockpitlib.vault import human_secret
             secret = human_secret(origin, account)
-            if secret:
-                login = {"email": account, "password": secret}
-        if not login and account:
+        slot = record.get("slot") or (1 if path and os.path.isfile(path) else None)
+        if not secret and account:
             from cockpitlib.slots import read_slot_secret
-            stored = read_slot_secret(record.get("slot") or 1)
-            if stored.get("password"):
-                login = {"email": account, "password": stored["password"]}
+            stored = read_slot_secret(slot or 1)
+            secret = stored.get("password") or ""
+        login = None
+        if account and secret:
+            login = {"username": account, "email": account, "password": secret}
         return {
             "env": record.get("env") or "staging",
             "ticket": ticket,
             "account": account,
-            "links": record.get("links") or [],
+            "slot": slot,
+            "links": _page_links(record.get("links")),
             "steps": record.get("steps") or [],
             "login": login,
             "origins": origins,
             "up": up,
+            "apps": _page_apps(origins, up),
         }
 
     @router.post("/demo-login")

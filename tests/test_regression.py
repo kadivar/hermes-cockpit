@@ -2776,10 +2776,19 @@ def test_a_demo_password_is_set_on_the_slot_copy(env, pack_file, monkeypatch):
     from cockpitlib.slots import read_slot_secret
     ticket = "TASK-1013"
     user = f"qa@{pack['name']}.test"
+    link = pack["logins"]["shared"][0]["origin"]
+    other_link = other["logins"]["shared"][0]["origin"]
+    assert link != other_link
     folder = os.path.join(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
     demo = os.path.join(folder, "demo.json")
-    json.dump({"account": user, "slot": 1, "env": pack["name"], "links": [], "steps": ["sign in"]}, open(demo, "w", encoding="utf-8"))
+    json.dump({
+        "account": user,
+        "slot": 1,
+        "env": pack["name"],
+        "links": [link, {"url": link + "/row", "label": "row"}, "", {"label": "skip"}],
+        "steps": ["sign in"],
+    }, open(demo, "w", encoding="utf-8"))
     posted = _client().post("/demo-login", json={"ticket": ticket, "user": user, "slot": 1})
     assert posted.status_code == 200
     body = posted.json()
@@ -2793,7 +2802,14 @@ def test_a_demo_password_is_set_on_the_slot_copy(env, pack_file, monkeypatch):
     assert "slot-local" not in open(demo, encoding="utf-8").read()
     page = _client().get("/demo", params={"ticket": ticket}).json()
     assert page["login"]["password"] == "slot-local"
+    assert page["login"]["username"] == user
     assert page["account"] == user
+    assert page["slot"] == 1
+    assert page["steps"] == ["sign in"]
+    assert page["links"] == [{"url": link, "label": link}, {"url": link + "/row", "label": "row"}]
+    assert other_link not in [item["url"] for item in page["links"]]
+    assert any(app["name"] == "app" and app["url"] == link and app["up"] is False for app in page["apps"])
+    assert "slot-local" not in open(demo, encoding="utf-8").read()
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
