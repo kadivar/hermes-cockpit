@@ -4626,6 +4626,34 @@ def test_an_unreachable_lift_asks_for_the_privileged_login(env, pack_file, monke
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_the_diff_route_returns_the_forge_diff(env, pack_file):
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    repo = pack["repos"]["repos"][0]["name"]
+    assert repo != other["repos"]["repos"][0]["name"]
+    from cockpitlib.acts import _write
+    from cockpitlib.paths import platform_dir, qa
+    ticket = "TASK-881"
+    body = f"diff --git a/{pack['name']} b/{pack['name']}\n"
+    path = os.path.join(platform_dir(), f"pr-{repo}-8.diff")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, "w", encoding="utf-8").write(body)
+    state = {"ticket": ticket, "repo": repo, "number": 8, "head_sha": "eee", "reviewed_sha": "eee"}
+    _write(os.path.join(qa(), ticket, "pr", f"{repo}-8.json"), state)
+    client = _client()
+    same = client.get("/pr-diff", params={"ticket": ticket, "repo": repo, "number": 8, "mode": "since"}).json()
+    assert same["diff"] == "" and same["commits"] == []
+    state["head_sha"] = "fff"
+    _write(os.path.join(qa(), ticket, "pr", f"{repo}-8.json"), state)
+    moved = client.get("/pr-diff", params={"ticket": ticket, "repo": repo, "number": 8, "mode": "since"}).json()
+    assert body in moved["diff"]
+    assert moved["commits"]
+    assert other["name"] not in moved["diff"]
+    full = client.get("/pr-diff", params={"ticket": ticket, "repo": repo, "number": 8, "mode": "full"}).json()
+    assert body in full["diff"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_resolved_threads_rereview_once_per_head(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

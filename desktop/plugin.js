@@ -1864,7 +1864,7 @@ function PrDiffPanel({ ticket, pr }) {
     { className: "flex flex-col gap-2" },
     toggle,
     q.data && q.data.note ? h("div", { className: "rounded border px-2 py-1 text-xs", style: { borderColor: "var(--ui-warning, #c98a00)" } }, q.data.note) : null,
-    q.data && mode === "since" && !(q.data.commits || []).length ? h("div", { className: "text-xs", style: sub }, "Nothing pushed since your review: the head is still what you reviewed.") : null,
+    q.data && mode === "since" && !(q.data.commits || []).length && !(q.data.diff || "").trim() ? h("div", { className: "text-xs", style: sub }, "Nothing pushed since your review: the head is still what you reviewed.") : null,
     q.data ? h(DiffView, { data: q.data }) : null
   );
 }
