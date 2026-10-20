@@ -14,15 +14,24 @@ def decided(ticket: str) -> bool:
 
 
 def init(ticket: str, body: str, decision: str) -> str:
-    """Write the plan once. A second go does not overwrite a plan that already has a decision."""
+    """Write the plan once. A later go keeps it. A go with changes is applied to that text."""
     path = plan_path(ticket)
-    if decided(ticket) and not str(decision).startswith("go with changes"):
+    changes = str(decision).startswith("go with changes")
+    if decided(ticket) and not changes:
         return path
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    base = (body or "").rstrip()
+    if changes and os.path.isfile(path):
+        current = open(path, encoding="utf-8").read()
+        if current.startswith("## Decision"):
+            current = ""
+        elif "\n## Decision" in current:
+            current = current.split("\n## Decision", 1)[0]
+        base = current.rstrip() or base
     extra = ""
-    if str(decision).startswith("go with changes"):
+    if changes:
         extra = "\n" + decision.split(":", 1)[-1].strip() + "\n"
-    text = body.rstrip() + extra + f"\n\n## Decision\n{decision} ({iso()})\n"
+    text = (base + extra).rstrip() + f"\n\n## Decision\n{decision} ({iso()})\n"
     open(path, "w", encoding="utf-8").write(text)
     return path
 

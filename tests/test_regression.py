@@ -200,6 +200,23 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     again = init("TASK-100", "second plan", "go")
     assert "first plan" in show("TASK-100")
     assert "second plan" not in show("TASK-100")
+    changed = init("TASK-100", "replaced", f"go with changes: add {pack['name']}")
+    kept = show("TASK-100")
+    assert "first plan" in kept
+    assert f"add {pack['name']}" in kept
+    assert "replaced" not in kept
+    assert kept.count("## Decision") == 1
+    assert other["name"] not in kept.split("add ", 1)[-1].split("\n", 1)[0]
+    assert changed == again
+    from cockpitlib.plan import plan_path
+    bare = plan_path("TASK-101")
+    os.makedirs(os.path.dirname(bare), exist_ok=True)
+    open(bare, "w", encoding="utf-8").write("## Decision\nold\n")
+    init("TASK-101", f"fresh {pack['name']}", "go with changes: keep")
+    fresh = show("TASK-101")
+    assert f"fresh {pack['name']}" in fresh
+    assert "old" not in fresh
+    assert other["name"] not in fresh
     require_decision("TASK-100")
     with pytest.raises(CockpitError, match="missing section"):
         require_section("TASK-100", "Delivered")
