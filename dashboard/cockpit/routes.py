@@ -790,6 +790,21 @@ def mount(router):
         from cockpitlib.vault import reject_login
         return _act(lambda: reject_login(pack, body.get("card") or "", body.get("email") or ""))
 
+    @router.post("/login-fill")
+    def login_fill(body: dict):
+        """The lane types the identifier. The vault fills the secret on the slot."""
+        pack = _guard()
+        lane = os.environ.get("COCKPIT_LANE") or ""
+        if not lane:
+            raise HTTPException(400, "missing lane")
+        origin = str((body or {}).get("origin") or "").strip()
+        email = str((body or {}).get("email") or "").strip()
+        if not origin or not email:
+            raise HTTPException(400, "missing login")
+        from cockpitlib.vault import fill_login
+        slot = int((body or {}).get("slot") or 1)
+        return _act(lambda: fill_login(lane, origin, email, slot, pack, (body or {}).get("card") or ""))
+
     @router.post("/staging-credentials")
     def staging_credentials(body: dict):
         pack = _guard()

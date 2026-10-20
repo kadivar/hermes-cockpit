@@ -3505,6 +3505,43 @@ def test_usage_shows_one_row_per_provider(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_the_lane_types_the_identifier_and_the_vault_fills_the_secret(env, pack_file, monkeypatch):
+    import yaml
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.slots import state_dir
+    from cockpitlib.vault import store_login
+    from tests.test_vault import seal_ephemeral
+    seal_ephemeral(monkeypatch, str(env["home"]))
+    origin = str(yaml.safe_load(open(os.path.join(pack["_dir"], "staging.yaml"), encoding="utf-8"))["origins"]["app"]).rstrip("/")
+    other_origin = str(yaml.safe_load(open(os.path.join(other["_dir"], "staging.yaml"), encoding="utf-8"))["origins"]["app"]).rstrip("/")
+    assert origin != other_origin
+    secret = f"secret-{pack['privileged']['label']}"
+    other_secret = f"secret-{other['privileged']['label']}"
+    email = f"lane@{pack['name']}.test"
+    other_email = f"lane@{other['name']}.test"
+    assert store_login(origin, email, secret, lane="tester-1")
+    assert store_login(other_origin, other_email, other_secret, lane="reviewer-1")
+    assert _client().post("/login-fill", json={"origin": origin, "email": email}).status_code == 400
+    monkeypatch.setenv("COCKPIT_LANE", "tester-1")
+    assert _client().post("/login-fill", json={"email": email}).status_code == 400
+    posted = _client().post("/login-fill", json={"origin": origin, "email": email, "slot": 1})
+    assert posted.status_code == 200
+    assert posted.json()["filled"] is True
+    assert secret not in posted.text
+    assert other_secret not in posted.text
+    copied = open(os.path.join(state_dir(1), "login.json"), encoding="utf-8").read()
+    assert secret in copied
+    assert other_secret not in copied
+    foreign = _client().post("/login-fill", json={"origin": origin, "email": other_email, "slot": 1})
+    assert foreign.status_code == 400
+    assert other_secret not in foreign.text
+    assert secret in open(os.path.join(state_dir(1), "login.json"), encoding="utf-8").read()
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_each_pack_refuses_only_its_own_hosts(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
