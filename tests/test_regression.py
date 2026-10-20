@@ -2153,9 +2153,22 @@ def test_each_lane_fills_only_its_own_origin(env, monkeypatch):
     assert origins["acme"] != origins["bravo"]
     store_login(origins["acme"], "acme@example.test", "acme-secret", lane="tester-1")
     store_login(origins["bravo"], "bravo@example.test", "bravo-secret", lane="reviewer")
-    seen = lane_logins("tester-1", origins["acme"])
-    assert [row["email"] for row in seen] == ["acme@example.test"]
-    assert lane_logins("tester-1", origins["bravo"]) == []
+    from cockpitlib.vault import _pack_shared
+    acme = load(PACKS[0])
+    seen = lane_logins("tester-1", origins["acme"], pack=acme)
+    assert [row["email"] for row in seen] == ["acme@example.test", "shared@acme.test"]
+    assert lane_logins("tester-1", origins["bravo"], pack=load(PACKS[1])) == [{"origin": origins["bravo"], "email": "shared@north.test", "two_factor": False, "lane": "shared"}]
+    assert "bravo@example.test" not in [row["email"] for row in lane_logins("tester-1", origins["bravo"], pack=load(PACKS[1]))]
+    assert _pack_shared(origins["acme"], {"logins": {"shared": "no"}}) == []
+    assert _pack_shared(origins["acme"], {"logins": {"shared": ["skip", {"origin": origins["acme"], "email": ""}, {"origin": "https://other.test", "email": "x@x.test"}]}}) == []
+    marked = _pack_shared(origins["acme"], {"logins": {"shared": [{"origin": origins["acme"], "email": "shared@acme.test", "two_factor": True}]}})
+    assert marked[0]["two_factor"] is True
+    store_login(origins["acme"], "shared@acme.test", "shared-secret", lane="tester-1")
+    assert [row["email"] for row in lane_logins("tester-1", origins["acme"], pack=acme)].count("shared@acme.test") == 1
+    store_login(origins["acme"], "vault-shared@acme.test", "x", lane="shared")
+    assert "vault-shared@acme.test" not in [row["email"] for row in lane_logins("tester-1", origins["acme"], pack=acme)]
+    monkeypatch.setattr("cockpitlib.pack.load", lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("no pack")))
+    assert "shared@acme.test" in [row["email"] for row in lane_logins("tester-1", origins["acme"])]
     with pytest.raises(CockpitError, match="no login"):
         fill_login("tester-1", origins["bravo"], "bravo@example.test", 1)
     filled = fill_login("tester-1", origins["acme"], "acme@example.test", 1)

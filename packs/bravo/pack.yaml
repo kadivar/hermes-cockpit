@@ -46,6 +46,9 @@ privileged:
   scope: human
 logins:
   scope: lane
+  shared:
+    - origin: https://app.north.test
+      email: shared@north.test
 notify:
   standup: ["north-notify"]
 skills_dir: '@skills'

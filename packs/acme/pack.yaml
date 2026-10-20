@@ -46,6 +46,9 @@ privileged:
   scope: human
 logins:
   scope: lane
+  shared:
+    - origin: https://app.acme.test
+      email: shared@acme.test
 notify:
   standup: ["true"]
 skills_dir: "@skills"

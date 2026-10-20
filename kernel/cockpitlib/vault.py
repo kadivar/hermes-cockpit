@@ -407,9 +407,46 @@ def scrub_tool(text: str, origin: str, email: str) -> str:
     return cleaned
 
 
-def lane_logins(lane: str, origin: str) -> list:
+def _pack_shared(origin: str, pack=None) -> list:
+    """Shared logins named by the pack. A lane label in the vault is not enough."""
+    if pack is None:
+        try:
+            from .pack import load
+            from .paths import pack_path
+            pack = load(pack_path())
+        except Exception:
+            pack = {}
+    shared = ((pack or {}).get("logins") or {}).get("shared") or []
+    rows = []
+    if not isinstance(shared, list):
+        return rows
+    for item in shared:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("origin") or "") != origin:
+            continue
+        email = str(item.get("email") or "")
+        if not email:
+            continue
+        rows.append({
+            "origin": origin,
+            "email": email,
+            "two_factor": bool(item.get("two_factor")),
+            "lane": "shared",
+        })
+    return rows
+
+
+def lane_logins(lane: str, origin: str, pack=None) -> list:
     """The logins this lane may use on this origin. Another lane's logins are absent."""
-    return [row for row in login_metadata(lane) if row.get("origin") == origin]
+    rows = [row for row in login_metadata(lane) if row.get("origin") == origin and row.get("lane") != "shared"]
+    seen = {row.get("email") for row in rows}
+    for item in _pack_shared(origin, pack):
+        if item["email"] in seen:
+            continue
+        rows.append(item)
+        seen.add(item["email"])
+    return rows
 
 
 def fill_login(lane: str, origin: str, email: str, slot: int, pack=None, card: str = "") -> dict:
