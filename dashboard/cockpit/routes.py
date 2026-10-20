@@ -702,6 +702,12 @@ def mount(router):
         from cockpitlib.lend import deny
         return {"ok": True, "out": deny(body.get("card") or "", pack)}
 
+    @router.post("/privileged-step")
+    def privileged_step(body: dict):
+        _guard()
+        from cockpitlib.lend import use_step
+        return _act(lambda: {"ok": True, "out": use_step(body.get("card") or "", body.get("step") or "")})
+
     @router.post("/platform-unseen")
     def platform_unseen(body: dict):
         _guard()

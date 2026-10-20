@@ -1963,6 +1963,66 @@ def test_the_lane_returns_to_its_own_login_after_the_privileged_step(env, pack_f
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_the_lane_is_allowed_that_step_only(env, pack_file, monkeypatch):
+    import yaml
+    from cockpitlib.lend import approve, note_block, request_line, use_step
+    from cockpitlib.vault import fill_login, store_login
+    from tests.test_vault import seal_ephemeral
+
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["privileged"]["environment"] != other["privileged"]["environment"]
+    assert pack["privileged"]["label"] != other["privileged"]["label"]
+    seal_ephemeral(monkeypatch, str(env["home"]))
+    staging = yaml.safe_load(open(os.path.join(os.path.dirname(pack_file), "staging.yaml"), encoding="utf-8"))
+    origin = staging["origins"]["app"]
+    own = f"lane@{pack['name']}.test"
+    admin = f"admin@{pack['name']}.test"
+    secret = f"secret-{pack['privileged']['label']}"
+    assert store_login(origin, own, f"own-{pack['privileged']['label']}", lane="tester-1") == "vault stored"
+    assert store_login(origin, admin, secret, privileged=True) == "vault stored"
+    assert fill_login("tester-1", origin, own, 1)["filled"] is True
+    step = f"open the {pack['privileged']['environment']} row"
+    other_step = f"open the {other['privileged']['environment']} row"
+    assert step != other_step
+    card = "card-one-step"
+    assert note_block(request_line(pack, step, "the value is not on a lane path"), card) == "asked"
+    assert approve(card, "tester-1", 1) == "lent"
+    from cockpitlib.lend import _read_slot_login
+    from cockpitlib.paths import watch_dir
+    during = _read_slot_login(1)
+    assert during["email"] == admin and during["step"] == step
+    recorded = json.load(open(os.path.join(watch_dir(), "admin-lends.json"), encoding="utf-8"))
+    assert recorded[-1]["step"] == step
+    assert other["privileged"]["environment"] not in recorded[-1]["step"]
+    with pytest.raises(CockpitError, match="not allowed"):
+        use_step(card, other_step)
+    still = _read_slot_login(1)
+    assert still["email"] == admin and still.get("privileged") is True
+    refused = _client().post("/privileged-step", json={"card": card, "step": other_step})
+    assert refused.status_code == 400
+    assert secret not in refused.text
+    done = _client().post("/privileged-step", json={"card": card, "step": step})
+    assert done.status_code == 200 and done.json()["out"] == "done"
+    assert secret not in done.text
+    restored = _read_slot_login(1)
+    assert restored["email"] == own
+    assert restored.get("privileged") is not True
+    assert secret not in json.dumps(restored)
+    with pytest.raises(CockpitError, match="already done"):
+        use_step(card, step)
+    with pytest.raises(CockpitError, match="no privileged lend"):
+        use_step("missing-card", step)
+    bare = "card-no-step"
+    assert approve(bare, "tester-1", 1) == "lent"
+    with pytest.raises(CockpitError, match="not allowed"):
+        use_step(bare, "")
+    with pytest.raises(CockpitError, match="not allowed"):
+        use_step(bare, step)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_rerun_runs_only_the_named_rows(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

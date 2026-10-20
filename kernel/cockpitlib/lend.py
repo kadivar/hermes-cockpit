@@ -162,11 +162,14 @@ def approve(card: str, lane: str, slot: int = 1) -> str:
     number = int(slot or 1)
     current = _read_slot_login(number)
     previous = {"origin": current.get("origin") or "", "email": current.get("email") or ""}
+    step = _step_for(card)
     _write_slot_login(number, {
         "origin": source.get("origin") or "",
         "email": source.get("email") or "",
         "secret": source.get("secret") or "",
         "privileged": True,
+        "step": step,
+        "card": card,
     })
     rows = [row for row in _read("admin-lends.json") if row.get("card") != card]
     rows.append({
@@ -176,11 +179,43 @@ def approve(card: str, lane: str, slot: int = 1) -> str:
         "at": int(time.time()),
         "slot": number,
         "previous": previous,
+        "step": step,
     })
     _write("admin-lends.json", rows)
     _log(f"LEND {card} → {lane}")
     _write("blocks.json", [row for row in _read("blocks.json") if row.get("card") != card])
     return "lent"
+
+
+def _step_for(card: str) -> str:
+    """The step named on this card's privileged-login request. Empty when there is none."""
+    for row in _read("blocks.json"):
+        if row.get("card") == card:
+            return str(row.get("step") or "")
+    return ""
+
+
+def use_step(card: str, step: str) -> str:
+    """The lane may perform the approved step once. Any other step is refused, and the slot then returns to the lane's own login."""
+    rows = _read("admin-lends.json")
+    match = None
+    for row in rows:
+        if row.get("card") == card:
+            match = row
+    if not match:
+        raise CockpitError("no privileged lend")
+    if match.get("used"):
+        raise CockpitError("that step is already done")
+    allowed = str(match.get("step") or "")
+    if not allowed:
+        raise CockpitError("that step is not allowed")
+    if str(step or "").strip() != allowed:
+        raise CockpitError("that step is not allowed")
+    match["used"] = True
+    _write("admin-lends.json", rows)
+    _restore_own_login(match)
+    _log(f"STEP {card} {allowed}")
+    return "done"
 
 
 def deny(card: str, pack=None) -> str:
