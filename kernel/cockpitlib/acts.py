@@ -1578,6 +1578,8 @@ def scan_base(pack, runner=None, days=7) -> str:
                 "base": base,
                 "days": days,
             }
+            if previous.get("verdict") not in (None, "", {}, []):
+                record["verdict"] = previous["verdict"]
             _write(path, record)
             changes.append(record)
             if status != "skipped" and not record["seen"]:

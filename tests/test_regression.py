@@ -1734,11 +1734,18 @@ def test_a_copy_only_merge_is_skipped(env, pack_file, monkeypatch):
             {"number": 4, "title": "deps", "headRefName": "dependabot/npm", "files": [f"src/{pack['name']}.ts"], "author": {"login": "dependabot"}, "mergedAt": "2026-10-04T00:00:00Z"},
         ])
 
+    os.makedirs(changes_dir(), exist_ok=True)
+    open(os.path.join(changes_dir(), f"{repo}-2.json"), "w", encoding="utf-8").write(
+        json.dumps({"repo": repo, "number": 2, "verdict": f"kept {pack['name']}", "seen": False})
+    )
     assert scan_base(pack, runner=runner).startswith("base-watch")
     skipped = json.load(open(os.path.join(changes_dir(), f"{repo}-1.json"), encoding="utf-8"))
     product = json.load(open(os.path.join(changes_dir(), f"{repo}-2.json"), encoding="utf-8"))
     assert skipped["status"] == "skipped"
+    assert "verdict" not in skipped
     assert product["status"] == "unmapped"
+    assert product["verdict"] == f"kept {pack['name']}"
+    assert other["name"] not in product["verdict"]
     bot = json.load(open(os.path.join(changes_dir(), f"{repo}-3.json"), encoding="utf-8"))
     bump = json.load(open(os.path.join(changes_dir(), f"{repo}-4.json"), encoding="utf-8"))
     assert bot["status"] == "skipped" and bump["status"] == "skipped"
