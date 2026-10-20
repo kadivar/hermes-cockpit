@@ -310,6 +310,13 @@ test('inbox: a push and its replies on one PR are one publish row, the push firs
   const waiting = members.map((m) => ({ ...m, action: 'resolve hold', row: { ...m.row, status: 'held' } }))
   assert.match(render(createElement(PrGroupPanel, { g: { pr: 'repo-api#4644', members: waiting }, ticket: 'TASK-168', goOutbox() {}, onDone() {} })), /Nothing on this PR is ready to publish yet/)
 })
+test('inbox: a chain marker without a slash still renders, and a slash shows the following id', () => {
+  const plain = intent({ ticket: 'TASK-501', type: 'pr-comment', status: 'endorsed', endorsed: endorsed(), payload: { repo: 'repo-api', number: 1, after: 'noslash' } })
+  const slashed = intent({ ticket: 'TASK-502', type: 'pr-comment', status: 'endorsed', endorsed: endorsed(), payload: { repo: 'repo-api', number: 2, after: 'TASK-502/001-push' } })
+  const rows = inbox([plain, slashed]).rows
+  assert.ok(rows.some((r) => r.ticket === 'TASK-501' && r.what.includes('→ after nos')), JSON.stringify(rows))
+  assert.ok(rows.some((r) => r.ticket === 'TASK-502' && r.what.includes('→ after 001')), JSON.stringify(rows))
+})
 test('chains: a push followed by its open-pr is one Inbox row; the open-pr publishes only with its push endorsed; the Outbox says both', () => {
   const push = intent({ ticket: 'TASK-145', type: 'push-branch', status: 'endorsed', endorsed: endorsed(), payload: { repo: 'acme' }, chain: { role: 'step1', followed_by: 'TASK-145/open-pr', followed_status: 'endorsed', followers: ['TASK-145/open-pr'] } })
   const chain = { role: 'content', step1: push.id, step1_type: 'push-branch', step1_rebase: false, step1_status: 'endorsed', step1_proof: '', step1_sha: 'dcce7a01b' }

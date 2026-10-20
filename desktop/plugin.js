@@ -1923,6 +1923,11 @@ var prKey = (r) => {
   const n = p.number || r && r.pr && r.pr.number;
   return p.repo && n ? `${p.repo}#${n}` : "";
 };
+function afterShort(after) {
+  const parts = String(after || "").split("/");
+  const tail = parts.length > 1 ? parts[1] : parts[0];
+  return String(tail || "").slice(0, 3);
+}
 function groupByPr(items) {
   const groups = /* @__PURE__ */ new Map();
   const out = [];
@@ -2207,7 +2212,7 @@ function Inbox({ rows, refresh, openAll }) {
     }
     if (!reasons.length) continue;
     const first = reasons[0];
-    items.push({ key: "i" + r.id, icon: reasons.map((x) => x.icon).join(""), ticket: r.ticket, what: `${r.target}${r.payload && r.payload.rebase_only ? " \u27F3 REBASE ONLY" : r.payload && r.payload.after ? " \u2192 after " + r.payload.after.split("/")[1].slice(0, 3) : ""} \u2014 ` + reasons.map((x) => x.text).join(" \xB7 "), action: reasons.map((x) => x.action).join(" / "), ts: reasons.map((x) => x.ts || "").sort().pop(), color: first.color, intent: r.id, row: r, decide: reasons.some((x) => x.action === "decide") ? r : null });
+    items.push({ key: "i" + r.id, icon: reasons.map((x) => x.icon).join(""), ticket: r.ticket, what: `${r.target}${r.payload && r.payload.rebase_only ? " \u27F3 REBASE ONLY" : r.payload && r.payload.after ? " \u2192 after " + afterShort(r.payload.after) : ""} \u2014 ` + reasons.map((x) => x.text).join(" \xB7 "), action: reasons.map((x) => x.action).join(" / "), ts: reasons.map((x) => x.ts || "").sort().pop(), color: first.color, intent: r.id, row: r, decide: reasons.some((x) => x.action === "decide") ? r : null });
   }
   const doneFirst = (it) => /confirm done/.test(it.action || "") ? 0 : 1;
   items.splice(0, items.length, ...groupByPr(items));

@@ -153,6 +153,11 @@ function ReReviewPanel({ ticket, pr, onDone }) {
 // ---------- one row per PR: a push and the replies that ride on it are one decision for you (the Outbox keeps them apart) ----------
 const GOOD = 'var(--ui-success, #2a9d5c)'
 const prKey = (r) => { const p = (r && r.payload) || {}; const n = p.number || (r && r.pr && r.pr.number); return p.repo && n ? `${p.repo}#${n}` : '' }
+function afterShort(after) {
+  const parts = String(after || '').split('/')
+  const tail = parts.length > 1 ? parts[1] : parts[0]
+  return String(tail || '').slice(0, 3)
+}
 function groupByPr(items) {
   const groups = new Map(); const out = []
   for (const it of items) {
@@ -310,7 +315,7 @@ function Inbox({ rows, refresh, openAll }) {
       else reasons.push({ icon: '💬', text: `${r.pr.new_count} new PR comment(s) on #${r.pr.number} since the pipeline's pass`, action: 'treat comments', ts: r.pr.new[0] && r.pr.new[0].at, color: 'var(--ui-warning, #c98a00)' }) }
     if (!reasons.length) continue
     const first = reasons[0]
-    items.push({ key: 'i' + r.id, icon: reasons.map((x) => x.icon).join(''), ticket: r.ticket, what: `${r.target}${r.payload && r.payload.rebase_only ? ' ⟳ REBASE ONLY' : r.payload && r.payload.after ? ' → after ' + r.payload.after.split('/')[1].slice(0, 3) : ''} — ` + reasons.map((x) => x.text).join(' · '), action: reasons.map((x) => x.action).join(' / '), ts: reasons.map((x) => x.ts || '').sort().pop(), color: first.color, intent: r.id, row: r, decide: reasons.some((x) => x.action === 'decide') ? r : null })
+    items.push({ key: 'i' + r.id, icon: reasons.map((x) => x.icon).join(''), ticket: r.ticket, what: `${r.target}${r.payload && r.payload.rebase_only ? ' ⟳ REBASE ONLY' : r.payload && r.payload.after ? ' → after ' + afterShort(r.payload.after) : ''} — ` + reasons.map((x) => x.text).join(' · '), action: reasons.map((x) => x.action).join(' / '), ts: reasons.map((x) => x.ts || '').sort().pop(), color: first.color, intent: r.id, row: r, decide: reasons.some((x) => x.action === 'decide') ? r : null })
   }
   const doneFirst = (it) => (/confirm done/.test(it.action || '') ? 0 : 1)   // the final ack always sits on top
   items.splice(0, items.length, ...groupByPr(items))   // one row per PR
