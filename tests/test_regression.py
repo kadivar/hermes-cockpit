@@ -3437,6 +3437,32 @@ def test_grooming_checks_come_from_the_pack(env, pack_file, monkeypatch):
     assert key not in (json.load(open(bumps_path(), encoding="utf-8")).get("started") or {})
     graduated = json.load(open(os.path.join(platform_dir(), "graduated-prs.json"), encoding="utf-8"))
     assert {"repo": repo, "number": 7, "pack": pack["name"]} in graduated["prs"]
+    graduated["prs"].append("skip")
+    _write(os.path.join(platform_dir(), "graduated-prs.json"), graduated)
+    listed = [
+        {"number": 7, "title": "done", "headRefName": "dependabot/npm", "headRefOid": "abc", "author": {"login": "dependabot"}, "files": []},
+        {"number": 8, "title": f"open {pack['name']}", "headRefName": "dependabot/npm", "headRefOid": "def", "author": {"login": "dependabot"}, "files": []},
+    ]
+
+    class Listed:
+        def __init__(self, body):
+            self.returncode = 0
+            self.stdout = body
+            self.stderr = ""
+
+    def runner(argv):
+        target = argv[argv.index("--repo") + 1]
+        if not target.endswith("/" + repo):
+            return Listed("[]")
+        return Listed(json.dumps(listed))
+
+    from cockpitlib.acts import scan_bumps, visible_bumps
+    assert scan_bumps(pack, runner=runner).startswith("bumps")
+    shown = visible_bumps().get("repos", {}).get(repo, [])
+    assert all(row.get("number") != 7 for row in shown)
+    assert any(row.get("number") == 8 and pack["name"] in row.get("title", "") for row in shown)
+    graduated["prs"] = [item for item in graduated["prs"] if isinstance(item, dict)]
+    _write(os.path.join(platform_dir(), "graduated-prs.json"), graduated)
 
     class View:
         returncode = 0

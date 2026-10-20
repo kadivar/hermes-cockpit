@@ -957,8 +957,16 @@ def scan_bumps(pack, runner=None) -> str:
             errors.append(f"{name}: {exc}")
             repos[name] = (previous.get("repos") or {}).get(name) or []
             continue
+        graduated = set()
+        for item in _read(_graduated_path()).get("prs") or []:
+            if not isinstance(item, dict):
+                continue
+            if item.get("repo") and item.get("number"):
+                graduated.add((item.get("repo"), item.get("number")))
         found = []
         for pr in listed:
+            if (name, pr.get("number")) in graduated:
+                continue
             if is_bump(pr) and not taken_over(pr, pack, repo.get("base") or ""):
                 found.append(_bump_row(pr))
         repos[name] = found
