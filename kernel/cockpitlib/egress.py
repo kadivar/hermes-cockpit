@@ -288,11 +288,15 @@ def _card_says_lent(pack, ticket: str) -> bool:
 
 
 def _shared_browser(command: str, pack) -> str:
-    """A lane may use the human browser port only while the card's loan is current."""
+    """A lane may use the human browser port only while the card's loan is current. It may close only a tab it opened."""
     if not os.environ.get("COCKPIT_LANE"):
         return ""
+    text = str(command or "")
     port = str((pack or {}).get("human_browser_port") or "")
-    if not port or port not in str(command or ""):
+    closing = re.search(r"\bclose-tab\s+(\S+)", text)
+    opening = re.search(r"\bopen-tab\s+(\S+)", text)
+    uses_port = bool(port and port in text)
+    if not uses_port and not closing:
         return ""
     import json
     import time
@@ -311,12 +315,10 @@ def _shared_browser(command: str, pack) -> str:
         return "blocked"
     if not _card_says_lent(pack, str(record.get("ticket") or "")):
         return "blocked"
-    closing = re.search(r"\bclose-tab\s+(\S+)", str(command or ""))
-    opening = re.search(r"\bopen-tab\s+(\S+)", str(command or ""))
     tabs = [str(item) for item in (record.get("tabs") or [])]
     if closing and closing.group(1) not in tabs:
         return "blocked"
-    if opening and opening.group(1) not in tabs:
+    if uses_port and opening and opening.group(1) not in tabs:
         tabs.append(opening.group(1))
         record["tabs"] = tabs
         try:

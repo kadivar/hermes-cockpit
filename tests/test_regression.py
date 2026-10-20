@@ -766,6 +766,8 @@ def test_resume_reviewer_and_shared_tabs(env, monkeypatch):
     os.chmod(locked, 0o644)
     assert check_bound("curl http://127.0.0.1:9222 open-tab mine") == ""
     assert check_bound("curl http://127.0.0.1:9222 close-tab mine") == ""
+    assert check_bound("close-tab mine") == ""
+    assert check_bound("close-tab other") == "blocked"
 
     init("TASK-910", "plan", "go")
     place_card(pack["board"], "TASK-910: work", "worker-1", "ready")
@@ -2574,6 +2576,33 @@ def test_the_lane_returns_to_its_own_login_after_the_privileged_step(env, pack_f
     restored = _read_slot_login(1)
     assert restored["email"] == own
     assert restored.get("privileged") is not True
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_lane_closes_only_a_tab_it_opened(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    port = str(pack["human_browser_port"])
+    assert port
+    from cockpitlib.acts import note_card
+    from cockpitlib.egress import check_bound
+    from cockpitlib.kanban import place_card
+    from cockpitlib.paths import watch_dir
+    ticket = "TASK-9966"
+    card = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready")
+    note_card(pack["board"], card, "browser lent\n", [])
+    mine = f"mine-{pack['name']}"
+    theirs = f"mine-{other['name']}"
+    assert mine != theirs
+    loan = {"ticket": ticket, "until": 9_999_999_999, "tabs": []}
+    os.makedirs(watch_dir(), exist_ok=True)
+    open(os.path.join(watch_dir(), "shared-chrome.json"), "w", encoding="utf-8").write(json.dumps(loan))
+    assert check_bound(f"close-tab {theirs}") == "blocked"
+    assert check_bound(f"curl http://127.0.0.1:{port} open-tab {mine}") == ""
+    assert check_bound(f"close-tab {mine}") == ""
+    assert check_bound(f"close-tab {theirs}") == "blocked"
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
