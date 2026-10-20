@@ -326,6 +326,29 @@ def _save_logins(seen) -> None:
     json.dump(sorted(seen), open(os.path.join(folder, "login-unblocked.json"), "w", encoding="utf-8"))
 
 
+def _credential_cards(connection, columns) -> list:
+    """Cards blocked for a login. The reason may be the result column or the card comment."""
+    found = []
+    if "id" in columns and "status" in columns and "result" in columns:
+        rows = connection.execute("select id from tasks where status = 'blocked' and result like 'CREDENTIALS NEEDED%'").fetchall()
+        found.extend(str(row[0]) for row in rows)
+    tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
+    if "task_comments" not in tables or "id" not in columns or "status" not in columns:
+        return found
+    comment_columns = {row[1] for row in connection.execute("pragma table_info(task_comments)")}
+    if "body" not in comment_columns or "task_id" not in comment_columns:
+        return found
+    rows = connection.execute(
+        "select tasks.id from tasks join task_comments on task_comments.task_id = tasks.id "
+        "where tasks.status = 'blocked' and task_comments.body like 'CREDENTIALS NEEDED%'"
+    ).fetchall()
+    for row in rows:
+        card = str(row[0])
+        if card not in found:
+            found.append(card)
+    return found
+
+
 def unblock_logins(pack) -> str:
     """Unblock a credentials card once. A later block of the same card stays blocked."""
     connection = _db(pack)
@@ -333,17 +356,15 @@ def unblock_logins(pack) -> str:
         return "0"
     try:
         columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
-        if "result" not in columns:
-            connection.close()
-            return "0"
-        rows = connection.execute("select id from tasks where status = 'blocked' and result like 'CREDENTIALS NEEDED%'").fetchall()
         seen = _seen_logins()
         sent = 0
-        for row in rows:
-            card_id = str(row[0])
+        for card_id in _credential_cards(connection, columns):
             if card_id in seen:
                 continue
-            connection.execute("update tasks set status = 'ready', result = '' where id = ?", (card_id,))
+            if "result" in columns:
+                connection.execute("update tasks set status = 'ready', result = '' where id = ?", (card_id,))
+            else:
+                connection.execute("update tasks set status = 'ready' where id = ?", (card_id,))
             seen.add(card_id)
             sent += 1
         connection.commit()

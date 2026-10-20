@@ -1100,7 +1100,8 @@ def test_a_ticket_that_has_a_slot_is_not_warmed_again(env, pack_file, monkeypatc
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     store = pack["stores"][0]["name"]
     assert store != other["stores"][0]["name"]
-    from cockpitlib.housekeeping import warm_waiting
+    from cockpitlib.housekeeping import _has_slot, warm_waiting
+    assert _has_slot("", 2) is False
     from cockpitlib.kanban import place_card
     from cockpitlib.slots import read_owner, read_ticket, write_owner, write_ticket
     shaped = dict(pack)
@@ -1125,6 +1126,39 @@ def test_a_ticket_that_has_a_slot_is_not_warmed_again(env, pack_file, monkeypatc
     assert read_ticket(2) == "TASK-8871"
     assert read_owner(2) == "tester-1"
     assert read_owner(1) == "lane:worker-1"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_login_block_is_cleared_once_from_the_card_comment(env, pack_file):
+    import time
+    from cockpitlib.acts import _comment, _open, fail_login
+    from cockpitlib.housekeeping import unblock_logins
+    from cockpitlib.kanban import board_cards, place_card
+
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    environment = pack["privileged"]["environment"]
+    assert environment != other["privileged"]["environment"]
+    ticket = "TASK-8880"
+    waiting = place_card(pack["board"], f"{ticket}: test", "tester-1", "ready")
+    time.sleep(0.01)
+    other_card = place_card(pack["board"], f"{ticket}: other", "tester-1", "blocked")
+    reason = f"CREDENTIALS NEEDED · {environment}"
+    assert fail_login(pack, waiting, reason)["blocked"] is True
+    connection = _open(pack["board"])
+    _comment(connection, other_card, "tester-1", "missing the switch")
+    connection.commit()
+    connection.close()
+    assert unblock_logins(pack) == "1"
+    cards = {card["id"]: card["status"] for card in board_cards(pack["board"])}
+    assert cards[waiting] == "ready"
+    assert cards[other_card] == "blocked"
+    connection = _open(pack["board"])
+    connection.execute("update tasks set status = 'blocked' where id = ?", (waiting,))
+    connection.commit()
+    connection.close()
+    assert unblock_logins(pack) == "0"
+    assert any(card["id"] == waiting and card["status"] == "blocked" for card in board_cards(pack["board"]))
 
 
 def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
