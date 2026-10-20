@@ -151,9 +151,10 @@ def _maybe_hold_skills(pack, intent) -> dict:
     if not required:
         return intent
     path = os.path.join(qa(), intent["ticket"], "skills.log")
-    if not os.path.isfile(path):
-        return intent
-    if skills_exit(open(path, encoding="utf-8").read(), required) == 0:
+    text = None
+    if os.path.isfile(path):
+        text = open(path, encoding="utf-8").read()
+    if skills_exit(text, required) == 0:
         return intent
     return hold(intent["id"], "missing skill", waits="lane")
 

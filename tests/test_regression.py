@@ -1377,8 +1377,16 @@ def test_publish_holds_an_intent_whose_run_missed_a_skill(env, pack_file, monkey
     from cockpitlib.paths import qa
     from cockpitlib.publish import execute
     ticket = "TASK-1016"
+    required = ((pack.get("skills") or {}).get("intent") or {}).get("pr-comment") or []
+    other_required = ((other.get("skills") or {}).get("intent") or {}).get("pr-comment") or []
+    assert required and required == other_required
     made = create(pack, ticket, "pr-comment", "c", "note", {"repo": repo, "number": 2, "body": f"note {pack['name']}"})
+    assert made["status"] == "held" and made["hold"]["reason"] == "missing skill"
     folder = os.path.join(qa(), ticket)
+    absent = endorse(made["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    refused_absent = _client().post("/publish", json={"id": absent["id"], "confirm": absent["id"]})
+    assert refused_absent.status_code == 400 and "missing skill" in refused_absent.text
+    assert load_intent(absent["id"])["status"] == "held"
     os.makedirs(folder, exist_ok=True)
     open(os.path.join(folder, "skills.log"), "w", encoding="utf-8").write(f"skill:other {pack['name']}\n")
     row = endorse(made["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
@@ -3007,6 +3015,10 @@ def test_stage_two_submits_or_discards_a_pending_review(env, pack_file, monkeypa
     posted = execute(again, MemoryForge())
     save(again)
     assert posted["stage"] == "pending" and again["status"] == "posted"
+    from cockpitlib.paths import qa
+    folder = os.path.join(qa(), "TASK-1003")
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, "skills.log"), "w", encoding="utf-8").write("skill:pr-review\n")
     submitted = client.post("/publish", json={"id": row["id"], "confirm": row["id"], "event": "REQUEST_CHANGES", "summary": verdict})
     assert submitted.status_code == 200
     assert submitted.json()["receipt"]["stage"] == "submit"
