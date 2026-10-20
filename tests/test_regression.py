@@ -249,6 +249,47 @@ def test_a_failed_records_commit_is_a_red_watcher(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_the_egress_hook_refuses_a_write_outside_the_lane_tree(env, pack_file, monkeypatch):
+    import importlib.util
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    spec = importlib.util.spec_from_file_location(
+        "cockpit_plugin_writes",
+        os.path.join(os.path.dirname(os.path.dirname(__file__)), "__init__.py"),
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    class Ctx:
+        def __init__(self):
+            self.hooks = {}
+
+        def register_skill(self, _name, _path):
+            return None
+
+        def register_hook(self, event, fn):
+            self.hooks[event] = fn
+
+    ctx = Ctx()
+    module.register(ctx)
+    hook = ctx.hooks["pre_tool_call"]
+    from cockpitlib.paths import qa
+    inside = os.path.join(qa(), f"{pack['jira_project']}-1045", "note.md")
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    blocked = hook("write_file", {"file_path": "/tmp/outside.txt", "contents": pack["name"]})
+    assert blocked["action"] == "block"
+    assert other["name"] not in blocked["reason"]
+    monkeypatch.setenv("COCKPIT_LANE", "intake")
+    assert hook("write_file", {"path": "/tmp/outside.txt", "contents": "x"})["action"] == "block"
+    assert hook("write_file", {"path": inside, "contents": pack["name"]}) is None
+    monkeypatch.setenv("COCKPIT_LANE", "reviewer")
+    assert hook("write_file", {"path": "/tmp/outside.txt", "contents": "x"})["action"] == "block"
+    assert hook("write_file", {"path": inside, "contents": pack["name"]}) is None
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_both_fixtures_match(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
