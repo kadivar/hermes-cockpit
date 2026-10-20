@@ -78,12 +78,17 @@ def pack_rules():
     )
 
 
+def _segments(command: str) -> list:
+    return [part.strip() for part in re.split(r"&&|\|\||;|\|", str(command or "")) if part.strip()]
+
+
 def _allowed(command: str, reads) -> bool:
-    text = str(command or "").strip()
-    for item in reads or []:
-        if item and text.startswith(str(item)):
-            return True
-    return False
+    """An allowed read may run. A later refused command or host in the same line may not."""
+    parts = _segments(command)
+    allowed = {str(item).strip() for item in (reads or []) if str(item).strip()}
+    if not parts or not allowed:
+        return False
+    return all(part in allowed for part in parts)
 
 
 def _write_targets(command: str) -> list:

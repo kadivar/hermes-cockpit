@@ -393,7 +393,11 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     held = os.path.join(os.environ["COCKPIT_VOLUMES"], "nope")
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     assert check_bound(f"curl https://{pack['refused']['hosts'][0]}") == "blocked"
-    assert check_bound(pack["allowed"]["reads"][0]) == ""
+    read = pack["allowed"]["reads"][0]
+    assert check_bound(read) == ""
+    assert check_bound(f"{read} && {read}") == ""
+    assert check_bound(f"{read} && git push origin x") == "blocked"
+    assert check_bound(f"{read} && curl https://{pack['refused']['hosts'][0]}") == "blocked"
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     assert held
 
