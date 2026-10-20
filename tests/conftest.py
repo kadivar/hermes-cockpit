@@ -13,6 +13,8 @@ def env(tmp_path, monkeypatch):
     root = tmp_path / "root"
     home = tmp_path / "hermes"
     workspace.mkdir()
+    (workspace / "homes" / "acme").mkdir(parents=True)
+    (workspace / "homes" / "bravo").mkdir(parents=True)
     for name in ("api", "web"):
         repo = root / "repos" / name
         repo.mkdir(parents=True)

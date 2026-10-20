@@ -422,10 +422,12 @@ def test_map_rejects_duplicate_ids_and_a_missing_file(env, tmp_path, monkeypatch
 def test_chat_is_a_terminal_in_the_workspace(env):
     import time
     from cockpitlib.chat import chat_cwd
+    from cockpitlib.pack import agent_launch, load
     os.makedirs(os.path.join(os.environ["COCKPIT_WT"], "TASK-1"), exist_ok=True)
+    home = agent_launch(load(os.environ["COCKPIT_PACK"]))["home"]
     assert chat_cwd("own") == os.environ["COCKPIT_WORKSPACE"]
-    assert chat_cwd("TASK-1").endswith("TASK-1")
-    assert chat_cwd("missing") == os.environ["COCKPIT_ROOT"]
+    assert chat_cwd("TASK-1") == home
+    assert chat_cwd("missing") == home
     client = _client()
     opened = client.post("/chat-open", json={"ticket": "own"}).json()
     assert opened["cwd"] == os.environ["COCKPIT_WORKSPACE"]

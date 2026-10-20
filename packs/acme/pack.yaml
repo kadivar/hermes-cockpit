@@ -51,6 +51,8 @@ notify:
 skills_dir: "@skills"
 slot_provider: none
 runtime: mounted
+agent:
+  home: homes/acme
 providers:
   judgment:
     hermes_provider: fixture-a

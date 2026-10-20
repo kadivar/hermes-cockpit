@@ -13,10 +13,26 @@ _LOCK = threading.Lock()
 _TERMS = {}
 
 
+def _agent_home() -> str:
+    """The pack's coding-tool home, when that directory exists."""
+    try:
+        from .pack import agent_launch, load
+        from .paths import pack_path
+        home = agent_launch(load(pack_path())).get("home") or ""
+    except Exception:
+        return ""
+    if home and os.path.isdir(home):
+        return home
+    return ""
+
+
 def chat_cwd(ticket: str) -> str:
-    """own is the bound workspace. A ticket uses its worktree when one exists, otherwise the mounted repo root."""
+    """own is the bound workspace. A ticket coding tool starts in the pack's agent home."""
     if ticket in ("", "own"):
         return workspace()
+    home = _agent_home()
+    if home:
+        return home
     folder = os.path.join(wt(), ticket)
     if os.path.isdir(folder):
         return folder

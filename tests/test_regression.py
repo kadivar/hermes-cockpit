@@ -51,6 +51,13 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
 
     setup(pack)
     assert doctor_run(pack) == []
+    from cockpitlib.lanes import profile_dir
+    from cockpitlib.pack import agent_launch
+    launch = agent_launch(pack)
+    other_launch = agent_launch(load(PACKS[0] if pack["name"] == "bravo" else PACKS[1]))
+    assert launch["home"] and launch["home"] != other_launch["home"]
+    seat = open(os.path.join(profile_dir("worker-1"), ".env"), encoding="utf-8").read()
+    assert launch["home"] in seat and other_launch["home"] not in seat
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     assert pack["privileged"]["label"] != other["privileged"]["label"]
     assert pack["refused"]["hosts"] != other["refused"]["hosts"]
@@ -2773,10 +2780,16 @@ def test_a_second_ticket_does_not_attach_to_the_first_chat(env, pack_file, monke
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.setenv("COCKPIT_CHAT_ARGV", "/bin/sleep 30")
     pack = load(pack_file)
+    from cockpitlib.pack import agent_launch
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    home = agent_launch(pack)["home"]
+    assert home != agent_launch(other)["home"]
     first = open_chat("TASK-1")
     second = open_chat("TASK-2")
     own = open_chat("own")
     try:
+        assert first["cwd"] == home and second["cwd"] == home
+        assert own["cwd"] == os.environ["COCKPIT_WORKSPACE"]
         assert first["attached"] is False and second["attached"] is False and own["attached"] is False
         from cockpitlib import chat as chatmod
         assert chatmod._TERMS["TASK-1"].pid != chatmod._TERMS["TASK-2"].pid

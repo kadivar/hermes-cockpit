@@ -16,7 +16,8 @@ import pytest
 def test_agent_launch_router_and_seat_env(env):
     pack = load(os.environ["COCKPIT_PACK"])
     assert agent_launch(pack)["router"].endswith("router.md")
-    assert agent_launch(pack)["args"] == []
+    assert agent_launch(pack)["home"].endswith(os.path.join("homes", "acme"))
+    assert "--workspace" in agent_launch(pack)["args"]
     home = env["workspace"] / "agent-home"
     (home / "extra").mkdir(parents=True)
     (home / "AGENTS.md").write_text("lookup\n", encoding="utf-8")
@@ -40,6 +41,23 @@ def test_agent_launch_router_and_seat_env(env):
     assert "--approve-mcps" in env_file and "agent-home" in env_file
     pack["skills"]["router"] = "missing.md"
     assert "skill router missing" in doctor_run(pack)
+
+
+def test_a_missing_agent_home_uses_the_ticket_folder(env, monkeypatch):
+    from cockpitlib import chat
+    monkeypatch.setattr("cockpitlib.pack.load", lambda *_a, **_k: (_ for _ in ()).throw(RuntimeError("down")))
+    assert chat._agent_home() == ""
+    monkeypatch.setattr("cockpitlib.pack.load", lambda *_a, **_k: {})
+    monkeypatch.setattr("cockpitlib.pack.agent_launch", lambda _pack: {"home": os.path.join(str(env["workspace"]), "missing-home")})
+    assert chat._agent_home() == ""
+    monkeypatch.setattr(chat, "_agent_home", lambda: "")
+    folder = os.path.join(os.environ["COCKPIT_WT"], "TASK-9")
+    os.makedirs(folder, exist_ok=True)
+    assert chat.chat_cwd("TASK-9") == folder
+    assert chat.chat_cwd("missing-ticket") == os.environ["COCKPIT_ROOT"]
+    pack = load(os.environ["COCKPIT_PACK"])
+    pack["skills"] = {**pack["skills"], "router": "/tmp/cockpit-router-absent.md"}
+    assert agent_launch(pack)["router"] == os.path.realpath("/tmp/cockpit-router-absent.md")
 
 
 def test_bad_agent_and_migrate_draft(env):

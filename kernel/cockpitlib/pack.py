@@ -252,8 +252,14 @@ def agent_launch(pack) -> dict:
     router = (pack.get("skills") or {}).get("router") or ""
     router_path = ""
     if isinstance(router, str) and router:
-        router_path = router if os.path.isabs(router) else os.path.join(home or pack.get("_dir") or ".", router)
-        router_path = os.path.realpath(router_path)
+        if os.path.isabs(router):
+            router_path = os.path.realpath(router)
+        else:
+            beside = os.path.join(pack.get("_dir") or ".", router)
+            if os.path.isfile(beside):
+                router_path = os.path.realpath(beside)
+            else:
+                router_path = os.path.realpath(os.path.join(home or pack.get("_dir") or ".", router))
     return {"home": home, "add_dirs": add_dirs, "args": args, "router": router_path}
 
 
