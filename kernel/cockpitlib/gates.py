@@ -134,7 +134,6 @@ def _run(repos, folder, known) -> tuple:
             tail = detail[-1] if detail else ""
             fresh.append(tail)
             if code != 0 and tail in known:
-                lines.append(f"{repo.get('name')}: known {command}" + (f" — {tail}" if tail else ""))
                 continue
             status = "ok" if code == 0 else "failed"
             if code != 0:

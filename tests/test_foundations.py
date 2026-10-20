@@ -83,7 +83,7 @@ def test_gate_refuses_a_second_run_and_hides_known_failures(env, monkeypatch):
     open(os.path.join(watch_dir(), "gate-baseline.txt"), "w", encoding="utf-8").write("Tests.Unit.Known\n")
     code, lines = run_gates(pack, "api")
     assert code == 0
-    assert "known" in lines[0]
+    assert lines == []
     import subprocess
     holder = subprocess.Popen(["sleep", "30"])
     lock = os.path.join(watch_dir(), "gate.lock")

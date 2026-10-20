@@ -1293,6 +1293,35 @@ def test_a_dev_card_needs_every_plan_row(env, pack_file):
     assert other["name"] not in open(os.path.join(folder, "plan.md"), encoding="utf-8").read()
 
 
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_later_gate_runs_list_only_new_failures(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    command = pack["repos"]["repos"][0]["gates"][0]
+    assert command != other["repos"]["repos"][0]["gates"][0]
+    from cockpitlib.gates import run_gates
+    from cockpitlib.paths import watch_dir
+    assert run_gates(pack)[0] == 0
+    path = os.path.join(watch_dir(), "gate-baseline.txt")
+    recorded = open(path, encoding="utf-8").read()
+    if "printf" in command:
+        assert "north-gate" in recorded
+    open(path, "a", encoding="utf-8").write("Tests.Unit.Known\n")
+    shaped = {
+        "repos": {"repos": [{
+            "name": pack["repos"]["repos"][0]["name"],
+            "gates": ["printf 'Tests.Unit.Known\\n'; exit 1", f"printf 'New.{pack['name']}\\n'; exit 1"],
+        }]},
+    }
+    code, lines = run_gates(shaped)
+    assert code == 1
+    assert len(lines) == 1
+    assert f"New.{pack['name']}" in lines[0]
+    assert "Tests.Unit.Known" not in lines[0]
+    assert "known" not in lines[0]
+
+
 def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
     from cockpitlib.acts import answer_card
     from cockpitlib.cli import main
