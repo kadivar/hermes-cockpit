@@ -1522,6 +1522,34 @@ def test_the_lane_logs_out_of_the_ticket_slot(env, pack_file):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_person_row_is_handed_over_last(env, pack_file):
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.acts import post_test_plan
+    from cockpitlib.paths import qa
+    from cockpitlib.slots import state_dir, write_ticket
+    ticket = "TASK-1025"
+    write_ticket(1, ticket)
+    login = os.path.join(state_dir(1), "login.json")
+    os.makedirs(os.path.dirname(login), exist_ok=True)
+    open(login, "w", encoding="utf-8").write(f"session {pack['name']}\n")
+    link = f"https://{pack['name']}.test/row"
+    posted = post_test_plan(pack, ticket, f"lane checks {pack['name']}\n\n👤 sign in {link}\n")
+    assert posted["blocked"] is True
+    handed = json.loads(open(os.path.join(qa(), ticket, "human-rows.json"), encoding="utf-8").read())
+    assert handed[0]["human"] is False
+    assert handed[-1]["human"] is True and handed[-1]["logged_out"] is True
+    assert handed[-1]["links"] == [link]
+    assert handed[-1]["steps"] == [f"👤 sign in {link}"]
+    assert other["name"] not in json.dumps(handed)
+    assert not os.path.isfile(login)
+    quiet = post_test_plan(pack, "TASK-1026", f"only the lane {pack['name']}\n")
+    assert quiet["blocked"] is True
+    assert not os.path.isfile(os.path.join(qa(), "TASK-1026", "human-rows.json"))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_copy_only_merge_is_skipped(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

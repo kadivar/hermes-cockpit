@@ -493,6 +493,10 @@ def post_test_plan(pack, ticket: str, body: str) -> dict:
     folder = os.path.join(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
     open(os.path.join(folder, "test-kickoff.md"), "w", encoding="utf-8").write(body or "")
+    from .testflow import rows_from_plan
+    rows = rows_from_plan(body or "")
+    if any(row.get("human") for row in rows):
+        handover_human_rows(ticket, rows)
     lane = free_lane("tester", pack, open_cards(pack["board"]))
     card = place_card(pack["board"], f"{ticket}: test kickoff", lane, "blocked")
     note_card(pack["board"], card, body or "", [])

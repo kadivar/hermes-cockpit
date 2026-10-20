@@ -86,6 +86,23 @@ def rerun_rows(decision: str) -> list:
     return re.findall(r"\d+", rest.split("rerun", 1)[1])
 
 
+def rows_from_plan(body: str) -> list:
+    """A person row is marked. Its links are the public urls on that line."""
+    found = []
+    for index, line in enumerate((body or "").splitlines(), start=1):
+        text = line.strip()
+        if not text:
+            continue
+        human = "👤" in text
+        found.append({
+            "n": index,
+            "human": human,
+            "links": re.findall(r"https://\S+", text) if human else [],
+            "steps": [text] if human else [],
+        })
+    return found
+
+
 def order_human_rows(rows) -> list:
     """A row only a person can run is marked and placed after every lane row."""
     lane = []
