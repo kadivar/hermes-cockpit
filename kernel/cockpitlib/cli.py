@@ -240,18 +240,27 @@ def cmd_publish(argv) -> int:
     dry = False
     approve = False
     ident = ""
+    seen = set()
     index = 0
     while index < len(argv):
         token = argv[index]
         if token in ("--dry-run", "--approve"):
+            if token in seen:
+                _header("stray argument", EXAMPLES["publish"])
+                return 2
+            seen.add(token)
             dry = dry or token == "--dry-run"
             approve = approve or token == "--approve"
             index += 1
             continue
         if token == "--id":
+            if token in seen:
+                _header("stray argument", EXAMPLES["publish"])
+                return 2
             if index + 1 >= len(argv) or str(argv[index + 1]).startswith("-"):
                 _header("missing argument", EXAMPLES["publish"])
                 return 2
+            seen.add(token)
             ident = argv[index + 1]
             index += 2
             continue
@@ -390,7 +399,8 @@ def cmd_ticket(argv) -> int:
         if len(argv) < 2:
             _header("missing argument", usage)
             return 2
-        if any(token != "--force" for token in argv[2:]):
+        flags = argv[2:]
+        if any(token != "--force" for token in flags) or flags.count("--force") > 1:
             _header("stray argument", usage)
             return 2
     elif _fits(argv, 2, 2, ticket_usage):
@@ -651,12 +661,14 @@ def cmd_workspace_watch(_argv) -> int:
 def cmd_export(argv) -> int:
     from .ops import export_keep
     keep = 4
+    seen_keep = False
     index = 0
     while index < len(argv):
         token = argv[index]
-        if token != "--keep":
+        if token != "--keep" or seen_keep:
             _header("stray argument", EXAMPLES["export"])
             return 2
+        seen_keep = True
         if index + 1 >= len(argv):
             _header("missing argument", EXAMPLES["export"])
             return 2
