@@ -1161,6 +1161,35 @@ def test_a_login_block_is_cleared_once_from_the_card_comment(env, pack_file):
     assert any(card["id"] == waiting and card["status"] == "blocked" for card in board_cards(pack["board"]))
 
 
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_lane_logs_out_of_the_ticket_slot(env, pack_file):
+    import time
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["stores"][0]["name"] != other["stores"][0]["name"]
+    from cockpitlib.acts import answer_card
+    from cockpitlib.kanban import place_card
+    from cockpitlib.slots import state_dir, write_ticket
+    shaped = dict(pack)
+    shaped["seats"] = dict(pack["seats"])
+    shaped["seats"]["slots"] = 2
+    ticket = "TASK-8890"
+    write_ticket(2, ticket)
+    write_ticket(1, "TASK-1")
+    for slot, body in ((1, f"keep {pack['name']}"), (2, f"drop {pack['name']}")):
+        folder = state_dir(slot)
+        os.makedirs(folder, exist_ok=True)
+        open(os.path.join(folder, "login.json"), "w", encoding="utf-8").write(body + "\n")
+    card = place_card(shaped["board"], f"{ticket}: test", "tester-1", "blocked")
+    assert answer_card(shaped, card, "block missing the switch. who: the human")["ok"]
+    assert not os.path.isfile(os.path.join(state_dir(2), "login.json"))
+    assert open(os.path.join(state_dir(1), "login.json"), encoding="utf-8").read() == f"keep {pack['name']}\n"
+    time.sleep(0.01)
+    plain = place_card(shaped["board"], "note", "tester-1", "blocked")
+    assert answer_card(shaped, plain, "block missing the form. who: the human")["ok"]
+    assert not os.path.isfile(os.path.join(state_dir(1), "login.json"))
+
+
 def test_red_gate_plain_go_and_missing_argument(env, monkeypatch, capsys):
     from cockpitlib.acts import answer_card
     from cockpitlib.cli import main

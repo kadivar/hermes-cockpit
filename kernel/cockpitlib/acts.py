@@ -129,6 +129,23 @@ def _task(connection, card_id):
         raise CockpitError("board unreadable") from exc
 
 
+def _logout_ticket(pack, title: str) -> None:
+    """The lane logs out of the ticket's slot before a block or a complete. Slot 1 is the fallback."""
+    from .kanban import ticket_of
+    from .slots import read_ticket
+    from .vault import logout
+    ticket = ticket_of(title or "")
+    count = int((pack.get("seats") or {}).get("slots") or 1)
+    matched = False
+    for slot in range(1, count + 1):
+        if ticket and read_ticket(slot) == ticket:
+            logout(slot)
+            matched = True
+    if matched:
+        return
+    logout(1)
+
+
 def answer_card(pack, card_id, text, unblock=True) -> dict:
     """Comment, then unblock. `stop` completes the card. A card parked in triage is released to ready."""
     card_id = (card_id or "").strip()
@@ -151,8 +168,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
             from .testflow import require_restatement
             require_restatement(text, text)
         if text.lower().startswith("block") or text.lower().startswith("complete"):
-            from .vault import logout
-            logout(1)
+            _logout_ticket(pack, row["title"] if "title" in row.keys() else "")
         if text.lower().startswith("complete") and "title" in row.keys():
             from .kanban import ticket_of
             from .plan import require_section
