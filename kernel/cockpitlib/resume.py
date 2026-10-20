@@ -66,8 +66,30 @@ def unfinished(runs) -> list:
     return pending
 
 
+def _heartbeat_text(row) -> str:
+    """The heartbeat note on a row. A bare timestamp is not a note."""
+    beat = row.get("heartbeat")
+    if isinstance(beat, str) and beat.strip():
+        return beat.strip()
+    kind = row.get("kind") or ""
+    if not kind:
+        kind = row.get("type") or ""
+    if kind != "heartbeat":
+        return ""
+    payload = row.get("payload")
+    if isinstance(payload, dict):
+        return str(payload.get("note") or payload.get("text") or "").strip()
+    if isinstance(payload, str):
+        return payload.strip()
+    return ""
+
+
+def _narration_text(row) -> str:
+    return str(row.get("text") or row.get("note") or "").strip()
+
+
 def events_from_transcript(path: str) -> list:
-    """Narration, notes, and commands from a transcript. A finished run contributes nothing."""
+    """Narration, heartbeat notes, and commands from a transcript. A finished run contributes nothing."""
     if not path or not os.path.isfile(path):
         return []
     events = []
@@ -91,9 +113,12 @@ def events_from_transcript(path: str) -> list:
         if row.get("command"):
             events.append({"command": row.get("command"), "exit": row.get("exit")})
             continue
-        note = row.get("text") or row.get("note") or ""
-        if note:
-            events.append({"text": note})
+        beat = _heartbeat_text(row)
+        narration = _narration_text(row)
+        if beat:
+            events.append({"text": beat})
+        if narration and narration != beat:
+            events.append({"text": narration})
     if outcome in NORMAL:
         return []
     return events
@@ -175,7 +200,7 @@ def write_resume_log(note: str) -> None:
 
 
 def progress_note(events, max_chars: int = MAX_CHARS) -> str:
-    """Narration, notes, and commands with exit status. A tool result's text is dropped."""
+    """Narration, heartbeat notes, and commands with exit status. A tool result's text is dropped."""
     lines = []
     for event in events or []:
         if not isinstance(event, dict):
@@ -188,9 +213,12 @@ def progress_note(events, max_chars: int = MAX_CHARS) -> str:
             suffix = f" exit {status}" if status not in (None, 0, "0") else ""
             lines.append(_clip(f"{command}{suffix}", 180))
             continue
-        text = event.get("text") or event.get("note") or ""
-        if text:
-            lines.append(_clip(text, 300))
+        beat = _heartbeat_text(event)
+        narration = _narration_text(event)
+        if beat:
+            lines.append(_clip(beat, 300))
+        if narration and narration != beat:
+            lines.append(_clip(narration, 300))
     note = "\n".join(lines)
     if len(note) <= max_chars:
         return note

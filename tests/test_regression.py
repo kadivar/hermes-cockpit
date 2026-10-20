@@ -1349,6 +1349,92 @@ def test_a_crashed_run_is_inserted_once(env, pack_file, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_crashed_run_keeps_its_heartbeat_note(env, pack_file, monkeypatch, capsys):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    from cockpitlib.cli import main
+    folder = env["workspace"] / "transcripts"
+    folder.mkdir()
+    path = folder / "heartbeat.jsonl"
+    name = pack["name"]
+    path.write_text(
+        "\n".join([
+            json.dumps({"text": f"narration {name}"}),
+            json.dumps({"heartbeat": f"still on {name}"}),
+            json.dumps({"heartbeat": "   ", "text": f"blank beat {name}"}),
+            json.dumps({"heartbeat": 15, "note": f"clock {name}"}),
+            json.dumps({"kind": "heartbeat", "payload": {"note": f"payload {name}"}}),
+            json.dumps({"kind": "heartbeat", "payload": {}, "note": f"empty payload {name}"}),
+            json.dumps({"kind": "heartbeat", "note": f"no payload {name}"}),
+            json.dumps({"kind": "heartbeat", "payload": {"text": f"payload text {name}"}}),
+            json.dumps({"type": "heartbeat", "payload": f"typed {name}"}),
+            json.dumps({"command": f"gate {name}", "exit": 2}),
+            json.dumps({"output": "tool dump"}),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    payload = json.dumps({"transcript": str(path)})
+    monkeypatch.setattr(sys, "stdin", io.StringIO(payload))
+    assert main(["resume-context"]) == 0
+    first = capsys.readouterr().out
+    for piece in (
+        f"narration {name}",
+        f"still on {name}",
+        f"blank beat {name}",
+        f"clock {name}",
+        f"payload {name}",
+        f"empty payload {name}",
+        f"no payload {name}",
+        f"payload text {name}",
+        f"typed {name}",
+        f"gate {name} exit 2",
+    ):
+        assert piece in first
+    assert "tool dump" not in first
+    assert other["name"] not in first
+    limited = folder / "limited.jsonl"
+    limited.write_text(
+        json.dumps({"text": f"rate limit on {name}", "outcome": "rate_limit", "heartbeat": f"waiting {name}"}) + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"transcript": str(limited)})))
+    assert main(["resume-context"]) == 0
+    limited_note = capsys.readouterr().out
+    assert f"waiting {name}" in limited_note
+    assert f"rate limit on {name}" in limited_note
+    reclaimed = folder / "reclaimed.jsonl"
+    reclaimed.write_text(
+        json.dumps({"note": f"reclaimed {name}", "outcome": "reclaimed"}) + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"transcript": str(reclaimed)})))
+    assert main(["resume-context"]) == 0
+    assert f"reclaimed {name}" in capsys.readouterr().out
+    finished = folder / "finished-beat.jsonl"
+    finished.write_text(
+        json.dumps({"heartbeat": f"done {name}", "outcome": "completed"}) + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"transcript": str(finished)})))
+    assert main(["resume-context"]) == 0
+    assert capsys.readouterr().out == ""
+    direct = json.dumps([
+        {"heartbeat": f"direct {name}", "text": f"aside {name}"},
+        {"heartbeat": f"same {name}", "text": f"same {name}"},
+        {"output": "tool dump"},
+    ])
+    monkeypatch.setattr(sys, "stdin", io.StringIO(direct))
+    assert main(["resume-context"]) == 0
+    posted = capsys.readouterr().out
+    assert f"direct {name}" in posted
+    assert f"aside {name}" in posted
+    assert posted.count(f"same {name}") == 1
+    assert "tool dump" not in posted
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_human_can_push_and_a_lane_cannot(env, pack_file, monkeypatch):
     import subprocess
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
