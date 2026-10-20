@@ -6695,11 +6695,24 @@ def test_a_rejected_login_blocks_once_in_the_pack_environment(env, pack_file, mo
     assert "secret" not in text
     card = place_card(pack["board"], f"{pack['jira_project']}-1011: test", "tester-1", "ready")
     time.sleep(0.01)
+    from cockpitlib.slots import state_dir, write_ticket
+    write_ticket(1, f"{pack['jira_project']}-1011")
+    write_ticket(2, f"{other['jira_project']}-9")
+    kept_email = f"keep@{other['name']}.test"
+    for slot, account in ((1, email), (2, kept_email)):
+        folder = state_dir(slot)
+        os.makedirs(folder, exist_ok=True)
+        open(os.path.join(folder, "login.json"), "w", encoding="utf-8").write(json.dumps({"email": account}))
     first = reject_login(pack, card, email)
     assert first["blocked"] is True
     assert first["reason"] == text
     assert "secret" not in json.dumps(first)
+    assert not os.path.isfile(os.path.join(state_dir(1), "login.json"))
+    kept = open(os.path.join(state_dir(2), "login.json"), encoding="utf-8").read()
+    assert kept_email in kept
+    assert pack["name"] not in kept
     assert reject_login(pack, card, email)["blocked"] is False
+    assert os.path.isfile(os.path.join(state_dir(2), "login.json"))
     again = place_card(pack["board"], f"{pack['jira_project']}-1012: test", "tester-1", "ready")
     posted = _client().post("/login-rejected", json={"card": again, "email": email})
     assert posted.status_code == 200

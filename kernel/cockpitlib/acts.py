@@ -322,6 +322,9 @@ def fail_login(pack, card: str, reason: str) -> dict:
     if connection is None:
         return {"ok": True, "blocked": False, "reason": reason, "card": card}
     try:
+        row = _task(connection, card)
+        title = row["title"] if row is not None and "title" in row.keys() else ""
+        _logout_ticket(pack, title)
         _status(connection, card, "blocked", reason)
         _comment(connection, card, "cockpit", reason)
         connection.commit()
