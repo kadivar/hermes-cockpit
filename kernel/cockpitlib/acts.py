@@ -245,6 +245,16 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         if ticket:
             from .testflow import rerun_rows
             rerun = rerun_rows(text)
+            assignee = row["assignee"] if "assignee" in row.keys() else ""
+            intake = ": intake" in title or str(assignee).startswith("intake")
+            if intake and (text.strip() == "go" or text.lower().startswith("go with changes")):
+                from .plan import init
+                from .paths import qa
+                proposal = os.path.join(qa(), ticket, "proposal.md")
+                body = ""
+                if os.path.isfile(proposal):
+                    body = open(proposal, encoding="utf-8").read()
+                init(ticket, body, text.strip())
             if rerun:
                 from .paths import qa
                 folder = os.path.join(qa(), ticket)

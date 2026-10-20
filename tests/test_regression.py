@@ -3996,6 +3996,39 @@ def test_intake_finish_writes_the_proposal_and_blocks_for_go(env, pack_file, mon
     assert all_intents(ticket) == []
     assert open(product, encoding="utf-8").read() == "product\n"
     assert client.post("/intake-finish", json={"id": "missing", "proposal": "a plan"}).status_code == 409
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    from cockpitlib.acts import archive_card
+    from cockpitlib.plan import require_decision, show
+    from cockpitlib.slots import write_owner, write_ticket
+    archive_card(pack, worker)
+    write_owner(1, "free")
+    write_ticket(1, "")
+    with pytest.raises(CockpitError, match="no decision"):
+        require_decision(ticket)
+    blocked = client.post("/kickoff", json={"ticket": ticket, "mode": "worker"})
+    assert blocked.status_code == 409 and "waiting for go" in blocked.text
+    assert client.post("/answer", json={"id": card, "text": "go"}).status_code == 200
+    plan = show(ticket)
+    assert "change the report" in plan and "## Decision" in plan and "\ngo (" in plan
+    assert other["name"] not in plan
+    require_decision(ticket)
+    import sqlite3
+    from cockpitlib.kanban import db_path
+    connection = sqlite3.connect(db_path(pack["board"]))
+    connection.execute("update tasks set status = 'blocked' where id = ?", (card,))
+    connection.commit()
+    connection.close()
+    assert client.post("/answer", json={"id": card, "text": "go"}).status_code == 200
+    assert "change the report" in show(ticket)
+    connection = sqlite3.connect(db_path(pack["board"]))
+    connection.execute("update tasks set status = 'blocked' where id = ?", (card,))
+    connection.commit()
+    connection.close()
+    proposal = os.path.join(qa(), ticket, "proposal.md")
+    changed = client.post("/answer", json={"id": card, "text": f"go with changes: add {pack['name']} path: {proposal} read change"})
+    assert changed.status_code == 200
+    kept = show(ticket)
+    assert "change the report" in kept and f"add {pack['name']}" in kept and other["name"] not in kept
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
