@@ -385,7 +385,11 @@ def _require_test_table(ticket: str) -> None:
 
 
 def start_manual_plan(pack, ticket: str) -> dict:
-    """The cheap gate runs first. Red blocks and stops, and the manual plan does not start."""
+    """The slot must be ready. A human session stops it. Then the cheap gate runs, and red does not start the plan."""
+    from .halt import refuse
+    from .slots import tester_slot
+    refuse(ticket)
+    tester_slot(pack, ticket)
     from .gates import run_gates
     from .paths import qa
     code, lines = run_gates(pack)

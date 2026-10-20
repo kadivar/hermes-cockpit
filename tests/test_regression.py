@@ -4977,6 +4977,19 @@ def test_a_red_gate_does_not_start_the_manual_plan(env, pack_file, monkeypatch):
     other_gate = other["repos"]["repos"][0]["gates"][0]
     own_gate = pack["repos"]["repos"][0]["gates"][0]
     assert own_gate != other_gate
+    from cockpitlib.slots import write_owner
+    unready = dict(pack)
+    unready["stores"] = [dict(pack["stores"][0], present=False)]
+    with pytest.raises(CockpitError, match="not ready") as caught:
+        start_manual_plan(unready, "TASK-998")
+    assert pack["stores"][0]["name"] in str(caught.value)
+    assert other["stores"][0]["name"] not in str(caught.value)
+    assert not os.path.isfile(os.path.join(qa(), "TASK-998", "manual-plan.md"))
+    write_owner(1, "human")
+    with pytest.raises(CockpitError, match="manual session"):
+        start_manual_plan(pack, "TASK-998")
+    assert not os.path.isfile(os.path.join(qa(), "TASK-998", "manual-plan.md"))
+    write_owner(1, "free")
     before = [item["id"] for item in board_cards(pack["board"])]
     with pytest.raises(CockpitError, match=f"gate is red: {name}: failed false"):
         start_manual_plan(red, "TASK-998")
