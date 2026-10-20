@@ -2168,6 +2168,37 @@ def test_a_tool_result_does_not_contain_the_code(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_an_empty_copy_is_not_warmed(env, pack_file):
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["stores"][0]["name"] != other["stores"][0]["name"]
+    from cockpitlib.acts import begin_change
+    from cockpitlib.housekeeping import warm_waiting
+    from cockpitlib.kanban import place_card
+    from cockpitlib.slots import _stores_path, read_ticket, write_owner, write_ticket
+    shaped = dict(pack)
+    shaped["seats"] = dict(pack["seats"])
+    shaped["seats"]["slots"] = 1
+    place_card(shaped["board"], "TASK-8873: work", "worker-1", "ready")
+    path = _stores_path(1)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    json.dump([], open(path, "w", encoding="utf-8"))
+    write_owner(1, "free")
+    write_ticket(1, "")
+    assert warm_waiting(shaped) == "0"
+    assert read_ticket(1) == ""
+    with pytest.raises(CockpitError, match="not ready empty copy"):
+        begin_change(shaped, "TASK-8874", "read the ticket", "lane:intake")
+    assert read_ticket(1) == ""
+    shaped["seats"]["slots"] = 2
+    write_owner(2, "free")
+    write_ticket(2, "")
+    assert warm_waiting(shaped) == "1"
+    assert read_ticket(1) == ""
+    assert read_ticket(2) == "TASK-8873"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_session_open_stays_unmarked_when_the_copy_is_empty(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

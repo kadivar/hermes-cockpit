@@ -696,15 +696,18 @@ def begin_change(pack, ticket: str, text: str, lane: str) -> dict:
     from .halt import refuse
     refuse(ticket)
     from .paths import qa
-    from .slots import free_slots, warm_slot
+    from .slots import data_ready, free_slots, warm_slot
     folder = os.path.join(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
     read = os.path.join(folder, "ticket.md")
     open(read, "w", encoding="utf-8").write((text or ticket).strip() + "\n")
     count = int((pack.get("seats") or {}).get("slots") or 0)
-    free = free_slots(count)
-    if not free:
+    open_slots = free_slots(count)
+    if not open_slots:
         raise CockpitError("no free slot")
+    free = [slot for slot in open_slots if data_ready(pack, slot) == "ready"]
+    if not free:
+        raise CockpitError(data_ready(pack, open_slots[0]))
     slot = free[0]
     warm = warm_slot(slot, ticket, lane)
     trace = os.path.join(folder, "trace.md")

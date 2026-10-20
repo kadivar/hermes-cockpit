@@ -568,7 +568,7 @@ def warm_waiting(pack) -> str:
     if data_ready(pack) != "ready":
         return "0"
     slots = (pack.get("seats") or {}).get("slots") or 0
-    free = _unbound(slots)
+    free = [slot for slot in _unbound(slots) if data_ready(pack, slot) == "ready"]
     if not free:
         return "0"
     connection = _db(pack)
