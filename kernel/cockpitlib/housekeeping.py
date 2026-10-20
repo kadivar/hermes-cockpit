@@ -92,7 +92,8 @@ def return_unfinished(pack) -> str:
         if not os.path.isfile(results):
             continue
         text = open(results, encoding="utf-8").read()
-        if "Not run" not in text and "Blocked" not in text:
+        lowered = text.lower()
+        if "Not run" not in text and "Blocked" not in text and "waiting on the human" not in lowered and "👤" not in text:
             continue
         tester = _tester_lane(connection, ticket, pack)
         connection.execute("update tasks set status = 'ready', assignee = ? where id = ?", (tester, card_id))
