@@ -1486,6 +1486,24 @@ def test_the_lane_logs_out_of_the_ticket_slot(env, pack_file):
     plain = place_card(shaped["board"], "note", "tester-1", "blocked")
     assert answer_card(shaped, plain, "block missing the form. who: the human")["ok"]
     assert not os.path.isfile(os.path.join(state_dir(1), "login.json"))
+    from cockpitlib.acts import _slots_holding, handover_human_rows
+    from cockpitlib.paths import volumes
+    assert _slots_holding("") == []
+    os.makedirs(os.path.join(volumes(), "notes"), exist_ok=True)
+    os.makedirs(os.path.join(volumes(), "slot-x"), exist_ok=True)
+    write_ticket(2, ticket)
+    for slot, body in ((1, f"keep {pack['name']}"), (2, f"drop {pack['name']}")):
+        open(os.path.join(state_dir(slot), "login.json"), "w", encoding="utf-8").write(body + "\n")
+    link = f"https://{pack['name']}.test/row"
+    handed = handover_human_rows(ticket, [
+        {"n": 1},
+        {"n": 2, "human": True, "links": [link], "steps": ["sign in"]},
+    ])
+    assert handed["rows"][-1]["logged_out"] is True
+    assert handed["rows"][-1]["links"] == [link]
+    assert other["name"] not in link
+    assert not os.path.isfile(os.path.join(state_dir(2), "login.json"))
+    assert open(os.path.join(state_dir(1), "login.json"), encoding="utf-8").read() == f"keep {pack['name']}\n"
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

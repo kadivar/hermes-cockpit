@@ -605,12 +605,33 @@ def record_fail(ticket: str, n, note: str) -> dict:
     return {"n": n, "recordings": len(kept), "path": path}
 
 
+def _slots_holding(ticket: str) -> list:
+    """Slot numbers whose ticket file is this ticket."""
+    from .paths import volumes
+    from .slots import read_ticket
+    found = []
+    root = volumes()
+    if not ticket or not os.path.isdir(root):
+        return found
+    for name in sorted(os.listdir(root)):
+        if not name.startswith("slot-") or not name[5:].isdigit():
+            continue
+        number = int(name[5:])
+        if read_ticket(number) == ticket:
+            found.append(number)
+    return found
+
+
 def handover_human_rows(ticket: str, rows, slot: int = 1) -> dict:
-    """Prepare human-only rows last, after the lane has logged out."""
+    """Prepare human-only rows last, after the ticket's slot has logged out."""
     from .paths import qa
     from .testflow import order_human_rows
     from .vault import logout
-    logout(int(slot))
+    matched = _slots_holding(ticket)
+    if not matched:
+        matched = [int(slot or 1)]
+    for number in matched:
+        logout(number)
     ordered = order_human_rows(rows)
     folder = os.path.join(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
