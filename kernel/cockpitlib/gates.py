@@ -71,6 +71,51 @@ def _note(pid: int) -> None:
         handle.write(str(pid))
 
 
+def _ticket_path() -> str:
+    return os.path.join(watch_dir(), "gate.ticket")
+
+
+def _folder_ticket(folder: str) -> str:
+    """The ticket that owns this checkout. A mounted source uses the lane's ticket."""
+    from .paths import wt
+    base = os.path.realpath(wt())
+    real = os.path.realpath(folder or "")
+    prefix = base + os.sep
+    if real.startswith(prefix):
+        return real[len(prefix):].split(os.sep, 1)[0]
+    return os.environ.get("COCKPIT_TICKET") or ""
+
+
+def _remember_ticket(ticket: str) -> None:
+    path = _ticket_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(ticket or "")
+
+
+def _gate_ticket() -> str:
+    path = _ticket_path()
+    if not os.path.isfile(path):
+        return ""
+    return open(path, encoding="utf-8").read().strip()
+
+
+def stop_gate(ticket: str) -> str:
+    """Stop the gate recorded for this ticket. Another ticket's gate stays running."""
+    if _gate_ticket() != ticket:
+        return ""
+    pid = _read_lock()
+    if pid <= 0:
+        return ""
+    from .slots import _stop_pid
+    _stop_pid(pid)
+    _release_gate()
+    path = _ticket_path()
+    if os.path.isfile(path):
+        os.remove(path)
+    return str(pid)
+
+
 def _spawn(command: str, folder: str) -> subprocess.Popen:
     """Start the gate in its own session and return the process the runner waits on."""
     return subprocess.Popen(
@@ -170,6 +215,7 @@ def _run(pack, repos, known) -> tuple:
             ran = True
             proc = _spawn(command, folder)
             _note(proc.pid)
+            _remember_ticket(_folder_ticket(folder))
             stdout, stderr = proc.communicate()
             detail = (stdout or stderr or "").strip().splitlines()
             code = proc.returncode if proc.returncode is not None else 1

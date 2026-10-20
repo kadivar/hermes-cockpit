@@ -821,6 +821,10 @@ def halt_ticket(pack, ticket, note="") -> list:
         lines.append(f"held {intent['id']}")
     for slot in free_ticket_slots(pack, ticket):
         lines.append(f"reclaimed slot {slot}")
+    from .gates import stop_gate
+    stopped = stop_gate(ticket)
+    if stopped:
+        lines.append(f"reclaimed gate {stopped}")
     return lines
 
 

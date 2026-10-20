@@ -3656,6 +3656,50 @@ def test_a_rerun_runs_only_the_named_rows(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_halt_reclaims_the_gate_for_that_ticket(env, pack_file, monkeypatch):
+    import subprocess
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["repos"]["repos"][0]["gates"] != other["repos"]["repos"][0]["gates"]
+    from cockpitlib.acts import halt_ticket
+    from cockpitlib.gates import _folder_ticket
+    from cockpitlib.paths import watch_dir, wt
+    ticket = "TASK-1020"
+    repo = pack["repos"]["repos"][0]["name"]
+    checkout = os.path.join(wt(), ticket, repo)
+    os.makedirs(checkout, exist_ok=True)
+    assert _folder_ticket(checkout) == ticket
+    assert _folder_ticket(os.environ["COCKPIT_WORKSPACE"]) == ""
+    lock = os.path.join(watch_dir(), "gate.lock")
+    noted = os.path.join(watch_dir(), "gate.ticket")
+    os.makedirs(watch_dir(), exist_ok=True)
+    open(lock, "w", encoding="utf-8").write("0\n")
+    open(noted, "w", encoding="utf-8").write(ticket + "\n")
+    assert not any(line.startswith("reclaimed gate") for line in halt_ticket(pack, ticket, pack["name"]))
+    own = subprocess.Popen(["sleep", "30"])
+    foreign = subprocess.Popen(["sleep", "30"])
+    try:
+        open(lock, "w", encoding="utf-8").write(f"{own.pid}\n")
+        open(noted, "w", encoding="utf-8").write(ticket + "\n")
+        lines = halt_ticket(pack, ticket, pack["name"])
+        assert f"reclaimed gate {own.pid}" in lines
+        assert other["name"] not in " ".join(lines)
+        own.wait(timeout=2)
+        assert not os.path.isfile(noted)
+        assert not any(line.startswith("reclaimed gate") for line in halt_ticket(pack, ticket))
+        open(lock, "w", encoding="utf-8").write(f"{foreign.pid}\n")
+        open(noted, "w", encoding="utf-8").write("TASK-1021\n")
+        assert not any(line.startswith("reclaimed gate") for line in halt_ticket(pack, ticket))
+        os.kill(foreign.pid, 0)
+    finally:
+        for proc in (own, foreign):
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=2)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_lane_cannot_hold_or_drop(env, pack_file, monkeypatch, capsys):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
