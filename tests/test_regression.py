@@ -2417,6 +2417,98 @@ def test_each_lane_fills_only_its_own_origin(env, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_another_session_on_the_lanes_account_is_cleared_once(env, pack_file, monkeypatch):
+    import time
+    import yaml
+    from cockpitlib.acts import _comment, _open, note_card
+    from cockpitlib.housekeeping import clear_own_session
+    from cockpitlib.kanban import board_cards, place_card
+    from cockpitlib.paths import watch_dir
+    from cockpitlib.vault import store_login
+    from tests.test_vault import seal_ephemeral
+
+    seal_ephemeral(monkeypatch, str(env["home"]))
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    staging = yaml.safe_load(open(os.path.join(pack["_dir"], "staging.yaml"), encoding="utf-8"))
+    origin = staging["origins"]["app"]
+    own = f"lane@{pack['name']}.test"
+    foreign = f"lane@{other['name']}.test"
+    assert own != foreign
+    store_login(origin, own, "secret", lane="tester-1")
+    assert clear_own_session({"board": "missing-board"}) == "0"
+    watch = watch_dir()
+    os.makedirs(watch, exist_ok=True)
+    open(os.path.join(watch, "session-cleared.json"), "w", encoding="utf-8").write("{")
+    open(os.path.join(watch, "session-questions.json"), "w", encoding="utf-8").write("{")
+
+    def status_of(card):
+        for item in board_cards(pack["board"]):
+            if item["id"] == card:
+                return item["status"]
+        return ""
+
+    def comment(card, text):
+        connection = _open(pack["board"])
+        _comment(connection, card, "tester-1", text)
+        connection.commit()
+        connection.close()
+
+    project = pack["jira_project"]
+    quiet = place_card(pack["board"], f"{project}-441: test", "tester-1", "blocked")
+    assert clear_own_session(pack) == "0"
+    assert status_of(quiet) == "blocked"
+    time.sleep(0.01)
+    named = place_card(pack["board"], f"{project}-442: test", "tester-1", "blocked")
+    comment(named, f"already in another session {own}")
+    assert clear_own_session(pack) == "1"
+    assert status_of(named) == "ready"
+    connection = _open(pack["board"])
+    connection.execute("update tasks set status = 'blocked' where id = ?", (named,))
+    connection.commit()
+    connection.close()
+    assert clear_own_session(pack) == "0"
+    assert status_of(named) == "blocked"
+    time.sleep(0.01)
+    stranger = place_card(pack["board"], f"{project}-443: test", "tester-1", "blocked")
+    comment(stranger, f"Already in another session {foreign}")
+    assert clear_own_session(pack) == "0"
+    assert status_of(stranger) == "blocked"
+    questions = json.loads(open(os.path.join(watch, "session-questions.json"), encoding="utf-8").read())
+    assert {"lane": "tester-1", "account": foreign} in questions
+    assert own not in [row.get("account") for row in questions]
+    assert clear_own_session(pack) == "0"
+    again = json.loads(open(os.path.join(watch, "session-questions.json"), encoding="utf-8").read())
+    assert again == questions
+    time.sleep(0.01)
+    bare = place_card(pack["board"], f"{project}-444: test", "tester-1", "blocked")
+    note_card(pack["board"], bare, "already in another session", [])
+    assert clear_own_session(pack) == "1"
+    assert status_of(bare) == "ready"
+    time.sleep(0.01)
+    unnamed = place_card(pack["board"], f"{project}-445: test", "reviewer", "blocked")
+    note_card(pack["board"], unnamed, "already in another session", [])
+    assert clear_own_session(pack) == "0"
+    assert status_of(unnamed) == "blocked"
+    connection = _open(pack["board"])
+    columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
+    if "result" not in columns:
+        connection.execute("alter table tasks add column result text")
+    time.sleep(0.01)
+    connection.close()
+    reported = place_card(pack["board"], f"{project}-446: test", "tester-1", "blocked")
+    connection = _open(pack["board"])
+    connection.execute(
+        "update tasks set result = ? where id = ?",
+        (f"already in another session {own}", reported),
+    )
+    connection.commit()
+    connection.close()
+    assert clear_own_session(pack) == "1"
+    assert status_of(reported) == "ready"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file):
     from cockpitlib.acts import archive_ticket, halt_ticket, resume_ticket
     from cockpitlib.intents import path_of

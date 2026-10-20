@@ -1,6 +1,7 @@
 """Minute housekeeping. Every step runs. One failed step fails the health record."""
 import json
 import os
+import re
 import sqlite3
 
 from .kanban import db_path
@@ -136,13 +137,13 @@ def note_other_session(lane: str, account: str, own: str) -> dict:
     return {"question": True, "account": account, "lane": lane}
 
 
-def clear_own_session(pack) -> str:
-    """A lane blocked on its own other session is cleared once."""
+def _clear_noted_session() -> int:
+    """A noted own-account session is cleared once. A missing note clears nothing."""
     from .paths import watch_dir
     folder = watch_dir()
     path = os.path.join(folder, "own-session.json")
     if not os.path.isfile(path):
-        return "0"
+        return 0
     try:
         data = json.loads(open(path, encoding="utf-8").read() or "{}")
     except json.JSONDecodeError:
@@ -160,12 +161,138 @@ def clear_own_session(pack) -> str:
         if isinstance(loaded, list):
             once = [str(item) for item in loaded]
     if lane and lane in once:
-        return "0"
+        return 0
     os.remove(path)
     if lane:
         once.append(lane)
         open(once_path, "w", encoding="utf-8").write(json.dumps(once))
-    return "1"
+    return 1
+
+
+_SESSION_PHRASE = "already in another session"
+_EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+
+def _load_list(path) -> list:
+    if not os.path.isfile(path):
+        return []
+    try:
+        loaded = json.loads(open(path, encoding="utf-8").read() or "[]")
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(loaded, list):
+        return []
+    return loaded
+
+
+def _own_emails(lane: str) -> set:
+    """Emails stored for this lane. A shared login is not the lane's own account."""
+    from .vault import login_metadata
+    found = set()
+    for row in login_metadata(lane or ""):
+        if str(row.get("lane") or "") != (lane or ""):
+            continue
+        email = str(row.get("email") or "")
+        if email:
+            found.add(email)
+    return found
+
+
+def _card_session_text(connection, card_id, columns) -> str:
+    parts = []
+    if "result" in columns:
+        got = connection.execute("select result from tasks where id = ?", (card_id,)).fetchone()
+        if got and got[0]:
+            parts.append(str(got[0]))
+    if "body" in columns:
+        got = connection.execute("select body from tasks where id = ?", (card_id,)).fetchone()
+        if got and got[0]:
+            parts.append(str(got[0]))
+    tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
+    if "task_comments" not in tables:
+        return "\n".join(parts)
+    comment_columns = {row[1] for row in connection.execute("pragma table_info(task_comments)")}
+    if "body" not in comment_columns or "task_id" not in comment_columns:
+        return "\n".join(parts)
+    rows = connection.execute("select body from task_comments where task_id = ?", (card_id,)).fetchall()
+    for row in rows:
+        if row and row[0]:
+            parts.append(str(row[0]))
+    return "\n".join(parts)
+
+
+def _remember_question(lane: str, account: str) -> None:
+    from .paths import watch_dir
+    folder = watch_dir()
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, "session-questions.json")
+    kept = [row for row in _load_list(path) if isinstance(row, dict)]
+    for row in kept:
+        if str(row.get("lane") or "") == lane and str(row.get("account") or "") == account:
+            return
+    kept.append({"lane": lane, "account": account})
+    open(path, "w", encoding="utf-8").write(json.dumps(kept))
+
+
+def _release_session(connection, card: str, columns) -> None:
+    if "result" in columns:
+        connection.execute("update tasks set status = 'ready', result = '' where id = ?", (card,))
+        return
+    connection.execute("update tasks set status = 'ready' where id = ?", (card,))
+
+
+def _answer_other_session(pack) -> int:
+    """Clear a block that names the lane's own account, once. Any other account stays a question."""
+    connection = _db(pack)
+    if connection is None:
+        return 0
+    try:
+        columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
+        if "id" not in columns or "status" not in columns or "assignee" not in columns:
+            return 0
+        from .paths import watch_dir
+        folder = watch_dir()
+        os.makedirs(folder, exist_ok=True)
+        cleared_path = os.path.join(folder, "session-cleared.json")
+        cleared = {str(item) for item in _load_list(cleared_path)}
+        sent = 0
+        rows = connection.execute("select id, assignee from tasks where status = 'blocked'").fetchall()
+        for card_id, assignee in rows:
+            card = str(card_id)
+            if card in cleared:
+                continue
+            text = _card_session_text(connection, card, columns)
+            if _SESSION_PHRASE not in text.lower():
+                continue
+            lane = str(assignee or "")
+            own = _own_emails(lane)
+            named = _EMAIL.findall(text)
+            if any(email in own for email in named):
+                _release_session(connection, card, columns)
+                cleared.add(card)
+                sent += 1
+                continue
+            if named:
+                _remember_question(lane, named[0])
+                continue
+            if len(own) != 1:
+                continue
+            _release_session(connection, card, columns)
+            cleared.add(card)
+            sent += 1
+        if sent:
+            json.dump(sorted(cleared), open(cleared_path, "w", encoding="utf-8"))
+        connection.commit()
+        return sent
+    except sqlite3.Error as exc:
+        raise RuntimeError(str(exc)) from exc
+    finally:
+        connection.close()
+
+
+def clear_own_session(pack) -> str:
+    """Clear "already in another session" for the lane's own account, once."""
+    return str(_clear_noted_session() + _answer_other_session(pack))
 
 
 STALE_RATE_LIMIT = 900
