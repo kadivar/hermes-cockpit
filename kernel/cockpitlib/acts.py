@@ -187,6 +187,14 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         status = row["status"] if "status" in row.keys() else ""
         if status not in ("blocked", "triage"):
             raise Conflict(f"card {card_id} is {status}: not waiting for an answer")
+        if text.lower().startswith("complete"):
+            assignee_done = row["assignee"] if "assignee" in row.keys() else ""
+            title_done = row["title"] if "title" in row.keys() else ""
+            if str(assignee_done).startswith("tester") or ": test" in str(title_done):
+                from .kanban import ticket_of
+                finished = ticket_of(str(title_done))
+                if finished:
+                    cleanup_settings(finished)
         if lifted:
             from .lend import note_block, request_line
             from .testflow import expected_read, lane_reaches, named_path

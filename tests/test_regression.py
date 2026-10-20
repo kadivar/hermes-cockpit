@@ -2193,7 +2193,17 @@ def test_a_dev_card_needs_every_plan_row(env, pack_file):
     open(os.path.join(folder, "test-results.md"), "w", encoding="utf-8").write(
         finished + "9 Unblocked ✅ evidences/a.png\n2 no longer waiting on the human ✅ evidences/a.png\n"
     )
+    from cockpitlib.acts import keep_created, snapshot_settings
+    snapshot_settings(ticket, {"theme": pack["name"]})
+    open(os.path.join(folder, "settings.json"), "w", encoding="utf-8").write(
+        json.dumps({"theme": "changed", "extra": other["name"]})
+    )
+    created = keep_created(ticket, f"ada {pack['name']}", {"id": 1}, pack)
     assert answer_card(pack, card, "complete")["ok"]
+    restored = json.loads(open(os.path.join(folder, "settings.json"), encoding="utf-8").read())
+    assert restored == {"theme": pack["name"]}
+    assert other["name"] not in json.dumps(restored)
+    assert os.path.isfile(created["path"])
     assert other["name"] not in open(os.path.join(folder, "plan.md"), encoding="utf-8").read()
 
 
