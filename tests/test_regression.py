@@ -5049,6 +5049,65 @@ def test_the_diff_route_returns_the_forge_diff(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_ci_watch_reads_an_open_pull_request_head(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    name = pack["repos"]["repos"][0]["name"]
+    org = pack["github_org"]
+    ticket = f"{pack['jira_project']}-1010"
+    from cockpitlib.intents import save
+    from cockpitlib.ops import forge_checks
+    from cockpitlib.outbox import create
+    from cockpitlib.paths import platform_dir, qa
+    row = create(pack, ticket, "push-branch", "c", "ship", {"repo": name, "sha": "pushsha"})
+    row["status"] = "published"
+    save(row)
+    folder = os.path.join(qa(), ticket, "pr")
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, f"{name}-7.json"), "w", encoding="utf-8").write(json.dumps({
+        "ticket": ticket, "repo": name, "number": 7, "state": "OPEN", "head_sha": "headsha",
+    }))
+    open(os.path.join(folder, f"{name}-8.json"), "w", encoding="utf-8").write(json.dumps({
+        "ticket": ticket, "repo": name, "number": 8, "state": "MERGED", "head_sha": "mergedsha",
+    }))
+    open(os.path.join(folder, f"{name}-9.json"), "w", encoding="utf-8").write(json.dumps({
+        "ticket": ticket, "repo": name, "number": 9, "state": "OPEN", "head_sha": "pushsha",
+    }))
+    open(os.path.join(folder, "blank.json"), "w", encoding="utf-8").write(json.dumps({"repo": name, "state": "OPEN"}))
+    open(os.path.join(folder, "bad.json"), "w", encoding="utf-8").write("{")
+    open(os.path.join(folder, "list.json"), "w", encoding="utf-8").write("[]")
+    open(os.path.join(folder, "note.txt"), "w", encoding="utf-8").write("x\n")
+    platform = os.path.join(platform_dir(), "pr")
+    os.makedirs(platform, exist_ok=True)
+    open(os.path.join(platform, f"{name}-1.json"), "w", encoding="utf-8").write(json.dumps({
+        "repo": name, "state": "CLOSED", "head_sha": "closedsha",
+    }))
+    calls = []
+
+    def runner(argv, **_kwargs):
+        calls.append(list(argv))
+        sha = argv[argv.index("--commit") + 1]
+
+        class Done:
+            returncode = 0
+            stdout = json.dumps([{"conclusion": "failure", "headSha": sha}])
+            stderr = ""
+
+        return Done()
+
+    checks = forge_checks(pack, runner=runner)
+    shas = [argv[argv.index("--commit") + 1] for argv in calls]
+    assert shas == ["pushsha", "headsha"]
+    assert all(argv[:3] == ["gh", "run", "list"] for argv in calls)
+    assert all(f"--repo" in argv and f"{org}/{name}" in argv for argv in calls)
+    assert other["github_org"] not in json.dumps(calls)
+    assert other["repos"]["repos"][0]["name"] not in json.dumps(calls)
+    assert {item["sha"] for item in checks} == {"pushsha", "headsha"}
+    assert all(item["ticket"] == ticket for item in checks)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_forge_read_error_turns_ci_watch_red(env, pack_file, monkeypatch):
     import subprocess
     monkeypatch.setenv("COCKPIT_PACK", pack_file)

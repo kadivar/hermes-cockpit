@@ -67,49 +67,98 @@ class _Checks(list):
         self.errors = list(errors or [])
 
 
+def _open_heads(pack) -> list:
+    """Open pull-request heads already on disk. A merged or closed pull is left out."""
+    from .paths import platform_dir, qa
+    found = []
+    folders = []
+    root = qa()
+    if os.path.isdir(root):
+        for ticket in os.listdir(root):
+            folder = os.path.join(root, ticket, "pr")
+            if os.path.isdir(folder):
+                folders.append(folder)
+    platform = os.path.join(platform_dir(), "pr")
+    if os.path.isdir(platform):
+        folders.append(platform)
+    for folder in folders:
+        for name in os.listdir(folder):
+            if not name.endswith(".json"):
+                continue
+            path = os.path.join(folder, name)
+            try:
+                record = json.load(open(path, encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if not isinstance(record, dict):
+                continue
+            if str(record.get("state") or "").upper() != "OPEN":
+                continue
+            repo = str(record.get("repo") or "")
+            sha = str(record.get("head_sha") or "")
+            if not repo or not sha:
+                continue
+            found.append({"ticket": str(record.get("ticket") or ""), "repo": repo, "sha": sha})
+    return found
+
+
+def _ask_runs(org, repo, sha, ticket, run, rows, errors) -> None:
+    """One read of the forge's check runs. The command does not write."""
+    import subprocess
+    try:
+        done = run(
+            ["gh", "run", "list", "--repo", f"{org}/{repo}", "--commit", sha, "--json", "conclusion,headSha,name"],
+            capture_output=True, text=True, timeout=8, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        errors.append(f"{org}/{repo}: {exc}")
+        return
+    if getattr(done, "returncode", 1) != 0:
+        detail = (getattr(done, "stderr", "") or getattr(done, "stdout", "") or "forge read failed").strip()
+        errors.append(f"{org}/{repo}: {detail}")
+        return
+    try:
+        listed = json.loads(getattr(done, "stdout", "") or "[]")
+    except json.JSONDecodeError:
+        errors.append(f"{org}/{repo}: forge read failed")
+        return
+    if not isinstance(listed, list):
+        errors.append(f"{org}/{repo}: forge read failed")
+        return
+    for item in listed:
+        if not isinstance(item, dict):
+            continue
+        rows.append({
+            "ticket": ticket,
+            "sha": item.get("headSha") or sha,
+            "conclusion": item.get("conclusion") or "",
+        })
+
+
 def forge_checks(pack, runner=None):
-    """Read check runs for published pushes. A forge read error is kept. Nothing is written to the forge."""
+    """Read check runs for published pushes and open pull-request heads. Nothing is written to the forge."""
     import subprocess
     rows = []
     errors = []
     org = pack.get("github_org") or ""
     run = runner or subprocess.run
+    asked = set()
     for intent in all_intents():
         if intent.get("status") != "published":
             continue
         payload = intent.get("payload") or {}
         repo = payload.get("repo") or ""
         sha = (intent.get("ci") or {}).get("sha") or payload.get("sha") or ""
-        if not repo or not sha:
+        if not repo or not sha or (repo, sha) in asked:
             continue
-        try:
-            done = run(
-                ["gh", "run", "list", "--repo", f"{org}/{repo}", "--commit", sha, "--json", "conclusion,headSha,name"],
-                capture_output=True, text=True, timeout=8, check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            errors.append(f"{org}/{repo}: {exc}")
+        asked.add((repo, sha))
+        _ask_runs(org, repo, sha, intent.get("ticket") or "", run, rows, errors)
+    for head in _open_heads(pack):
+        key = (head["repo"], head["sha"])
+        if key in asked:
             continue
-        if getattr(done, "returncode", 1) != 0:
-            detail = (getattr(done, "stderr", "") or getattr(done, "stdout", "") or "forge read failed").strip()
-            errors.append(f"{org}/{repo}: {detail}")
-            continue
-        try:
-            listed = json.loads(getattr(done, "stdout", "") or "[]")
-        except json.JSONDecodeError:
-            errors.append(f"{org}/{repo}: forge read failed")
-            continue
-        if not isinstance(listed, list):
-            errors.append(f"{org}/{repo}: forge read failed")
-            continue
-        for item in listed:
-            if not isinstance(item, dict):
-                continue
-            rows.append({
-                "ticket": intent.get("ticket") or "",
-                "sha": item.get("headSha") or sha,
-                "conclusion": item.get("conclusion") or "",
-            })
+        asked.add(key)
+        _ask_runs(org, head["repo"], head["sha"], head["ticket"], run, rows, errors)
     return _Checks(rows, errors)
 
 
