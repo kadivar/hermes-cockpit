@@ -3492,6 +3492,19 @@ def test_a_scripted_write_runs_only_the_accepted_line(env, pack_file, monkeypatc
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_usage_shows_one_row_per_provider(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["name"] != other["name"]
+    rows = _client().get("/usage").json()["providers"]
+    assert {row["provider"] for row in rows} == {"fixture-a", "fixture-b"}
+    assert len(rows) == 2
+    assert all("turns" in row and "time" in row and "plan_window" not in row for row in rows)
+    assert other["name"] not in json.dumps(rows)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_each_pack_refuses_only_its_own_hosts(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")

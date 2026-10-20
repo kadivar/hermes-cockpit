@@ -2918,6 +2918,14 @@ function Usage() {
       h("span", { style: sub }, stackOnly ? "the numbers below count the lanes, the concierge and the lanes' coding tool runs; your own coding tool sessions are left out" : "the numbers below count everything, your own coding tool sessions included")
     ),
     h("div", { className: "flex flex-col gap-1 rounded border px-3 py-2", style: { borderColor: stroke } }, h("div", { className: "cockpit-head" }, "provider plan windows (the real budget on the Team subscription)"), ...(d.windows || []).map((w) => bar(w))),
+    h("div", { className: "flex flex-col gap-1 rounded border px-3 py-2", style: { borderColor: stroke } }, h("div", { className: "cockpit-head" }, "providers"), ...(d.providers || []).map((p) => h(
+      "div",
+      { key: p.provider, className: "flex items-center gap-3 text-xs" },
+      h("span", { className: "font-medium" }, p.provider),
+      h("span", { style: sub }, `${p.turns || 0} turns \xB7 ${fmtDur(p.time || 0)}`),
+      p.cost == null ? null : h("span", { style: sub }, (p.approximate ? "\u2248 " : "") + fmt$(p.cost)),
+      p.plan_window ? h("span", { style: sub }, `window ${p.plan_window}`) : null
+    ))),
     stackOnly ? null : splitBar,
     h("div", { className: "grid gap-2", style: { gridTemplateColumns: "repeat(4, 1fr)" } }, periodCell("today", "today"), periodCell("week", "last 7 days"), periodCell("month", "last 30 days"), periodCell("all", "all time")),
     h("div", { className: "flex items-center gap-2 text-xs" }, h("span", { style: sub }, `${PERIOD_LABEL[period] || period}, by`), tabs(by, setBy, [["who", "lane"], ["ticket", "origin"], ["day", "day"], ["model", "model"]]), h("span", { className: "ml-auto", style: sub }, d.note)),
