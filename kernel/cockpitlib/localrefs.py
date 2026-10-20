@@ -6,8 +6,8 @@ PATTERNS = (
     (re.compile(r"(?:^|[\s`(])outbox/", re.M), "an outbox path"),
     (re.compile(r"\bwt/"), "a worktree path"),
     (re.compile(r"file://"), "a file URL"),
-    (re.compile(r"\blocalhost\b|\b127\.0\.0\.1\b"), "a loopback host"),
-    (re.compile(r"/home/|/Users/"), "a home path"),
+    (re.compile(r"\blocalhost\b|\b127\.0\.0\.1\b|\[::1\]|(?:^|[\s`(])::1\b"), "a loopback host"),
+    (re.compile(r"/home/|/Users/|(?:^|[\s`(])~/"), "a home path"),
 )
 
 

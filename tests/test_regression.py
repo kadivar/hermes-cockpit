@@ -5387,6 +5387,33 @@ def test_tracker_evidence_is_attached_as_public_links(env, pack_file, monkeypatc
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_tracker_body_refuses_loopback_and_home(env, pack_file):
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    from cockpitlib.intents import save
+    from cockpitlib.localrefs import find_local_refs
+    from cockpitlib.outbox import create, endorse, verify
+    from cockpitlib.publish import MemoryForge, execute
+    loopback = f"open http://[::1]/{pack['name']}"
+    home = f"notes ~/{pack['name']}"
+    assert find_local_refs(loopback) == ["a loopback host"]
+    assert find_local_refs(home) == ["a home path"]
+    assert not find_local_refs(f"https://app.{pack['name']}.test/ok")
+    assert other["name"] not in loopback
+    with pytest.raises(CockpitError, match="local reference"):
+        create(pack, "TASK-879", "jira-comment", "c", "tracker", {"body": loopback})
+    with pytest.raises(CockpitError, match="local reference"):
+        create(pack, "TASK-879", "jira-comment", "c", "tracker", {"body": home})
+    made = create(pack, "TASK-879", "jira-comment", "c", "tracker", {"body": f"https://app.{pack['name']}.test/ok"})
+    made["payload"]["body"] = loopback
+    save(made)
+    assert any(item.startswith("local reference") for item in verify(made["id"]))
+    endorse(made["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    with pytest.raises(CockpitError, match="local reference"):
+        execute(made, MemoryForge(), pack=pack)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_only_a_failed_watcher_is_an_inbox_row(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
