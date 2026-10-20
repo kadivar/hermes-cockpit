@@ -4169,6 +4169,24 @@ def test_a_timeout_is_retried_once_before_it_is_recorded(env, pack_file, monkeyp
     assert export_keep(pack) == "export"
     assert calls["export"] == 2
     assert json.load(open(os.path.join(watch_dir(), "export.json"), encoding="utf-8"))["ok"] is True
+    returned = {"n": 0}
+
+    def soft(_keep=4):
+        returned["n"] += 1
+        if returned["n"] == 1:
+            return "503"
+        return "vault backup 1"
+
+    monkeypatch.setattr("cockpitlib.vault.backup_vault", soft)
+    assert export_keep(pack) == "export"
+    assert returned["n"] == 2
+    assert json.load(open(os.path.join(watch_dir(), "export.json"), encoding="utf-8"))["ok"] is True
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    monkeypatch.setattr("cockpitlib.vault.backup_vault", lambda _keep=4: f"504 {pack['name']}")
+    assert export_keep(pack) == "export"
+    stuck = json.load(open(os.path.join(watch_dir(), "export.json"), encoding="utf-8"))
+    assert stuck["ok"] is False and "504" in stuck["summary"] and pack["name"] in stuck["summary"]
+    assert other["name"] not in stuck["summary"]
     monkeypatch.setattr("cockpitlib.vault.backup_vault", lambda _keep=4: "vault backup 0")
     assert export_keep(pack) == "failed"
     empty = json.load(open(os.path.join(watch_dir(), "export.json"), encoding="utf-8"))

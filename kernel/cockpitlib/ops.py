@@ -398,15 +398,18 @@ def require_record(name, path, message) -> str:
 
 
 def with_retry(action):
-    """A weekly job retries once on a timeout or a 5xx."""
+    """A weekly job retries once on a timeout or a 5xx. The second result is returned as it is."""
     import subprocess
-    from .health import should_retry
+    from .health import should_retry, transient
     try:
-        return action()
+        message = action()
     except (OSError, subprocess.TimeoutExpired) as exc:
         if not should_retry(str(exc), 0):
             raise
         return action()
+    if transient(str(message)):
+        return action()
+    return message
 
 
 def morning_digest(pack) -> str:
@@ -499,6 +502,10 @@ def export_keep(pack, keep=4):
         copied = with_retry(go)
     except (OSError, subprocess.TimeoutExpired) as exc:
         _health_hold("export", str(exc))
+        return "export"
+    from .health import transient
+    if transient(str(copied)):
+        _health_hold("export", str(copied))
         return "export"
     if needs_seal():
         _health_hold("export", "vault key not sealed")
