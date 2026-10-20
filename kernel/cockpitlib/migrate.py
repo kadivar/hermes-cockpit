@@ -79,9 +79,9 @@ def draft(discovery, dest: str) -> list:
         "seats": {"slots": 0, "intake": 1, "reviewer": 1, "analyst": 1},
         "slot_provider": "none",
         "providers": {
-            "judgment": {"hermes_provider": "fixture-a", "model": "fixture-large"},
-            "worker": {"hermes_provider": "fixture-b", "model": "fixture-fast"},
-            "advisor": {"hermes_provider": "fixture-a", "model": "fixture-large"},
+            "judgment": {"hermes_provider": "", "model": ""},
+            "worker": {"hermes_provider": "", "model": ""},
+            "advisor": {"hermes_provider": "", "model": ""},
             "coding": {"command": ["true"], "display_name": "Chat"},
         },
         "roles": {

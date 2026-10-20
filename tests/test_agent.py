@@ -95,6 +95,8 @@ def test_bad_agent_and_migrate_draft(env):
     assert "demo" not in repos_text
     assert "repos: []" in repos_text
     assert "jira_project: PROJECT" in pack_text
+    assert "fixture-a" not in pack_text and "fixture-b" not in pack_text
+    assert "fixture-large" not in pack_text and "fixture-fast" not in pack_text
     assert "jira_project: TASK" not in pack_text
     assert "jira_project: NORTH" not in pack_text
     assert written
@@ -106,6 +108,8 @@ def test_bad_agent_and_migrate_draft(env):
         text = open(named / "pack.yaml", encoding="utf-8").read()
         assert f"jira_project: {pack['jira_project']}" in text
         assert f"github_org: {pack['github_org']}" in text
+        assert "fixture-a" not in text and "fixture-b" not in text
+        assert pack["providers"]["judgment"]["hermes_provider"] not in text
         other = "NORTH" if pack["jira_project"] == "TASK" else "TASK"
         assert f"jira_project: {other}" not in text
         skilled = env["workspace"] / f"skills-{pack['name']}"
