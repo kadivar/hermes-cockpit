@@ -452,7 +452,8 @@ def test_remaining_branches(env, monkeypatch):
     assert bumps_scan(pack).startswith("forge")
     from cockpitlib.paths import outbox
     os.makedirs(outbox(), exist_ok=True)
-    open(os.path.join(outbox(), "_published.log"), "w", encoding="utf-8").write("TASK-100 push\n")
+    from cockpitlib.timeutil import iso
+    open(os.path.join(outbox(), "_published.log"), "w", encoding="utf-8").write(f"TASK-100 push {iso()}\n")
     open(os.path.join(changes, "api-3.json"), "w", encoding="utf-8").write(json.dumps({"repo": "api", "number": 3, "status": "relevant"}))
     assert standup_draft(pack) == "standup draft"
     assert "receipt" in open(os.path.join(platform_dir(), "standup.md"), encoding="utf-8").read()
@@ -1956,11 +1957,30 @@ def test_standup_update_replaces_an_edit_with_a_fresh_draft(env, pack_file, monk
     from cockpitlib.outbox import create
     published = create(pack, "TASK-1012", "push-branch", "c", "ship", {"repo": pack["repos"]["repos"][0]["name"], "sha": "abc"})
     published["status"] = "published"
+    published["created_at"] = "2000-01-01T00:00:00Z"
     save(published)
+    recent = create(pack, "TASK-1013", "push-branch", "c", "ship", {"repo": pack["repos"]["repos"][0]["name"], "sha": "def"})
+    recent["status"] = "published"
+    save(recent)
+    from cockpitlib.paths import outbox
+    from cockpitlib.timeutil import iso
+    os.makedirs(outbox(), exist_ok=True)
+    open(os.path.join(outbox(), "_published.log"), "w", encoding="utf-8").write(
+        f"old 2000-01-01T00:00:00Z\nnew {iso()}\n"
+    )
+    changes = os.path.join(platform_dir(), "changes")
+    os.makedirs(changes, exist_ok=True)
+    repo = pack["repos"]["repos"][0]["name"]
+    json.dump({"repo": repo, "number": 2, "status": "relevant", "merged_at": "2000-01-01T00:00:00Z"}, open(os.path.join(changes, "old.json"), "w", encoding="utf-8"))
+    json.dump({"repo": repo, "number": 3, "status": "relevant", "merged_at": iso()}, open(os.path.join(changes, "new.json"), "w", encoding="utf-8"))
     assert _client().post("/standup-update", json={}).status_code == 200
     again = _client().get("/standup").json()
     assert again["status"] == "draft"
-    assert "TASK-1012 push-branch" in again["draft"]
+    assert "TASK-1012 push-branch" not in again["draft"]
+    assert "TASK-1013 push-branch" in again["draft"]
+    assert "receipt old" not in again["draft"] and "receipt new" in again["draft"]
+    assert f"merge {repo}#2" not in again["draft"] and f"merge {repo}#3" in again["draft"]
+    assert other["repos"]["repos"][0]["name"] not in again["draft"]
     assert os.path.isfile(os.path.join(platform_dir(), "standup.sent"))
     assert "TASK-1012" not in open(os.path.join(platform_dir(), "standup.sent"), encoding="utf-8").read()
 

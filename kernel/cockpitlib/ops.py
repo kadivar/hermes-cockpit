@@ -1,4 +1,5 @@
 """Commands the page and the watchers run. Each one writes its record."""
+import datetime
 import json
 import os
 import time
@@ -184,6 +185,24 @@ def bumps_scan(pack):
     return _finish("bumps", _once(lambda: scan_bumps(pack)))
 
 
+def _stamp(text: str):
+    """An ISO moment named in the text. None when the text has no moment."""
+    import datetime
+    import re
+    match = re.search(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})", str(text or ""))
+    if not match:
+        return None
+    return datetime.datetime.fromisoformat(match.group(0).replace("Z", "+00:00"))
+
+
+def _since(moment, start) -> bool:
+    if moment is None:
+        return False
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=datetime.timezone.utc)
+    return moment.astimezone() >= start.astimezone()
+
+
 def standup_draft(pack):
     from .paths import outbox
     from .window import pack_standup, window_start
@@ -191,13 +210,18 @@ def standup_draft(pack):
     start = window_start(hour=hour, working=days)
     lines = [f"# Standup {pack['name']}", "", f"Since {start.isoformat()}", ""]
     for intent in all_intents():
-        if intent.get("status") == "published":
-            lines.append(f"- {intent.get('ticket')} {intent.get('type')}")
-    receipt = os.path.join(outbox(), "_published.log")
-    if os.path.isfile(receipt):
-        for line in open(receipt, encoding="utf-8"):
+        if intent.get("status") != "published":
+            continue
+        receipt = intent.get("receipt") if isinstance(intent.get("receipt"), dict) else {}
+        when = _stamp(str(receipt.get("time") or "")) or _stamp(str(intent.get("created_at") or ""))
+        if not _since(when, start):
+            continue
+        lines.append(f"- {intent.get('ticket')} {intent.get('type')}")
+    receipt_log = os.path.join(outbox(), "_published.log")
+    if os.path.isfile(receipt_log):
+        for line in open(receipt_log, encoding="utf-8"):
             text = line.strip()
-            if text:
+            if text and _since(_stamp(text), start):
                 lines.append(f"- receipt {text}")
     changes = os.path.join(platform_dir(), "changes")
     if os.path.isdir(changes):
@@ -205,7 +229,7 @@ def standup_draft(pack):
             if not name.endswith(".json"):
                 continue
             row = _read_json(os.path.join(changes, name))
-            if row.get("status") == "relevant":
+            if row.get("status") == "relevant" and _since(_stamp(str(row.get("merged_at") or "")), start):
                 lines.append(f"- merge {row.get('repo')}#{row.get('number')}")
     text = "\n".join(lines) + "\n"
     _write(os.path.join(platform_dir(), "standup.md"), text)
