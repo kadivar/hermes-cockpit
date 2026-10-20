@@ -2568,7 +2568,7 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file)
     kept = create(pack, other_ticket, "push-branch", "c", "ship", {"repo": repo})
     assert kept["ticket"] == other_ticket and kept["status"] == "pending"
     assert other_repo not in kept["payload"]["repo"]
-    from cockpitlib.acts import begin_change, post_test_plan, session_handoff
+    from cockpitlib.acts import begin_change, post_test_plan, session_handoff, session_open
     with pytest.raises(Conflict, match="halted"):
         begin_change(pack, ticket, f"read {pack['name']}", "intake")
     assert not os.path.isfile(os.path.join(qa(), ticket, "ticket.md"))
@@ -2582,6 +2582,10 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file)
         session_handoff(pack, 1, "worker-1")
     assert read_owner(1) == "human"
     assert all(item.get("title") != f"{ticket}: work" for item in board_cards(pack["board"]))
+    with pytest.raises(Conflict, match="halted"):
+        session_open(pack, 1, ticket)
+    assert read_owner(1) == "human" and read_ticket(1) == ticket
+    assert not os.path.isfile(os.path.join(qa(), ticket, "session.json"))
     write_owner(1, "free")
     write_ticket(1, "")
     assert resume_ticket(ticket).startswith("resumed")

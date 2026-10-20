@@ -1989,6 +1989,8 @@ def _set_push_mode(pack, ticket: str, human: bool) -> None:
 
 
 def session_open(pack, slot, ticket) -> str:
+    from .halt import refuse
+    refuse(ticket)
     from .ops import worktree_add
     from .slots import caller, data_ready, warm_slot
     ready = data_ready(pack)
