@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pre_tool_call hook. Unreadable input blocks. A match exits 2."""
+"""pre_tool_call hook. Unreadable input blocks. A match exits 2 and names the reason as the message."""
 import json
 import os
 import sys
@@ -10,7 +10,7 @@ def main() -> int:
     try:
         payload = json.load(sys.stdin)
     except Exception:
-        print(json.dumps({"action": "block", "reason": "unreadable tool call"}))
+        print(json.dumps({"action": "block", "message": "unreadable tool call", "reason": "unreadable tool call"}))
         return 2
     tool_input = payload.get("tool_input") or payload.get("args") or {}
     name = str(payload.get("tool") or payload.get("tool_name") or "")
@@ -19,13 +19,13 @@ def main() -> int:
         request = tool_input if isinstance(tool_input, dict) else {}
         reason = check_delegate(request)
         if reason:
-            print(json.dumps({"action": "block", "reason": reason}))
+            print(json.dumps({"action": "block", "message": reason, "reason": reason}))
             return 2
         return 0
     from cockpitlib.egress import check_tool
     reason = check_tool(name, tool_input)
     if reason:
-        print(json.dumps({"action": "block", "reason": reason}))
+        print(json.dumps({"action": "block", "message": reason, "reason": reason}))
         return 2
     return 0
 

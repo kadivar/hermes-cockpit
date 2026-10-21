@@ -288,13 +288,17 @@ def test_the_egress_hook_refuses_a_write_outside_the_lane_tree(env, pack_file, m
 
     ctx = Ctx()
     module.register(ctx)
-    hook = ctx.hooks["pre_tool_call"]
+    from tests.hermes_contract import call
+
+    def hook(name, args):
+        return call(ctx.hooks["pre_tool_call"], "pre_tool_call", tool_name=name, args=args)
+
     from cockpitlib.paths import qa
     inside = os.path.join(qa(), f"{pack['jira_project']}-1045", "note.md")
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     blocked = hook("write_file", {"file_path": "/tmp/outside.txt", "contents": pack["name"]})
     assert blocked["action"] == "block"
-    assert other["name"] not in blocked["reason"]
+    assert other["name"] not in blocked["message"]
     monkeypatch.setenv("COCKPIT_LANE", "intake")
     assert hook("write_file", {"path": "/tmp/outside.txt", "contents": "x"})["action"] == "block"
     assert hook("write_file", {"path": inside, "contents": pack["name"]}) is None
@@ -2827,13 +2831,14 @@ def test_a_tool_result_does_not_contain_the_code(env, pack_file, monkeypatch):
 
     ctx = Ctx()
     module.register(ctx)
-    assert ctx.hooks["transform_tool_result"](result=f"page {code}") is not None
-    assert code not in ctx.hooks["transform_tool_result"](result=f"page {code}")
-    assert ctx.hooks["transform_terminal_output"](output=f"log {secret}") is not None
-    assert secret not in ctx.hooks["transform_terminal_output"](output=f"log {secret}")
-    assert ctx.hooks["transform_tool_result"](result="plain text") is None
-    assert ctx.hooks["transform_tool_result"](result=None) is None
-    assert ctx.hooks["pre_tool_call"]("terminal", {"command": "git status"}) is None
+    from tests.hermes_contract import call
+    assert call(ctx.hooks["transform_tool_result"], "transform_tool_result", result=f"page {code}") is not None
+    assert code not in call(ctx.hooks["transform_tool_result"], "transform_tool_result", result=f"page {code}")
+    assert call(ctx.hooks["transform_terminal_output"], "transform_terminal_output", output=f"log {secret}") is not None
+    assert secret not in call(ctx.hooks["transform_terminal_output"], "transform_terminal_output", output=f"log {secret}")
+    assert call(ctx.hooks["transform_tool_result"], "transform_tool_result", result="plain text") is None
+    assert call(ctx.hooks["transform_tool_result"], "transform_tool_result", result=None) is None
+    assert call(ctx.hooks["pre_tool_call"], "pre_tool_call", tool_name="terminal", args={"command": "git status"}) is None
     from cockpitlib import vault
     monkeypatch.setattr(vault, "_items", lambda: (_ for _ in ()).throw(CockpitError("vault is unreadable")))
     assert scrub_result("kept") == "kept"
@@ -4886,10 +4891,11 @@ def test_intake_delegates_are_three_file_line_asks(env, pack_file, monkeypatch, 
 
     ctx = Ctx()
     plugin.register(ctx)
-    blocked = ctx.fn("delegate", {"line": 1})
-    assert blocked["action"] == "block" and "file and a line" in blocked["reason"]
-    assert ctx.fn("subagent", {"file": "src/i.py", "line": 9}) is None
-    assert ctx.fn("terminal", {"command": "git status"}) is None
+    from tests.hermes_contract import block_message, call
+    blocked = call(ctx.fn, "pre_tool_call", tool_name="delegate", args={"line": 1})
+    assert "file and a line" in block_message(blocked)
+    assert call(ctx.fn, "pre_tool_call", tool_name="subagent", args={"file": "src/i.py", "line": 9}) is None
+    assert call(ctx.fn, "pre_tool_call", tool_name="terminal", args={"command": "git status"}) is None
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -5756,6 +5762,60 @@ def test_seat_souls_carry_the_lane_procedures_and_no_adopter_name(env, pack_file
     for lane in (lane for lanes in seats_from(pack).values() for lane in lanes):
         text = soul(lane)
         assert not [name for name in names if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text)], lane
+
+
+def _plugin_hooks(name):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, "__init__.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    hooks = {}
+
+    class Ctx:
+        def register_skill(self, *_args):
+            return None
+
+        def register_hook(self, event, fn):
+            hooks[event] = fn
+
+    module.register(Ctx())
+    return hooks
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_plugin_hooks_follow_the_recorded_hermes_contract(env, pack_file, monkeypatch):
+    from tests.hermes_contract import CONTRACT, block_message, call
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    hooks = _plugin_hooks("cockpit_plugin_contract")
+    assert set(hooks) == set(CONTRACT["events"])
+    for event in CONTRACT["events"]:
+        assert call(hooks[event], event) is None
+    pre = hooks["pre_tool_call"]
+    assert call(pre, "pre_tool_call", tool_name="terminal", args={"command": "git status"}) is None
+    assert block_message(call(pre, "pre_tool_call", tool_name="terminal", args={"command": "git push origin x"}))
+    own = pack["refused"]["hosts"][0]
+    assert block_message(call(pre, "pre_tool_call", tool_name="terminal", args={"command": f"curl https://{own}/"}))
+    assert call(pre, "pre_tool_call", tool_name="terminal", args={"command": f"curl https://{other['refused']['hosts'][0]}/"}) is None
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_hook_still_answers_when_the_bound_pack_is_missing(env, pack_file, monkeypatch):
+    import subprocess
+    from tests.hermes_contract import block_message, call
+    monkeypatch.setenv("COCKPIT_PACK", os.path.join(str(env["workspace"]), "missing", os.path.basename(os.path.dirname(pack_file)), "pack.yaml"))
+    shell = os.path.join(ROOT, "hooks", "egress.py")
+
+    def run(command):
+        return subprocess.run([sys.executable, shell], input=json.dumps({"tool_name": "terminal", "tool_input": {"command": command}}), capture_output=True, text=True)
+
+    assert run("git status").returncode == 0
+    pushed = run("git push origin x")
+    assert pushed.returncode == 2 and json.loads(pushed.stdout)["message"]
+    pre = _plugin_hooks("cockpit_plugin_no_pack")["pre_tool_call"]
+    assert call(pre, "pre_tool_call", tool_name="terminal", args={"command": "git status"}) is None
+    assert block_message(call(pre, "pre_tool_call", tool_name="terminal", args={"command": "git push origin x"}))
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

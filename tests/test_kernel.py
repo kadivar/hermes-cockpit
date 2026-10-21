@@ -377,8 +377,10 @@ def test_plugin_register():
     ctx = Ctx()
     module.register(ctx)
     assert "cockpit-migrate" in ctx.skills
-    assert ctx.hooks["pre_tool_call"]("terminal", {"command": "git push"})["action"] == "block"
-    assert ctx.hooks["pre_tool_call"]("terminal", {"command": "git status"}) is None
+    from tests.hermes_contract import block_message, call
+    pushed = call(ctx.hooks["pre_tool_call"], "pre_tool_call", tool_name="terminal", args={"command": "git push"})
+    assert block_message(pushed)
+    assert call(ctx.hooks["pre_tool_call"], "pre_tool_call", tool_name="terminal", args={"command": "git status"}) is None
 
 
 def test_store_write_failure(env, monkeypatch):

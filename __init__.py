@@ -11,16 +11,17 @@ def register(ctx):
     for name in ("outbox", "cockpit-ops", "cockpit-migrate", "platform-map"):
         ctx.register_skill(name, os.path.join(root, "skills", name, "SKILL.md"))
 
-    def on_tool(tool_name, params, **_kwargs):
+    # Hermes calls hooks by keyword (tool_name=, args=, ...) and keeps a block only when it carries a message.
+    def on_tool(tool_name=None, args=None, **_kwargs):
         from cockpitlib.egress import check_delegate, check_tool
         if tool_name in ("delegate", "subagent"):
-            reason = check_delegate(params if isinstance(params, dict) else {})
+            reason = check_delegate(args if isinstance(args, dict) else {})
             if reason:
-                return {"action": "block", "reason": reason}
+                return {"action": "block", "message": reason}
             return None
-        reason = check_tool(tool_name or "", params if isinstance(params, dict) else params)
+        reason = check_tool(tool_name or "", args)
         if reason:
-            return {"action": "block", "reason": reason}
+            return {"action": "block", "message": reason}
         return None
 
     def _scrubbed(text):
