@@ -5,7 +5,7 @@ from .egress import check
 from .lanes import seats_from
 from .pack import plugin_root
 from .paths import hermes_home
-from .setup import CRON_JOBS, _cron_names, gateway_status, profile_dir
+from .setup import CRON_JOBS, cron_home, cron_plan, gateway_status, profile_dir, registered_jobs
 
 
 def run(pack) -> list:
@@ -91,14 +91,12 @@ def run(pack) -> list:
     problems.extend(seat_drift(pack))
     if gateway_status() not in ("running", "stopped"):
         problems.append("gateway state unreadable")
-    scripts = os.path.join(hermes_home(), "scripts")
     for name, _schedule, script in CRON_JOBS:
-        if not os.path.isfile(os.path.join(scripts, script)):
+        if not os.path.isfile(os.path.join(cron_home(pack, name), "scripts", script)):
             problems.append(f"{name} script missing")
-    if os.environ.get("PYTEST_CURRENT_TEST"):
-        return problems
-    registered = _cron_names()
-    for name, _schedule, _script in CRON_JOBS:
-        if name not in registered:
-            problems.append(f"{name} cron not registered")
+    for action in cron_plan(registered_jobs(pack), pack):
+        if action["op"] == "create":
+            problems.append(f"{action['name']} cron not registered")
+            continue
+        problems.append(f"{action['name']} cron schedule differs")
     return problems

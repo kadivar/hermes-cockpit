@@ -522,20 +522,24 @@ def test_reload_gateway_skips_foreign_home(env, monkeypatch):
 
 def test_cron_registration_is_idempotent(env, monkeypatch):
     from cockpitlib.errors import CockpitError
-    from cockpitlib.setup import CRON_JOBS, _cron_names, _register_crons
-    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
-    assert _cron_names() == set()
+    from cockpitlib.setup import CRON_JOBS, _register_crons, registered_jobs
+    pack = load(os.environ["COCKPIT_PACK"])
+
+    def names():
+        return {job.get("name") for job in registered_jobs(pack) if isinstance(job, dict) and job.get("name")}
+
+    assert names() == set()
     folder = env["home"] / "cron"
     folder.mkdir()
     (folder / "jobs.json").write_text("{", encoding="utf-8")
-    assert _cron_names() == set()
+    assert names() == set()
     (folder / "jobs.json").write_text('{"jobs": {}}', encoding="utf-8")
-    assert _cron_names() == set()
+    assert names() == set()
     (folder / "jobs.json").write_text(
-        json.dumps({"jobs": [{"name": "pr-watch"}, "nope", {"id": "x"}]}),
+        json.dumps({"jobs": [{"name": "pr-watch"}, "nope", {"id": "x"}, {"name": "morning-digest"}]}),
         encoding="utf-8",
     )
-    assert _cron_names() == {"pr-watch"}
+    assert names() == {"pr-watch"}
     calls = []
 
     def run(argv, **kwargs):
@@ -555,7 +559,8 @@ def test_cron_registration_is_idempotent(env, monkeypatch):
     assert calls[0][1] == "cron"
     assert "--no-agent" in calls[0]
     monkeypatch.setattr("cockpitlib.setup.shutil.which", lambda _name: None)
-    _register_crons()
+    with pytest.raises(CockpitError, match="hermes not found"):
+        _register_crons()
     assert len(calls) == len(created)
 
     def fail(argv, **kwargs):
@@ -576,7 +581,12 @@ def test_cron_registration_is_idempotent(env, monkeypatch):
     names = [name for name, _schedule, _script in CRON_JOBS]
     (folder / "jobs.json").write_text(json.dumps({"jobs": [{"name": name} for name in names]}), encoding="utf-8")
     again = doctor_run(load(os.environ["COCKPIT_PACK"]))
-    assert not any(item.endswith("cron not registered") for item in again)
+    assert [item for item in again if item.endswith("cron not registered")] == ["morning-digest cron not registered"]
+    from cockpitlib.lanes import profile_dir
+    seat = os.path.join(profile_dir("analyst"), "cron")
+    os.makedirs(seat)
+    open(os.path.join(seat, "jobs.json"), "w", encoding="utf-8").write(json.dumps({"jobs": [{"name": "morning-digest"}]}))
+    assert not any(item.endswith("cron not registered") for item in doctor_run(load(os.environ["COCKPIT_PACK"])))
 
 
 def test_screen_panes(env):

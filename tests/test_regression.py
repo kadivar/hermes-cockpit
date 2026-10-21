@@ -5545,6 +5545,7 @@ def test_second_setup_fills_a_missing_seat_and_a_changed_schedule(env, pack_file
     folder = env["home"] / "cron"
     folder.mkdir(exist_ok=True)
     (folder / "jobs.json").write_text(json.dumps({"jobs": jobs}), encoding="utf-8")
+    os.remove(os.path.join(profile_dir("analyst"), "cron", "jobs.json"))
     calls = []
 
     def run(argv, **_kwargs):
@@ -5582,6 +5583,60 @@ def test_second_setup_fills_a_missing_seat_and_a_changed_schedule(env, pack_file
 
     monkeypatch.setattr("cockpitlib.setup._profile", broken)
     with pytest.raises(CockpitError, match="seat render failed analyst: missing model"):
+        setup(pack)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_one_setup_registers_the_cron_table_and_doctor_sees_it(env, pack_file, monkeypatch):
+    import subprocess
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    from cockpitlib.doctor import run as doctor_run
+    from cockpitlib.lanes import profile_dir, seats_from
+    from cockpitlib.setup import CRON_JOBS, cron_home, cron_schedule, job_schedule, registered_jobs, setup
+
+    def recorded():
+        return {job["name"]: job for job in registered_jobs(pack)}
+
+    setup(pack)
+    assert doctor_run(pack) == []
+    jobs = recorded()
+    assert sorted(jobs) == sorted(name for name, _default, _script in CRON_JOBS)
+    for name, default, _script in CRON_JOBS:
+        assert job_schedule(jobs[name]) == cron_schedule(pack, name, default)
+    assert job_schedule(jobs["bumps"]) != cron_schedule(other, "bumps", "0 0 * * 1-5")
+    seat = profile_dir(seats_from(pack)["analyst"][0])
+    assert cron_home(pack, "morning-digest") == seat
+    seat_jobs = json.load(open(os.path.join(seat, "cron", "jobs.json"), encoding="utf-8"))["jobs"]
+    assert [job["name"] for job in seat_jobs] == ["morning-digest"]
+    assert jobs["morning-digest"]["no_agent"] is False and jobs["ci-watch"]["no_agent"] is True
+    runner = subprocess.run([os.path.join(seat, "scripts", "run"), "help"], capture_output=True, text=True)
+    assert runner.returncode == 0, runner.stderr
+
+    ids = {name: job["id"] for name, job in jobs.items()}
+    setup(pack)
+    assert {name: job["id"] for name, job in recorded().items()} == ids
+    assert doctor_run(pack) == []
+
+    root_file = env["home"] / "cron" / "jobs.json"
+    data = json.loads(root_file.read_text(encoding="utf-8"))
+    data["jobs"] = [job for job in data["jobs"] if job["name"] != "perf-sync"]
+    for job in data["jobs"]:
+        if job["name"] == "bumps":
+            job["schedule"] = {"kind": "cron", "expr": "0 1 * * 0", "display": "0 1 * * 0"}
+    root_file.write_text(json.dumps(data), encoding="utf-8")
+    assert sorted(doctor_run(pack)) == ["bumps cron schedule differs", "perf-sync cron not registered"]
+    setup(pack)
+    assert doctor_run(pack) == []
+    again = recorded()
+    assert again["bumps"]["id"] == ids["bumps"]
+    assert job_schedule(again["bumps"]) == cron_schedule(pack, "bumps", "0 0 * * 1-5")
+    assert again["perf-sync"]["id"] != ids["perf-sync"]
+    assert {name: job["id"] for name, job in again.items() if name != "perf-sync"} == {name: ident for name, ident in ids.items() if name != "perf-sync"}
+
+    monkeypatch.setenv("PATH", "/nonexistent")
+    with pytest.raises(CockpitError, match="hermes not found"):
         setup(pack)
 
 

@@ -37,5 +37,6 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("COCKPIT_VOLUMES", str(root / "volumes"))
     monkeypatch.setenv("COCKPIT_HUMAN", "1")
     monkeypatch.setenv("COCKPIT_CHAT_ARGV", "/bin/echo cockpit-chat")
+    monkeypatch.setenv("PATH", os.path.join(ROOT, "tests", "bin") + os.pathsep + os.environ.get("PATH", ""))
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     return {"workspace": workspace, "root": root, "home": home}

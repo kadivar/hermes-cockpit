@@ -31,6 +31,9 @@ HOUR_KEYS = {
     "perf-sync": ("perf",),
 }
 
+# Jobs that run on a seat. Hermes reads the script and records the job in that seat's home.
+SEAT_JOBS = ("morning-digest",)
+
 
 def _analyst_seat(pack) -> str:
     """The pack's first analyst seat. A missing pack still names the analyst profile."""
@@ -46,11 +49,22 @@ def _analyst_seat(pack) -> str:
     return "analyst"
 
 
+def _profile_args(pack, name: str) -> list:
+    if name in SEAT_JOBS:
+        return ["--profile", _analyst_seat(pack)]
+    return []
+
+
+def cron_home(pack, name: str) -> str:
+    """The Hermes home that holds this job's script and records the job."""
+    if name in SEAT_JOBS:
+        return profile_dir(_analyst_seat(pack))
+    return hermes_home()
+
+
 def cron_create_argv(hermes: str, pack, name: str, schedule: str, script: str) -> list:
     """Morning digest is the analyst seat and stays read-only. Every other job is the script."""
-    argv = [hermes]
-    if name == "morning-digest":
-        argv.extend(["--profile", _analyst_seat(pack)])
+    argv = [hermes, *_profile_args(pack, name)]
     argv.extend(["cron", "create", schedule])
     if name == "morning-digest":
         argv.append("Read the morning digest. Report it. Do not edit files and do not publish.")
@@ -109,7 +123,7 @@ def setup(pack) -> list:
         for lane in names:
             written.append(_ensure_profile(pack, lane, kind))
     written.append(_board_flags(pack))
-    written.append(_crons())
+    written.append(_crons(pack))
     _retire_crons()
     written.append(_gateway_marker())
     written.append(_allow_hook(pack))
@@ -447,22 +461,34 @@ def _init_board_db(slug) -> None:
     )
 
 
-def _crons() -> str:
+def _copy_script(source, dest, name) -> None:
+    src = os.path.join(source, name)
+    os.makedirs(dest, exist_ok=True)
+    copied = os.path.join(dest, name)
+    shutil.copy(src, copied)
+    if os.access(src, os.X_OK):
+        os.chmod(copied, os.stat(copied).st_mode | 0o111)
+
+
+def _crons(pack=None) -> str:
+    """Every script goes to the root home. A seat job's script and the runner also go to that seat."""
     source = os.path.join(plugin_root(), "cron")
     dest = os.path.join(hermes_home(), "scripts")
     os.makedirs(dest, exist_ok=True)
     if os.path.isdir(source):
         for name in os.listdir(source):
-            src = os.path.join(source, name)
-            if os.path.isfile(src):
-                shutil.copy(src, os.path.join(dest, name))
-                copied = os.path.join(dest, name)
-                if os.access(src, os.X_OK):
-                    os.chmod(copied, os.stat(copied).st_mode | 0o111)
+            if os.path.isfile(os.path.join(source, name)):
+                _copy_script(source, dest, name)
     for stale in ("rc-watch.sh", "state-commit.sh"):
         path = os.path.join(dest, stale)
         if os.path.isfile(path) and not os.path.isfile(os.path.join(source, stale)):
             os.remove(path)
+    for name, _schedule, script in CRON_JOBS:
+        if name not in SEAT_JOBS or not os.path.isdir(cron_home(pack, name)):
+            continue
+        seat_scripts = os.path.join(cron_home(pack, name), "scripts")
+        _copy_script(source, seat_scripts, "run")
+        _copy_script(source, seat_scripts, script)
     return dest
 
 
@@ -482,8 +508,8 @@ def _reload_gateway() -> None:
     subprocess.run([hermes, "gateway", "restart"], check=False, capture_output=True, text=True)
 
 
-def _cron_jobs() -> list:
-    path = os.path.join(hermes_home(), "cron", "jobs.json")
+def _cron_jobs(home=None) -> list:
+    path = os.path.join(home or hermes_home(), "cron", "jobs.json")
     if not os.path.isfile(path):
         return []
     try:
@@ -496,8 +522,12 @@ def _cron_jobs() -> list:
     return jobs
 
 
-def _cron_names() -> set:
-    return {str(job.get("name")) for job in _cron_jobs() if isinstance(job, dict) and job.get("name")}
+def registered_jobs(pack) -> list:
+    """Root jobs, plus each seat job from the seat home that records it."""
+    jobs = [job for job in _cron_jobs() if not (isinstance(job, dict) and job.get("name") in SEAT_JOBS)]
+    for name in SEAT_JOBS:
+        jobs.extend(job for job in _cron_jobs(cron_home(pack, name)) if isinstance(job, dict) and job.get("name") == name)
+    return jobs
 
 
 def job_schedule(job) -> str:
@@ -582,20 +612,18 @@ def _retire_crons() -> None:
 
 def _register_crons(pack=None) -> None:
     """Create a missing watcher. Update one whose recorded schedule no longer matches the pack."""
-    if os.environ.get("PYTEST_CURRENT_TEST"):
-        return
     hermes = shutil.which("hermes")
     if not hermes:
-        return
+        raise CockpitError("hermes not found: watchers not registered")
     env = os.environ.copy()
     env["HERMES_HOME"] = hermes_home()
-    for action in cron_plan(_cron_jobs(), pack):
+    for action in cron_plan(registered_jobs(pack), pack):
         name = action["name"]
         if action["op"] == "update" and not action["id"]:
             raise CockpitError(f"{name}: schedule changed and the job has no id")
         argv = cron_create_argv(hermes, pack, name, action["schedule"], action["script"])
         if action["op"] == "update":
-            argv = [hermes, "cron", "edit", action["id"], "--schedule", action["schedule"]]
+            argv = [hermes, *_profile_args(pack, name), "cron", "edit", action["id"], "--schedule", action["schedule"]]
         completed = subprocess.run(
             argv,
             env=env,
