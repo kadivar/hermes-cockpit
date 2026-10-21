@@ -4827,75 +4827,53 @@ def test_unfinished_review_returns_to_the_tester(env, pack_file):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_intake_delegates_are_three_file_line_asks(env, pack_file, monkeypatch, capsys):
-    import importlib.util
+def test_only_read_only_seats_delegate_and_at_most_three_at_once(env, pack_file, monkeypatch, capsys):
     import io
-    from cockpitlib.egress import ask_delegate
-    from cockpitlib.paths import watch_dir
+    import yaml
+    from cockpitlib.egress import check_delegate, delegate_tasks
     from cockpitlib.setup import _profile
+    from tests.hermes_contract import block_message, call
 
     pack = load(pack_file)
-    text = open(os.path.join(_profile(pack, "intake", "intake"), "config.yaml"), encoding="utf-8").read()
-    assert "read_file" in text and "write_file" in text and "patch" in text and "search_files" in text
-    assert "max: 3" in text and "mcp: false" in text
-    worker = open(os.path.join(_profile(pack, "worker-1", "worker"), "config.yaml"), encoding="utf-8").read()
-    assert "delegation:" not in worker
+    intake = yaml.safe_load(open(os.path.join(_profile(pack, "intake", "intake"), "config.yaml"), encoding="utf-8"))
+    assert intake["delegation"] == {"max_concurrent_children": 3, "inherit_mcp_toolsets": False}
+    assert {"read_file", "write_file", "patch", "search_files"} <= set(intake["tools"])
+    worker = yaml.safe_load(open(os.path.join(_profile(pack, "worker-1", "worker"), "config.yaml"), encoding="utf-8"))
+    assert "delegation" not in worker
+
+    three = {"tasks": [{"goal": f"who calls src/{name}.py:{line}"} for name, line in (("a", 1), ("b", 2), ("c", 3))]}
     monkeypatch.setenv("COCKPIT_LANE", "intake")
-    granted = ask_delegate({"file": "src/app.py", "line": "12", "tools": ["read_file", "write_file", "mcp"], "mcp": True})
-    assert granted == {"file": "src/app.py", "line": 12, "tools": ["read_file"], "mcp": False}
-    ask_delegate({"file": "src/b.py", "line": 2})
-    ask_delegate({"file": "src/c.py", "line": 3})
-    with pytest.raises(CockpitError, match="three delegates"):
-        ask_delegate({"file": "src/d.py", "line": 4})
-    with pytest.raises(CockpitError, match="does not delegate"):
-        ask_delegate({"file": "src/app.py", "line": 1}, kind="worker")
-    monkeypatch.setenv("COCKPIT_LANE", "analyst")
-    with pytest.raises(CockpitError, match="file and a line"):
-        ask_delegate({"file": "src/app.py", "summary": "why"})
-    with pytest.raises(CockpitError, match="file and a line"):
-        ask_delegate({"file": "src/app.py", "line": 0})
-    with pytest.raises(CockpitError, match="file and a line"):
-        ask_delegate({"file": "src/app.py", "line": True})
-    with pytest.raises(CockpitError, match="file and a line"):
-        ask_delegate({"file": "src/app.py", "line": "nope"})
-    with pytest.raises(CockpitError, match="file and a line"):
-        ask_delegate({"file": "  ", "line": 1})
-    with pytest.raises(CockpitError, match="file and a line"):
-        ask_delegate("src/app.py:1")
-    path = os.path.join(watch_dir(), "delegates.json")
-    open(path, "w", encoding="utf-8").write("{")
-    assert ask_delegate({"file": "src/e.py", "line": 1})["mcp"] is False
-    open(path, "w", encoding="utf-8").write("[]")
-    assert ask_delegate({"file": "src/f.py", "line": 1})["tools"] == ["read_file", "grep"]
-    open(path, "w", encoding="utf-8").write(json.dumps({"analyst": "nope"}))
-    assert ask_delegate({"file": "src/g.py", "line": 1})["line"] == 1
+    assert check_delegate(three) == ""
+    assert check_delegate({"tasks": three["tasks"] + [{"goal": "one more"}]}) == "at most three delegates"
+    assert check_delegate({"goal": "the legacy single goal"}) == ""
+    assert check_delegate({"tasks": [{"goal": "  "}]}) == "a delegate needs a goal"
+    assert check_delegate({"tasks": ["not a task"]}) == "a delegate needs a goal"
+    assert check_delegate({}) == "a delegate needs a goal"
+    assert check_delegate("src/app.py:1") == "a delegate needs a goal"
+    assert delegate_tasks(None) == []
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    assert check_delegate(three) == "this seat does not delegate"
+    assert check_delegate({"action": "list"}) == ""
+    assert check_delegate({"action": "stop"}) == ""
+    assert check_delegate(three, kind="reviewer") == ""
+
     monkeypatch.setenv("COCKPIT_LANE", "reviewer")
+    import importlib.util
     spec = importlib.util.spec_from_file_location("egress_hook_delegates", os.path.join(ROOT, "hooks", "egress.py"))
     hook = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(hook)
-    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"tool": "delegate", "tool_input": {"file": "src/h.py"}})))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"tool_name": "delegate_task", "tool_input": {"tasks": [{"goal": " "}]}})))
     assert hook.main() == 2
-    assert "file and a line" in capsys.readouterr().out
-    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"tool": "delegate", "tool_input": {"file": "src/h.py", "line": 8}})))
+    assert "needs a goal" in json.loads(capsys.readouterr().out)["message"]
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"tool_name": "delegate_task", "tool_input": three})))
     assert hook.main() == 0
-    plugin_spec = importlib.util.spec_from_file_location("cockpit_plugin_delegates", os.path.join(ROOT, "__init__.py"))
-    plugin = importlib.util.module_from_spec(plugin_spec)
-    plugin_spec.loader.exec_module(plugin)
-
-    class Ctx:
-        def register_skill(self, *_args):
-            return None
-
-        def register_hook(self, _event, fn):
-            self.fn = fn
-
-    ctx = Ctx()
-    plugin.register(ctx)
-    from tests.hermes_contract import block_message, call
-    blocked = call(ctx.fn, "pre_tool_call", tool_name="delegate", args={"line": 1})
-    assert "file and a line" in block_message(blocked)
-    assert call(ctx.fn, "pre_tool_call", tool_name="subagent", args={"file": "src/i.py", "line": 9}) is None
-    assert call(ctx.fn, "pre_tool_call", tool_name="terminal", args={"command": "git status"}) is None
+    pre = _plugin_hooks("cockpit_plugin_delegates")["pre_tool_call"]
+    four = {"tasks": three["tasks"] + [{"goal": "src/d.py:4"}]}
+    assert "three delegates" in block_message(call(pre, "pre_tool_call", tool_name="delegate_task", args=four))
+    assert call(pre, "pre_tool_call", tool_name="delegate_task", args=three) is None
+    monkeypatch.setenv("COCKPIT_LANE", "tester-1")
+    assert "does not delegate" in block_message(call(pre, "pre_tool_call", tool_name="delegate_task", args=three))
+    assert call(pre, "pre_tool_call", tool_name="terminal", args={"command": "git status"}) is None
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

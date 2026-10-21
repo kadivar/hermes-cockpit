@@ -457,84 +457,42 @@ def _shared_browser(command: str, pack) -> str:
     return ""
 
 
-FILE_TOOLS = ("read_file", "grep")
 SEAT_FILE_TOOLS = ("read_file", "grep", "search_files", "write_file", "patch")
+# Hermes's delegation tool. A spawn names its children in tasks[] (or one legacy goal).
+DELEGATE_TOOLS = ("delegate_task",)
 DELEGATE_SEATS = ("intake", "analyst", "reviewer")
+MAX_DELEGATES = 3
 
 
-def _delegate_book() -> tuple:
-    from .paths import watch_dir
-    folder = watch_dir()
-    os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, "delegates.json")
-    if not os.path.isfile(path):
-        return path, {}
-    try:
-        loaded = json.load(open(path, encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return path, {}
-    if not isinstance(loaded, dict):
-        return path, {}
-    return path, loaded
-
-
-def _line_number(value):
-    from .errors import CockpitError
-    if isinstance(value, bool) or value in (None, ""):
-        raise CockpitError("a delegate is asked for a file and a line")
-    try:
-        number = int(value)
-    except (TypeError, ValueError):
-        raise CockpitError("a delegate is asked for a file and a line") from None
-    if number < 1:
-        raise CockpitError("a delegate is asked for a file and a line")
-    return number
-
-
-def grant_delegate(kind: str, request, open_count: int) -> dict:
-    """A read-only seat may ask up to three delegates for a file and a line. No MCP."""
-    from .errors import CockpitError
-    if kind not in DELEGATE_SEATS:
-        raise CockpitError("this seat does not delegate")
-    if open_count >= 3:
-        raise CockpitError("at most three delegates")
+def delegate_tasks(request) -> list:
+    """The children one delegate_task spawn would start. The legacy single-goal shape is one child."""
     if not isinstance(request, dict):
-        raise CockpitError("a delegate is asked for a file and a line")
-    extra = set(request) - {"file", "line", "tools", "mcp"}
-    if extra:
-        raise CockpitError("a delegate is asked for a file and a line")
-    file = str(request.get("file") or "").strip()
-    if not file:
-        raise CockpitError("a delegate is asked for a file and a line")
-    line = _line_number(request.get("line"))
-    seat = set(FILE_TOOLS)
-    asked = request.get("tools")
-    if asked is None:
-        tools = list(FILE_TOOLS)
-    else:
-        tools = [str(tool) for tool in asked if str(tool) in seat]
-    return {"file": file, "line": line, "tools": tools, "mcp": False}
-
-
-def ask_delegate(request, kind: str = "") -> dict:
-    """Record one delegate for this lane. The fourth ask is refused."""
-    lane = os.environ.get("COCKPIT_LANE") or kind or "intake"
-    seat = (kind or lane).split("-")[0]
-    path, book = _delegate_book()
-    current = book.get(lane) or []
-    if not isinstance(current, list):
-        current = []
-    granted = grant_delegate(seat, request, len(current))
-    current.append(granted)
-    book[lane] = current
-    json.dump(book, open(path, "w", encoding="utf-8"))
-    return granted
+        return []
+    tasks = request.get("tasks")
+    if isinstance(tasks, list):
+        return tasks
+    if request.get("goal"):
+        return [{"goal": request.get("goal"), "context": request.get("context")}]
+    return []
 
 
 def check_delegate(request, kind: str = "") -> str:
-    from .errors import CockpitError
-    try:
-        ask_delegate(request, kind)
-    except CockpitError as exc:
-        return str(exc)
+    """A read-only seat may give at most three children a goal in one spawn. Other seats do not delegate.
+
+    Listing, steering, and stopping children start nothing. Hermes caps how many children run at once
+    (delegation.max_concurrent_children, which setup writes for the delegating seats).
+    """
+    if isinstance(request, dict) and str(request.get("action") or "spawn") != "spawn":
+        return ""
+    seat = (kind or os.environ.get("COCKPIT_LANE") or "").split("-")[0]
+    if seat and seat not in DELEGATE_SEATS:
+        return "this seat does not delegate"
+    tasks = delegate_tasks(request)
+    if not tasks:
+        return "a delegate needs a goal"
+    if len(tasks) > MAX_DELEGATES:
+        return "at most three delegates"
+    for task in tasks:
+        if not isinstance(task, dict) or not str(task.get("goal") or "").strip():
+            return "a delegate needs a goal"
     return ""

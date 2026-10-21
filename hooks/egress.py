@@ -14,7 +14,8 @@ def main() -> int:
         return 2
     tool_input = payload.get("tool_input") or payload.get("args") or {}
     name = str(payload.get("tool") or payload.get("tool_name") or "")
-    if name in ("delegate", "subagent"):
+    from cockpitlib.egress import DELEGATE_TOOLS
+    if name in DELEGATE_TOOLS:
         from cockpitlib.egress import check_delegate
         request = tool_input if isinstance(tool_input, dict) else {}
         reason = check_delegate(request)
