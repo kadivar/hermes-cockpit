@@ -5,7 +5,17 @@ from .egress import check
 from .lanes import seats_from
 from .pack import plugin_root
 from .paths import hermes_home
-from .setup import CRON_JOBS, cron_home, cron_plan, gateway_status, profile_dir, registered_jobs
+from .setup import CRON_JOBS, calls_tools, cron_home, cron_plan, gateway_status, plugin_enabled, plugin_present, profile_dir, registered_jobs
+
+
+def _plugin_problems(name, home) -> list:
+    """register() runs for a profile only when its plugins/ holds cockpit and its plugins.enabled lists it."""
+    problems = []
+    if not plugin_present(home):
+        problems.append(f"{name} plugins/ lacks cockpit")
+    if not plugin_enabled(home):
+        problems.append(f"{name} plugins.enabled lacks cockpit")
+    return problems
 
 
 def run(pack) -> list:
@@ -47,6 +57,7 @@ def run(pack) -> list:
             if not os.path.isfile(os.path.join(folder, "config.yaml")):
                 problems.append(f"{lane} not applied")
                 continue
+            problems.extend(_plugin_problems(lane, folder))
             env = open(os.path.join(folder, ".env"), encoding="utf-8").read() if os.path.isfile(os.path.join(folder, ".env")) else ""
             if f"COCKPIT_LANE={lane}" not in env:
                 problems.append(f"{lane} env lacks COCKPIT_LANE")
@@ -55,6 +66,8 @@ def run(pack) -> list:
                 raw = open(memory, encoding="utf-8").read()
                 if "§" not in raw and len(raw) > 600:
                     problems.append(f"{lane} MEMORY.md not writable")
+    if calls_tools(hermes_home()):
+        problems.extend(_plugin_problems("root", hermes_home()))
     hosts = (pack.get("egress") or {}).get("production_hosts") or []
     if not hosts:
         problems.append("egress production_hosts is empty")

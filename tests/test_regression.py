@@ -5659,6 +5659,70 @@ def test_one_setup_registers_the_cron_table_and_doctor_sees_it(env, pack_file, m
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_every_seat_loads_the_plugin_and_doctor_names_one_that_does_not(env, pack_file, monkeypatch):
+    import shutil
+    import yaml
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.doctor import run as doctor_run
+    from cockpitlib.lanes import profile_dir, seats_from
+    from cockpitlib.pack import plugin_root
+    from cockpitlib.setup import calls_tools, plugin_enabled, plugin_present, setup
+
+    def enabled(home):
+        return (yaml.safe_load(open(os.path.join(home, "config.yaml"), encoding="utf-8"))["plugins"] or {})["enabled"]
+
+    setup(pack)
+    lanes = [lane for names in seats_from(pack).values() for lane in names]
+    for home in [*map(profile_dir, lanes), str(env["home"])]:
+        assert os.path.realpath(os.path.join(home, "plugins", "cockpit")) == os.path.realpath(plugin_root())
+        assert "cockpit" in enabled(home)
+        assert plugin_present(home) and plugin_enabled(home)
+    assert doctor_run(pack) == []
+
+    seat = profile_dir("reviewer")
+    os.remove(os.path.join(seat, "plugins", "cockpit"))
+    config = os.path.join(seat, "config.yaml")
+    text = open(config, encoding="utf-8").read()
+    open(config, "w", encoding="utf-8").write(text.split("plugins:\n", 1)[0])
+    assert sorted(item for item in doctor_run(pack) if "plugins" in item) == [
+        "reviewer plugins.enabled lacks cockpit",
+        "reviewer plugins/ lacks cockpit",
+    ]
+    setup(pack)
+    assert open(config, encoding="utf-8").read() == text
+    assert doctor_run(pack) == []
+
+    copied = os.path.join(profile_dir("intake"), "plugins", "cockpit")
+    os.remove(copied)
+    os.makedirs(copied)
+    open(os.path.join(copied, "plugin.yaml"), "w", encoding="utf-8").write("name: cockpit\n")
+    stale = os.path.join(profile_dir("analyst"), "plugins", "cockpit")
+    os.remove(stale)
+    os.symlink(str(env["root"]), stale)
+    setup(pack)
+    assert not os.path.islink(copied)
+    assert os.path.realpath(stale) == os.path.realpath(plugin_root())
+
+    root_link = env["home"] / "plugins" / "cockpit"
+    os.remove(root_link)
+    root_config = env["home"] / "config.yaml"
+    root_config.write_text(root_config.read_text(encoding="utf-8") + "platform_toolsets:\n  cli: []\n", encoding="utf-8")
+    assert calls_tools(str(env["home"])) is False
+    setup(pack)
+    assert not os.path.lexists(root_link)
+    assert not any(item.startswith("root ") for item in doctor_run(pack))
+    root_config.write_text(root_config.read_text(encoding="utf-8").replace("  cli: []\n", "  cli: [terminal]\n"), encoding="utf-8")
+    assert "root plugins/ lacks cockpit" in doctor_run(pack)
+    root_config.write_text("plugins: [\n", encoding="utf-8")
+    assert calls_tools(str(env["home"])) is True and plugin_enabled(str(env["home"])) is False
+    root_config.write_text("- not a mapping\n", encoding="utf-8")
+    assert plugin_enabled(str(env["home"])) is False
+    shutil.rmtree(profile_dir("gatekeeper"))
+    assert plugin_enabled(profile_dir("gatekeeper")) is False
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_second_ticket_does_not_attach_to_the_first_chat(env, pack_file, monkeypatch):
     from cockpitlib.chat import end_chat, open_chat
     monkeypatch.setenv("COCKPIT_PACK", pack_file)

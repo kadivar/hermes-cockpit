@@ -122,7 +122,10 @@ def setup(pack) -> list:
     for kind, names in seats_from(pack).items():
         for lane in names:
             written.append(_ensure_profile(pack, lane, kind))
+            _seat_plugin(lane)
     written.append(_board_flags(pack))
+    if calls_tools(hermes_home()):
+        _link_plugin(hermes_home())
     written.append(_crons(pack))
     _retire_crons()
     written.append(_gateway_marker())
@@ -177,7 +180,7 @@ def _config_text(pack, lane: str, kind: str) -> str:
             "  mcp: false",
             "",
         ]
-    return "\n".join(lines)
+    return _ensure_plugin("\n".join(lines))
 
 
 def _profile(pack, lane, kind) -> str:
@@ -210,6 +213,61 @@ def _write_seat_env(pack, lane, env_path) -> None:
     if args:
         kept.append("HERMES_CURSOR_AGENT_ARGS=" + shlex.join(args))
     _write(env_path, "\n".join(kept) + "\n")
+
+
+def _config_data(home) -> dict:
+    import yaml
+    path = os.path.join(home, "config.yaml")
+    if not os.path.isfile(path):
+        return {}
+    try:
+        data = yaml.safe_load(open(path, encoding="utf-8"))
+    except yaml.YAMLError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def plugin_enabled(home) -> bool:
+    """Hermes loads a plugin for this home only when this home's own config lists it."""
+    plugins = _config_data(home).get("plugins")
+    enabled = plugins.get("enabled") if isinstance(plugins, dict) else None
+    return isinstance(enabled, list) and "cockpit" in enabled
+
+
+def plugin_present(home) -> bool:
+    """Hermes scans this home's own plugins/ folder, not the root one."""
+    return os.path.isfile(os.path.join(home, "plugins", "cockpit", "plugin.yaml"))
+
+
+def calls_tools(home) -> bool:
+    """A saved empty toolset list is no tools. A missing or non-empty one leaves the profile its tools."""
+    toolsets = _config_data(home).get("platform_toolsets")
+    if not isinstance(toolsets, dict) or not toolsets:
+        return True
+    return any(value != [] for value in toolsets.values())
+
+
+def _link_plugin(home) -> None:
+    """Point this home's plugins/cockpit at the plugin tree. An installed copy is left as it is."""
+    link = os.path.join(home, "plugins", "cockpit")
+    target = plugin_root()
+    if os.path.islink(link) and os.path.realpath(link) != os.path.realpath(target):
+        os.remove(link)
+    if os.path.lexists(link):
+        return
+    os.makedirs(os.path.dirname(link), exist_ok=True)
+    os.symlink(target, link)
+
+
+def _seat_plugin(lane) -> None:
+    """A seat loads register() only from its own plugins/ and its own plugins.enabled."""
+    folder = profile_dir(lane)
+    _link_plugin(folder)
+    path = os.path.join(folder, "config.yaml")
+    text = open(path, encoding="utf-8").read()
+    merged = _ensure_plugin(text)
+    if merged != text:
+        _write(path, merged)
 
 
 def _link_map_skill(folder) -> None:
