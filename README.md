@@ -72,7 +72,7 @@ Records for this workspace live in one directory, `hermes/`, so the workspace ro
 | `hermes/chat/` | lane chat transcripts |
 | `hermes/outbox/` | intents |
 
-`~/.hermes` is the installation (seats, crons, the vault). `setup` moves a legacy root `qa/` and `outbox/` into `hermes/`. `_health` becomes `watch`, `_platform` becomes `platform`, `_chat` becomes `chat`. A legacy `qa/_platform/backups` tree moves to `~/.hermes/backups` and is not left where `workspace-watch` can commit it.
+`~/.hermes` is the installation (seats, crons, the vault). Records from an older pipeline are moved in by the migration, not by setup.
 
 Lane logins live in the Hermes vault (`hermes vault add`). The browser fill reads that vault. The file it cannot lose is `~/.hermes/vault/vault.key`. `vault.json.enc` is useless without it. Cockpit does not put that plaintext key in git. It wraps a copy to a GPG **public** key as `~/.hermes/vault/vault.key.gpg`. The matching **private** key is only for unwrap and restore. Init, a later wrap, and `cockpit vault put` encrypt with the public key and do not ask for the private key.
 

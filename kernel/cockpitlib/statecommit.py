@@ -5,7 +5,7 @@ import time
 
 from .errors import CockpitError
 from .kanban import board_cards
-from .paths import relocate_records, workspace
+from .paths import workspace
 from .timeutil import quiet
 
 RUNNING = ("in_progress", "running", "claimed")
@@ -36,7 +36,6 @@ def _busy(root) -> str:
 
 
 def _changed(root) -> list:
-    relocate_records()
     result = _git(root, ["status", "--porcelain", "--untracked-files=all", "--", "hermes"])
     found = []
     for line in result.stdout.splitlines():

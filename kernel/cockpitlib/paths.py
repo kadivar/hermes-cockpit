@@ -3,7 +3,6 @@
 ~/.hermes is the installation: seats, crons, the vault, and vault backups.
 """
 import os
-import shutil
 
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -63,69 +62,8 @@ def volumes() -> str:
     return os.environ.get("COCKPIT_VOLUMES") or os.path.join(root(), "volumes")
 
 
-_RETIRED_WATCH = ("rc-watch.json", "state-commit.json")
-
-
-def _move_tree(source: str, dest: str) -> None:
-    if not os.path.exists(source):
-        return
-    if not os.path.exists(dest):
-        os.makedirs(os.path.dirname(dest), exist_ok=True)
-        shutil.move(source, dest)
-        return
-    if os.path.isdir(source) and os.path.isdir(dest):
-        for name in list(os.listdir(source)):
-            _move_tree(os.path.join(source, name), os.path.join(dest, name))
-        if os.path.isdir(source) and not os.listdir(source):
-            os.rmdir(source)
-
-
-def _drop_empty(path: str) -> None:
-    if os.path.isdir(path) and not os.listdir(path):
-        os.rmdir(path)
-
-
-def relocate_records() -> None:
-    """Move a legacy root qa/ and outbox/ under hermes/. Vault backups go to ~/.hermes."""
-    root = workspace()
-    base = os.path.join(root, "hermes")
-    legacy_qa = os.path.join(root, "qa")
-    legacy_out = os.path.join(root, "outbox")
-    if os.path.isdir(legacy_qa):
-        health = os.path.join(legacy_qa, "_health")
-        if os.path.isdir(health):
-            for name in list(os.listdir(health)):
-                source = os.path.join(health, name)
-                if name in _RETIRED_WATCH and os.path.isfile(source):
-                    os.remove(source)
-                    continue
-                _move_tree(source, os.path.join(base, "watch", name))
-            _drop_empty(health)
-        platform = os.path.join(legacy_qa, "_platform")
-        backups = os.path.join(platform, "backups")
-        if os.path.isdir(backups):
-            _move_tree(backups, os.path.join(hermes_home(), "backups"))
-        if os.path.isdir(platform):
-            for name in list(os.listdir(platform)):
-                _move_tree(os.path.join(platform, name), os.path.join(base, "platform", name))
-            _drop_empty(platform)
-        chat = os.path.join(legacy_qa, "_chat")
-        if os.path.isdir(chat):
-            for name in list(os.listdir(chat)):
-                _move_tree(os.path.join(chat, name), os.path.join(base, "chat", name))
-            _drop_empty(chat)
-        if os.path.isdir(legacy_qa):
-            for name in list(os.listdir(legacy_qa)):
-                _move_tree(os.path.join(legacy_qa, name), os.path.join(base, "qa", name))
-            _drop_empty(legacy_qa)
-    if os.path.isdir(legacy_out):
-        for name in list(os.listdir(legacy_out)):
-            _move_tree(os.path.join(legacy_out, name), os.path.join(base, "outbox", name))
-        _drop_empty(legacy_out)
-
-
 def records() -> str:
-    relocate_records()
+    """Records live here. Moving an older layout in is a migration step, not something a lookup does."""
     return os.path.join(workspace(), "hermes")
 
 

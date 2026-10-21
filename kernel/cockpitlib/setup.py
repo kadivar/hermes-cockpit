@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from .errors import CockpitError
 from .lanes import profile_dir, role_provider, seats_from
 from .pack import check_known_providers, plugin_root
-from .paths import hermes_home, relocate_records
+from .paths import hermes_home
 
 # Schedules match the watcher table. --no-agent: the script is the job.
 CRON_JOBS = (
@@ -114,7 +114,6 @@ def _ensure_profile(pack, lane: str, kind: str) -> str:
 
 
 def setup(pack) -> list:
-    relocate_records()
     home = hermes_home()
     os.makedirs(home, exist_ok=True)
     check_known_providers(pack, home)
