@@ -36,7 +36,7 @@
           "url": "https://git.acme.test/acme/repo-api/pull/4321",
           "merged": false,
           "state": "open",
-          "author": "pp-bot",
+          "author": "review-bot",
           "role": "author",
           "new_count": 0,
           "new": [],

@@ -122,12 +122,12 @@ const MODEL = /opus|sonnet|haiku|claude-|gpt-|gemini/i
 const ago = (min) => new Date(Date.now() - min * 60000).toISOString()
 let seq = 0
 const intent = (over = {}) => {
-  const ticket = over.ticket || `SA-${100 + ++seq}`; seq++
+  const ticket = over.ticket || `TASK-${100 + ++seq}`; seq++
   return { id: `${ticket}/${over.type || 'push-branch'}-${seq}`, ticket, type: 'push-branch', status: 'published', digest_no: seq, target: 'repo-api feature/x', summary: 'a change', risk: 'low',
     created_by: 'worker-1', created_at: ago(300), path: `/ws/outbox/${ticket}/${seq}.json`, payload: { repo: 'repo-api' }, pr: null, ci: null, prs: [], ...over }
 }
 const endorsed = (min = 20) => ({ time: ago(min), risk: 'low', notes: 'small, covered by a unit test', model: 'claude-opus-4-5' })
-const authorPr = (over = {}) => ({ number: 4321, url: 'https://git.acme.test/acme/repo-api/pull/4321', merged: false, state: 'open', author: 'pp-bot', role: 'author', new_count: 0, new: [], approvals: [], total: 0, last_check: ago(5), ...over })
+const authorPr = (over = {}) => ({ number: 4321, url: 'https://git.acme.test/acme/repo-api/pull/4321', merged: false, state: 'open', author: 'review-bot', role: 'author', new_count: 0, new: [], approvals: [], total: 0, last_check: ago(5), ...over })
 const ci = (over = {}) => ({ state: 'failed', branch: 'feature/x', sha: 'abc1234', summary: '1/3 failed', last_check: ago(5), handled: false, analysing: false, runs: [], cards: {}, ...over })
 const revPr = (over = {}) => ({ repo: 'lab-app', number: 900, url: 'https://git.acme.test/acme/lab-app/pull/900', role: 'reviewer', state: 'open', merged: false, my_review_state: 'CHANGES_REQUESTED',
   re_requested: false, my_threads: { total: 3, resolved: 1, replied: 0 }, since_review: { commits: 0, files: 0 }, last_activity: ago(10), ...over })

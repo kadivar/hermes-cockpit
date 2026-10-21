@@ -6,6 +6,8 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCAN = ("README.md", "souls", "desktop", "kernel", "dashboard", "skills", "packs", "hooks", "bin", "prompts")
 SKIP_FILES = {"ui-vendor-names.txt", "forbidden-tokens.txt", "fence_markers.txt"}
+# Where the fixture packs' names are expected: the packs themselves and the test data that uses them.
+FIXTURE_HOMES = ("packs", "desktop/test", "desktop/node_modules")
 
 
 def tokens(path):
@@ -19,26 +21,44 @@ def tokens(path):
     return found
 
 
-def files():
+def files(skip=()):
     for name in SCAN:
+        if name in skip:
+            continue
         path = os.path.join(ROOT, name)
         if os.path.isfile(path):
             yield path
             continue
-        for dirpath, _dirs, filenames in os.walk(path):
+        for dirpath, dirs, filenames in os.walk(path):
+            dirs[:] = [folder for folder in dirs if os.path.relpath(os.path.join(dirpath, folder), ROOT) not in skip]
             for filename in filenames:
                 if filename in SKIP_FILES:
                     continue
                 yield os.path.join(dirpath, filename)
 
 
+def lists():
+    """Adopter names stay out of everything but the fixture packs. Vendor names stay out of everything.
+
+    COCKPIT_EXTRA_TOKENS names a local, uncommitted file of real adopter names, checked like the fixture names.
+    """
+    found = [
+        ("forbidden-tokens.txt", os.path.join(ROOT, "tests", "forbidden-tokens.txt"), FIXTURE_HOMES),
+        ("ui-vendor-names.txt", os.path.join(ROOT, "tests", "ui-vendor-names.txt"), ()),
+    ]
+    extra = os.environ.get("COCKPIT_EXTRA_TOKENS")
+    if extra:
+        found.append((os.path.basename(extra), extra, ()))
+    return found
+
+
 def main() -> int:
     problems = []
-    for label in ("forbidden-tokens.txt", "ui-vendor-names.txt"):
-        words = tokens(os.path.join(ROOT, "tests", label))
-        if label == "ui-vendor-names.txt" and not words:
-            problems.append("ui-vendor-names.txt is empty")
-        for path in files():
+    for label, list_path, skip in lists():
+        words = tokens(list_path)
+        if not words:
+            problems.append(f"{label} is empty")
+        for path in files(skip):
             try:
                 text = open(path, encoding="utf-8").read()
             except UnicodeError:
