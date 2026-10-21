@@ -31,7 +31,7 @@ def test_resume_note_drops_tool_output_and_finished_runs(monkeypatch, env):
     assert "secret" not in note
     assert "read the plan" in note
     assert "gate exit 1" in note
-    assert "status exit" not in note
+    assert "status exit 0" in note
     assert progress_note([{"text": "hello world"}], max_chars=5).endswith("…")
     assert progress_note([{"text": "word " * 80}]).endswith("…")
     assert hook_installed()

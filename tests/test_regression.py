@@ -1916,6 +1916,7 @@ def test_a_crashed_run_is_inserted_once(env, pack_file, monkeypatch, capsys):
     folder.mkdir()
     path = folder / "dead.jsonl"
     path.write_text(
+        '{"command": "git status", "exit": 0}\n'
         '{"command": "make ' + pack["name"] + '", "exit": 2, "output": "tool dump ' + other["name"] + '"}\n',
         encoding="utf-8",
     )
@@ -1930,10 +1931,12 @@ def test_a_crashed_run_is_inserted_once(env, pack_file, monkeypatch, capsys):
     assert main(["resume-context"]) == 0
     first = capsys.readouterr().out
     assert f"make {pack['name']} exit 2" in first
+    assert "git status exit 0" in first
     assert "tool dump" not in first
     assert other["name"] not in first
     logged = open(os.path.join(watch_dir(), "resume.log"), encoding="utf-8").read()
     assert f"make {pack['name']} exit 2" in logged
+    assert "git status exit 0" in logged
     assert "tool dump" not in logged
     assert other["name"] not in logged
     monkeypatch.setattr(sys, "stdin", io.StringIO(payload))

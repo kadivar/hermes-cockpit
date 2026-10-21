@@ -265,7 +265,7 @@ def progress_note(events, max_chars: int = MAX_CHARS) -> str:
         command = event.get("command") or ""
         if command:
             status = event.get("exit")
-            suffix = f" exit {status}" if status not in (None, 0, "0") else ""
+            suffix = f" exit {status}" if status not in (None, "") else ""
             lines.append(_clip(f"{command}{suffix}", 180))
             continue
         beat = _heartbeat_text(event)
