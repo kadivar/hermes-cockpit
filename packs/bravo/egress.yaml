@@ -1,4 +1,5 @@
-terminal_deny: []
+terminal_deny:
+  - "\\bfleet\\s+(drain|teardown)\\b"
 production_hosts:
   - "app\\.north\\.example"
 sacred: []

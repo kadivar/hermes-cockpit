@@ -5783,6 +5783,22 @@ def test_plugin_hooks_follow_the_recorded_hermes_contract(env, pack_file, monkey
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_each_pack_refuses_its_own_infra_commands(env, pack_file, monkeypatch):
+    from tests.hermes_contract import block_message, call
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    pre = _plugin_hooks("cockpit_plugin_infra")["pre_tool_call"]
+    own = {"acme": "vaultctl destroy cluster-1", "bravo": "fleet drain node-2"}
+    for name, command in own.items():
+        answer = call(pre, "pre_tool_call", tool_name="terminal", args={"command": command})
+        if name == pack["name"]:
+            assert block_message(answer)
+            continue
+        assert answer is None
+    assert block_message(call(pre, "pre_tool_call", tool_name="terminal", args={"command": "kubectl delete ns demo"}))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_the_hook_still_answers_when_the_bound_pack_is_missing(env, pack_file, monkeypatch):
     import subprocess
     from tests.hermes_contract import block_message, call

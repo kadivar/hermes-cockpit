@@ -1,4 +1,5 @@
-terminal_deny: []
+terminal_deny:
+  - "\\bvaultctl\\s+(destroy|purge)\\b"
 production_hosts:
   - "app\\.acme\\.example"
 sacred: []
