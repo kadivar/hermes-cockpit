@@ -1,0 +1,72 @@
+"""Board writes through Hermes's own kanban functions.
+
+Runs inside Hermes's environment (see cockpitlib.hermesrt): the standard library and hermes_cli only, never cockpitlib.
+stdin: {"board": slug, "ops": [{"op": name, ...}]}. stdout: {"results": [...]}, one result per op, in order.
+"""
+import json
+import sys
+
+from hermes_cli import kanban_db
+from hermes_cli.kanban_db_connect import connect
+
+CREATE_KEYS = (
+    "title", "body", "assignee", "created_by", "workspace_kind", "workspace_path", "branch_name", "priority",
+    "parents", "idempotency_key", "skills", "model_override", "provider_override", "reasoning_effort",
+    "initial_status",
+)
+
+
+def _create(conn, op):
+    return kanban_db.create_task(conn, **{key: op[key] for key in CREATE_KEYS if key in op})
+
+
+def _block(conn, op):
+    return kanban_db.block_task(conn, op["id"], reason=op.get("reason"), kind=op.get("kind"))
+
+
+def _unblock(conn, op):
+    return kanban_db.unblock_task(conn, op["id"])
+
+
+def _complete(conn, op):
+    return kanban_db.complete_task(conn, op["id"], result=op.get("result"), summary=op.get("summary"), force=bool(op.get("force")))
+
+
+def _reclaim(conn, op):
+    return kanban_db.reclaim_task(conn, op["id"], reason=op.get("reason"))
+
+
+def _comment(conn, op):
+    return kanban_db.add_comment(conn, op["id"], op["author"], op["body"])
+
+
+def _link(conn, op):
+    return kanban_db.link_tasks(conn, op["parent"], op["child"])
+
+
+OPS = {
+    "create": _create,
+    "block": _block,
+    "unblock": _unblock,
+    "complete": _complete,
+    "reclaim": _reclaim,
+    "comment": _comment,
+    "link": _link,
+}
+
+
+def main() -> int:
+    request = json.load(sys.stdin)
+    conn = connect(board=request["board"])
+    results = []
+    try:
+        for op in request.get("ops") or []:
+            results.append(OPS[op["op"]](conn, op))
+    finally:
+        conn.close()
+    print(json.dumps({"results": results}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

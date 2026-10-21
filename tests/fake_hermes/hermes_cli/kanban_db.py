@@ -1,0 +1,138 @@
+"""The board functions cockpit calls, with Hermes 0.22.2's rules (tests/contract/hermes-kanban.json).
+
+It writes only the columns a test's table has, so a test may build a smaller table.
+"""
+import json
+import secrets
+import time
+
+VALID_INITIAL_STATUSES = {"running", "blocked"}
+
+
+def _columns(conn, table):
+    return {row[1] for row in conn.execute(f"pragma table_info({table})")}
+
+
+def _insert(conn, table, values):
+    columns = _columns(conn, table)
+    kept = {key: value for key, value in values.items() if key in columns}
+    names = ", ".join(kept)
+    marks = ", ".join("?" for _ in kept)
+    return conn.execute(f"insert into {table} ({names}) values ({marks})", tuple(kept.values())).lastrowid
+
+
+def _event(conn, task_id, kind, payload):
+    if "task_events" not in {row[0] for row in conn.execute("select name from sqlite_master where type = 'table'")}:
+        return
+    _insert(conn, "task_events", {"task_id": task_id, "kind": kind, "payload": json.dumps(payload), "created_at": int(time.time())})
+
+
+def _status(conn, task_id):
+    row = conn.execute("select status from tasks where id = ?", (task_id,)).fetchone()
+    return row[0] if row else None
+
+
+def _open_parent(conn, task_id):
+    tables = {row[0] for row in conn.execute("select name from sqlite_master where type = 'table'")}
+    if "task_links" not in tables:
+        return False
+    rows = conn.execute(
+        "select tasks.status from task_links join tasks on tasks.id = task_links.parent_id where task_links.child_id = ?",
+        (task_id,),
+    ).fetchall()
+    return any(row[0] != "done" for row in rows)
+
+
+def _set(conn, task_id, **values):
+    columns = _columns(conn, "tasks")
+    kept = {key: value for key, value in values.items() if key in columns}
+    assignments = ", ".join(f"{key} = ?" for key in kept)
+    conn.execute(f"update tasks set {assignments} where id = ?", (*kept.values(), task_id))
+
+
+def create_task(conn, *, title, body=None, assignee=None, created_by=None, workspace_kind=None, workspace_path=None,
+                branch_name=None, priority=0, parents=(), triage=False, idempotency_key=None, skills=None,
+                model_override=None, provider_override=None, reasoning_effort=None, initial_status="running", **_rest):
+    if not title or not title.strip():
+        raise ValueError("title is required")
+    if initial_status not in VALID_INITIAL_STATUSES:
+        raise ValueError(f"initial_status must be one of {sorted(VALID_INITIAL_STATUSES)}")
+    if idempotency_key and "idempotency_key" in _columns(conn, "tasks"):
+        row = conn.execute("select id from tasks where idempotency_key = ? and status != 'archived'", (idempotency_key,)).fetchone()
+        if row:
+            return row[0]
+    task_id = f"t_{secrets.token_hex(4)}"
+    _insert(conn, "tasks", {
+        "id": task_id, "title": title, "body": body, "assignee": assignee, "status": "ready", "priority": priority,
+        "created_by": created_by, "created_at": int(time.time()), "workspace_kind": workspace_kind or "scratch",
+        "workspace_path": workspace_path, "branch_name": branch_name, "idempotency_key": idempotency_key,
+        "skills": json.dumps(list(skills)) if skills else None, "model_override": model_override,
+        "provider_override": provider_override, "reasoning_effort": reasoning_effort,
+    })
+    _event(conn, task_id, "created", {"assignee": assignee})
+    for parent in parents or ():
+        _insert(conn, "task_links", {"parent_id": parent, "child_id": task_id})
+    status = "triage" if triage else ("todo" if _open_parent(conn, task_id) else "ready")
+    if initial_status == "blocked":
+        status = "blocked"
+        _event(conn, task_id, "blocked", {"reason": "initial_status", "status": "blocked"})
+    _set(conn, task_id, status=status)
+    conn.commit()
+    return task_id
+
+
+def block_task(conn, task_id, *, reason=None, kind=None, expected_run_id=None):
+    if _status(conn, task_id) not in ("running", "ready"):
+        return False
+    status = "todo" if kind == "dependency" else "blocked"
+    _set(conn, task_id, status=status, block_kind=kind, worker_pid=None)
+    _event(conn, task_id, "blocked", {"reason": reason, "kind": kind})
+    conn.commit()
+    return True
+
+
+def unblock_task(conn, task_id):
+    if _status(conn, task_id) not in ("blocked", "scheduled"):
+        return False
+    status = "todo" if _open_parent(conn, task_id) else "ready"
+    _set(conn, task_id, status=status)
+    _event(conn, task_id, "unblocked", {"status": status})
+    conn.commit()
+    return True
+
+
+def complete_task(conn, task_id, *, result=None, summary=None, metadata=None, created_cards=None, expected_run_id=None,
+                  fire_lifecycle_hook=True, force=False):
+    if _status(conn, task_id) not in ("running", "ready", "blocked", "review") and not force:
+        return False
+    _set(conn, task_id, status="done", result=result, completed_at=int(time.time()), worker_pid=None)
+    _event(conn, task_id, "completed", {"summary": summary})
+    conn.commit()
+    return True
+
+
+def reclaim_task(conn, task_id, *, reason=None, signal_fn=None):
+    if _status(conn, task_id) != "running":
+        return False
+    _set(conn, task_id, status="ready", worker_pid=None)
+    _event(conn, task_id, "reclaimed", {"reason": reason})
+    conn.commit()
+    return True
+
+
+def add_comment(conn, task_id, author, body):
+    if not body or not body.strip():
+        raise ValueError("comment body is required")
+    if not author or not author.strip():
+        raise ValueError("comment author is required")
+    comment_id = _insert(conn, "task_comments", {"task_id": task_id, "author": author, "body": body, "created_at": int(time.time())})
+    _event(conn, task_id, "commented", {"author": author})
+    conn.commit()
+    return comment_id
+
+
+def link_tasks(conn, parent_id, child_id, *, expected_child_run_id=None):
+    _insert(conn, "task_links", {"parent_id": parent_id, "child_id": child_id})
+    _event(conn, child_id, "linked", {"parent": parent_id, "child": child_id})
+    conn.commit()
+    return True

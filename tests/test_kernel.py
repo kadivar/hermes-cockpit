@@ -708,3 +708,54 @@ def test_loader_serves_screen_without_preset_path(env):
     assert TestClient(app).get("/api/plugins/cockpit/screen").status_code == 200
     sys.path[:] = saved
 
+
+
+def test_a_helper_runs_inside_hermes_and_answers_json(env, monkeypatch):
+    import sqlite3
+    from cockpitlib import hermesrt
+    from cockpitlib.errors import CockpitError
+    monkeypatch.setattr(hermesrt, "_published", {})
+    out = hermesrt.run_helper("board", {"board": "acme", "ops": [
+        {"op": "create", "title": "TASK-100: intake", "assignee": "intake", "skills": ["outbox"]},
+        {"op": "create", "title": "TASK-100: work", "assignee": "worker-1", "initial_status": "blocked"},
+    ]})
+    first, second = out["results"]
+    assert first.startswith("t_") and second.startswith("t_")
+    done = hermesrt.run_helper("board", {"board": "acme", "ops": [
+        {"op": "link", "parent": first, "child": second},
+        {"op": "unblock", "id": second},
+        {"op": "comment", "id": first, "author": "cockpit", "body": "note"},
+        {"op": "block", "id": first, "reason": "waiting for go"},
+        {"op": "reclaim", "id": first, "reason": "halt"},
+        {"op": "complete", "id": first, "result": "ok"},
+    ]})
+    assert done["results"] == [True, True, 1, True, False, True]
+    db = sqlite3.connect(str(env["home"] / "kanban" / "boards" / "acme" / "kanban.db"))
+    statuses = dict(db.execute("select id, status from tasks").fetchall())
+    assert statuses == {first: "done", second: "todo"}
+    db.close()
+    with pytest.raises(CockpitError, match="helper failed"):
+        hermesrt.run_helper("board", {"board": "acme", "ops": [{"op": "nope"}]})
+    real_run = hermesrt.subprocess.run
+
+    def no_json(argv, **kwargs):
+        if kwargs.get("input") is not None:
+            class Answer:
+                returncode = 0
+                stdout = "not json"
+                stderr = ""
+            return Answer()
+        return real_run(argv, **kwargs)
+
+    monkeypatch.setattr(hermesrt.subprocess, "run", no_json)
+    with pytest.raises(CockpitError, match="answered no JSON"):
+        hermesrt.run_helper("board", {"board": "acme", "ops": []})
+    monkeypatch.setattr(hermesrt.subprocess, "run", real_run)
+    monkeypatch.setattr(hermesrt, "_published", {})
+    monkeypatch.setenv("COCKPIT_STUB_NO_RUNTIME", "1")
+    with pytest.raises(CockpitError, match="did not publish a runtime command"):
+        hermesrt.run_helper("board", {"board": "acme", "ops": []})
+    monkeypatch.delenv("COCKPIT_STUB_NO_RUNTIME")
+    monkeypatch.setenv("PATH", "/nonexistent")
+    with pytest.raises(CockpitError, match="hermes not found"):
+        hermesrt.runtime_argv("x.py")

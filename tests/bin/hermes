@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Test stand-in for the hermes CLI. It records cron jobs the way Hermes does and refuses a script the home lacks."""
+"""Test stand-in for the hermes CLI. It records cron jobs the way Hermes does, refuses a script the home lacks,
+and publishes a runtime command whose hermes_cli is tests/fake_hermes."""
 import json
 import os
 import secrets
@@ -24,7 +25,22 @@ def _option(argv, name):
     return argv[argv.index(name) + 1] if name in argv else None
 
 
+FAKE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "fake_hermes")
+
+
+def _runtime(argv):
+    """Like the published launcher: a command that runs a module inside this Hermes's environment."""
+    if os.environ.get("COCKPIT_STUB_NO_RUNTIME"):
+        return 0
+    module = _option(argv, "--module") or "hermes_cli.main"
+    code = f"import sys, runpy; sys.path.insert(0, {FAKE!r}); runpy.run_module('{module}', run_name='__main__', alter_sys=True)"
+    print(json.dumps([sys.executable, "-I", "-c", code]))
+    return 0
+
+
 def main(argv):
+    if argv[:1] == ["--print-runtime-command"]:
+        return _runtime(argv)
     home, argv = _home(argv)
     if argv[:1] != ["cron"]:
         return 0

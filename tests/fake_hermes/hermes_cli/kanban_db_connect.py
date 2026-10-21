@@ -1,0 +1,27 @@
+"""connect(board=) opens $HERMES_HOME/kanban/boards/<board>/kanban.db and makes the tables Hermes has."""
+import os
+import sqlite3
+
+TABLES = (
+    "create table if not exists tasks (id text primary key, title text not null, body text, assignee text, "
+    "status text not null, priority integer default 0, created_by text, created_at integer not null, started_at integer, "
+    "completed_at integer, workspace_kind text not null default 'scratch', workspace_path text, branch_name text, "
+    "result text, idempotency_key text, worker_pid integer, skills text, model_override text, provider_override text, "
+    "reasoning_effort text, block_kind text, block_recurrences integer not null default 0)",
+    "create table if not exists task_links (parent_id text not null, child_id text not null)",
+    "create table if not exists task_comments (id integer primary key autoincrement, task_id text not null, "
+    "author text not null, body text not null, created_at integer not null)",
+    "create table if not exists task_events (id integer primary key autoincrement, task_id text not null, run_id integer, "
+    "kind text not null, payload text, created_at integer not null)",
+)
+
+
+def connect(db_path=None, *, board=None):
+    if db_path is None:
+        db_path = os.path.join(os.environ["HERMES_HOME"], "kanban", "boards", board or "default", "kanban.db")
+    os.makedirs(os.path.dirname(str(db_path)), exist_ok=True)
+    conn = sqlite3.connect(str(db_path))
+    for statement in TABLES:
+        conn.execute(statement)
+    conn.commit()
+    return conn
