@@ -5723,6 +5723,42 @@ def test_every_seat_loads_the_plugin_and_doctor_names_one_that_does_not(env, pac
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_seat_souls_carry_the_lane_procedures_and_no_adopter_name(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.lanes import profile_dir, seats_from
+    from cockpitlib.setup import setup
+
+    setup(pack)
+
+    def soul(lane):
+        return open(os.path.join(profile_dir(lane), "SOUL.md"), encoding="utf-8").read()
+
+    worker = soul("worker-1")
+    for phrase in ("`cockpit gate`", "`background=true`", "`process_manage`", "never start a second run", "Never pipe it through `tail`"):
+        assert phrase in worker
+    reviewer = soul("reviewer")
+    for phrase in ("`delegate_task`", "up to three subagents", "never for a verdict", "read its cited lines yourself with `read_file`"):
+        assert phrase in reviewer
+    tester = soul("tester-1")
+    for phrase in ("Log out of your own account", "do exactly the approved step and nothing else", "log in again with your own account", "the human's own session", "An undo is a new request."):
+        assert phrase in tester
+    assert "PRIVILEGED LOGIN NEEDED · <environment> · <step> · <why>" in tester
+
+    names = set()
+    for each in (load(path) for path in PACKS):
+        names.update(str(each[key]) for key in ("name", "board", "github_org", "jira_project", "workspace_branch"))
+        names.update(str(each["privileged"][key]) for key in ("environment", "label"))
+        names.update(str(host) for host in each["refused"]["hosts"])
+        names.update(str(store["name"]) for store in each["stores"])
+    names.discard("master")
+    import re
+    for lane in (lane for lanes in seats_from(pack).values() for lane in lanes):
+        text = soul(lane)
+        assert not [name for name in names if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text)], lane
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_second_ticket_does_not_attach_to_the_first_chat(env, pack_file, monkeypatch):
     from cockpitlib.chat import end_chat, open_chat
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
