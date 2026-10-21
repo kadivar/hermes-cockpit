@@ -11,10 +11,12 @@ import { Platform } from './views/platform.js'
 import { Board } from './views/board.js'
 import { ChatButton } from './views/chat.js'
 
-function useRepoNames() {
+function useRepoInfo() {
   const q = useQuery({ queryKey: ['cockpit', 'repos'], queryFn: () => CTX.rest('/repos'), refetchInterval: POLL_MS * 6, retry: 0 })
-  return (q.data && q.data.repos) || []
+  return q.data || {}
 }
+// an example key for a ticket the tracker does not have yet, in the pack's own project
+const localKey = (project) => `${project || 'KEY'}-LOCAL-7`
 // capacity per flow (cockpitlib.capacity): five tiny pills in the toolbar, Dev · Test · Review · Bump · Question, each the number that can start now — green, amber at the last one, red at zero; hover says why
 const TONE = { ok: 'var(--ui-success, #2a9d5c)', warn: 'var(--ui-warning, #c98a00)', danger: 'var(--ui-danger, #d33)' }
 function useCapacity() { return useQuery({ queryKey: ['cockpit', 'capacity'], queryFn: () => CTX.rest('/capacity'), refetchInterval: POLL_MS, retry: 0 }) }
@@ -27,7 +29,7 @@ function CapacityPills() {
 // the form's own check: a Ticket needs Dev, a Test needs Test (on a local slot: a slot too)
 const capFree = (flows, mode, env) => { const f = (flows || []).find((x) => x.key === (mode === 'intake' || mode === 'rework' ? 'dev' : mode === 'test' ? 'test' : '')); if (!f) return null; const n = mode === 'test' && env === 'local' ? f.local : f.free; return n <= 0 ? { label: f.label + (mode === 'test' && env === 'local' ? ' on a local slot' : ''), why: f.why } : null }
 function KickoffForm({ onDone, initialMode = 'intake' }) {
-  const REPOS = useRepoNames()
+  const info = useRepoInfo(); const REPOS = info.repos || []; const PROJECT = info.project
   const [ticket, setTicket] = useState(''); const [prompt, setPrompt] = useState(''); const [files, setFiles] = useState([]); const [busy, setBusy] = useState(false); const [mode, setMode] = useState(initialMode)
   const [env, setEnv] = useState('staging')   // Test only: dev tickets are always tested locally (intake → worker → tester)
   const [chrome, setChrome] = useState(false)   // lend the human's own Chrome to this ticket (cockpitlib.sharedchrome)
@@ -44,7 +46,7 @@ function KickoffForm({ onDone, initialMode = 'intake' }) {
   return h('div', { className: 'flex flex-col gap-2 border-b px-3 py-2 text-xs', style: { borderColor: 'var(--ui-accent)' } },
     h('div', { className: 'flex items-center gap-2' }, h('div', { className: 'font-medium' }, 'Kick off'), tabs(mode, setMode, [['intake', 'Ticket → intake (plan, then your go)'], ['test', 'Test → tester (plan, your go, run, your review, post)'], ['review', 'PR review → reviewer (review intents to publish)'], ['bumps', 'Bumps → reviewer (organize-bumps on a repo)'], ['analyst', 'Question → analyst']])),
     mode === 'test' ? h('div', { className: 'flex items-center gap-2' }, h('span', { style: sub }, 'where'), tabs(env, setEnv, [['staging', 'Staging (test accounts)'], ['local', 'Local slot']])) : null,
-    h('div', { style: sub }, mode === 'intake' ? 'A tracker key is enough: intake reads the ticket, reproduces on a free slot, proposes the plan on a card and asks you "go?" here. For an issue without a ticket, pick a key like SA-LOCAL-7 and describe it; intake proposes the ticket too.'
+    h('div', { style: sub }, mode === 'intake' ? 'A tracker key is enough: intake reads the ticket, reproduces on a free slot, proposes the plan on a card and asks you "go?" here. For an issue without a ticket, pick a key like ' + localKey(PROJECT) + ' and describe it; intake proposes the ticket too.'
       : mode === 'test' ? (env === 'staging'
         ? 'A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on staging with the test accounts in its vault (it never sees a password; a failed login asks you here in a masked form). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. Nothing destructive, nothing outside the test accounts; the test data it creates is kept as the reference and the evidence.'
         : 'A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on its local slot (the ticket\'s worktree branches when there are any, else the base branch). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. The test data it creates is kept as the reference and the evidence.')

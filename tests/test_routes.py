@@ -161,6 +161,7 @@ def test_two_packs_resolve_identity(env, monkeypatch):
     acme = client.get("/repos")
     assert acme.status_code == 200
     assert acme.json()["org"] == "acme"
+    assert acme.json()["project"] == "TASK"
     assert "api" in acme.json()["repos"]
     assert acme.json()["origins"]["app"] == "https://app.acme.test"
     bravo = os.path.join(ROOT, "packs", "bravo", "pack.yaml")
@@ -169,6 +170,7 @@ def test_two_packs_resolve_identity(env, monkeypatch):
     assert again.status_code == 200
     body = again.json()
     assert body["org"] == "north"
+    assert body["project"] == "NORTH"
     assert body["repos"] == ["ledger", "site"]
     assert body["origins"]["app"] == "https://app.north.test"
     assert body["tracker"] == "https://jira.north.test"

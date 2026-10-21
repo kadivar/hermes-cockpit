@@ -329,6 +329,7 @@ def mount(router):
             "org": pack["github_org"],
             "board": pack["board"],
             "tracker": pack["jira_url"],
+            "project": pack.get("jira_project") or "",
             "origins": staging["origins"],
         }
 
