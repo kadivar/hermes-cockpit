@@ -1559,7 +1559,7 @@ def test_a_ticket_that_has_a_slot_is_not_warmed_again(env, pack_file, monkeypatc
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_login_block_is_cleared_once_from_the_card_comment(env, pack_file):
+def test_a_login_block_is_answered_once_per_block(env, pack_file):
     import time
     from cockpitlib.acts import _comment, _open, fail_login
     from cockpitlib.housekeeping import unblock_logins
@@ -1589,6 +1589,21 @@ def test_a_login_block_is_cleared_once_from_the_card_comment(env, pack_file):
     connection.close()
     assert unblock_logins(pack) == "0"
     assert any(card["id"] == waiting and card["status"] == "blocked" for card in board_cards(pack["board"]))
+
+    connection = _open(pack["board"])
+    _comment(connection, waiting, "tester-1", f"{reason} · second step")
+    connection.commit()
+    connection.close()
+    assert unblock_logins(pack) == "1"
+    cards = {card["id"]: card["status"] for card in board_cards(pack["board"])}
+    assert cards[waiting] == "ready"
+    assert cards[other_card] == "blocked"
+    connection = _open(pack["board"])
+    connection.execute("update tasks set status = 'blocked' where id = ?", (waiting,))
+    connection.commit()
+    connection.close()
+    assert unblock_logins(pack) == "0"
+    assert {card["id"]: card["status"] for card in board_cards(pack["board"])}[waiting] == "blocked"
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

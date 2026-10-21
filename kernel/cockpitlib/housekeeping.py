@@ -515,8 +515,17 @@ def _credential_cards(connection, columns) -> list:
     return found
 
 
+def _block_key(connection, card: str) -> str:
+    """One block of one card: the card and its latest comment. A new block writes a comment, so it is a new key."""
+    tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
+    latest = None
+    if "task_comments" in tables:
+        latest = connection.execute("select max(id) from task_comments where task_id = ?", (card,)).fetchone()[0]
+    return f"{card}#{latest or 0}"
+
+
 def unblock_logins(pack) -> str:
-    """Unblock a credentials card once. A later block of the same card stays blocked."""
+    """Answer each credentials block once. A new block on the same card is answered once; a repeat of it is not."""
     connection = _db(pack)
     if connection is None:
         return "0"
@@ -525,13 +534,14 @@ def unblock_logins(pack) -> str:
         seen = _seen_logins()
         sent = 0
         for card_id in _credential_cards(connection, columns):
-            if card_id in seen:
+            key = _block_key(connection, card_id)
+            if key in seen:
                 continue
             if "result" in columns:
                 connection.execute("update tasks set status = 'ready', result = '' where id = ?", (card_id,))
             else:
                 connection.execute("update tasks set status = 'ready' where id = ?", (card_id,))
-            seen.add(card_id)
+            seen.add(key)
             sent += 1
         connection.commit()
         _save_logins(seen)
