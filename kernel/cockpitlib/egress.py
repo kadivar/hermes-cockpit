@@ -457,7 +457,6 @@ def _shared_browser(command: str, pack) -> str:
     return ""
 
 
-SEAT_FILE_TOOLS = ("read_file", "grep", "search_files", "write_file", "patch")
 # Hermes's delegation tool. A spawn names its children in tasks[] (or one legacy goal).
 DELEGATE_TOOLS = ("delegate_task",)
 DELEGATE_SEATS = ("intake", "analyst", "reviewer")

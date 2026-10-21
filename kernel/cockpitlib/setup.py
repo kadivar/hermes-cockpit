@@ -169,10 +169,8 @@ def _config_text(pack, lane: str, kind: str) -> str:
         "",
     ]
     if kind in ("intake", "analyst", "reviewer"):
-        from .egress import MAX_DELEGATES, SEAT_FILE_TOOLS
+        from .egress import MAX_DELEGATES
         lines += [
-            "tools:",
-            *[f"  - {name}" for name in SEAT_FILE_TOOLS],
             "delegation:",
             f"  max_concurrent_children: {MAX_DELEGATES}",
             "  inherit_mcp_toolsets: false",

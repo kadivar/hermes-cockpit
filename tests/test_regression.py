@@ -4837,7 +4837,11 @@ def test_only_read_only_seats_delegate_and_at_most_three_at_once(env, pack_file,
     pack = load(pack_file)
     intake = yaml.safe_load(open(os.path.join(_profile(pack, "intake", "intake"), "config.yaml"), encoding="utf-8"))
     assert intake["delegation"] == {"max_concurrent_children": 3, "inherit_mcp_toolsets": False}
-    assert {"read_file", "write_file", "patch", "search_files"} <= set(intake["tools"])
+    known = json.load(open(os.path.join(ROOT, "tests", "contract", "hermes-config.json"), encoding="utf-8"))
+    for seat in (intake, yaml.safe_load(open(os.path.join(_profile(pack, "reviewer", "reviewer"), "config.yaml"), encoding="utf-8"))):
+        assert set(seat) <= set(known["top_level"])
+        assert set(seat["delegation"]) <= set(known["delegation"])
+        assert not isinstance(seat.get("tools"), list)
     worker = yaml.safe_load(open(os.path.join(_profile(pack, "worker-1", "worker"), "config.yaml"), encoding="utf-8"))
     assert "delegation" not in worker
 
