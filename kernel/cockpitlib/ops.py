@@ -57,13 +57,20 @@ def _repos(pack):
     return [repo for repo in pack["repos"]["repos"] if repo.get("name")]
 
 
-def watch_pr(pack=None, runner=None):
-    from .acts import scan_prs
+def watch_pr(pack=None, now=None):
+    """The PR watch (cockpitlib.prwatch), and the tickets that ended without a PR acknowledged."""
+    from .acts import acknowledge_closed
     from .pack import load
     from .paths import pack_path
+    from .prwatch import watch
     if pack is None:
         pack = load(pack_path())
-    return _finish("pr-watch", scan_prs(pack, runner=runner))
+    done = watch(pack, now=now)
+    done["acknowledged"] = acknowledge_closed(pack)
+    _write(os.path.join(platform_dir(), "pr-watch.json"), done)
+    if done["errors"]:
+        return _finish("pr-watch", "forge " + "; ".join(done["errors"]))
+    return _finish("pr-watch", f"pr-watch {len(done['rows'])}")
 
 
 def watch_ci(pack=None, now=None):

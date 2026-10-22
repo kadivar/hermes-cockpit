@@ -49,9 +49,12 @@ def head(full: str, branch: str, sha: str) -> None:
     save(data)
 
 
-def pull(full: str, number: int, head_ref: str, sha: str, base: str = "main", title: str = "", body: str = "", draft=False) -> dict:
+def pull(full: str, number: int, head_ref: str, sha: str, base: str = "main", title: str = "", body: str = "", draft=False,
+         author: str = "") -> dict:
+    """A PR on the forge; its author is the human unless named."""
     data = state()
     found = {"number": number, "title": title, "body": body, "draft": draft, "head": {"ref": head_ref, "sha": sha}, "base": {"ref": base},
+             "user": {"login": author or data.get("me") or "human"}, "merged": False, "requested_reviewers": [],
              "state": "open", "node_id": f"PR_{number}", "html_url": f"https://github.com/{full}/pull/{number}", "labels": [],
              "assignees": [], "issue_comments": [], "reviews": {}, "review_comments": {}, "threads": [], "files": []}
     repo(data, full)["pulls"][str(number)] = found
@@ -125,3 +128,37 @@ def run(full: str, run_id: int, sha: str, name: str, status: str = "completed", 
                          "run_attempt": attempt, "head_sha": sha, "html_url": f"https://github.com/{full}/actions/runs/{run_id}",
                          "jobs": list(jobs)}
     save(data)
+
+
+def comment(full: str, number: int, author: str, body: str, at: str = "2026-10-20T10:00:00Z", inline: bool = False,
+            in_reply_to: int = 0) -> int:
+    """A conversation comment (or an inline review comment) on a PR. Its id."""
+    data = state()
+    pull = repo(data, full)["pulls"][str(number)]
+    data["next_id"] = int(data.get("next_id") or 5000) + 1
+    made = data["next_id"]
+    row = {"id": made, "body": body, "user": {"login": author}, "created_at": at, "reactions": [],
+           "html_url": f"https://github.com/{full}/pull/{number}#c{made}"}
+    if inline:
+        row.update(path="src/a.txt", line=1, **({"in_reply_to_id": in_reply_to} if in_reply_to else {}))
+        pull["review_comments"][str(made)] = row
+        thread = next((item for item in pull["threads"] if in_reply_to in item["comments"]), None) if in_reply_to else None
+        if thread:
+            thread["comments"].append(made)
+        else:
+            pull["threads"].append({"id": f"PRRT_{made}", "isResolved": False, "comments": [made]})
+    else:
+        pull["issue_comments"].append(row)
+    save(data)
+    return made
+
+
+def review(full: str, number: int, author: str, state_name: str, body: str = "", commit: str = "", at: str = "2026-10-20T11:00:00Z") -> int:
+    data = state()
+    pull = repo(data, full)["pulls"][str(number)]
+    data["next_id"] = int(data.get("next_id") or 5000) + 1
+    made = data["next_id"]
+    pull["reviews"][str(made)] = {"id": made, "node_id": f"PRR_{made}", "state": state_name, "body": body, "user": {"login": author},
+                                  "commit_id": commit, "submitted_at": at, "comments": []}
+    save(data)
+    return made

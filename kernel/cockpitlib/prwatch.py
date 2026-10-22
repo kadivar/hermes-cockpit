@@ -1,0 +1,285 @@
+"""The pull-request watch: every PR a ticket's intents name, read from the forge as the human, one record per PR.
+
+New comments are counted on a stable id per comment (conversation comments, inline review comments and reviews). The
+human's own comments and the pack's bots are left out, unless a bot names one of the pack's mention tags. On a PR the
+human wrote, new comments are an Inbox row and one message. On a PR the human reviews, a re-review card goes to a
+reviewer once per head: after the human's threads are resolved, the head moved or the author asked again, and the PR
+has been quiet. A PR quiet for too long is pinged once per head; a ticket whose PRs all merged and has nothing open
+gets its ticket-done row.
+"""
+import json
+import os
+import time
+
+from .errors import CockpitError
+from .intents import OPEN_STATUSES, all_intents
+from .timeutil import iso
+
+QUIET_SECONDS = 2 * 3600
+STALE_HOURS = 72
+PRAISE = ("lgtm", "looks good", "nice", "thanks", "thank you")
+
+
+def record_path(ticket: str, repo: str, number) -> str:
+    """A ticket's PR lives with the ticket; a graduated bump PR, which has none, with the platform records."""
+    from .paths import platform_dir, qa
+    if not ticket:
+        return os.path.join(platform_dir(), "pr", f"{repo}-{number}.json")
+    return os.path.join(qa(), ticket, "pr", f"{repo}-{number}.json")
+
+
+def _read(path: str) -> dict:
+    try:
+        data = json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write(path: str, data: dict) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump(data, handle, indent=1)
+    os.replace(tmp, path)
+
+
+def watched() -> list:
+    """(ticket, repo, number) for every PR an intent names, and every PR record still open."""
+    found = {}
+    for intent in all_intents():
+        payload = intent.get("payload") or {}
+        if payload.get("repo") and payload.get("number") and intent.get("type") != "ticket-done":
+            found[(intent["ticket"], payload["repo"], int(payload["number"]))] = True
+    from .paths import qa
+    root = qa()
+    for ticket in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        folder = os.path.join(root, ticket, "pr")
+        for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+            record = _read(os.path.join(folder, name)) if name.endswith(".json") else {}
+            if record.get("repo") and record.get("number") and record.get("state", "open") == "open":
+                found[(ticket, record["repo"], int(record["number"]))] = True
+    from .paths import platform_dir
+    for item in _read(os.path.join(platform_dir(), "graduated-prs.json")).get("prs") or []:
+        if isinstance(item, dict) and item.get("repo") and item.get("number"):
+            found.setdefault(("", item["repo"], int(item["number"])), True)
+    return sorted(found)
+
+
+def _comments(forge, repo: str, number) -> list:
+    """Every comment on the PR, oldest first: {id, kind, author, body, path, url, at, in_reply_to, review_state}."""
+    prefix = f"repos/{forge.repo(repo)}"
+    rows = []
+    for item in forge.get(f"{prefix}/issues/{number}/comments?per_page=100") or []:
+        rows.append({"id": f"issue:{item['id']}", "kind": "comment", "author": (item.get("user") or {}).get("login") or "",
+                     "body": item.get("body") or "", "url": item.get("html_url") or "", "at": item.get("created_at") or ""})
+    for item in forge.get(f"{prefix}/pulls/{number}/comments?per_page=100") or []:
+        rows.append({"id": f"inline:{item['id']}", "kind": "inline", "author": (item.get("user") or {}).get("login") or "",
+                     "body": item.get("body") or "", "path": item.get("path") or "", "url": item.get("html_url") or "",
+                     "at": item.get("created_at") or "", "in_reply_to": item.get("in_reply_to_id") or item.get("in_reply_to")})
+    for item in forge.get(f"{prefix}/pulls/{number}/reviews?per_page=100") or []:
+        if item.get("state") == "PENDING":
+            continue
+        rows.append({"id": f"review:{item['id']}", "kind": "review", "author": (item.get("user") or {}).get("login") or "",
+                     "body": item.get("body") or "", "url": item.get("html_url") or "", "at": item.get("submitted_at") or "",
+                     "review_state": item.get("state") or "", "commit": item.get("commit_id") or ""})
+    return sorted(rows, key=lambda row: (row["at"], row["id"]))
+
+
+def _skip(pack, me: str, comment: dict) -> str:
+    """Why a comment is not news for the human: their own, a bot's (unless it names a mention tag), or bare praise."""
+    forge = (pack or {}).get("forge") or {}
+    body = comment.get("body") or ""
+    if comment["author"] == me:
+        return "yours"
+    if comment["author"] in (forge.get("bots") or []) and not any(tag in body for tag in forge.get("mention_tags") or []):
+        return "a bot's"
+    if comment["kind"] != "review" and body.strip().lower().rstrip("!. ") in PRAISE:
+        return "praise"
+    if comment["kind"] == "review" and not body.strip() and comment.get("review_state") == "COMMENTED":
+        return "an empty review"
+    return ""
+
+
+def _stamp(text: str) -> float:
+    import datetime
+    try:
+        return datetime.datetime.fromisoformat(str(text).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def iso_of(stamp: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(stamp))
+
+
+def read(pack, forge, ticket: str, repo: str, number, now: float) -> dict:
+    """Read one PR and merge it into its record."""
+    path = record_path(ticket, repo, number)
+    previous = _read(path)
+    pull = forge.pr(repo, number)
+    me = forge.me()
+    comments = _comments(forge, repo, number)
+    record = {**previous, "ticket": ticket, "repo": repo, "number": int(number), "url": pull.get("html_url") or "",
+              "title": pull.get("title") or "", "head": (pull.get("head") or {}).get("ref") or "",
+              "head_sha": (pull.get("head") or {}).get("sha") or "", "base": (pull.get("base") or {}).get("ref") or "",
+              "author": (pull.get("user") or {}).get("login") or previous.get("author") or "",
+              "merged": bool(pull.get("merged") or pull.get("merged_at")), "last_check": iso()}
+    record["state"] = "merged" if record["merged"] else str(pull.get("state") or "open").lower()
+    record["role"] = previous.get("role") or ("author" if record["author"] in ("", me) else "reviewer")
+    ids = [comment["id"] for comment in comments]
+    if "ids" not in previous:
+        baseline = set(ids)
+    else:
+        baseline = set(previous.get("ids") or [])
+    news = [comment for comment in comments if comment["id"] not in baseline]
+    record["new"] = [*(previous.get("new") or []), *[comment for comment in news if not _skip(pack, me, comment)]]
+    record["skipped"] = [*(previous.get("skipped") or []), *[{**comment, "reason": _skip(pack, me, comment)} for comment in news
+                                                            if _skip(pack, me, comment)]][-20:]
+    record["new_count"] = len(record["new"])
+    record["ids"] = sorted(set(ids) | baseline)
+    record["approvals"] = [{"author": row["author"], "at": row["at"]} for row in comments
+                           if row["kind"] == "review" and row.get("review_state") == "APPROVED" and row["author"] != me]
+    mine = [row for row in comments if row["kind"] == "review" and row["author"] == me]
+    record["my_review_state"] = mine[-1]["review_state"] if mine else ""
+    record["reviewed_sha"] = (mine[-1].get("commit") if mine else "") or previous.get("reviewed_sha") or ""
+    record["re_requested"] = me in [row.get("login") for row in pull.get("requested_reviewers") or []] and bool(mine)
+    threads = forge.threads(repo, number)
+    owned = [thread for thread in threads if (thread["comments"]["nodes"] or [{}])[0].get("author", {}).get("login") == me]
+    record["my_threads"] = {"total": len(owned), "resolved": sum(1 for thread in owned if thread["isResolved"]),
+                            "replied": sum(1 for thread in owned if any(row["author"]["login"] != me for row in thread["comments"]["nodes"][1:]))}
+    record["replies"] = [row for row in comments if row.get("in_reply_to") and row["author"] != me][-12:]
+    activity = max([_stamp(row["at"]) for row in comments if row["at"]] or [0])
+    if previous and record["head_sha"] != previous.get("head_sha"):
+        activity = max(activity, now)   # a push is activity too, and the forge gives no time for it here
+    record["last_activity"] = max(activity, float(previous.get("last_activity") or 0))
+    record["since_review"] = {"commits": 1 if record["reviewed_sha"] and record["head_sha"] != record["reviewed_sha"] else 0}
+    _write(path, record)
+    return record
+
+
+def _rereview(pack, record, now: float) -> str:
+    """One re-review card per head, to a reviewer, once the human's part is answered and the PR has been quiet."""
+    from .kanban import card_title, open_cards, open_twin, place_card
+    from .lanes import free_lane
+    if record["role"] != "reviewer" or record["state"] != "open" or not record.get("reviewed_sha"):
+        return ""
+    threads = record.get("my_threads") or {}
+    answered = (threads.get("total") and threads.get("resolved") == threads.get("total")) or record["head_sha"] != record["reviewed_sha"] \
+        or record.get("re_requested")
+    record["rereview_ready"] = bool(answered) and now - float(record.get("last_activity") or 0) >= QUIET_SECONDS
+    done = record.get("rereview") or {}
+    if not record["rereview_ready"] or done.get("head") == record["head_sha"]:
+        return ""
+    key = f"{record['repo']}#{record['number']}@{record['head_sha'][:12]}"
+    title = card_title("review", record["ticket"], pack=pack)
+    card = open_twin(pack["board"], "review", record["ticket"], key, title)
+    if not card:
+        body = (f"Re-review {record['repo']}#{record['number']} at {record['head_sha'][:9]} (you reviewed {record['reviewed_sha'][:9]}).\n"
+                f"{record['url']}\n\nYour threads: {threads.get('resolved', 0)}/{threads.get('total', 0)} resolved. Write the review "
+                f"intent (cockpit outbox new {record['ticket']} pr-review-submit ...) for the new head.\n")
+        lane = free_lane("reviewer", pack, open_cards(pack["board"]))
+        card = place_card(pack["board"], title, lane, "ready", body=body, kind="review", ticket=record["ticket"], key=key,
+                          pack=pack, repos=[record["repo"]])
+    record["rereview"] = {"head": record["head_sha"], "card": card, "time": iso()}
+    return card
+
+
+def _ticket_done(pack, ticket: str) -> str:
+    """Every PR of the ticket merged and nothing of it open: one ticket-done row for the human's ack."""
+    from .gate import _ticket_cards
+    from .kanban import OPEN
+    from .outbox import create
+    from .paths import qa
+    folder = os.path.join(qa(), ticket, "pr")
+    records = [_read(os.path.join(folder, name)) for name in sorted(os.listdir(folder)) if name.endswith(".json")] if os.path.isdir(folder) else []
+    records = [row for row in records if row.get("number") and row.get("role", "author") == "author"]
+    if not records or not all(row.get("merged") for row in records):
+        return ""
+    intents = all_intents(ticket)
+    if any(row["type"] == "ticket-done" for row in intents):
+        return ""
+    if any(row.get("status") in OPEN_STATUSES for row in intents) or any(status in OPEN for _card, status, _done in _ticket_cards(pack, ticket)):
+        return ""
+    made = create(pack, ticket, "ticket-done", "pr-watch", "every PR merged and nothing is open",
+                  {"repo": records[0]["repo"], "number": records[0]["number"], "url": records[0].get("url") or ""})
+    return made["id"]
+
+
+def watch(pack, now=None) -> dict:
+    """One pass over every watched PR. {rows, cards, done, errors}."""
+    from .notify import notify
+    from .publish import forge_for
+    forge = forge_for(pack)
+    moment = time.time() if now is None else now
+    stale = float(((pack or {}).get("hours") or {}).get("pr_stale_hours") or STALE_HOURS) * 3600
+    result = {"rows": [], "cards": [], "done": [], "errors": []}
+    tickets = set()
+    for ticket, repo, number in watched():
+        try:
+            record = read(pack, forge, ticket, repo, number, moment)
+        except CockpitError as exc:
+            result["errors"].append(f"{repo}#{number}: {exc}")
+            continue
+        tickets.add(ticket)
+        if record["role"] == "author" and record["new"]:
+            result["rows"].append({"ticket": ticket, "repo": repo, "number": number, "new": len(record["new"])})
+            last = record["new"][-1]["id"]
+            notify(pack, "pr_comments", f"{repo}#{number}:{last}",
+                   f"{len(record['new'])} new comment(s) on {repo}#{number}\n{record['url']}\n", ticket=ticket)
+        card = _rereview(pack, record, moment)
+        if card:
+            result["cards"].append(card)
+        if record["role"] == "author" and record["state"] == "open" and record["last_activity"] and moment - record["last_activity"] >= stale:
+            notify(pack, "pr_stale", f"{repo}#{number}@{record['head_sha'][:12]}",
+                   f"{repo}#{number} has been quiet since {iso_of(record['last_activity'])}\n{record['url']}\n", ticket=ticket)
+        _write(record_path(ticket, repo, number), record)
+    for ticket in sorted(tickets):
+        made = _ticket_done(pack, ticket)
+        if made:
+            result["done"].append(made)
+    return result
+
+
+def seen(ticket: str, repo: str, number) -> dict:
+    """The human has seen the new comments (treated them, or chose not to): they leave the Inbox."""
+    path = record_path(ticket, repo, number)
+    record = _read(path)
+    if not record:
+        raise CockpitError(f"no watch record for {repo}#{number}")
+    record["new"] = []
+    record["new_count"] = 0
+    record["treated_at"] = iso()
+    _write(path, record)
+    return record
+
+
+def prs_of(ticket: str) -> list:
+    """Every PR the watch knows for the ticket, for the Tickets page and the Inbox."""
+    from .paths import qa
+    folder = os.path.join(qa(), ticket, "pr")
+    found = []
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        record = _read(os.path.join(folder, name)) if name.endswith(".json") else {}
+        if record.get("number") and record.get("repo"):
+            found.append({key: record.get(key) for key in ("repo", "number", "url", "state", "merged", "head", "title", "role", "base",
+                                                             "approvals", "new_count", "my_threads", "my_review_state", "since_review",
+                                                             "re_requested", "last_activity", "rereview", "rereview_ready", "replies")})
+    return found
+
+
+def inbox_rows() -> list:
+    """One row per PR with comments the human has not seen: a ticket's PR, or a graduated bump PR that is in no ticket."""
+    from .paths import platform_dir, qa
+    folders = [(ticket, os.path.join(qa(), ticket, "pr")) for ticket in (sorted(os.listdir(qa())) if os.path.isdir(qa()) else [])]
+    folders.append(("", os.path.join(platform_dir(), "pr")))
+    found = {}
+    for ticket, folder in folders:
+        for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+            record = _read(os.path.join(folder, name)) if name.endswith(".json") else {}
+            if not record.get("repo") or not record.get("number") or not record.get("new"):
+                continue
+            key = (record["repo"], str(record["number"]))
+            if ticket or key not in found:
+                found[key] = {"ticket": ticket, "repo": record["repo"], "number": record["number"], "new": record["new"]}
+    return list(found.values())

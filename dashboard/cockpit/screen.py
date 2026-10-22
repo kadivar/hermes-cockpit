@@ -95,9 +95,9 @@ def _inbox_kind(row) -> str:
 
 def _comment_rows() -> list:
     """New comments are one inbox row per pull request. A scan with none adds nothing."""
-    from cockpitlib.acts import new_comment_rows
+    from cockpitlib.prwatch import inbox_rows
     rows = []
-    for item in new_comment_rows():
+    for item in inbox_rows():
         count = len(item.get("new") or [])
         rows.append({
             "kind": "new comments",

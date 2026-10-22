@@ -25,9 +25,9 @@ def _with_new_comments(item):
     number = payload.get("number") or pr.get("number")
     if not repo or not number:
         return pr or None
-    from cockpitlib.acts import new_comment_rows
+    from cockpitlib.prwatch import inbox_rows
     ticket = str(item.get("ticket") or "")
-    for row in new_comment_rows():
+    for row in inbox_rows():
         if str(row.get("repo") or "") != repo or str(row.get("number")) != str(number):
             continue
         if row.get("ticket") and row.get("ticket") != ticket:
@@ -117,6 +117,7 @@ def list_intents():
     pack = _guard()
     from cockpitlib.ciwatch import state_for
     from cockpitlib.gate import numbers
+    from cockpitlib.prwatch import prs_of
     from cockpitlib.intents import all_intents
     rows = []
     counts = {}
@@ -141,7 +142,7 @@ def list_intents():
             "endorsed": item.get("endorsement"),
             "ci": state_for(item.get("ticket") or "", payload.get("repo") or "", payload.get("sha") or "", pack) or item.get("ci"),
             "pr": _with_new_comments(item),
-            "prs": item.get("prs") or [],
+            "prs": prs_of(item.get("ticket") or ""),
             "card_id": item.get("card_id") or "",
             "hold": item.get("hold"),
             "receipt": item.get("receipt"),

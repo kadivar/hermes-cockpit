@@ -49,7 +49,7 @@ FIELDS = {
     "issue_from": "intent", "issue_type": "text", "summary": "text", "labels": "list", "add_labels": "list",
     "remove_labels": "list", "related": "list", "body": "text", "body_file": "file", "threads_file": "file",
     "patch_file": "file", "patch_comments": "file", "review_body_update": "file", "attach": "files", "after": "intent",
-    "rebase_only": "bool", "react": "bool", "resolve": "bool", "ready": "bool",
+    "rebase_only": "bool", "react": "bool", "resolve": "bool", "ready": "bool", "url": "text", "merged_at": "text",
 }
 EVENTS = ("REQUEST_CHANGES", "COMMENT", "APPROVE")
 # type: (required fields, optional fields, one of these must be given). A body is a file, or inline text from cockpit itself.

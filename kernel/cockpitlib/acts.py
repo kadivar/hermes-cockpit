@@ -1722,180 +1722,8 @@ def acknowledge_closed(pack) -> list:
     return done
 
 
-def _threads_resolved(viewed, previous) -> bool:
-    """True when every review thread is resolved. A forge flag wins. No threads keeps the previous answer."""
-    if isinstance(viewed, dict) and "threads_resolved" in viewed:
-        return bool(viewed.get("threads_resolved"))
-    raw = []
-    if isinstance(viewed, dict):
-        candidate = viewed.get("reviewThreads")
-        if not isinstance(candidate, list):
-            candidate = viewed.get("threads")
-        if isinstance(candidate, list):
-            raw = candidate
-    threads = [row for row in raw if isinstance(row, dict)]
-    if not threads:
-        return bool((previous or {}).get("threads_resolved"))
-    for row in threads:
-        if row.get("isResolved") or row.get("resolved"):
-            continue
-        return False
-    return True
-
-
-def _stamp_review(record, previous, viewed, ids, now: int) -> None:
-    """Remember the review and start the quiet clock when the head or the comments change."""
-    reviews = viewed.get("reviews") if isinstance(viewed, dict) else None
-    sha = previous.get("reviewed_sha") or ""
-    if isinstance(reviews, list):
-        for review in reviews:
-            if not isinstance(review, dict):
-                continue
-            commit = review.get("commit") or {}
-            oid = commit.get("oid") if isinstance(commit, dict) else ""
-            if oid:
-                sha = oid
-    record["reviewed_sha"] = sha
-    record["rereviewed_sha"] = previous.get("rereviewed_sha") or ""
-    record["threads_resolved"] = _threads_resolved(viewed, previous)
-    signature = [record.get("head_sha") or "", list(ids)]
-    if previous.get("quiet_signature") == signature and previous.get("quiet_since"):
-        record["quiet_since"] = previous.get("quiet_since")
-    else:
-        record["quiet_since"] = now
-    record["quiet_signature"] = signature
-
-
-def scan_prs(pack, runner=None, now=None) -> str:
-    from .intents import all_intents
-    rows = []
-    errors = []
-    org = pack["github_org"]
-    moment = int(now or time.time())
-    for intent in all_intents():
-        payload = intent.get("payload") or {}
-        repo = payload.get("repo") or ""
-        number = payload.get("number")
-        if not repo or not number:
-            continue
-        previous = _read(_pr_path(intent.get("ticket") or "", repo, number)) if intent.get("ticket") else {}
-        record = {"ticket": intent.get("ticket"), "repo": repo, "number": number, "comments": [], "head_sha": ""}
-        try:
-            viewed = run_json(["gh", "pr", "view", str(number), "--repo", f"{org}/{repo}", "--json", "comments,headRefOid,url,state,reviews"], runner=runner)
-        except (ForgeError, json.JSONDecodeError) as exc:
-            errors.append(f"{repo}#{number}: {exc}")
-            continue
-        if isinstance(viewed, dict):
-            record["comments"] = viewed.get("comments") or []
-            record["head_sha"] = viewed.get("headRefOid") or ""
-            record["url"] = viewed.get("url") or ""
-            record["state"] = viewed.get("state") or ""
-        comments = record["comments"]
-        ids = [_comment_id(comment, index) for index, comment in enumerate(comments)]
-        baseline = previous.get("baseline")
-        if baseline is None:
-            record["new_comments"] = []
-            record["baseline"] = ids
-        else:
-            record["baseline"] = list(baseline)
-            record["new_comments"] = [comment for comment, ident in zip(comments, ids) if ident not in baseline]
-        _stamp_review(record, previous, viewed, ids, moment)
-        if intent.get("ticket"):
-            _write(_pr_path(intent["ticket"], repo, number), record)
-            try:
-                quiet_rereview(pack, intent["ticket"], repo, number, now=moment)
-            except (Conflict, CockpitError):
-                pass
-        if record["new_comments"]:
-            rows.append({"ticket": intent.get("ticket"), "repo": repo, "number": number, "new": len(record["new_comments"])})
-    seen = {(row["repo"], row["number"]) for row in rows}
-    for item in _read(_graduated_path()).get("prs") or []:
-        repo = item.get("repo") or ""
-        number = item.get("number") or 0
-        if not repo or not number or (repo, number) in seen:
-            continue
-        path = os.path.join(platform_dir(), "pr", f"{repo}-{number}.json")
-        previous = _read(path)
-        record = {"ticket": "", "repo": repo, "number": number, "comments": [], "head_sha": "", "flow": "pr-watch"}
-        try:
-            viewed = run_json(["gh", "pr", "view", str(number), "--repo", f"{org}/{repo}", "--json", "comments,headRefOid,url,state"], runner=runner)
-        except (ForgeError, json.JSONDecodeError) as exc:
-            errors.append(f"{repo}#{number}: {exc}")
-            continue
-        if isinstance(viewed, dict):
-            record["comments"] = viewed.get("comments") or []
-            record["head_sha"] = viewed.get("headRefOid") or ""
-        comments = record["comments"]
-        ids = [_comment_id(comment, index) for index, comment in enumerate(comments)]
-        baseline = previous.get("baseline")
-        if baseline is None:
-            record["new_comments"] = []
-            record["baseline"] = ids
-        else:
-            record["baseline"] = list(baseline)
-            record["new_comments"] = [comment for comment, ident in zip(comments, ids) if ident not in baseline]
-        _write(path, record)
-        if record["new_comments"]:
-            rows.append({"ticket": "", "repo": repo, "number": number, "new": len(record["new_comments"])})
-    acknowledged = acknowledge_closed(pack)
-    _write(os.path.join(platform_dir(), "pr-watch.json"), {"rows": rows, "acknowledged": acknowledged})
-    if errors:
-        return "forge " + "; ".join(errors)
-    return f"pr-watch {len(rows)}"
-
-
 def pr_state(ticket, repo, number) -> dict:
     return _read(_pr_path(ticket, repo, number)) or {"ticket": ticket, "repo": repo, "number": number, "comments": []}
-
-
-def new_comment_rows() -> list:
-    """One row per pull request that has comments after its baseline."""
-    folders = []
-    root = qa()
-    if os.path.isdir(root):
-        for name in os.listdir(root):
-            folder = os.path.join(root, name, "pr")
-            if os.path.isdir(folder):
-                folders.append(folder)
-    folders.append(os.path.join(platform_dir(), "pr"))
-    found = {}
-    ticket_keys = set()
-    later = []
-    for folder in folders:
-        if not os.path.isdir(folder):
-            continue
-        for name in os.listdir(folder):
-            if not name.endswith(".json"):
-                continue
-            record = _read(os.path.join(folder, name))
-            comments = record.get("new_comments") or []
-            if not isinstance(comments, list):
-                comments = []
-            repo = str(record.get("repo") or "")
-            number = record.get("number")
-            if not repo or not number:
-                continue
-            key = (repo, str(number))
-            ticket = str(record.get("ticket") or "")
-            if ticket:
-                ticket_keys.add(key)
-                if comments:
-                    found[key] = {"ticket": ticket, "repo": repo, "number": number, "new": comments}
-                else:
-                    found.pop(key, None)
-                continue
-            later.append((key, repo, number, comments))
-    for key, repo, number, comments in later:
-        if key in ticket_keys or not comments:
-            continue
-        found[key] = {"ticket": "", "repo": repo, "number": number, "new": comments}
-    return list(found.values())
-
-
-def _comment_id(comment, index) -> str:
-    if isinstance(comment, dict) and comment.get("id") not in (None, ""):
-        return str(comment.get("id"))
-    return str(index)
 
 
 def forget_pr(ticket, repo, number) -> dict:
@@ -1950,39 +1778,11 @@ def checkout_diff(pack, ticket: str, repo: str) -> str:
     return done.stdout or ""
 
 
-def quiet_rereview(pack, ticket, repo, number, now=None) -> dict:
-    """One re-review per head, after two quiet hours, when threads are resolved or the branch moved."""
-    state = pr_state(ticket, repo, number)
-    head = state.get("head_sha") or ""
-    reviewed = state.get("reviewed_sha") or ""
-    moment = int(now or time.time())
-    quiet = int(state.get("quiet_since") or 0)
-    if not reviewed:
-        return {"ok": True, "opened": False}
-    moved = bool(head and head != reviewed)
-    if not state.get("threads_resolved") and not moved:
-        return {"ok": True, "opened": False}
-    if quiet and moment - quiet < 7200:
-        return {"ok": True, "opened": False}
-    if state.get("rereviewed_sha") == head and head:
-        return {"ok": True, "opened": False}
-    opened = treat_pr(pack, ticket, repo, number, "re-review")
-    state = pr_state(ticket, repo, number)
-    state["rereviewed_sha"] = head
-    _write(_pr_path(ticket, repo, number), state)
-    return {"ok": True, "opened": True, "card_id": opened.get("card_id")}
-
-
 def mark_pr_seen(ticket, repo, number) -> dict:
     if not ticket or not repo or not number:
         raise CockpitError("bad ticket/repo/number")
-    record = pr_state(ticket, repo, number)
-    record["seen_sha"] = record.get("head_sha") or record.get("seen_sha") or "seen"
-    record["seen"] = True
-    comments = record.get("comments") or []
-    record["baseline"] = [_comment_id(comment, index) for index, comment in enumerate(comments)]
-    record["new_comments"] = []
-    _write(_pr_path(ticket, repo, number), record)
+    from .prwatch import seen
+    seen(ticket, repo, number)
     return {"ok": True, "ticket": ticket, "repo": repo, "number": number, "out": "seen"}
 
 
@@ -1996,7 +1796,7 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
     if marker:
         raise Conflict(describe(ticket, marker))
     state = pr_state(ticket, repo, number)
-    comments = state.get("comments") or []
+    comments = state.get("new") or state.get("comments") or []
     title = card_title("pr-treat", ticket, pack=pack)
     twin = open_twin(pack["board"], "pr-treat", ticket, f"{repo}#{number}", title)
     if twin:
@@ -2008,10 +1808,15 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
     from .intents import all_intents
     from .outbox import amend
     amended = []
+    head = state.get("head") or ""
     for intent in all_intents(ticket):
         if intent.get("type") not in ("push-branch", "open-pr", "pr-edit", "pr-comment", "pr-patch-apply", "pr-review-submit"):
             continue
         if intent.get("status") not in ("pending", "endorsed", "returned"):
+            continue
+        payload = intent.get("payload") or {}
+        this_pr = str(payload.get("number") or "") == str(number) or (head and (payload.get("publish_as") or payload.get("head")) == head)
+        if payload.get("repo") != repo or not this_pr:   # an intent of another PR keeps its endorsement
             continue
         amend(intent["id"], summary=f"amend for {repo}#{number}", created_by=lane)
         amended.append(intent["id"])
@@ -2034,6 +1839,9 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
         handle.write(body + "\n")
     card_id = place_card(pack["board"], title, lane, "ready", body=body, kind="pr-treat", ticket=ticket, key=f"{repo}#{number}",
                          pack=pack, repos=[repo])
+    if state.get("new"):
+        from .prwatch import seen
+        seen(ticket, repo, number)
     return {"ok": True, "card_id": card_id, "out": body, "path": path, "amended": amended, "checkout": kept}
 
 

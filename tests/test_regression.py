@@ -504,7 +504,7 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
 def test_watchers_publish_demo_and_usage(env, monkeypatch):
     from cockpitlib.acts import (
         forget_ci, forget_pr, graduate_bumps, open_analyst, pr_diff_text,
-        quiet_rereview, save_demo, scan_prs, take_bumps, unblock_once,
+        save_demo, take_bumps, unblock_once,
     )
     from cockpitlib.acts import _write, bumps_path
     from cockpitlib.intents import save
@@ -521,24 +521,12 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
     pack = load(os.environ["COCKPIT_PACK"])
     seal_ephemeral(monkeypatch, str(env["home"]))
     client = _client()
-    class _Done:
-        def __init__(self):
-            self.returncode = 0
-            self.stdout = json.dumps({"comments": [{"id": "c1", "body": "please"}], "headRefOid": "eee", "state": "OPEN"})
-            self.stderr = ""
-
     intent = create(pack, "TASK-100", "push-branch", "c", "ship", {"repo": "api", "branch": "main", "number": 7})
-    scan_prs(pack, runner=lambda _argv: _Done())
-    second = scan_prs(pack, runner=lambda _argv: _Done())
-    assert second.endswith("0")
+    fakegh.pull("acme/api", 7, "main", "e" * 40)
+    fakegh.comment("acme/api", 7, "reviewer-x", "please")
+    from cockpitlib.ops import watch_pr
+    assert watch_pr(pack).endswith("0") and watch_pr(pack).endswith("0")
     forget_pr("TASK-100", "api", 7)
-    folder = os.path.join(qa(), "TASK-100", "pr")
-    os.makedirs(folder, exist_ok=True)
-    state = {"ticket": "TASK-100", "repo": "api", "number": 7, "head_sha": "eee", "reviewed_sha": "old", "threads_resolved": True, "quiet_since": 1, "comments": []}
-    open(os.path.join(folder, "api-7.json"), "w", encoding="utf-8").write(json.dumps(state))
-    opened = quiet_rereview(pack, "TASK-100", "api", 7, now=100000)
-    assert opened["opened"] is True
-    assert quiet_rereview(pack, "TASK-100", "api", 7, now=100000)["opened"] is False
     diff_path = os.path.join(platform_dir(), "pr-api-7.diff")
     open(diff_path, "w", encoding="utf-8").write("diff line\n")
     assert "diff line" in pr_diff_text("acme", "api", 7)
@@ -666,7 +654,7 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
 
 def test_remaining_branches(env, monkeypatch):
     import sqlite3
-    from cockpitlib.acts import _noise_only, audit_bumps, forget_pr, mark_unseen, pr_diff_text, quiet_rereview, save_demo, scan_prs
+    from cockpitlib.acts import _noise_only, audit_bumps, forget_pr, mark_unseen, pr_diff_text, save_demo
     from cockpitlib.acts import _write, bumps_path
     from cockpitlib.cli import main
     from cockpitlib.egress import check_bound
@@ -688,7 +676,6 @@ def test_remaining_branches(env, monkeypatch):
     assert _noise_only([]) is False
     assert _noise_only(["notes.md"]) is True
     create(pack, "TASK-100", "push-branch", "c", "ship", {"repo": "api", "branch": "main"})
-    assert scan_prs(pack, runner=lambda _argv: type("R", (), {"returncode": 0, "stdout": "[]", "stderr": ""})()).endswith("0")
     assert forget_pr("TASK-100", "missing", 1)["ok"]
     assert pr_diff_text("acme", "api", 1, runner=lambda *_a: "patch") == "patch"
     import subprocess as _subprocess
@@ -704,11 +691,6 @@ def test_remaining_branches(env, monkeypatch):
     assert pr_diff_text("acme", "api", 9) == ""
     monkeypatch.setattr("cockpitlib.acts.subprocess.run", real_run)
     monkeypatch.setenv("PYTEST_CURRENT_TEST", "1")
-    assert quiet_rereview(pack, "TASK-100", "api", 1)["opened"] is False
-    folder = os.path.join(qa(), "TASK-100", "pr")
-    os.makedirs(folder, exist_ok=True)
-    open(os.path.join(folder, "api-1.json"), "w", encoding="utf-8").write(json.dumps({"head_sha": "a", "reviewed_sha": "a", "threads_resolved": True, "quiet_since": 10**12}))
-    assert quiet_rereview(pack, "TASK-100", "api", 1, now=10**12 + 10)["opened"] is False
     _write(bumps_path(), {"started": {"api#4": {"acts": []}}, "repos": {}})
     assert audit_bumps(pack)["missing"]
     from cockpitlib.acts import graduate_bumps
@@ -724,6 +706,7 @@ def test_remaining_branches(env, monkeypatch):
     assert client.post("/privileged-deny", json={"card": "c"}).status_code == 200
     assert client.post("/privileged-approve", json={"card": "c", "lane": "worker-1"}).status_code == 400
     assert client.post("/platform-unseen", json={"repo": "api", "number": 8}).status_code == 200
+    os.makedirs(os.path.join(qa(), "TASK-100"), exist_ok=True)
     open(os.path.join(qa(), "TASK-100", "demo.json"), "w", encoding="utf-8").write("{")
     assert client.get("/demo", params={"ticket": "TASK-100"}).json()["links"] == []
     open(os.path.join(qa(), "TASK-100", "demo.json"), "w", encoding="utf-8").write("[]")
@@ -1050,70 +1033,6 @@ def test_the_browser_stays_closed_until_the_card_says_so(env, pack_file, monkeyp
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_new_comments_are_one_inbox_row(env, pack_file, monkeypatch):
-    monkeypatch.setenv("COCKPIT_PACK", pack_file)
-    pack = load(pack_file)
-    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
-    repo = pack["repos"]["repos"][0]["name"]
-    assert repo != other["repos"]["repos"][0]["name"]
-    from cockpitlib.acts import mark_pr_seen, scan_prs
-    from cockpitlib.kanban import board_cards
-    from cockpitlib.outbox import create
-    ticket = "TASK-8820"
-
-    class Reply:
-        def __init__(self, comments):
-            self.returncode = 0
-            self.stderr = ""
-            self.stdout = json.dumps({
-                "comments": comments,
-                "headRefOid": "abc",
-                "url": "",
-                "state": "OPEN",
-            })
-
-    create(pack, ticket, "pr-comment", "c", "note", {"repo": repo, "number": 9, "body": f"note {pack['name']}"})
-    scan_prs(pack, runner=lambda _argv: Reply([{"id": "1", "body": "old"}]))
-    client = _client()
-    assert [row for row in client.get("/screen").json()["inbox"] if row.get("kind") == "new comments"] == []
-    fresh = [{"id": "1", "body": "old"}, {"id": "2", "body": pack["name"]}]
-    scan_prs(pack, runner=lambda _argv: Reply(fresh))
-    scan_prs(pack, runner=lambda _argv: Reply(fresh))
-    inbox = [row for row in client.get("/screen").json()["inbox"] if row.get("kind") == "new comments"]
-    assert len(inbox) == 1
-    assert repo in inbox[0]["summary"] and pack["name"] not in inbox[0]["id"]
-    listed = [row for row in client.get("/list").json()["rows"] if (row.get("pr") or {}).get("new_count")]
-    assert len(listed) == 1 and listed[0]["pr"]["new_count"] == 1
-    create(pack, ticket, "pr-comment", "c", "again", {"repo": repo, "number": 9, "body": "again"})
-    create(pack, "TASK-8821", "push-branch", "c", "ship", {"repo": repo, "branch": "main"})
-    create(pack, "TASK-8821", "pr-comment", "c", "other", {"repo": repo, "number": 9, "body": "other"})
-    from cockpitlib.paths import platform_dir, qa
-    folder = os.path.join(qa(), ticket, "pr")
-    open(os.path.join(folder, "note.txt"), "w", encoding="utf-8").write("x\n")
-    open(os.path.join(folder, "bare.json"), "w", encoding="utf-8").write('{"new_comments": ["x"]}\n')
-    graduated = os.path.join(platform_dir(), "pr")
-    os.makedirs(graduated, exist_ok=True)
-    open(os.path.join(graduated, f"{repo}-9.json"), "w", encoding="utf-8").write(json.dumps({"repo": repo, "number": 9, "ticket": "", "new_comments": [{"id": "2"}]}))
-    assert any(row.get("type") == "push-branch" and not row.get("pr") for row in client.get("/list").json()["rows"])
-    again = [row for row in client.get("/screen").json()["inbox"] if row.get("kind") == "new comments"]
-    assert len(again) == 1
-    assert len([row for row in client.get("/list").json()["rows"] if (row.get("pr") or {}).get("new_count")]) == 2
-    create(pack, ticket, "pr-comment", "c", "elsewhere", {"repo": repo, "number": 3, "body": "x"})
-    open(os.path.join(folder, "weird.json"), "w", encoding="utf-8").write(json.dumps({"repo": repo, "number": 8, "ticket": ticket, "new_comments": "nope"}))
-    extra = os.path.join(graduated, f"{repo}-4.json")
-    open(extra, "w", encoding="utf-8").write(json.dumps({"repo": repo, "number": 4, "ticket": "", "new_comments": [{"id": "z"}]}))
-    from cockpitlib.acts import new_comment_rows
-    assert any(row["number"] == 4 and row["ticket"] == "" for row in new_comment_rows())
-    client.get("/list")
-    os.remove(extra)
-    before = len(board_cards(pack["board"]))
-    assert mark_pr_seen(ticket, repo, 9)["out"] == "seen"
-    assert len(board_cards(pack["board"])) == before
-    scan_prs(pack, runner=lambda _argv: Reply(fresh))
-    assert [row for row in client.get("/screen").json()["inbox"] if row.get("kind") == "new comments"] == []
-
-
-@pytest.mark.parametrize("pack_file", PACKS)
 def test_forget_removes_only_that_watch_file(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -1144,77 +1063,6 @@ def test_forget_removes_only_that_watch_file(env, pack_file, monkeypatch):
     forgotten = client.post("/ci-forget", json={"ticket": ticket, "sha": "abc" * 14})
     assert forgotten.status_code == 200 and forgotten.json()["removed"]
     assert not os.path.isfile(record_path(ticket, repo, "abc" * 14)) and os.path.isfile(record_path(other_ticket, repo, "abc" * 14))
-
-
-@pytest.mark.parametrize("pack_file", PACKS)
-def test_a_reviewed_pull_request_is_rereviewed_once_per_head(env, pack_file, monkeypatch):
-    import subprocess
-    monkeypatch.setenv("COCKPIT_PACK", pack_file)
-    pack = load(pack_file)
-    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
-    repo = pack["repos"]["repos"][0]["name"]
-    assert repo != other["repos"]["repos"][0]["name"]
-    from cockpitlib.acts import pr_state, scan_prs
-    from cockpitlib.kanban import board_cards
-    from cockpitlib.outbox import create
-    source = env["root"] / "repos" / repo
-    if not (source / ".git").exists():
-        source.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "init", str(source)], check=True, capture_output=True)
-        git_env = os.environ.copy()
-        git_env["GIT_AUTHOR_NAME"] = "Dev"
-        git_env["GIT_AUTHOR_EMAIL"] = "dev@example.test"
-        git_env["GIT_COMMITTER_NAME"] = "Dev"
-        git_env["GIT_COMMITTER_EMAIL"] = "dev@example.test"
-        (source / "README").write_text("hello\n", encoding="utf-8")
-        subprocess.run(["git", "-C", str(source), "add", "README"], check=True, capture_output=True)
-        subprocess.run(["git", "-C", str(source), "commit", "-m", "init"], check=True, capture_output=True, env=git_env)
-    ticket = "TASK-8830"
-    create(pack, ticket, "pr-comment", "c", "note", {"repo": repo, "number": 11, "body": pack["name"]})
-
-    class Reply:
-        def __init__(self, head):
-            self.returncode = 0
-            self.stderr = ""
-            self.stdout = json.dumps({
-                "comments": [{"id": "1", "body": "old"}],
-                "headRefOid": head,
-                "url": "",
-                "state": "OPEN",
-                "reviews": ["skip", {"commit": "nope"}, {"commit": {"oid": "aaa"}}],
-                "threads_resolved": head == "aaa",
-            })
-
-    def open_reviews():
-        from cockpitlib.kanban import card_title
-        wording = card_title("pr-treat", "", pack=pack).strip()
-        return [card for card in board_cards(pack["board"]) if card["title"].endswith(wording) and card["status"] != "done"]
-
-    start = 1_000_000
-    scan_prs(pack, runner=lambda _argv: Reply("aaa"), now=start)
-    assert open_reviews() == []
-    scan_prs(pack, runner=lambda _argv: Reply("aaa"), now=start + 100)
-    assert pr_state(ticket, repo, 11)["quiet_since"] == start
-    assert pr_state(ticket, repo, 11)["reviewed_sha"] == "aaa"
-    assert open_reviews() == []
-    scan_prs(pack, runner=lambda _argv: Reply("aaa"), now=start + 7200)
-    opened = open_reviews()
-    assert len(opened) == 1
-    scan_prs(pack, runner=lambda _argv: Reply("aaa"), now=start + 8000)
-    assert len(open_reviews()) == 1
-    scan_prs(pack, runner=lambda _argv: Reply("bbb"), now=start + 8000)
-    assert pr_state(ticket, repo, 11)["quiet_since"] == start + 8000
-    assert len(open_reviews()) == 1
-    scan_prs(pack, runner=lambda _argv: Reply("bbb"), now=start + 8000 + 7200)
-    assert len(open_reviews()) == 1
-    from tests.boards import raw
-    connection = raw(pack["board"])
-    connection.execute("update tasks set status = ? where id = ?", ("done", opened[0]["id"]))
-    connection.commit()
-    connection.close()
-    scan_prs(pack, runner=lambda _argv: Reply("bbb"), now=start + 8000 + 7200)
-    assert len(open_reviews()) == 1
-    assert open_reviews()[0]["id"] != opened[0]["id"]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -7600,70 +7448,16 @@ def test_the_diff_route_returns_the_pull_request_diff(env, pack_file):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_resolved_threads_rereview_once_per_head(env, pack_file, monkeypatch):
-    monkeypatch.setenv("COCKPIT_PACK", pack_file)
-    pack = load(pack_file)
-    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
-    repo = pack["repos"]["repos"][0]["name"]
-    assert repo != other["repos"]["repos"][0]["name"]
-    from cockpitlib.acts import _write, pr_state, scan_prs
-    from cockpitlib.kanban import board_cards, card_title
-    from cockpitlib.outbox import create
-    monkeypatch.setattr("cockpitlib.ops.worktree_add", lambda *_args, **_kwargs: [])
-    ticket = "TASK-882"
-    create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "branch": "main", "number": 4})
-    previous = {
-        "ticket": ticket,
-        "repo": repo,
-        "number": 4,
-        "head_sha": "eee",
-        "reviewed_sha": "eee",
-        "rereviewed_sha": "",
-        "threads_resolved": False,
-        "quiet_since": 10,
-        "quiet_signature": ["eee", ["c1"]],
-        "baseline": ["c1"],
-        "comments": [{"id": "c1", "body": "please"}],
-    }
-    from cockpitlib.paths import qa
-    _write(os.path.join(qa(), ticket, "pr", f"{repo}-4.json"), previous)
-
-    def view(threads):
-        return type("R", (), {
-            "returncode": 0,
-            "stdout": json.dumps({
-                "comments": [{"id": "c1", "body": f"please {pack['name']}"}],
-                "headRefOid": "eee",
-                "state": "OPEN",
-                "reviews": [{"commit": {"oid": "eee"}}],
-                "reviewThreads": threads,
-            }),
-            "stderr": "",
-        })()
-
-    assert scan_prs(pack, runner=lambda _argv: view([{"isResolved": False}]), now=100000).endswith("0")
-    assert pr_state(ticket, repo, 4)["threads_resolved"] is False
-    assert not any(card["title"] == card_title("pr-treat", ticket, pack=pack) for card in board_cards(pack["board"]))
-    scan_prs(pack, runner=lambda _argv: view([{"isResolved": True}]), now=100000)
-    assert pr_state(ticket, repo, 4)["threads_resolved"] is True
-    opened = [card for card in board_cards(pack["board"]) if card["title"] == card_title("pr-treat", ticket, pack=pack)]
-    assert len(opened) == 1
-    assert other["name"] not in (opened[0].get("body") or "")
-    assert pr_state(ticket, repo, 4)["rereviewed_sha"] == "eee"
-    scan_prs(pack, runner=lambda _argv: view([{"isResolved": True}]), now=200000)
-    assert len([card for card in board_cards(pack["board"]) if card["title"] == card_title("pr-treat", ticket, pack=pack)]) == 1
-
-
-@pytest.mark.parametrize("pack_file", PACKS)
 def test_forget_removes_both_pull_request_watch_files(env, pack_file):
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     repo = pack["repos"]["repos"][0]["name"]
     assert repo != other["repos"]["repos"][0]["name"]
-    from cockpitlib.acts import forget_pr, new_comment_rows
+    from cockpitlib.acts import forget_pr
+    from cockpitlib.prwatch import inbox_rows as new_comment_rows
     from cockpitlib.paths import platform_dir, qa
     ticket = "TASK-883"
-    body = {"ticket": ticket, "repo": repo, "number": 4, "new_comments": [{"id": "c", "body": pack["name"]}]}
+    body = {"ticket": ticket, "repo": repo, "number": 4, "new": [{"id": "c", "body": pack["name"]}]}
     paths = [
         os.path.join(qa(), ticket, "pr", f"{repo}-4.json"),
         os.path.join(platform_dir(), "pr", f"{repo}-4.json"),
@@ -7675,7 +7469,7 @@ def test_forget_removes_both_pull_request_watch_files(env, pack_file):
     assert forget_pr(ticket, repo, 4)["ok"]
     assert all(not os.path.isfile(path) for path in paths)
     assert all(row["repo"] != repo or row["number"] != 4 for row in new_comment_rows())
-    assert other["name"] not in json.dumps(body["new_comments"])
+    assert other["name"] not in json.dumps(body["new"])
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -7808,7 +7602,6 @@ def test_a_real_failure_blocks_an_open_intake_card(env, pack_file, monkeypatch):
 def test_a_finished_ticket_without_a_pull_request_is_acknowledged(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    from cockpitlib.acts import scan_prs
     from cockpitlib.intents import load as load_intent
     from cockpitlib.intents import save
     from cockpitlib.outbox import create
@@ -7825,17 +7618,13 @@ def test_a_finished_ticket_without_a_pull_request_is_acknowledged(env, pack_file
     kept["status"] = "published"
     save(kept)
 
-    class Failed:
-        returncode = 1
-        stdout = ""
-        stderr = "no"
-
     from cockpitlib.ops import watch_pr
     from cockpitlib.paths import watch_dir
+    from tests import fakegh
     repo = pack["repos"]["repos"][0]["name"]
     other_repo = other["repos"]["repos"][0]["name"]
-    message = watch_pr(pack, runner=lambda *_args, **_kwargs: Failed())
-    assert message.startswith("forge") and repo in message and other_repo not in message
+    message = watch_pr(pack)
+    assert message.startswith("forge") and f"{repo}#4" in message and f"{other['github_org']}/{other_repo}" not in message
     health = json.load(open(os.path.join(watch_dir(), "pr-watch.json"), encoding="utf-8"))
     assert health["ok"] is False and repo in health["summary"]
     acked = load_intent(ended["id"])
@@ -7845,18 +7634,12 @@ def test_a_finished_ticket_without_a_pull_request_is_acknowledged(env, pack_file
     assert load_intent(kept["id"])["status"] == "published"
     again = json.load(open(os.path.join(platform_dir(), "pr-watch.json"), encoding="utf-8"))
     assert ended["id"] in again["acknowledged"]
-    scan_prs(pack, runner=lambda *_args, **_kwargs: Failed())
-    second = json.load(open(os.path.join(platform_dir(), "pr-watch.json"), encoding="utf-8"))
-    assert ended["id"] not in second["acknowledged"]
-    assert load_intent(ended["id"])["status"] == "acknowledged"
-
-    class Quiet:
-        returncode = 0
-        stdout = json.dumps({"comments": [], "headRefOid": "abc", "url": "", "state": "OPEN", "reviews": []})
-        stderr = ""
-
-    cleared = watch_pr(pack, runner=lambda *_args, **_kwargs: Quiet())
+    fakegh.setup(me=pack["forge"]["human_login"], repos=[f"{pack['github_org']}/{repo}"])
+    fakegh.pull(f"{pack['github_org']}/{repo}", 4, "work/x", "a" * 40)
+    cleared = watch_pr(pack)
     assert cleared.startswith("pr-watch")
+    second = json.load(open(os.path.join(platform_dir(), "pr-watch.json"), encoding="utf-8"))
+    assert ended["id"] not in second["acknowledged"] and load_intent(ended["id"])["status"] == "acknowledged"
     health = json.load(open(os.path.join(watch_dir(), "pr-watch.json"), encoding="utf-8"))
     assert health["ok"] is True
 
@@ -7909,8 +7692,10 @@ def test_a_groomed_pull_request_leaves_the_bump_flow(env, pack_file, monkeypatch
 def test_grooming_checks_come_from_the_pack(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    from cockpitlib.acts import audit_bumps, bumps_path, graduate_bumps, scan_prs
+    from cockpitlib.acts import audit_bumps, bumps_path, graduate_bumps
     from cockpitlib.acts import _write
+    from cockpitlib.prwatch import record_path, watch
+    from tests import fakegh
     from cockpitlib.errors import PackError
     from cockpitlib.kanban import board_cards
     from cockpitlib.pack import _grooming
@@ -7962,19 +7747,16 @@ def test_grooming_checks_come_from_the_pack(env, pack_file, monkeypatch):
     graduated["prs"] = [item for item in graduated["prs"] if isinstance(item, dict)]
     _write(os.path.join(platform_dir(), "graduated-prs.json"), graduated)
 
-    class View:
-        returncode = 0
-        stdout = json.dumps({"comments": [{"id": "c1", "body": "hi"}], "headRefOid": "abc", "url": "", "state": "OPEN"})
-        stderr = ""
-
-    assert scan_prs(pack, runner=lambda *_args, **_kwargs: View()).endswith("0")
-    watched = json.load(open(os.path.join(platform_dir(), "pr", f"{repo}-7.json"), encoding="utf-8"))
-    assert watched["flow"] == "pr-watch" and watched["baseline"] == ["c1"]
-
-    class Later(View):
-        stdout = json.dumps({"comments": [{"id": "c1", "body": "hi"}, {"id": "c2", "body": "more"}], "headRefOid": "abc"})
-
-    assert scan_prs(pack, runner=lambda *_args, **_kwargs: Later()).endswith("1")
+    full = f"{pack['github_org']}/{repo}"
+    fakegh.setup(me=pack["forge"]["human_login"], repos=[full])
+    fakegh.pull(full, 7, "dependabot/npm", "a" * 40, author="dependabot")
+    first = fakegh.comment(full, 7, "reviewer-x", "hi")
+    assert watch(pack, now=100)["rows"] == []
+    watched = json.load(open(record_path("", repo, 7), encoding="utf-8"))
+    assert watched["ids"] == [f"issue:{first}"] and watched["role"] == "reviewer"
+    fakegh.comment(full, 7, "reviewer-x", "more", at="2026-10-21T10:00:00Z")
+    watch(pack, now=200)
+    assert json.load(open(record_path("", repo, 7), encoding="utf-8"))["new_count"] == 1
     _write(bumps_path(), {"started": {f"{repo}#nope": {"acts": checks}}, "repos": {repo: [{"number": 9}]}})
     assert graduate_bumps(pack) == [f"{repo}#nope"]
     graduated = json.load(open(os.path.join(platform_dir(), "graduated-prs.json"), encoding="utf-8"))
@@ -7982,12 +7764,7 @@ def test_grooming_checks_come_from_the_pack(env, pack_file, monkeypatch):
     graduated["prs"].append({"repo": repo, "number": 8})
     _write(os.path.join(platform_dir(), "graduated-prs.json"), graduated)
 
-    class Broken:
-        returncode = 0
-        stdout = "{"
-        stderr = ""
-
-    assert scan_prs(pack, runner=lambda *_args, **_kwargs: Broken()).startswith("forge")
+    assert any("#8" in error for error in watch(pack, now=300)["errors"])
     from cockpitlib.acts import unblock_once
     from cockpitlib.paths import watch_dir
     os.makedirs(watch_dir(), exist_ok=True)
@@ -11461,3 +11238,121 @@ def test_a_ci_card_counts_the_runs_flaky_history_and_a_dismissed_commit_stays_qu
         (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "watchers": bad}, sort_keys=False, allow_unicode=True), encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_pr_watch_counts_what_others_wrote_and_rereviews_once_per_head(env, pack_file, monkeypatch):
+    from cockpitlib import prwatch
+    from cockpitlib.acts import treat_pr
+    from cockpitlib.health import load as load_health
+    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.kanban import board_cards
+    from cockpitlib.ops import watch_pr
+    from cockpitlib.outbox import create, endorse
+    from cockpitlib.paths import platform_dir, watch_dir
+    from tests import fakegh
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    forge_cfg = pack["forge"]
+    me, bot, tag = forge_cfg["human_login"], forge_cfg["bots"][0], forge_cfg["mention_tags"][0]
+    repo = pack["repos"]["repos"][0]["name"]
+    full = f"{pack['github_org']}/{repo}"
+    ticket = f"{pack['jira_project']}-1501"
+    fakegh.setup(me=me, repos=[full])
+    fakegh.pull(full, 3, f"work/{ticket}", "a" * 40, title="mine")
+    fakegh.comment(full, 3, "reviewer-x", "an old remark", at="2026-10-01T09:00:00Z")
+    fakegh.pull(full, 8, f"work/{ticket}-other", "e" * 40, title="another")
+    opened = create(pack, ticket, "open-pr", "c", "o", {"repo": repo, "branch": f"work/{ticket}", "title": "mine", "body": "b"})
+    opened["status"] = "published"
+    opened["payload"]["number"] = 3
+    save(opened)
+    other_pr = endorse(create(pack, ticket, "pr-edit", "c", "e", {"repo": repo, "number": 8, "add_labels": ["x"]})["id"],
+                       "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    same_pr = endorse(create(pack, ticket, "pr-edit", "c", "e", {"repo": repo, "number": 3, "add_labels": ["y"]})["id"],
+                      "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    assert watch_pr(pack, now=1_800_000_000) == "pr-watch 0"   # the first read is the baseline: nothing is new
+    fakegh.comment(full, 3, "reviewer-x", f"please rename this, {pack['name']}", at="2026-10-21T09:00:00Z")
+    fakegh.comment(full, 3, me, "my own note", at="2026-10-21T09:01:00Z")
+    fakegh.comment(full, 3, bot, "build finished", at="2026-10-21T09:02:00Z")
+    fakegh.comment(full, 3, bot, f"{tag} the deploy needs you", at="2026-10-21T09:03:00Z")
+    fakegh.comment(full, 3, "reviewer-y", "LGTM!", at="2026-10-21T09:04:00Z")
+    fakegh.comment(full, 3, "reviewer-y", "this branch looks off", at="2026-10-21T09:05:00Z", inline=True)
+    fakegh.review(full, 3, "reviewer-x", "COMMENTED", body="see the inline notes", commit="a" * 40, at="2026-10-21T09:06:00Z")
+    fakegh.review(full, 3, "reviewer-z", "APPROVED", commit="a" * 40, at="2026-10-21T09:07:00Z")
+    assert watch_pr(pack, now=1_800_000_100) == "pr-watch 1"
+    record = json.load(open(prwatch.record_path(ticket, repo, 3), encoding="utf-8"))
+    assert record["role"] == "author" and record["new_count"] == 5, [row["body"] for row in record["new"]]
+    assert {row["reason"] for row in record["skipped"]} == {"yours", "a bot's", "praise"}
+    assert [row["author"] for row in record["approvals"]] == ["reviewer-z"]
+    assert _notified().count("|pr_comments|") == (1 if "pr_comments" in pack["notify"] else 0)
+    assert watch_pr(pack, now=1_800_000_200) == "pr-watch 1" and record["new_count"] == 5   # nothing counted twice
+    assert [row["number"] for row in prwatch.inbox_rows()] == [3]
+    treated = treat_pr(pack, ticket, repo, 3)
+    assert f"please rename this, {pack['name']}" in treated["out"] and treated["amended"] == [same_pr["id"]]
+    assert load_intent(other_pr["id"])["status"] == "endorsed" and prwatch.inbox_rows() == []
+    rows = {row["id"]: row for row in _client().get("/list").json()["rows"]}
+    assert rows[opened["id"]]["prs"][0]["number"] == 3 and rows[opened["id"]]["prs"][0]["role"] == "author"
+    # A PR the human reviews: one re-review card per head, once the human's threads are answered and it has been quiet.
+    fakegh.pull(full, 5, "their-branch", "b" * 40, author="colleague")
+    review_intent = create(pack, ticket, "pr-review-submit", "c", "r", {"repo": repo, "number": 5, "sha": "b" * 40})
+    fakegh.review(full, 5, me, "CHANGES_REQUESTED", body="needs work", commit="b" * 40, at="2026-10-21T08:00:00Z")
+    fakegh.thread(full, 5, 6100, me, "guard this")
+    now = prwatch._stamp("2026-10-21T08:00:00Z")
+    watch_pr(pack, now=now + 60)
+    shown = json.load(open(prwatch.record_path(ticket, repo, 5), encoding="utf-8"))
+    assert shown["role"] == "reviewer" and shown["my_review_state"] == "CHANGES_REQUESTED" and not shown["rereview_ready"]
+    data = fakegh.state()
+    data["repos"][full]["pulls"]["5"]["threads"][0]["isResolved"] = True
+    fakegh.save(data)
+    assert prwatch.watch(pack, now=now + 600)["cards"] == []   # answered, but not quiet yet
+    first = prwatch.watch(pack, now=now + 3 * 3600)["cards"]
+    assert len(first) == 1 and prwatch.watch(pack, now=now + 4 * 3600)["cards"] == []
+    card = {row["id"]: row for row in board_cards(pack["board"], pack)}[first[0]]
+    assert card["assignee"].startswith("reviewer") and card["flow"] == "review" and f"{repo}#5" in card["body"]
+    data = fakegh.state()
+    data["repos"][full]["pulls"]["5"]["head"]["sha"] = "c" * 40
+    fakegh.save(data)
+    prwatch.watch(pack, now=now + 5 * 3600)
+    assert len(prwatch.watch(pack, now=now + 8 * 3600)["cards"]) == 1   # the new head is quiet again: its own card
+    assert review_intent["id"]
+    # A PR quiet too long is pinged once; once every PR merged and nothing is open, the ticket gets its done row.
+    stale = (pack["hours"].get("pr_stale_hours") or prwatch.STALE_HOURS) * 3600
+    prwatch.watch(pack, now=1_800_000_100 + stale + 10)
+    prwatch.watch(pack, now=1_800_000_100 + stale + 20)
+    assert _notified().count("|pr_stale|") == (1 if "pr_stale" in pack["notify"] else 0)
+    for row in all_open(ticket):
+        row["status"] = "dropped"
+        save(row)
+    from cockpitlib.kanban import BoardWrites
+    writes = BoardWrites(pack["board"])
+    for row in board_cards(pack["board"], pack):
+        if row["ticket"] == ticket and row["status"] not in ("done", "archived"):
+            writes.complete(row["id"], result="done")
+    writes.flush()
+    data = fakegh.state()
+    data["repos"][full]["pulls"]["3"].update(merged=True, state="closed")
+    data["repos"][full]["pulls"]["8"].update(merged=True, state="closed")
+    data["repos"][full]["pulls"]["5"].update(state="closed")
+    fakegh.save(data)
+    done = prwatch.watch(pack, now=1_900_000_000)
+    assert len(done["done"]) == 1 and load_intent(done["done"][0])["type"] == "ticket-done"
+    assert prwatch.watch(pack, now=1_900_000_100)["done"] == []
+    # A graduated bump PR, in no ticket, is watched under the platform records; a forge error turns the watch red.
+    fakegh.pull(full, 9, "bump/parser", "d" * 40, author=bot)
+    os.makedirs(platform_dir(), exist_ok=True)
+    json.dump({"prs": [{"repo": repo, "number": 9}]}, open(os.path.join(platform_dir(), "graduated-prs.json"), "w", encoding="utf-8"))
+    prwatch.watch(pack, now=1_900_000_200)
+    assert os.path.isfile(prwatch.record_path("", repo, 9))
+    fakegh.comment(full, 9, "reviewer-x", "ready?", at="2026-10-22T09:00:00Z")
+    prwatch.watch(pack, now=1_900_000_300)
+    assert {(row["ticket"], row["number"]) for row in prwatch.inbox_rows()} == {("", 9)}
+    fakegh.fail("GET pulls/9$", f"forge down {pack['name']}")
+    assert watch_pr(pack, now=1_900_000_400).startswith("forge ") and load_health(watch_dir(), "pr-watch")["ok"] is False
+    with pytest.raises(CockpitError, match="no watch record"):
+        prwatch.seen(ticket, repo, 404)
+
+
+def all_open(ticket):
+    from cockpitlib.intents import OPEN_STATUSES, all_intents
+    return [row for row in all_intents(ticket) if row.get("status") in OPEN_STATUSES]

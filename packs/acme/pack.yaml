@@ -59,6 +59,7 @@ notify:
   ci_green: ["bin/notify", "{event}", "{key}"]
   ready_for_review: ["bin/notify", "{event}", "{ticket}"]
   updated_after_review: ["bin/notify", "{event}", "{ticket}"]
+  pr_comments: ["bin/notify", "{event}", "{ticket}"]
 skills_dir: "@skills"
 slot_provider: none
 runtime: mounted
@@ -157,6 +158,7 @@ tracker:
 forge:
   human_login: acme-dev
   bots: [acme-ci-bot]
+  mention_tags: ["@acme-dev"]
   review_labels:
     REQUEST_CHANGES: {add: [needs work], remove: [needs review]}
 watchers:

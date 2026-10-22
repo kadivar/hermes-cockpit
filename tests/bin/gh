@@ -48,8 +48,8 @@ def pull_of(repo, number):
 
 
 def comment_view(comment):
-    return {key: comment[key] for key in ("id", "body", "path", "line", "html_url", "user", "position", "pull_request_review_id")
-            if key in comment}
+    return {key: comment[key] for key in ("id", "body", "path", "line", "html_url", "user", "position", "pull_request_review_id",
+                                          "created_at", "in_reply_to_id") if key in comment}
 
 
 def thread_of(pull, comment_id):
@@ -76,6 +76,7 @@ def rest(state, method, path, body):
     if rest_path == "/pulls" and method == "POST":
         number = max([int(key) for key in repo["pulls"]] or [0]) + 1
         pull = {"number": number, "title": body["title"], "body": body.get("body") or "", "draft": bool(body.get("draft")),
+                "user": {"login": me}, "merged": False, "requested_reviewers": [],
                 "head": {"ref": body["head"], "sha": state.get("heads", {}).get(f"{owner}/{name}:{body['head']}", "0" * 40)},
                 "base": {"ref": body["base"]}, "state": "open", "node_id": f"PR_{number}", "html_url": f"{url}/pull/{number}",
                 "labels": [], "assignees": [], "issue_comments": [], "reviews": {}, "review_comments": {}, "threads": [], "files": []}
@@ -97,6 +98,8 @@ def rest(state, method, path, body):
             return pull
         if tail == "/files":
             return pull["files"]
+        if tail == "/comments" and method == "GET":
+            return [comment_view(row) for row in pull["review_comments"].values()]
         if tail == "/reviews" and method == "GET":
             return list(pull["reviews"].values())
         if tail == "/reviews" and method == "POST":
@@ -159,6 +162,8 @@ def rest(state, method, path, body):
     if issue:
         pull = pull_of(repo, issue.group(1))
         what = issue.group(2)
+        if what == "comments" and method == "GET":
+            return pull["issue_comments"]
         if what == "labels" and method == "GET":
             return [{"name": label} for label in pull["labels"]]
         if what == "labels" and method == "PUT":
@@ -173,7 +178,8 @@ def rest(state, method, path, body):
             pull["assignees"] = [{"login": login} for login in body["assignees"]]
         else:
             made = new_id(state)
-            pull["issue_comments"].append({"id": made, "body": body["body"], "html_url": f"{url}/pull/{pull['number']}#issuecomment-{made}"})
+            pull["issue_comments"].append({"id": made, "body": body["body"], "user": {"login": me}, "created_at": state.get("now", ""),
+                                           "html_url": f"{url}/pull/{pull['number']}#issuecomment-{made}"})
             return pull["issue_comments"][-1]
         return [{"name": label} for label in pull["labels"]]
     checks = re.fullmatch(r"/commits/([^/]+)/(check-runs|status)", rest_path)

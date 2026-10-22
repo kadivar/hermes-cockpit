@@ -35,7 +35,6 @@ from cockpitlib.acts import (
     run_watcher,
     scan_base,
     scan_bumps,
-    scan_prs,
     session_close,
     session_handoff,
     session_open,
@@ -249,17 +248,29 @@ def test_bumps_base_watch_and_prs(env, monkeypatch):
 
     monkeypatch.setattr("cockpitlib.acts.repo_source", _unknown)
     assert snapshot(pack, "TASK-1") == []
+    from cockpitlib.ops import watch_pr
+    from tests import fakegh
     row = create(pack, "TASK-100", "push-branch", "c", "ship", {"repo": "api", "branch": "main", "number": 3})
-    assert scan_prs(pack, runner=_runner("", code=1)).startswith("forge")
-    viewed = {"comments": [{"body": "please"}], "headRefOid": "eee", "url": "https://example.test/3", "state": "OPEN"}
-    assert scan_prs(pack, runner=_runner(viewed)).endswith("0")
-    viewed["comments"].append({"id": "2", "body": "next"})
-    assert scan_prs(pack, runner=_runner(viewed)).endswith("1")
+    assert watch_pr(pack).startswith("forge")
+    fakegh.setup(me="acme-dev", repos=["acme/api"])
+    fakegh.pull("acme/api", 3, "main", "e" * 40)
+    fakegh.comment("acme/api", 3, "reviewer-x", "please")
+    assert watch_pr(pack).endswith("0")
+    fakegh.comment("acme/api", 3, "reviewer-x", "next", at="2026-10-21T10:00:00Z")
+    assert watch_pr(pack).endswith("1")
+    treated_first = treat_pr(pack, "TASK-100", "api", 3, "look once")
+    assert "next" in treated_first["out"]
+    fakegh.comment("acme/api", 3, "reviewer-x", "please", at="2026-10-21T11:00:00Z")
+    watch_pr(pack)
     assert mark_pr_seen("TASK-100", "api", 3)["out"] == "seen"
     with pytest.raises(CockpitError, match="bad ticket"):
         mark_pr_seen("", "api", 3)
+    from cockpitlib.kanban import BoardWrites, board_cards
+    writes = BoardWrites(pack["board"])
+    writes.complete(treated_first["card_id"], result="done")
+    writes.flush()
     treated = treat_pr(pack, "TASK-100", "api", 3, "look again")
-    assert "please" in treated["out"]
+    assert "look again" in treated["out"] and board_cards
     with pytest.raises(Conflict, match="already open"):
         treat_pr(pack, "TASK-100", "api", 3)
     with pytest.raises(CockpitError, match="ticket"):
