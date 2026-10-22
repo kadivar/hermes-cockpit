@@ -12,6 +12,7 @@ from cockpitlib.cli import EXAMPLES, main, parse_command
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
 from dashboard.cockpit.api import router
+from tests.boards import put_card
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (
@@ -719,6 +720,7 @@ def test_remaining_branches(env, monkeypatch):
         raise OSError("down")
     monkeypatch.setattr("cockpitlib.acts.subprocess.run", _boom)
     assert pr_diff_text("acme", "api", 9) == ""
+    monkeypatch.setattr("cockpitlib.acts.subprocess.run", real_run)
     monkeypatch.setenv("PYTEST_CURRENT_TEST", "1")
     assert quiet_rereview(pack, "TASK-100", "api", 1)["opened"] is False
     folder = os.path.join(qa(), "TASK-100", "pr")
@@ -1303,7 +1305,7 @@ def test_the_morning_digest_is_one_screen_of_local_records(env, pack_file, monke
     assert json.load(open(os.path.join(platform_dir(), "perf.json"), encoding="utf-8"))["approvals"] == []
     ticket = "TASK-8840"
     place_card(pack["board"], f"{ticket}: blocked {pack['name']}", "worker-1", "blocked")
-    place_card(pack["board"], f"{ticket}: review {pack['name']}", "reviewer", "review")
+    put_card(pack["board"], f"{ticket}: review {pack['name']}", "reviewer", "review")
     create(pack, ticket, "push-branch", "c", "ship", {"repo": repo})
     create(pack, ticket, "jira-comment", "c", "note", {"body": f"tracker {pack['name']}"})
     create(pack, ticket, "open-pr", "c", "open", {"repo": repo, "number": 4, "title": ticket})
@@ -1337,7 +1339,7 @@ def test_housekeeping_completes_a_review_from_the_lane_report(env, pack_file, mo
     from cockpitlib.kanban import board_cards, place_card
     from cockpitlib.paths import qa
     ticket = "TASK-8850"
-    waiting = place_card(pack["board"], f"{ticket}: review {pack['name']}", "reviewer", "review")
+    waiting = put_card(pack["board"], f"{ticket}: review {pack['name']}", "reviewer", "review")
     assert settle_reviews(pack) == "0"
     assert any(card["id"] == waiting and card["status"] == "review" for card in board_cards(pack["board"]))
     folder = os.path.join(qa(), ticket)
@@ -1346,13 +1348,14 @@ def test_housekeeping_completes_a_review_from_the_lane_report(env, pack_file, mo
     assert "settle-reviews: 1" in run(pack)
     assert any(card["id"] == waiting and card["status"] == "done" for card in board_cards(pack["board"]))
     time.sleep(0.01)
-    held = place_card(pack["board"], f"{ticket}: review again", "reviewer", "review")
+    held = put_card(pack["board"], f"{ticket}: review again", "reviewer", "review")
     open(os.path.join(folder, "review.md"), "w", encoding="utf-8").write(" \n")
     assert settle_reviews(pack) == "0"
     assert any(card["id"] == held and card["status"] == "review" for card in board_cards(pack["board"]))
     from cockpitlib.housekeeping import _db
     connection = _db(pack)
-    connection.execute("alter table tasks add column result text")
+    if "result" not in {row[1] for row in connection.execute("pragma table_info(tasks)")}:
+        connection.execute("alter table tasks add column result text")
     connection.execute("update tasks set result = ? where id = ?", (f"report {pack['name']}", held))
     connection.commit()
     connection.close()
@@ -1404,9 +1407,9 @@ def test_a_stale_rate_limit_lets_the_card_run_again(env, pack_file, monkeypatch)
     ticket = "TASK-8860"
     import sqlite3
     import time
-    stale = place_card(pack["board"], f"{ticket}: work {pack['name']}", "worker-1", "running")
+    stale = put_card(pack["board"], f"{ticket}: work {pack['name']}", "worker-1", "running")
     time.sleep(0.01)
-    fresh = place_card(pack["board"], f"{ticket}: other", "worker-1", "running")
+    fresh = put_card(pack["board"], f"{ticket}: other", "worker-1", "running")
     folder = env["workspace"] / "hermes" / "watch" / "transcripts"
     folder.mkdir(parents=True)
     transcript = folder / "rate.jsonl"
@@ -3454,7 +3457,7 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file,
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     ticket = "TASK-970"
-    card = place_card(pack["board"], f"{ticket}: worker", "worker-1", "running")
+    card = put_card(pack["board"], f"{ticket}: worker", "worker-1", "running")
     write_owner(1, "lane:worker-1")
     write_ticket(1, ticket)
     from cockpitlib.slots import start_slot_runtime
@@ -3473,7 +3476,7 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file,
     open(evidence, "w", encoding="utf-8").write("evidence\n")
     import time
     time.sleep(0.01)
-    intake = place_card(pack["board"], f"{ticket}: intake", "intake", "running")
+    intake = put_card(pack["board"], f"{ticket}: intake", "intake", "running")
     try:
         lines = halt_ticket(pack, ticket, "pause")
         assert "reclaimed slot 1" in lines
@@ -3577,7 +3580,7 @@ def test_continue_opens_a_new_card_and_leaves_closed_cards_closed(env, pack_file
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     assert pack["name"] != other["name"]
     ticket = "TASK-1011"
-    done = place_card(pack["board"], f"{ticket}: worker", "worker-1", "done")
+    done = put_card(pack["board"], f"{ticket}: worker", "worker-1", "done")
     with pytest.raises(CockpitError, match="new details"):
         continue_ticket(pack, ticket, "  ")
     with pytest.raises(CockpitError, match="evidence"):
@@ -5783,6 +5786,30 @@ def test_plugin_hooks_follow_the_recorded_hermes_contract(env, pack_file, monkey
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_card_is_created_by_hermes_with_its_body_skills_and_parent(env, pack_file, monkeypatch):
+    import sqlite3
+    from cockpitlib.kanban import db_path, place_card
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    ticket = f"{pack['jira_project']}-310"
+    skill = sorted(pack["skills"]["kickoff"]["worker"])[0]
+    parent = place_card(pack["board"], f"{ticket}: work", "worker-1", body=f"do it for {pack['name']}", skills=[skill])
+    child = place_card(pack["board"], f"{ticket}: test", "tester-1", parents=[parent])
+    parked = place_card(pack["board"], f"{ticket}: wait", "intake", "blocked")
+    with pytest.raises(ValueError, match="ready or blocked"):
+        place_card(pack["board"], f"{ticket}: run", "worker-1", "running")
+    db = sqlite3.connect(db_path(pack["board"]))
+    rows = {row[0]: row[1:] for row in db.execute("select id, status, body, skills, created_by from tasks")}
+    links = db.execute("select parent_id, child_id from task_links").fetchall()
+    db.close()
+    assert parent.startswith("t_")
+    assert rows[parent] == ("ready", f"do it for {pack['name']}", json.dumps([skill]), "cockpit")
+    assert rows[child][0] == "todo"
+    assert rows[parked][0] == "blocked"
+    assert links == [(parent, child)]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_each_pack_refuses_its_own_infra_commands(env, pack_file, monkeypatch):
     from tests.hermes_contract import block_message, call
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -6787,17 +6814,17 @@ def test_a_tester_run_without_complete_or_block_is_failed(env, pack_file, monkey
     from cockpitlib.slots import write_owner, write_ticket
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     assert pack["name"] != other["name"]
-    running = place_card(pack["board"], "TASK-997: test", "tester-1", "running")
+    running = put_card(pack["board"], "TASK-997: test", "tester-1", "running")
     time.sleep(0.01)
     ready = place_card(pack["board"], f"TASK-997: test {pack['name']}", "tester-1", "ready")
     time.sleep(0.01)
-    todo = place_card(pack["board"], f"TASK-997: test todo {pack['name']}", "tester-1", "todo")
+    todo = put_card(pack["board"], f"TASK-997: test todo {pack['name']}", "tester-1", "todo")
     time.sleep(0.01)
-    worker = place_card(pack["board"], f"TASK-997: work {pack['name']}", "worker-1", "todo")
+    worker = put_card(pack["board"], f"TASK-997: work {pack['name']}", "worker-1", "todo")
     time.sleep(0.01)
     blocked = place_card(pack["board"], "TASK-997: test blocked", "tester-1", "blocked")
     time.sleep(0.01)
-    done = place_card(pack["board"], "TASK-997: test done", "tester-1", "done")
+    done = put_card(pack["board"], "TASK-997: test done", "tester-1", "done")
     time.sleep(0.01)
     other_ticket = place_card(pack["board"], "TASK-996: test", "tester-1", "ready")
     write_owner(1, "lane:tester-1")

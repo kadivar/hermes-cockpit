@@ -57,6 +57,7 @@ from cockpitlib.settings import load as load_settings
 from cockpitlib.settings import save as save_settings
 from cockpitlib.slots import provider_for, start_runtime, stop_runtime, write_owner
 from dashboard.cockpit.api import router
+from tests.boards import put_card
 
 
 class _Done:
@@ -87,7 +88,8 @@ def _client():
 
 def _column(slug, name):
     connection = sqlite3.connect(db_path(slug))
-    connection.execute(f"alter table tasks add column {name} text")
+    if name not in {row[1] for row in connection.execute("pragma table_info(tasks)")}:
+        connection.execute(f"alter table tasks add column {name} text")
     connection.commit()
     connection.close()
 
@@ -101,7 +103,7 @@ def test_answer_archive_halt_and_delete(env, monkeypatch):
     assert answer_card(pack, blocked, "go")["out"] == "unblocked"
     stopped = place_card("acme", "TASK-100: review the PR", "reviewer", "blocked")
     assert answer_card(pack, stopped, "stop this")["out"] == "completed"
-    parked = place_card("acme", "TASK-100: analysis", "analyst", "triage")
+    parked = put_card("acme", "TASK-100: analysis", "analyst", "triage")
     assert answer_card(pack, parked, "go on")["out"] == "released"
     with pytest.raises(CockpitError, match="write the answer"):
         answer_card(pack, blocked, "  ")
@@ -125,7 +127,7 @@ def test_answer_archive_halt_and_delete(env, monkeypatch):
     assert "pause" in " ".join(lines)
     assert resume_ticket("TASK-100") == "resumed TASK-100"
     assert resume_ticket("TASK-100") == "TASK-100 was not halted"
-    running = place_card("acme", "TASK-300: intake", "intake", "running")
+    running = put_card("acme", "TASK-300: intake", "intake", "running")
     with pytest.raises(Conflict, match="running"):
         archive_ticket(pack, "TASK-300")
     connection = sqlite3.connect(db_path("acme"))
@@ -385,8 +387,10 @@ def test_remaining_act_branches(env, monkeypatch):
         answer_card({"board": "absent"}, "c1", "go")
     place_card("acme", "TASK-400: intake", "intake", "ready")
     connection = sqlite3.connect(db_path("acme"))
-    connection.execute("alter table tasks add column body text")
-    connection.execute("alter table tasks add column skills text")
+    present = {row[1] for row in connection.execute("pragma table_info(tasks)")}
+    for name in ("body", "skills"):
+        if name not in present:
+            connection.execute(f"alter table tasks add column {name} text")
     connection.commit()
     connection.close()
     card = place_card("acme", "TASK-400: analysis", "analyst", "ready")

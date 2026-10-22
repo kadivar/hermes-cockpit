@@ -607,10 +607,10 @@ def test_a_board_card_is_a_ticket_and_empty_bumps_are_not_rows(env):
     assert archive_ticket_cards("missing-board", "SFD-900") == []
     assert delete_ticket_cards("bare", "SFD-900") == []
     live = sqlite3.connect(db_path("acme"))
-    live.execute("create table task_comments (id integer, task_id text, body text)")
+    live.execute("create table if not exists task_comments (id integer primary key, task_id text, author text, body text, created_at integer)")
     card_id = live.execute("select id from tasks where title like 'SFD-900%'").fetchone()[0]
-    live.execute("insert into task_comments values (1, ?, 'note')", (card_id,))
-    live.execute("create table task_links (id integer)")
+    live.execute("insert into task_comments (task_id, author, body, created_at) values (?, 'cockpit', 'note', 0)", (card_id,))
+    live.execute("create table if not exists task_attachments (id integer)")
     live.commit()
     live.close()
     place_card("acme", "TASK-2: intake", "intake", "ready")

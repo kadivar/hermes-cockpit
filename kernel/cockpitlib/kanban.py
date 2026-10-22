@@ -1,4 +1,7 @@
-"""Read-only view of the board database. A ticket token does not match a longer key."""
+"""The board. Reads are read-only SQL; writes go through Hermes's own kanban functions (cockpitlib.hermesrt).
+
+A ticket token does not match a longer key.
+"""
 import os
 import re
 import sqlite3
@@ -196,41 +199,21 @@ def init_db(slug: str) -> str:
     return path
 
 
-def place_card(slug: str, title: str, lane: str, status: str = "ready") -> str:
-    """Insert one card into whatever tasks table is already there."""
-    import time
-    path = db_path(slug)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    connection = sqlite3.connect(path)
-    try:
-        columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
-        if "id" not in columns:
-            connection.execute(
-                "create table tasks (id text primary key, title text, assignee text, status text, created_at text)"
-            )
-            columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
-        card_id = f"c{int(time.time() * 1000)}"
-        now = int(time.time())
-        fields = ["id", "title", "status"]
-        values = [card_id, title, status]
-        if "assignee" in columns:
-            fields.append("assignee")
-            values.append(lane)
-        if "created_at" in columns:
-            fields.append("created_at")
-            values.append(now if "workspace_kind" in columns else str(now))
-        if "created_by" in columns:
-            fields.append("created_by")
-            values.append("cockpit")
-        marks = ", ".join("?" for _ in fields)
-        connection.execute(
-            f"insert into tasks ({', '.join(fields)}) values ({marks})",
-            values,
-        )
-        connection.commit()
-    finally:
-        connection.close()
-    return card_id
+def place_card(slug: str, title: str, lane: str, status: str = "ready", body=None, skills=None, parents=()) -> str:
+    """Create one card with Hermes's own create_task. A new card is ready (todo under an open parent) or blocked."""
+    from .hermesrt import run_helper
+    if status not in ("ready", "blocked"):
+        raise ValueError(f"a new card is ready or blocked, not {status}")
+    op = {"op": "create", "title": title, "assignee": lane, "created_by": "cockpit"}
+    if status == "blocked":
+        op["initial_status"] = "blocked"
+    if body:
+        op["body"] = body
+    if skills:
+        op["skills"] = list(skills)
+    if parents:
+        op["parents"] = list(parents)
+    return run_helper("board", {"board": slug, "ops": [op]})["results"][0]
 
 
 def insert_card(slug: str, card_id: str, title: str, assignee: str, status: str = "triage") -> None:

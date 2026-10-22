@@ -7,6 +7,7 @@ from cockpitlib.kanban import place_card
 from cockpitlib.pack import load
 from cockpitlib.setup import _crons, retire_named, retired_job_ids
 from cockpitlib.statecommit import state_commit
+from tests.boards import put_card
 
 
 def _git(folder, *args):
@@ -51,7 +52,7 @@ def test_state_commit_is_local_and_quiet(env):
     open(fresh, "w", encoding="utf-8").write("now\n")
     assert "still changing" in state_commit(pack, quiet_seconds=10**9)
     _old(fresh)
-    place_card("acme", "TASK-100: intake", "intake", "running")
+    put_card("acme", "TASK-100: intake", "intake", "running")
     assert "still running" in state_commit(pack, quiet_seconds=0)
     kept = os.path.join(root, "hermes", "watch", "note.json")
     os.makedirs(os.path.dirname(kept), exist_ok=True)
