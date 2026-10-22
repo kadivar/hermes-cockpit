@@ -1037,3 +1037,21 @@ def test_a_notify_command_that_cannot_run_or_hangs_is_a_failed_send(env, tmp_pat
         (copied / "pack.yaml").write_text(text.replace(line, new), encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
+
+
+def test_a_board_workdir_starts_at_the_workspace_or_the_root(env, tmp_path):
+    import re
+    import shutil
+    from cockpitlib.errors import PackError
+    copied = tmp_path / "packs" / "acme"
+    shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
+    text = (copied / "pack.yaml").read_text(encoding="utf-8")
+    for new, message in (('board_workdir: "/abs"\n', "board_workdir must start with {workspace} or {root}"),
+                         ("board_workdir: 3\n", "board_workdir must start with {workspace} or {root}"),
+                         ('board_workdir: "{workspace}/{repo}"\n', "board_workdir: 'repo'")):
+        (copied / "pack.yaml").write_text(text.replace('board_workdir: "{workspace}"\n', new), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))
+    (copied / "pack.yaml").write_text(text.replace('board_workdir: "{workspace}"\n', ""), encoding="utf-8")
+    from cockpitlib.pack import board_workdir
+    assert board_workdir(load(str(copied / "pack.yaml"))) == ""

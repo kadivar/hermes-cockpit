@@ -14,7 +14,7 @@ KNOWN = {
     "slot_provider", "finding_labels", "agent",
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
     "hours", "standup_hour", "grooming", "runtime", "slot_browser", "dev_servers", "records_dir", "seat_config",
-    "extra_plugins",
+    "extra_plugins", "board_workdir",
 }
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 # cockpit's own skills (skills/<name>). Hermes names a plugin's skill <plugin>:<name>, so a pack lists them as cockpit:<name>.
@@ -95,6 +95,7 @@ def load(path: str) -> dict:
     _records_dir(data)
     _seat_config(data)
     _extra_plugins(data)
+    _board_workdir(data)
     _providers(data)
     _seats(data)
     _companions(data)
@@ -260,6 +261,26 @@ def _pack_file(data, value, label) -> str:
     if not os.path.isfile(path):
         raise PackError(f"{label}: missing {path}")
     return os.path.realpath(path)
+
+
+def _board_workdir(data) -> None:
+    """The folder Hermes anchors a worktree card in when the card names none: {workspace} or {root} and a path."""
+    raw = data.get("board_workdir")
+    if raw is None:
+        return
+    if not isinstance(raw, str) or not (raw.startswith("{workspace}") or raw.startswith("{root}")):
+        raise PackError("board_workdir must start with {workspace} or {root}")
+    try:
+        raw.format(workspace="/w", root="/r")
+    except (KeyError, IndexError, ValueError) as exc:
+        raise PackError(f"board_workdir: {exc}") from exc
+
+
+def board_workdir(data) -> str:
+    """The pack's board_workdir as an absolute path, or empty."""
+    from .paths import root, workspace
+    raw = (data or {}).get("board_workdir") or ""
+    return os.path.normpath(raw.format(workspace=workspace(), root=root())) if raw else ""
 
 
 def _records_dir(data) -> None:

@@ -38,6 +38,22 @@ def _runtime(argv):
     return 0
 
 
+def _set_default_workdir(home, slug, path):
+    """Like Hermes's write_board_metadata: the board must exist; an empty path clears the field."""
+    marker = os.path.join(home, "kanban", "boards", slug, "board.json")
+    if not os.path.isfile(marker):
+        print(f"kanban boards set-default-workdir: board {slug!r} does not exist", file=sys.stderr)
+        return 1
+    try:
+        meta = json.load(open(marker, encoding="utf-8"))
+    except ValueError:
+        meta = {"slug": slug}
+    meta["default_workdir"] = path or None
+    open(marker, "w", encoding="utf-8").write(json.dumps(meta, indent=2) + "\n")
+    print(f"Board {slug!r} default workdir set to {path!r}.")
+    return 0
+
+
 def main(argv):
     if argv[:1] == ["--print-runtime-command"]:
         return _runtime(argv)
@@ -45,6 +61,8 @@ def main(argv):
         print(f"Hermes Agent v{os.environ.get('COCKPIT_STUB_VERSION') or '0.22.2'} (stub)")
         return 0
     home, argv = _home(argv)
+    if argv[:3] == ["kanban", "boards", "set-default-workdir"]:
+        return _set_default_workdir(home, argv[3], argv[4] if len(argv) > 4 else "")
     if argv[:1] != ["cron"]:
         return 0
     path = os.path.join(home, "cron", "jobs.json")

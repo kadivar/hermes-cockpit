@@ -84,6 +84,7 @@ roles:
   analyst: worker
   gatekeeper: judgment
   advisor: advisor
+board_workdir: "{root}/repos/ledger"
 extra_plugins:
   - name: trace-tap
     path: plugins/trace-tap

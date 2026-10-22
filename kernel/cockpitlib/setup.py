@@ -661,7 +661,27 @@ def _ensure_board(pack) -> str:
         }
         _write(marker, json.dumps(payload, indent=2) + "\n")
     _init_board_db(slug)
+    _set_board_workdir(pack, marker)
     return board
+
+
+def _set_board_workdir(pack, marker) -> None:
+    """Hermes's own command sets the board's default workdir; it is only run when the pack's value differs."""
+    from .pack import board_workdir
+    wanted = board_workdir(pack)
+    try:
+        current = json.load(open(marker, encoding="utf-8")).get("default_workdir") or ""
+    except (OSError, ValueError):
+        current = ""
+    if not wanted or current == wanted:
+        return
+    hermes = shutil.which("hermes")
+    if not hermes:
+        raise CockpitError("board_workdir needs the hermes command")
+    done = subprocess.run([hermes, "kanban", "boards", "set-default-workdir", str(pack["board"]), wanted],
+                          env={**os.environ, "HERMES_HOME": hermes_home()}, capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        raise CockpitError(f"board_workdir: {(done.stderr or done.stdout).strip()}")
 
 
 def _init_board_db(slug) -> None:

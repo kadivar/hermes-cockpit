@@ -83,6 +83,7 @@ roles:
   analyst: worker
   gatekeeper: judgment
   advisor: advisor
+board_workdir: "{workspace}"
 extra_plugins:
   - name: ledger-view
     path: plugins/ledger-view

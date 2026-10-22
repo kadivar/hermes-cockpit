@@ -6078,6 +6078,38 @@ def test_a_pack_skill_and_a_cockpit_skill_of_one_name_both_resolve(env, pack_fil
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_the_board_anchors_worktree_cards_where_the_pack_says(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.setup import setup
+    expected = {"acme": str(env["workspace"]), "bravo": str(env["root"] / "repos" / "ledger")}[pack["name"]]
+    marker = env["home"] / "kanban" / "boards" / pack["board"] / "board.json"
+    setup(pack)
+    assert json.loads(marker.read_text(encoding="utf-8"))["default_workdir"] == expected
+    meta = json.loads(marker.read_text(encoding="utf-8"))
+    meta["default_workdir"] = "/elsewhere"
+    marker.write_text(json.dumps(meta), encoding="utf-8")
+    setup(pack)
+    assert json.loads(marker.read_text(encoding="utf-8"))["default_workdir"] == expected
+    stamp = marker.stat().st_mtime_ns
+    setup(pack)
+    assert marker.stat().st_mtime_ns == stamp
+    from cockpitlib.setup import _set_board_workdir
+    marker.write_text("{not json", encoding="utf-8")
+    _set_board_workdir(pack, str(marker))
+    assert json.loads(marker.read_text(encoding="utf-8"))["default_workdir"] == expected
+    meta["default_workdir"] = None
+    marker.write_text(json.dumps(meta), encoding="utf-8")
+    monkeypatch.setattr("cockpitlib.setup.shutil.which", lambda _name: None)
+    with pytest.raises(CockpitError, match="board_workdir needs the hermes command"):
+        _set_board_workdir(pack, str(marker))
+    monkeypatch.undo()
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    with pytest.raises(CockpitError, match="does not exist"):
+        _set_board_workdir({**pack, "board": "missing-board"}, str(marker))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_seat_souls_carry_the_lane_procedures_and_no_adopter_name(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
