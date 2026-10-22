@@ -15,7 +15,7 @@ from .chat import end_chat
 from .errors import CockpitError, Conflict
 from .gh import ForgeError, run_json
 from .halt import clear, write
-from .kanban import BoardWrites, archive_ticket_cards, board_cards, db_path, delete_ticket_cards, ticket_of
+from .kanban import BoardWrites, archive_ticket_cards, board_cards, card_title, db_path, delete_ticket_cards, open_twin, ticket_of
 from .paths import PLUGIN_ROOT, outbox, platform_dir, qa, watch_dir, wt
 from .worktree import dest, list_worktrees, repo_source
 
@@ -542,7 +542,8 @@ def post_test_plan(pack, ticket: str, body: str) -> dict:
     if any(row.get("human") for row in rows):
         handover_human_rows(ticket, rows)
     lane = free_lane("tester", pack, open_cards(pack["board"]))
-    card = place_card(pack["board"], f"{ticket}: test kickoff", lane, "blocked", body=body or None, reason="waiting for go on the test plan")
+    card = place_card(pack["board"], card_title("test-kickoff", ticket), lane, "blocked", body=body or None,
+                      reason="waiting for go on the test plan", kind="test-kickoff", ticket=ticket)
     intent = create(pack, ticket, "jira-comment", card, "tracker", {"body": "test kickoff started"})
     return {"card": card, "intent": intent["id"], "blocked": True}
 
@@ -905,14 +906,14 @@ def continue_ticket(pack, ticket: str, prompt: str, evidence=None, kind: str = "
     mode = "rework" if kind == "rework" else "reopen"
     closed = [card["id"] for card in board_cards(pack["board"]) if card.get("ticket") == ticket and card.get("status") in ("done", "archived")]
     if mode == "rework":
-        title = f"{ticket}: rework"
+        title = card_title("rework", ticket)
         lane = free_lane("worker", pack, open_cards(pack["board"]))
         status = "ready"
     else:
-        title = f"{ticket}: reopened"
+        title = card_title("reopened", ticket)
         lane = free_lane("intake", pack, open_cards(pack["board"]))
         status = "blocked"
-    card_id = place_card(pack["board"], title, lane, status)
+    card_id = place_card(pack["board"], title, lane, status, kind="rework" if mode == "rework" else "reopened", ticket=ticket)
     folder = os.path.join(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"{mode}.md")
@@ -1551,7 +1552,7 @@ def scan_base(pack, runner=None, days=7) -> str:
             _write(path, record)
             changes.append(record)
             if status != "skipped" and not record["seen"]:
-                open_analyst(pack, f"{name}#{number}: analysis")
+                open_analyst(pack, "base", change=f"{name}#{number}")
     summary = {"repos": [repo.get("name") for repo in pack["repos"]["repos"] if repo.get("name")], "changes": changes, "errors": errors}
     _write(os.path.join(platform_dir(), "base-watch.json"), summary)
     if errors:
@@ -1987,7 +1988,7 @@ def mark_pr_seen(ticket, repo, number) -> dict:
 
 
 def treat_pr(pack, ticket, repo, number, note="") -> dict:
-    from .kanban import open_cards, open_same, place_card
+    from .kanban import open_cards, place_card
     from .lanes import free_lane
     if not ticket:
         raise CockpitError("ticket")
@@ -1997,8 +1998,8 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
         raise Conflict(describe(ticket, marker))
     state = pr_state(ticket, repo, number)
     comments = state.get("comments") or []
-    title = f"{ticket}: review the PR"
-    twin = open_same(pack["board"], title)
+    title = card_title("pr-treat", ticket)
+    twin = open_twin(pack["board"], "pr-treat", ticket, f"{repo}#{number}", title)
     if twin:
         raise Conflict(f"already open: card {twin}")
     from .ops import worktree_add
@@ -2032,7 +2033,7 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
     path = os.path.join(folder, f"pr-{repo}-{number}.md")
     with open(path, "w", encoding="utf-8") as handle:
         handle.write(body + "\n")
-    card_id = place_card(pack["board"], title, lane, "ready", body=body)
+    card_id = place_card(pack["board"], title, lane, "ready", body=body, kind="pr-treat", ticket=ticket, key=f"{repo}#{number}")
     return {"ok": True, "card_id": card_id, "out": body, "path": path, "amended": amended, "checkout": kept}
 
 
@@ -2056,19 +2057,20 @@ def dismiss_ci(pack, ticket, repo, sha) -> dict:
     return {"ok": True, "ticket": ticket, "sha": sha, "intents": marked}
 
 
-def open_analyst(pack, title) -> str:
-    """One analyst card for a title. A second call returns the card already open."""
+def open_analyst(pack, kind, ticket="", **fields) -> str:
+    """One analyst card per ticket, kind, and change. A second call returns the card already open."""
     from .halt import halted
-    from .kanban import open_cards, open_same, place_card, ticket_of
+    from .kanban import open_cards, open_twin, place_card
     from .lanes import free_lane
-    ticket = ticket_of(title)
     if ticket and halted(ticket):
         return ""
-    existing = open_same(pack["board"], title)
+    title = card_title(kind, ticket, **fields)
+    key = str(fields.get("sha") or fields.get("change") or "")
+    existing = open_twin(pack["board"], kind, ticket, key, title)
     if existing:
         return existing
     lane = free_lane("analyst", pack, open_cards(pack["board"]))
-    return place_card(pack["board"], title, lane, "ready")
+    return place_card(pack["board"], title, lane, "ready", kind=kind, ticket=ticket, key=key)
 
 
 def note_green(ticket, sha) -> bool:
@@ -2138,10 +2140,10 @@ def _mark_flaky(pack, ticket: str, sha: str, repo: str) -> dict:
 def _mark_real(pack, ticket: str) -> dict:
     from .halt import refuse
     refuse(ticket)
-    from .kanban import open_cards, open_same, place_card
+    from .kanban import open_cards, open_twin, place_card
     from .lanes import free_lane
-    title = f"{ticket}: intake"
-    existing = open_same(pack["board"], title)
+    title = card_title("intake", ticket)
+    existing = open_twin(pack["board"], "intake", ticket, title=title)
     if existing:
         connection = _open(pack["board"])
         if connection is not None:
@@ -2153,7 +2155,7 @@ def _mark_real(pack, ticket: str) -> dict:
                 connection.close()
         return {"ok": True, "verdict": "real", "card_id": existing, "waiting": "go", "created": False}
     lane = free_lane("intake", pack, open_cards(pack["board"]))
-    card_id = place_card(pack["board"], title, lane, "blocked", reason="waiting for go")
+    card_id = place_card(pack["board"], title, lane, "blocked", reason="waiting for go", kind="intake", ticket=ticket)
     return {"ok": True, "verdict": "real", "card_id": card_id, "waiting": "go", "created": True}
 
 
@@ -2331,7 +2333,7 @@ def session_handoff(pack, slot, lane) -> str:
     owner = f"lane:{seat}"
     write_owner(number, owner)
     if ticket:
-        place_card(pack["board"], f"{ticket}: work", seat, "ready")
+        place_card(pack["board"], card_title("work", ticket), seat, "ready", kind="work", ticket=ticket)
         _set_push_mode(pack, ticket, False)
     return f"handoff {number} {owner}"
 

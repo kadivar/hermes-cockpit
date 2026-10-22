@@ -366,7 +366,7 @@ def mount(router):
         pack = _guard()
         from cockpitlib.halt import refuse
         from cockpitlib.intents import load
-        from cockpitlib.kanban import open_cards, place_card
+        from cockpitlib.kanban import card_title, open_cards, place_card
         from cockpitlib.lanes import free_lane
         from cockpitlib.outbox import hold as do_hold
         try:
@@ -379,7 +379,7 @@ def mount(router):
         lane = row.get("created_by") or ""
         if not lane or lane == "human":
             lane = free_lane("worker", pack, open_cards(pack["board"]))
-        card_id = place_card(pack["board"], f"{ticket}: rework", lane, "ready")
+        card_id = place_card(pack["board"], card_title("rework", ticket), lane, "ready", kind="rework", ticket=ticket)
         return {"ok": True, "id": row.get("id"), "status": row.get("status"), "card_id": card_id}
 
     @router.post("/review-discard")
@@ -915,7 +915,7 @@ def mount(router):
     @router.post("/refusal-send-back")
     def refusal_send_back(body: dict):
         pack = _guard()
-        from cockpitlib.kanban import open_cards, place_card
+        from cockpitlib.kanban import card_title, open_cards, place_card
         from cockpitlib.lanes import free_lane
         ticket = str(body.get("ticket") or "").strip()
         if not ticket:
@@ -927,7 +927,7 @@ def mount(router):
             status = exc.exit_code if exc.exit_code >= 400 else 400
             raise HTTPException(status, str(exc)) from exc
         lane = free_lane("worker", pack, open_cards(pack["board"]))
-        card_id = place_card(pack["board"], f"{ticket}: rework", lane, "ready")
+        card_id = place_card(pack["board"], card_title("rework", ticket), lane, "ready", kind="rework", ticket=ticket)
         return {"ok": True, "card_id": card_id}
 
     @router.post("/watcher-run")

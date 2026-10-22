@@ -827,3 +827,18 @@ def test_doctor_names_a_hermes_this_plugin_was_not_checked_against(env, monkeypa
     assert hermes_version_problem() == "hermes version unreadable"
     monkeypatch.setenv("PATH", "/nonexistent")
     assert hermes_version_problem() == "hermes not found"
+
+
+def test_a_damaged_card_index_falls_back_to_titles(env):
+    from cockpitlib.kanban import _index, _index_path, board_cards, open_twin, place_card, remember_card
+    card = place_card("acme", "TASK-100: intake", "intake")
+    os.makedirs(os.path.dirname(_index_path()), exist_ok=True)
+    open(_index_path(), "w", encoding="utf-8").write("not json")
+    assert _index() == {}
+    open(_index_path(), "w", encoding="utf-8").write(json.dumps({"acme": {card: "loose", "other": {"kind": "intake"}}}))
+    assert open_twin("acme", "intake", "TASK-100") == ""
+    assert open_twin("acme", "intake", "TASK-100", title="TASK-100: intake") == card
+    assert {item["id"]: item["flow"] for item in board_cards("acme")}[card] == "intake"
+    open(_index_path(), "w", encoding="utf-8").write(json.dumps({"acme": "loose"}))
+    remember_card("acme", card, "intake", "TASK-100")
+    assert open_twin("acme", "intake", "TASK-100") == card

@@ -188,7 +188,7 @@ def watch_ci(pack=None, runner=None):
         if conclusion in ("failure", "failed"):
             failed.append({"ticket": ticket, "sha": sha})
             if pack is not None and ticket:
-                open_analyst(pack, f"{ticket}: diagnose CI {sha}")
+                open_analyst(pack, "ci", ticket, sha=sha)
         if conclusion in ("success", "green") and sha and note_green(ticket, sha):
             announced.append(sha)
     for intent in all_intents():
@@ -198,7 +198,7 @@ def watch_ci(pack=None, runner=None):
         if ci.get("state") == "failed" and not ci.get("handled"):
             failed.append({"ticket": ticket, "sha": sha})
             if pack is not None and ticket:
-                open_analyst(pack, f"{ticket}: diagnose CI {sha}")
+                open_analyst(pack, "ci", ticket, sha=sha)
         if ci.get("state") == "success" and sha and note_green(ticket, sha):
             announced.append(sha)
     _write(os.path.join(platform_dir(), "ci-watch.json"), {"failed": failed, "announced": announced, "errors": errors})

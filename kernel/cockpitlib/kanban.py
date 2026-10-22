@@ -45,6 +45,74 @@ def card_flow(title: str) -> str:
     return "card"
 
 
+# Kernel wording for each card cockpit makes. Flow and twin detection read the kind cockpit recorded for a card,
+# never these words, so a pack may word them its own way.
+TITLES = {
+    "intake": "{ticket}: intake",
+    "reopened": "{ticket}: reopened",
+    "rework": "{ticket}: rework",
+    "test": "{ticket}: test",
+    "tester": "{ticket}: tester",
+    "test-kickoff": "{ticket}: test kickoff",
+    "review": "{ticket}: review",
+    "pr-treat": "{ticket}: review the PR",
+    "analyst": "{ticket}: analyst",
+    "bumps": "{ticket}: bumps on {repo}",
+    "ci": "{ticket}: diagnose CI {sha}",
+    "base": "{change}: analysis",
+    "work": "{ticket}: work",
+}
+KIND_FLOWS = {
+    "intake": "intake", "reopened": "intake", "rework": "rework", "test": "test", "tester": "test",
+    "test-kickoff": "test", "review": "review", "pr-treat": "review", "analyst": "analyst", "bumps": "bumps",
+    "ci": "ci-watch", "base": "analyst", "work": "card",
+}
+OPEN_STATUSES = ("ready", "todo", "triage", "running", "review", "blocked", "scheduled")
+
+
+def card_title(kind: str, ticket: str = "", **fields) -> str:
+    """A card kind the kernel has no wording for is named by its kind."""
+    return TITLES.get(kind, "{ticket}: " + kind).format(ticket=ticket, **fields)
+
+
+def _index_path() -> str:
+    from .paths import watch_dir
+    return os.path.join(watch_dir(), "cards.json")
+
+
+def _index() -> dict:
+    try:
+        loaded = json.load(open(_index_path(), encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return loaded if isinstance(loaded, dict) else {}
+
+
+def remember_card(slug: str, card: str, kind: str, ticket: str = "", key: str = "") -> None:
+    """Record what cockpit made this card for, so a reworded title never changes its flow or its twin."""
+    path = _index_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    index = _index()
+    board = index.get(slug) if isinstance(index.get(slug), dict) else {}
+    board[card] = {"kind": kind, "ticket": ticket, "key": key}
+    index[slug] = board
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(index, handle)
+
+
+def open_twin(slug: str, kind: str, ticket: str = "", key: str = "", title: str = "") -> str:
+    """The open card already made for this ticket, kind, and key. A card made before the index is matched by title."""
+    statuses = {card["id"]: card["status"] for card in board_cards(slug)}
+    for card, entry in ((_index().get(slug) or {}).items()):
+        if not isinstance(entry, dict):
+            continue
+        if (entry.get("kind"), entry.get("ticket") or "", entry.get("key") or "") != (kind, ticket, key):
+            continue
+        if statuses.get(card) in OPEN_STATUSES:
+            return card
+    return open_same(slug, title) if title else ""
+
+
 def board_cards(slug: str) -> list:
     """Every card on the board that names a ticket. A card with no ticket key is skipped."""
     path = db_path(slug)
@@ -62,18 +130,20 @@ def board_cards(slug: str) -> list:
     finally:
         connection.close()
     found = []
+    kinds = _index().get(slug) or {}
     for row in rows:
         title = row["title"] or ""
         ticket = ticket_of(title)
         if not ticket:
             continue
+        kind = (kinds.get(row["id"]) or {}).get("kind") if isinstance(kinds.get(row["id"]), dict) else None
         found.append({
             "id": row["id"],
             "title": title,
             "status": row["status"] if "status" in columns else "",
             "assignee": row["assignee"] if "assignee" in columns else "",
             "ticket": ticket,
-            "flow": card_flow(title),
+            "flow": KIND_FLOWS.get(kind or "") or card_flow(title),
             "created_at": row["created_at"] if "created_at" in columns else "",
             "body": row["body"] if "body" in columns else "",
         })
@@ -259,7 +329,8 @@ class BoardWrites:
         return run_helper("board", {"board": self.slug, "ops": ops})["results"]
 
 
-def place_card(slug: str, title: str, lane: str, status: str = "ready", body=None, skills=None, parents=(), reason="") -> str:
+def place_card(slug: str, title: str, lane: str, status: str = "ready", body=None, skills=None, parents=(), reason="",
+               kind: str = "", ticket: str = "", key: str = "") -> str:
     """Create one card with Hermes's own create_task. A new card is ready (todo under an open parent) or blocked.
 
     A blocked card with a reason is created and then blocked with that reason and its kind, so the reason is readable.
@@ -278,4 +349,7 @@ def place_card(slug: str, title: str, lane: str, status: str = "ready", body=Non
         op["skills"] = list(skills)
     if parents:
         op["parents"] = list(parents)
-    return run_helper("board", {"board": slug, "ops": [op]})["results"][0]
+    card = run_helper("board", {"board": slug, "ops": [op]})["results"][0]
+    if kind:
+        remember_card(slug, card, kind, ticket or ticket_of(title), key)
+    return card

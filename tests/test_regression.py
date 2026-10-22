@@ -677,9 +677,9 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
     save_settings(pack, {"seats": {"slots": 1, "intake": 1, "reviewer": 1, "analyst": 1}, "budget": {"monthly_usd": 1}, "shared_chrome_hours": 1})
     save_settings(pack, {"seats": {"slots": 0, "intake": 1, "reviewer": 1, "analyst": 1}})
     assert "worker-1" in frozen()
-    card = open_analyst(pack, "TASK-100: analysis")
+    card = open_analyst(pack, "analyst", "TASK-100")
     assert card
-    assert open_analyst(pack, "TASK-100: analysis") == card
+    assert open_analyst(pack, "analyst", "TASK-100") == card
 
 
 def test_remaining_branches(env, monkeypatch):
@@ -3608,13 +3608,13 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file,
     assert not os.path.isfile(os.path.join(qa(), ticket, "session.json"))
     from cockpitlib.acts import mark_ci, open_analyst
     before_cards = len(board_cards(pack["board"]))
-    assert open_analyst(pack, f"{ticket}: diagnose CI abc") == ""
+    assert open_analyst(pack, "ci", ticket, sha="abc") == ""
     assert len(board_cards(pack["board"])) == before_cards
     with pytest.raises(Conflict, match="halted"):
         mark_ci(pack, ticket, "abc", "real", repo)
     titles = [item.get("title") for item in board_cards(pack["board"])]
     assert titles.count(f"{ticket}: intake") == 1
-    diagnosed = open_analyst(pack, f"{other_ticket}: diagnose CI abc")
+    diagnosed = open_analyst(pack, "ci", other_ticket, sha="abc")
     assert diagnosed
     assert any(item["id"] == diagnosed and item["ticket"] == other_ticket for item in board_cards(pack["board"]))
     write_owner(1, "free")
@@ -5918,6 +5918,29 @@ def test_housekeeping_sees_a_block_hermes_recorded(env, pack_file, monkeypatch):
     assert db.execute("select status, result from tasks where id = ?", (review,)).fetchone() == ("done", f"report for {pack['name']}")
     assert db.execute("select kind from task_events where task_id = ? order by id desc limit 1", (review,)).fetchone() == ("completed",)
     db.close()
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_twin_is_found_by_its_kind_not_its_words(env, pack_file, monkeypatch):
+    from cockpitlib.kanban import BoardWrites, board_cards, card_title, open_twin, place_card
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    board = pack["board"]
+    ticket = f"{pack['jira_project']}-340"
+    worded = place_card(board, f"{ticket}: propose a plan for {pack['name']}", "intake", kind="intake", ticket=ticket)
+    assert open_twin(board, "intake", ticket) == worded
+    assert {card["id"]: card["flow"] for card in board_cards(board)}[worded] == "intake"
+    assert open_twin(board, "intake", f"{pack['jira_project']}-341") == ""
+    ci = place_card(board, card_title("ci", ticket, sha="abc"), "analyst", kind="ci", ticket=ticket, key="abc")
+    assert open_twin(board, "ci", ticket, "abc") == ci
+    assert open_twin(board, "ci", ticket, "def") == ""
+    writes = BoardWrites(board)
+    writes.complete(ci, result="done")
+    writes.flush()
+    assert open_twin(board, "ci", ticket, "abc") == ""
+    older = place_card(board, card_title("rework", ticket), "worker-1")
+    assert open_twin(board, "rework", ticket, title=card_title("rework", ticket)) == older
+    assert card_title("question", ticket) == f"{ticket}: question"
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
