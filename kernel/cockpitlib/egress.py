@@ -265,31 +265,78 @@ def _write_targets(command: str) -> list:
     return found
 
 
+# Where each seat kind may write besides its pack's egress.write_roots. A worker writes in its ticket checkouts.
+WRITE_ROOTS = {
+    "intake": ("qa", "outbox"), "analyst": ("qa", "outbox"), "reviewer": ("qa", "outbox"),
+    "tester": ("qa", "outbox"), "gatekeeper": ("outbox",),
+}
+
+
+def pack_write_roots(pack, kind: str) -> list:
+    """egress.write_roots.<kind>: absolute, or starting at {workspace} or {root}."""
+    from .paths import root, workspace
+    listed = (((pack or {}).get("egress") or {}).get("write_roots") or {}).get(kind) or []
+    return [os.path.normpath(str(item).format(workspace=workspace(), root=root())) for item in listed]
+
+
+def _inside(target: str, roots) -> bool:
+    real = os.path.realpath(os.path.abspath(os.path.expanduser(target)))
+    for root in roots:
+        base = os.path.realpath(os.path.abspath(root))
+        if real == base or real.startswith(base + os.sep):
+            return True
+    return False
+
+
 def _readonly_write(command: str, pack) -> str:
+    """A seat other than a worker writes only under its kind's roots, the pack's scratch, and its write_roots."""
     lane = os.environ.get("COCKPIT_LANE") or ""
     kind = lane.split("-")[0]
-    if kind not in ("intake", "analyst", "reviewer"):
+    if kind not in WRITE_ROOTS:
         return ""
-    from .paths import outbox, qa
-    scratch = ""
+    from . import paths
+    roots = [getattr(paths, name)() for name in WRITE_ROOTS[kind]] + pack_write_roots(pack, kind)
     if pack:
         from .pack import policy
         scratch = policy(pack)["scratch"]
-    roots = [qa(), outbox()]
-    if scratch:
-        roots.append(scratch)
+        if scratch:
+            roots.append(scratch)
     for target in _write_targets(command):
-        real = os.path.realpath(os.path.abspath(target))
-        allowed = False
-        for root in roots:
-            base = os.path.realpath(os.path.abspath(root))
-            if real == base or real.startswith(base + os.sep):
-                allowed = True
-                break
-        if allowed:
-            continue
-        return "blocked"
+        if not _inside(target, roots):
+            return "blocked"
     return ""
+
+
+def _role_deny(texts, pack) -> str:
+    """egress.role_deny.<kind>: patterns refused for that seat kind only."""
+    kind = (os.environ.get("COCKPIT_LANE") or "").split("-")[0]
+    patterns = ((((pack or {}).get("egress") or {}).get("role_deny") or {}).get(kind) or []) if kind else []
+    for text in texts:
+        for pattern in patterns:
+            if re.search(pattern, text):
+                return "blocked"
+    return ""
+
+
+# An MCP tool (mcp__<server>__<tool>) whose own name says it changes something is refused unless the pack lists it.
+MCP_PREFIX = "mcp__"
+MCP_WRITE_VERBS = re.compile(
+    r"(^|_)(create|update|upsert|delete|remove|add|edit|write|post|put|patch|set|send|comment|reply|transition|assign|"
+    r"merge|close|reopen|move|upload|publish|submit|approve|archive|link|attach|insert|drop|execute|exec|run|push|"
+    r"deploy|trigger|invite|grant|revoke|rename|import)(_|$)", re.IGNORECASE)
+
+
+def _mcp_write(name: str, pack) -> str:
+    import fnmatch
+    if not name.startswith(MCP_PREFIX) or "__" not in name[len(MCP_PREFIX):]:
+        return ""
+    tool = name[len(MCP_PREFIX):].split("__", 1)[1]
+    if not MCP_WRITE_VERBS.search(tool):
+        return ""
+    allowed = ((pack or {}).get("egress") or {}).get("mcp_allow") or []
+    if any(fnmatch.fnmatchcase(name, str(item)) for item in allowed):
+        return ""
+    return "an MCP write goes through the outbox"
 
 
 def protected(real: str) -> bool:
@@ -344,7 +391,7 @@ def check_bound(command: str) -> str:
     reason = check(command, list(deny) + literal_commands, list(hosts) + literal_hosts, sacred, paths)
     if reason:
         return reason
-    if _http_write(str(command or ""), forge_hosts(pack)):
+    if _http_write(str(command or ""), forge_hosts(pack)) or _role_deny([str(command or "")], pack):
         return "blocked"
     shared = _shared_browser(command, pack)
     if shared:
@@ -509,6 +556,9 @@ def check_tool(name: str, tool_input) -> str:
         if reason:
             return reason
     pack = _bound_pack()
+    reason = _mcp_write(name, pack)
+    if reason:
+        return reason
     if name not in EXEC_INPUTS and not isinstance(tool_input, str):
         reason = _refused_host(_leaves(tool_input), pack)
         if reason:
@@ -517,6 +567,8 @@ def check_tool(name: str, tool_input) -> str:
     if not target:
         _note_review_read(name, tool_input)
         return ""
+    if any(path and str(path) in target for path in pack_rules()[3]):
+        return "blocked"
     fenced = "> " + target
     worker = _worker_write(fenced, pack)
     if worker:
@@ -532,12 +584,10 @@ def _worker_write(command: str, pack) -> str:
     targets = _write_targets(command)
     if not targets:
         return ""
-    roots = _checkout_roots(pack)
+    roots = _checkout_roots(pack) + pack_write_roots(pack, "worker")
     for target in targets:
-        real = os.path.realpath(os.path.abspath(target))
-        if any(real == root or real.startswith(root + os.sep) for root in roots):
-            continue
-        return "blocked"
+        if not _inside(target, roots):
+            return "blocked"
     return ""
 
 

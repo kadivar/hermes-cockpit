@@ -373,7 +373,9 @@ def _companions(data) -> None:
             raise PackError(f"missing {name}")
     data["repos"] = yaml.safe_load(open(os.path.join(folder, "repos.yaml"), encoding="utf-8")) or {}
     data["skills"] = yaml.safe_load(open(os.path.join(folder, "skills.yaml"), encoding="utf-8")) or {}
-    data["egress"] = yaml.safe_load(open(os.path.join(folder, "egress.yaml"), encoding="utf-8")) or {}
+    egress = yaml.safe_load(open(os.path.join(folder, "egress.yaml"), encoding="utf-8"))
+    data["egress"] = {} if egress is None else egress
+    _egress(data["egress"])
     _agent(data)
     _router(data)
     if not isinstance(data["repos"].get("repos"), list):
@@ -384,6 +386,36 @@ def _companions(data) -> None:
             raise PackError(f"skill {skill} not found (cockpit's own is {NAMESPACE}{skill})")
         if find_skill(data, skill) is None:
             raise PackError(f"skill {skill} not found")
+
+
+def _patterns(value, label) -> None:
+    if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
+        raise PackError(f"egress.yaml {label} must be a list of patterns")
+    for item in value:
+        try:
+            re.compile(item)
+        except re.error as exc:
+            raise PackError(f"egress.yaml {label}: {exc}") from exc
+
+
+def _egress(egress) -> None:
+    """The per-seat keys: role_deny and write_roots by seat kind, and the MCP tools that may write."""
+    if not isinstance(egress, dict):
+        raise PackError("egress.yaml must be a mapping")
+    allowed = egress.get("mcp_allow") or []
+    if not isinstance(allowed, list) or not all(isinstance(item, str) and item.startswith("mcp__") for item in allowed):
+        raise PackError("egress.yaml mcp_allow must list MCP tool names (mcp__<server>__<tool>)")
+    seats = [kind for kind in SEAT_KINDS if kind not in ("_common", "root")]
+    for field in ("role_deny", "write_roots"):
+        block = egress.get(field) or {}
+        if not isinstance(block, dict) or any(kind not in seats for kind in block):
+            raise PackError(f"egress.yaml {field} is keyed by seat kind")
+        for kind, value in block.items():
+            if field == "role_deny":
+                _patterns(value, f"role_deny.{kind}")
+                continue
+            if not isinstance(value, list) or not all(isinstance(item, str) and (os.path.isabs(item) or item.startswith(("{workspace}", "{root}"))) for item in value):
+                raise PackError(f"egress.yaml write_roots.{kind}: each is absolute or starts at {{workspace}} or {{root}}")
 
 
 def _agent(data) -> None:

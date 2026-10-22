@@ -1070,3 +1070,26 @@ def test_guard_edges_parse_what_a_shell_would(env, monkeypatch):
     assert egress._leaves(3) == [] and egress._leaves(("a", {"b": ["c", 1]})) == ["a", "c"]
     assert egress._refused_host(["https://secret.acme.test"], {}) == ""
     assert egress.wide_root("/home") and not egress.wide_root("/tmp")
+    assert egress.protected(os.path.realpath(os.path.join(str(env["home"]), "profiles", "worker-1"))) is False
+    monkeypatch.setattr(egress, "pack_rules", lambda: ([], [], [], ["deploy/secrets"]))
+    assert egress.check_tool("write_file", {"path": "/srv/deploy/secrets/a.yaml", "content": "x"}) == "blocked"
+
+
+def test_egress_seat_keys_are_shaped(env, tmp_path):
+    import re
+    import shutil
+    from cockpitlib.errors import PackError
+    copied = tmp_path / "packs" / "acme"
+    shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
+    text = (copied / "egress.yaml").read_text(encoding="utf-8")
+    deny_line = next(line for line in text.splitlines() if "vaultctl" in line and "tester" in line)
+    root_line = next(line for line in text.splitlines() if "acme-evidence" in line)
+    for new, message in (("[]\n", "egress.yaml must be a mapping"),
+                         (text + "mcp_allow: [tracker_create]\n", "egress.yaml mcp_allow must list MCP tool names"),
+                         (text.replace("role_deny:\n  tester:", "role_deny:\n  planner:"), "egress.yaml role_deny is keyed by seat kind"),
+                         (text.replace(deny_line, '  tester: ["("]'), "egress.yaml role_deny.tester:"),
+                         (text.replace(deny_line, "  tester: x"), "egress.yaml role_deny.tester must be a list of patterns"),
+                         (text.replace(root_line, '  tester: ["evidence"]'), "egress.yaml write_roots.tester: each is absolute")):
+        (copied / "egress.yaml").write_text(new, encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))

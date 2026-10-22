@@ -6188,6 +6188,51 @@ def test_every_tool_input_is_guarded_not_only_the_shell_line(env, pack_file, mon
     assert not blocked("cronjob_manage", {"action": "create", "schedule": "5m"})
 
 
+# Each fixture's per-seat rules: an MCP write it allows, a pattern refused for one seat kind, an extra write root.
+SEAT_RULES = {
+    "acme": {"allowed": "mcp__ledger__create_note", "denied_kind": "tester", "denied": "vaultctl read ops",
+             "root_kind": "tester", "root": "{workspace}/acme-evidence"},
+    "bravo": {"allowed": "mcp__fleet__deploy_web", "denied_kind": "reviewer", "denied": "fleet status web",
+              "root_kind": "gatekeeper", "root": "{root}/north-notes"},
+}
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_mcp_writes_seat_denies_and_write_roots_follow_the_pack(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    own = SEAT_RULES[pack["name"]]
+    other = SEAT_RULES["bravo" if pack["name"] == "acme" else "acme"]
+    from cockpitlib.egress import check_tool
+    from cockpitlib.paths import outbox, qa
+    monkeypatch.setenv("COCKPIT_LANE", "reviewer")
+    assert check_tool("mcp__tracker__create_issue", {"title": "x"}) == "an MCP write goes through the outbox"
+    assert check_tool("mcp__docs__search", {"q": "x"}) == "" and check_tool("mcp__docs__get_page", {"id": 1}) == ""
+    assert check_tool(own["allowed"], {"x": 1}) == "" and check_tool(other["allowed"], {"x": 1}) != ""
+
+    lane = {"tester": "tester-1", "worker": "worker-1"}.get(own["denied_kind"], own["denied_kind"])
+    monkeypatch.setenv("COCKPIT_LANE", lane)
+    assert check_tool("terminal", {"command": own["denied"]})
+    monkeypatch.setenv("COCKPIT_LANE", "intake" if own["denied_kind"] != "intake" else "analyst")
+    assert not check_tool("terminal", {"command": own["denied"]})
+
+    root = own["root"].format(workspace=str(env["workspace"]), root=str(env["root"]))
+    lane = {"tester": "tester-1"}.get(own["root_kind"], own["root_kind"])
+    monkeypatch.setenv("COCKPIT_LANE", lane)
+    assert check_tool("write_file", {"path": os.path.join(root, "note.md"), "content": "x"}) == ""
+    assert check_tool("terminal", {"command": f"echo x > {os.path.join(root, 'note.md')}"}) == ""
+    assert check_tool("write_file", {"path": os.path.join(str(env["workspace"]), "elsewhere.md"), "content": "x"}) == "blocked"
+    other_root = other["root"].format(workspace=str(env["workspace"]), root=str(env["root"]))
+    assert check_tool("write_file", {"path": os.path.join(other_root, "note.md"), "content": "x"}) == "blocked"
+    # Every non-worker seat kind is fenced, including the tester and the gatekeeper.
+    for kind, allowed in (("tester-1", qa()), ("gatekeeper", outbox())):
+        monkeypatch.setenv("COCKPIT_LANE", kind)
+        assert check_tool("write_file", {"path": os.path.join(allowed, "TASK-1", "x.md"), "content": "x"}) == ""
+        assert check_tool("write_file", {"path": "/etc/cockpit-test", "content": "x"}) == "blocked"
+    monkeypatch.setenv("COCKPIT_LANE", "gatekeeper")
+    assert check_tool("write_file", {"path": os.path.join(qa(), "TASK-1", "x.md"), "content": "x"}) == "blocked"
+
+
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_seat_souls_carry_the_lane_procedures_and_no_adopter_name(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
