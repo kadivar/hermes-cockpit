@@ -17,7 +17,7 @@ def seal_ephemeral(monkeypatch, home) -> str:
     monkeypatch.setenv("GNUPGHOME", gnupg)
     script = os.path.join(gnupg, "gen")
     open(script, "w", encoding="utf-8").write(
-        "%no-protection\nKey-Type: RSA\nKey-Length: 2048\nSubkey-Type: RSA\n"
+        "%no-protection\nKey-Type: RSA\nKey-Length: 2048\nCreation-Date: 20200101T000000\nSubkey-Type: RSA\n"
         "Subkey-Length: 2048\nName-Real: Cockpit Test\nName-Email: cockpit@example.test\n"
         "Expire-Date: 0\n%commit\n"
     )
@@ -54,7 +54,7 @@ def test_vault_round_trip_and_pending(env, monkeypatch):
     assert main(["vault", "init", "--key", short]) == 0
     script = os.path.join(os.environ["GNUPGHOME"], "gen2")
     open(script, "w", encoding="utf-8").write(
-        "%no-protection\nKey-Type: RSA\nKey-Length: 2048\nName-Real: Other\n"
+        "%no-protection\nKey-Type: RSA\nKey-Length: 2048\nCreation-Date: 20200101T000000\nName-Real: Other\n"
         "Name-Email: other@example.test\nExpire-Date: 0\n%commit\n"
     )
     subprocess.run(["gpg", "--batch", "--gen-key", script], check=True, capture_output=True)
