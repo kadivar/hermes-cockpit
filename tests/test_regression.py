@@ -6090,6 +6090,46 @@ def test_a_seat_soul_carries_the_packs_text_and_a_rerender_brings_it_back(env, p
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_seat_memory_starts_from_the_packs_seed_and_keeps_what_the_lane_wrote(env, pack_file, monkeypatch, tmp_path):
+    import shutil
+    from cockpitlib.lanes import profile_dir
+    from cockpitlib.setup import KERNEL_SEED, setup
+    copied = tmp_path / "packs" / os.path.basename(os.path.dirname(pack_file))
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    pack_path = str(copied / "pack.yaml")
+    monkeypatch.setenv("COCKPIT_PACK", pack_path)
+    pack = load(pack_path)
+    setup(pack)
+
+    def memory(lane):
+        return os.path.join(profile_dir(lane), "memories", "MEMORY.md")
+
+    seeded_kind = next(kind for kind, block in pack["seat_config"].items() if block.get("memory_seed"))
+    seed = (copied / "memory.md").read_text(encoding="utf-8")
+    seeded = "intake" if seeded_kind == "_common" else {"tester": "tester-1"}.get(seeded_kind, seeded_kind)
+    assert open(memory(seeded), encoding="utf-8").read() == seed
+    plain = "gatekeeper" if seeded_kind != "_common" else None
+    if plain:
+        assert open(memory(plain), encoding="utf-8").read() == KERNEL_SEED
+    lane_wrote = "worker-1" if seeded_kind == "_common" else seeded
+    learned = open(memory(lane_wrote), encoding="utf-8").read() + "A lesson the lane learned.\n"
+    open(memory(lane_wrote), "w", encoding="utf-8").write(learned)
+    (copied / "memory.md").write_text(seed + "A newer seed line.\n", encoding="utf-8")
+    pack = load(pack_path)
+    setup(pack, rerender=True)
+    assert open(memory(lane_wrote), encoding="utf-8").read() == learned
+    untouched = "reviewer" if seeded_kind == "_common" else None
+    if untouched:
+        assert open(memory(untouched), encoding="utf-8").read().endswith("A newer seed line.\n")
+    legacy = "analyst"
+    os.remove(os.path.join(profile_dir(legacy), "memories", ".cockpit-seed"))
+    open(memory(legacy), "w", encoding="utf-8").write(KERNEL_SEED)
+    setup(pack, rerender=True, seat=legacy)
+    expected = (copied / "memory.md").read_text(encoding="utf-8") if seeded_kind == "_common" else KERNEL_SEED
+    assert open(memory(legacy), encoding="utf-8").read() == expected
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_each_pack_refuses_its_own_infra_commands(env, pack_file, monkeypatch):
     from tests.hermes_contract import block_message, call
     monkeypatch.setenv("COCKPIT_PACK", pack_file)

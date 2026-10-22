@@ -91,6 +91,7 @@ seat_config:
       terminal:
         timeout: 600
   tester:
+    memory_seed: memory.md
     soul: souls/tester.md
     hermes:
       display:

@@ -84,6 +84,7 @@ roles:
   advisor: advisor
 seat_config:
   _common:
+    memory_seed: memory.md
     soul: souls/common.md
     hermes:
       agent:

@@ -122,7 +122,7 @@ def _runtime(data) -> None:
 
 
 SEAT_KINDS = ("_common", "root", "intake", "reviewer", "analyst", "worker", "tester", "gatekeeper")
-SEAT_FIELDS = ("hermes", "soul")
+SEAT_FIELDS = ("hermes", "soul", "memory_seed")
 ROOT_FIELDS = ("soul",)
 # Settings cockpit owns on every seat (setup._seat_settings). An overlay may not set them.
 KERNEL_OWNED = (
@@ -146,8 +146,9 @@ def _seat_config(data) -> None:
         for field in block:
             if field not in (ROOT_FIELDS if kind == "root" else SEAT_FIELDS):
                 raise PackError(f"seat_config {kind}: {field} is not a seat field")
-        if "soul" in block:
-            block["soul"] = _pack_file(data, block["soul"], f"seat_config {kind}.soul")
+        for field in ("soul", "memory_seed"):
+            if field in block:
+                block[field] = _pack_file(data, block[field], f"seat_config {kind}.{field}")
         overlay = block.get("hermes") or {}
         if not isinstance(overlay, dict):
             raise PackError(f"seat_config {kind}.hermes must be a mapping")

@@ -240,6 +240,30 @@ def _root_soul(pack) -> str:
     return path
 
 
+KERNEL_SEED = "Cockpit lane.\n§\nKeep lessons short.\n"
+
+
+def _seed_memory(pack, folder: str, kind: str) -> None:
+    """MEMORY.md gets the pack's seed (the kind's, else _common's, else cockpit's). A memory the lane wrote stays.
+
+    The seed cockpit wrote is fingerprinted beside it, so a later seed replaces only a memory nobody has touched.
+    """
+    import hashlib
+    config = (pack or {}).get("seat_config") or {}
+    path = next((block.get("memory_seed") for block in (config.get(kind) or {}, config.get("_common") or {}) if block.get("memory_seed")), "")
+    seed = open(path, encoding="utf-8").read() if path else KERNEL_SEED
+    memory = os.path.join(folder, "memories", "MEMORY.md")
+    marker = os.path.join(folder, "memories", ".cockpit-seed")
+    if os.path.isfile(memory):
+        current = open(memory, encoding="utf-8").read()
+        written = open(marker, encoding="utf-8").read().strip() if os.path.isfile(marker) else ""
+        untouched = current == KERNEL_SEED or hashlib.sha256(current.encode()).hexdigest() == written
+        if not untouched:
+            return
+    _write(memory, seed)
+    _write(marker, hashlib.sha256(seed.encode()).hexdigest() + "\n")
+
+
 def _profile(pack, lane, kind) -> str:
     folder = profile_dir(lane)
     os.makedirs(os.path.join(folder, "memories"), exist_ok=True)
@@ -249,7 +273,7 @@ def _profile(pack, lane, kind) -> str:
     _write(os.path.join(folder, "SOUL.md"), _soul(pack, lane, kind))
     env_path = os.path.join(folder, ".env")
     _write_seat_env(pack, lane, env_path)
-    _write(os.path.join(folder, "memories", "MEMORY.md"), "Cockpit lane.\n§\nKeep lessons short.\n")
+    _seed_memory(pack, folder, kind)
     link = os.path.join(folder, "skills", "workspace")
     if not os.path.islink(link):
         target = pack["skills_dir"][0]
