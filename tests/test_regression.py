@@ -2653,8 +2653,8 @@ def test_the_router_adds_one_skill(env, pack_file):
     from cockpitlib.paths import qa
     from cockpitlib.plan import append
     ticket = "TASK-8920"
-    assert record_skill(pack, ticket, "worker", "outbox") == "outbox"
-    assert record_skill(pack, ticket, "worker", "outbox") == "outbox"
+    assert record_skill(pack, ticket, "worker", "cockpit:outbox") == "cockpit:outbox"
+    assert record_skill(pack, ticket, "worker", "cockpit:outbox") == "cockpit:outbox"
     assert record_skill(pack, ticket, "worker", "pr-review") == "pr-review"
     with pytest.raises(CockpitError, match="one skill"):
         record_skill(pack, ticket, "worker", "test")
@@ -2662,15 +2662,15 @@ def test_the_router_adds_one_skill(env, pack_file):
         record_skill(pack, ticket, "worker", " ")
     log = os.path.join(qa(), ticket, "skills.log")
     assert "skill:test" not in open(log, encoding="utf-8").read()
-    assert extra_skills(pack, "worker", ["outbox", "pr-review"]) == ["pr-review"]
+    assert extra_skills(pack, "worker", ["cockpit:outbox", "pr-review"]) == ["pr-review"]
     assert extra_skills(pack, "worker", ["", "pr-review", "pr-review"]) == ["pr-review"]
     assert other["skills"]["kickoff"]["worker"] == pack["skills"]["kickoff"]["worker"]
-    open(log, "w", encoding="utf-8").write("skill:outbox\nskill:pr-review\nskill:test\n")
+    open(log, "w", encoding="utf-8").write("skill:cockpit:outbox\nskill:pr-review\nskill:test\n")
     append(ticket, "Delivered", f"shipped {pack['name']}")
     card = place_card(pack["board"], f"{ticket}: work", "worker-1", "blocked")
     with pytest.raises(CockpitError, match="one skill"):
         answer_card(pack, card, "complete")
-    open(log, "w", encoding="utf-8").write("skill:outbox\nskill:pr-review\n")
+    open(log, "w", encoding="utf-8").write("skill:cockpit:outbox\nskill:pr-review\n")
     assert answer_card(pack, card, "complete")["ok"]
 
 
@@ -5890,6 +5890,59 @@ def test_extra_plugins_and_seat_skills_land_where_the_pack_puts_them(env, pack_f
     (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
     with pytest.raises(PackError, match=f"provider {ident} is not configured in Hermes"):
         check_known_providers(load(str(copied / "pack.yaml")), home)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_pack_skill_and_a_cockpit_skill_of_one_name_both_resolve(env, pack_file, monkeypatch, tmp_path):
+    import shutil
+    from cockpitlib.acts import kickoff_text
+    from cockpitlib.errors import PackError
+    from cockpitlib.lanes import profile_dir
+    from cockpitlib.outbox import record_skill, skills_exit
+    from cockpitlib.pack import find_skill, plugin_root
+    from cockpitlib.paths import qa
+    from cockpitlib.setup import setup
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    own = os.path.join(os.path.dirname(pack_file), "skills", "outbox", "SKILL.md")
+    has_own = pack["name"] == "bravo"
+    assert os.path.isfile(own) is has_own
+    bundled = os.path.join(plugin_root(), "skills", "outbox", "SKILL.md")
+    assert find_skill(pack, "cockpit:outbox") == bundled
+    assert find_skill(pack, "outbox") == (os.path.realpath(own) if has_own else None)
+    assert find_skill(pack, "cockpit:analyze-ticket") is None
+    assert "cockpit:outbox" in kickoff_text(pack, "TASK-100", "tester", "")
+
+    ticket = "NORTH-31" if has_own else "TASK-331"
+    loaded = ["test", "cockpit:outbox", *(["outbox"] if has_own else [])]
+    for name in loaded:
+        record_skill(pack, ticket, "tester", name)
+    text = open(os.path.join(qa(), ticket, "skills.log"), encoding="utf-8").read()
+    assert text.splitlines() == [f"skill:{name}" for name in loaded]
+    assert skills_exit("skill:cockpit:outbox\n", ["outbox"]) == 1
+    assert skills_exit("skill:test-extra\n", ["test"]) == 1
+    assert skills_exit(text, loaded) == 0
+
+    copied = tmp_path / "packs" / pack["name"]
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    skills_yaml = copied / "skills.yaml"
+    original = skills_yaml.read_text(encoding="utf-8")
+    skills_yaml.write_text(original.replace("worker: [cockpit:outbox]", "worker: [outbox]"), encoding="utf-8")
+    if has_own:
+        assert load(str(copied / "pack.yaml"))["skills"]["kickoff"]["worker"] == ["outbox"]
+    if not has_own:
+        with pytest.raises(PackError, match="skill outbox not found \\(cockpit's own is cockpit:outbox\\)"):
+            load(str(copied / "pack.yaml"))
+    skills_yaml.write_text(original.replace("worker: [cockpit:outbox]", "worker: [cockpit:nope]"), encoding="utf-8")
+    with pytest.raises(PackError, match="skill cockpit:nope not found$"):
+        load(str(copied / "pack.yaml"))
+
+    os.makedirs(os.path.join(profile_dir("intake"), "skills"))
+    stale = os.path.join(profile_dir("intake"), "skills", "platform-map")
+    os.symlink(os.path.join(plugin_root(), "skills", "platform-map"), stale)
+    setup(pack)
+    assert not os.path.lexists(stale)
+    assert os.path.islink(os.path.join(profile_dir("intake"), "skills", "workspace"))
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

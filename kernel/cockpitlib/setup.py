@@ -281,7 +281,6 @@ def _profile(pack, lane, kind) -> str:
         if os.path.lexists(link):
             os.remove(link)
         os.symlink(target, link)
-    _link_map_skill(folder)
     return folder
 
 
@@ -380,6 +379,7 @@ def _seat_plugin(lane, pack=None, kind="") -> None:
     """A seat loads register() only from its own plugins/ and its own plugins.enabled, and skills from its skills/."""
     folder = profile_dir(lane)
     _link_plugin(folder)
+    _unlink_bundled_skills(folder)
     for plugin in extra_plugins_for(pack, kind):
         _link_plugin(folder, plugin)
     for skill in seat_skills_for(pack, kind):
@@ -409,12 +409,13 @@ def _root_plugins(pack) -> None:
         _write(path, merged)
 
 
-def _link_map_skill(folder) -> None:
-    source = os.path.join(plugin_root(), "skills", "platform-map")
-    link = os.path.join(folder, "skills", "platform-map")
-    if not os.path.isdir(source) or os.path.lexists(link):
-        return
-    os.symlink(source, link)
+def _unlink_bundled_skills(folder) -> None:
+    """A seat reaches cockpit's skills as cockpit:<name> through the plugin. An older setup also linked one as a
+    local skill, which made a pack skill of the same name ambiguous: that link goes."""
+    for name in os.listdir(os.path.join(folder, "skills")) if os.path.isdir(os.path.join(folder, "skills")) else []:
+        link = os.path.join(folder, "skills", name)
+        if os.path.islink(link) and os.path.dirname(os.path.realpath(link)) == os.path.realpath(os.path.join(plugin_root(), "skills")):
+            os.remove(link)
 
 
 def _render_seat(pack, lane: str, kind: str) -> dict:

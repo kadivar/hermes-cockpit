@@ -207,9 +207,9 @@ def skills_exit(log_text, required) -> int:
     """0 ok, 1 missing skill, 2 log not written yet."""
     if log_text is None:
         return 2
-    for name in required:
-        if f"skill:{name}" not in log_text:
-            return 1
+    loaded = skills_named(log_text)
+    if any(name not in loaded for name in required):
+        return 1
     return 0
 
 
@@ -253,7 +253,7 @@ def record_skill(pack, ticket: str, mode: str, name: str) -> str:
         loaded.append(label)
     if len(extra_skills(pack, mode, loaded)) > 1:
         raise CockpitError("the router chooses one skill")
-    if f"skill:{label}" not in current:
+    if label not in skills_named(current):
         with open(path, "a", encoding="utf-8") as handle:
             handle.write(f"skill:{label}\n")
     return label

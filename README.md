@@ -98,7 +98,7 @@ Or point `~/.hermes/cockpit.yaml` at a pack you already checked. Then run setup 
 ~/.hermes/plugins/cockpit/bin/cockpit setup
 ```
 
-`setup` creates every seat, the board, and the gateway. It registers each watcher as a Hermes cron job (`hermes cron list`), records the egress hook on the shell-hook allowlist, and restarts the gateway when that service is already running so the gateway loads both. It also links that same program to `~/.hermes/bin/cockpit` and links the `platform-map` skill onto each seat. It still does not change `PATH`. Add that directory yourself when you want the short name:
+`setup` creates every seat, the board, and the gateway. It registers each watcher as a Hermes cron job (`hermes cron list`), records the egress hook on the shell-hook allowlist, and restarts the gateway when that service is already running so the gateway loads both. It also links that same program to `~/.hermes/bin/cockpit`. Every seat loads the plugin, so it reaches cockpit's own skills by Hermes's plugin names (`cockpit:outbox`, `cockpit:platform-map`, …); a pack's skills.yaml names them that way, and a bare name is always the pack's own skill. It still does not change `PATH`. Add that directory yourself when you want the short name:
 
 ```sh
 export PATH="$HOME/.hermes/bin:$PATH"

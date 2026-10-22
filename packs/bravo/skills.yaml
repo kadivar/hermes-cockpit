@@ -1,12 +1,12 @@
 router: router.md
 kickoff:
-  intake: [analyze-ticket, outbox]
-  review: [pr-review, local-review, finding-moderation, outbox]
-  test: [test, jira-tickets, outbox]
-  analyst: [analyze-ticket, outbox]
-  bumps: [organize-bumps, jira-tickets, outbox]
-  worker: [outbox]
-  tester: [test, outbox]
+  intake: [analyze-ticket, cockpit:outbox]
+  review: [pr-review, local-review, finding-moderation, cockpit:outbox]
+  test: [test, jira-tickets, cockpit:outbox]
+  analyst: [analyze-ticket, cockpit:outbox]
+  bumps: [organize-bumps, jira-tickets, cockpit:outbox]
+  worker: [cockpit:outbox]
+  tester: [test, outbox, cockpit:outbox]
 intent:
   pr-review-submit: [pr-review]
   pr-comment: [pr-review]

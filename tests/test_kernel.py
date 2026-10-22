@@ -377,7 +377,8 @@ def test_plugin_register():
     spec.loader.exec_module(module)
     ctx = Ctx()
     module.register(ctx)
-    assert "cockpit-migrate" in ctx.skills
+    from cockpitlib.pack import BUNDLED
+    assert sorted(ctx.skills) == sorted(BUNDLED)
     from tests.hermes_contract import block_message, call
     pushed = call(ctx.hooks["pre_tool_call"], "pre_tool_call", tool_name="terminal", args={"command": "git push"})
     assert block_message(pushed)

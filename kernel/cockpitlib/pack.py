@@ -17,7 +17,9 @@ KNOWN = {
     "extra_plugins",
 }
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
-BUNDLED = ("outbox", "cockpit-ops", "cockpit-migrate")
+# cockpit's own skills (skills/<name>). Hermes names a plugin's skill <plugin>:<name>, so a pack lists them as cockpit:<name>.
+BUNDLED = ("outbox", "cockpit-ops", "cockpit-migrate", "platform-map")
+NAMESPACE = "cockpit:"
 DEFAULT_TICKET = r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$"
 LOOSE_SAMPLES = ("task-1", "TASK", "1-2", "not a ticket")
 
@@ -350,6 +352,8 @@ def _companions(data) -> None:
     if not isinstance(data["repos"].get("repos"), list):
         raise PackError("repos.yaml: repos list required")
     for skill in _skill_names(data):
+        if find_skill(data, skill) is None and skill in BUNDLED:
+            raise PackError(f"skill {skill} not found (cockpit's own is {NAMESPACE}{skill})")
         if find_skill(data, skill) is None:
             raise PackError(f"skill {skill} not found")
 
@@ -423,9 +427,10 @@ def _skill_names(data) -> list:
 
 
 def find_skill(data, name: str):
-    bundled = os.path.join(plugin_root(), "skills", name, "SKILL.md")
-    if os.path.isfile(bundled):
-        return bundled
+    """cockpit:<name> is one of cockpit's own; a bare name is the pack's, never shadowed by a bundled one."""
+    if name.startswith(NAMESPACE):
+        bundled = os.path.join(plugin_root(), "skills", name[len(NAMESPACE):], "SKILL.md")
+        return bundled if os.path.isfile(bundled) else None
     for folder in data["skills_dir"]:
         path = os.path.join(folder, name, "SKILL.md")
         if os.path.isfile(path):
