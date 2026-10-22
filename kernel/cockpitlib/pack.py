@@ -14,6 +14,7 @@ KNOWN = {
     "slot_provider", "finding_labels", "agent",
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
     "hours", "standup_hour", "grooming", "runtime", "slot_browser", "dev_servers", "records_dir", "seat_config",
+    "extra_plugins",
 }
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 BUNDLED = ("outbox", "cockpit-ops", "cockpit-migrate")
@@ -85,6 +86,7 @@ def load(path: str) -> dict:
     _runtime(data)
     _records_dir(data)
     _seat_config(data)
+    _extra_plugins(data)
     _providers(data)
     _seats(data)
     _companions(data)
@@ -122,7 +124,7 @@ def _runtime(data) -> None:
 
 
 SEAT_KINDS = ("_common", "root", "intake", "reviewer", "analyst", "worker", "tester", "gatekeeper")
-SEAT_FIELDS = ("hermes", "soul", "memory_seed")
+SEAT_FIELDS = ("hermes", "soul", "memory_seed", "skills")
 ROOT_FIELDS = ("soul",)
 # Settings cockpit owns on every seat (setup._seat_settings). An overlay may not set them.
 KERNEL_OWNED = (
@@ -149,6 +151,8 @@ def _seat_config(data) -> None:
         for field in ("soul", "memory_seed"):
             if field in block:
                 block[field] = _pack_file(data, block[field], f"seat_config {kind}.{field}")
+        if "skills" in block:
+            block["skills"] = _seat_skills(data, block["skills"], f"seat_config {kind}.skills")
         overlay = block.get("hermes") or {}
         if not isinstance(overlay, dict):
             raise PackError(f"seat_config {kind}.hermes must be a mapping")
@@ -158,6 +162,86 @@ def _seat_config(data) -> None:
                 node = node.get(part) if isinstance(node, dict) else None
             if node is not None:
                 raise PackError(f"seat_config {kind}.hermes: {'.'.join(owned)} is set by cockpit")
+
+
+PLUGIN_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+
+
+def _seat_skills(data, raw, label) -> list:
+    """[{name, path}]: a skill folder holding SKILL.md, linked into the seat's own skills/."""
+    if not isinstance(raw, list):
+        raise PackError(f"{label} must be a list")
+    skills = []
+    for item in raw:
+        if not isinstance(item, dict) or set(item) != {"name", "path"}:
+            raise PackError(f"{label}: each entry is {{name, path}}")
+        name = item["name"]
+        if not isinstance(name, str) or not PLUGIN_NAME.match(name) or name in [skill["name"] for skill in skills]:
+            raise PackError(f"{label}: {name} is not a new skill name")
+        path = _pack_folder(data, item["path"], f"{label} {name}")
+        if not os.path.isfile(os.path.join(path, "SKILL.md")):
+            raise PackError(f"{label} {name}: {path} has no SKILL.md")
+        skills.append({"name": name, "path": path})
+    return skills
+
+
+def _extra_plugins(data) -> None:
+    """[{name, path, where}]: a Hermes plugin cockpit links beside itself. where is root, seats, or a list of kinds.
+
+    A plugin whose plugin.yaml says kind: model-provider goes under plugins/model-providers/, which Hermes loads
+    without plugins.enabled. Any other plugin is also added to that home's plugins.enabled.
+    """
+    raw = data.get("extra_plugins")
+    data["extra_plugins"] = []
+    if raw is None:
+        return
+    if not isinstance(raw, list):
+        raise PackError("extra_plugins must be a list")
+    seats = [kind for kind in SEAT_KINDS if kind not in ("_common", "root")]
+    for item in raw:
+        if not isinstance(item, dict) or set(item) != {"name", "path", "where"}:
+            raise PackError("extra_plugins: each entry is {name, path, where}")
+        name = item["name"]
+        taken = ["cockpit", *[plugin["name"] for plugin in data["extra_plugins"]]]
+        if not isinstance(name, str) or not PLUGIN_NAME.match(name) or name in taken:
+            raise PackError(f"extra_plugins: {name} is not a new plugin name")
+        path = _pack_folder(data, item["path"], f"extra_plugins {name}")
+        manifest = os.path.join(path, "plugin.yaml")
+        if not os.path.isfile(manifest):
+            raise PackError(f"extra_plugins {name}: {path} has no plugin.yaml")
+        where = item["where"]
+        if where == "seats":
+            where = seats
+        if where == "root":
+            where = ["root"]
+        if not isinstance(where, list) or not where or any(kind not in ["root", *seats] for kind in where):
+            raise PackError(f"extra_plugins {name}: where is root, seats, or a list of seat kinds")
+        meta = yaml.safe_load(open(manifest, encoding="utf-8"))
+        provider = isinstance(meta, dict) and str(meta.get("kind") or "").strip() == "model-provider"
+        data["extra_plugins"].append({"name": name, "path": path, "where": list(where), "provider": provider})
+
+
+def extra_plugins_for(data, kind) -> list:
+    """The extra plugins a home of this kind carries: root, or a seat kind."""
+    return [plugin for plugin in (data or {}).get("extra_plugins") or [] if kind in plugin["where"]]
+
+
+def seat_skills_for(data, kind) -> list:
+    """The pack's skill links for a seat kind: _common's, then the kind's own, which win by name."""
+    config = (data or {}).get("seat_config") or {}
+    own = (config.get(kind) or {}).get("skills") or []
+    common = [skill for skill in (config.get("_common") or {}).get("skills") or [] if skill["name"] not in [s["name"] for s in own]]
+    return [*common, *own]
+
+
+def _pack_folder(data, value, label) -> str:
+    """A folder the pack names: absolute, or beside pack.yaml. It must exist."""
+    if not isinstance(value, str) or not value.strip():
+        raise PackError(f"{label} must be a path")
+    path = value if os.path.isabs(value) else os.path.join(data["_dir"], value)
+    if not os.path.isdir(path):
+        raise PackError(f"{label}: missing {path}")
+    return os.path.realpath(path)
 
 
 def _pack_file(data, value, label) -> str:
@@ -358,18 +442,14 @@ def check_repos(data, root: str) -> None:
             raise PackError(f"repo {repo.get('name')}: missing {path}")
 
 
-def known_providers(home: str) -> set:
-    """Providers Hermes can already run: an optional list, installed model-provider plugins, and config.yaml."""
+def _listed_providers(home: str) -> set:
+    """Providers named by an optional list or by config.yaml: Hermes's own, which every home can run."""
     found = set()
     path = os.path.join(home, "known-providers")
     if os.path.isfile(path):
         found.update(line.strip() for line in open(path, encoding="utf-8") if line.strip() and not line.startswith("#"))
-    plugin_dir = os.path.join(home, "plugins", "model-providers")
-    if os.path.isdir(plugin_dir):
-        found.update(name for name in os.listdir(plugin_dir) if os.path.isdir(os.path.join(plugin_dir, name)))
     config = os.path.join(home, "config.yaml")
     if os.path.isfile(config):
-        import re
         text = open(config, encoding="utf-8").read()
         match = re.search(r"(?m)^model:\n(?:  .*\n)*?  provider:\s*['\"]?([^\s'\"]+)", text)
         if match:
@@ -377,10 +457,29 @@ def known_providers(home: str) -> set:
     return found
 
 
+def _plugin_providers(home: str) -> set:
+    """Model-provider plugins installed in this home. Hermes loads them for this home only."""
+    plugin_dir = os.path.join(home, "plugins", "model-providers")
+    if not os.path.isdir(plugin_dir):
+        return set()
+    return {name for name in os.listdir(plugin_dir) if os.path.isdir(os.path.join(plugin_dir, name))}
+
+
+def known_providers(home: str) -> set:
+    """Providers Hermes can already run: an optional list, installed model-provider plugins, and config.yaml."""
+    return _listed_providers(home) | _plugin_providers(home)
+
+
 def check_known_providers(data, home: str) -> None:
-    known = known_providers(home)
+    """A seat is a Hermes home of its own and does not load the root's provider plugins: the pack attaches them."""
+    listed = _listed_providers(home)
+    known = listed | _plugin_providers(home)
     for role in ROLES:
         provider = data["providers"][data["roles"][role]]
         ident = provider["hermes_provider"]
+        if role in SEAT_KINDS and ident in [plugin["name"] for plugin in extra_plugins_for(data, role) if plugin["provider"]]:
+            continue
         if ident not in known:
             raise PackError(f"provider {ident} is not configured in Hermes")
+        if role in SEAT_KINDS and ident not in listed:
+            raise PackError(f"provider {ident} is a plugin of the root home only; attach it to {role} seats with extra_plugins")

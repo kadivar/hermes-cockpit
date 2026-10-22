@@ -3,7 +3,7 @@ import os
 
 from .egress import check
 from .lanes import seats_from
-from .pack import plugin_root
+from .pack import extra_plugins_for, plugin_root, seat_skills_for
 from .paths import hermes_home
 from .setup import CRON_JOBS, calls_tools, cron_home, cron_plan, gateway_status, plugin_enabled, plugin_present, profile_dir, registered_jobs
 
@@ -31,14 +31,26 @@ def hermes_version_problem() -> str:
     return ""
 
 
-def _plugin_problems(name, home) -> list:
-    """register() runs for a profile only when its plugins/ holds cockpit and its plugins.enabled lists it."""
+COCKPIT = {"name": "cockpit", "provider": False}
+
+
+def _plugin_problems(name, home, plugins=(COCKPIT,)) -> list:
+    """register() runs for a profile only when its plugins/ holds the plugin and its plugins.enabled lists it.
+
+    A provider plugin of the pack needs only its plugins/model-providers/ link.
+    """
     problems = []
-    if not plugin_present(home):
-        problems.append(f"{name} plugins/ lacks cockpit")
-    if not plugin_enabled(home):
-        problems.append(f"{name} plugins.enabled lacks cockpit")
+    for plugin in plugins:
+        if not plugin_present(home, plugin["name"], plugin["provider"]):
+            problems.append(f"{name} plugins/ lacks {plugin['name']}")
+        if not plugin["provider"] and not plugin_enabled(home, plugin["name"]):
+            problems.append(f"{name} plugins.enabled lacks {plugin['name']}")
     return problems
+
+
+def _skill_problems(name, home, skills) -> list:
+    return [f"{name} skills/ lacks {skill['name']}" for skill in skills
+            if not os.path.isfile(os.path.join(home, "skills", skill["name"], "SKILL.md"))]
 
 
 def run(pack) -> list:
@@ -74,13 +86,14 @@ def run(pack) -> list:
         if hook not in listed:
             problems.append("egress hook not allowlisted")
             break
-    for names in seats_from(pack).values():
+    for kind, names in seats_from(pack).items():
         for lane in names:
             folder = profile_dir(lane)
             if not os.path.isfile(os.path.join(folder, "config.yaml")):
                 problems.append(f"{lane} not applied")
                 continue
-            problems.extend(_plugin_problems(lane, folder))
+            problems.extend(_plugin_problems(lane, folder, [COCKPIT, *extra_plugins_for(pack, kind)]))
+            problems.extend(_skill_problems(lane, folder, seat_skills_for(pack, kind)))
             env = open(os.path.join(folder, ".env"), encoding="utf-8").read() if os.path.isfile(os.path.join(folder, ".env")) else ""
             if f"COCKPIT_LANE={lane}" not in env:
                 problems.append(f"{lane} env lacks COCKPIT_LANE")
@@ -91,6 +104,7 @@ def run(pack) -> list:
                     problems.append(f"{lane} MEMORY.md not writable")
     if calls_tools(hermes_home()):
         problems.extend(_plugin_problems("root", hermes_home()))
+    problems.extend(_plugin_problems("root", hermes_home(), extra_plugins_for(pack, "root")))
     hosts = (pack.get("egress") or {}).get("production_hosts") or []
     if not hosts:
         problems.append("egress production_hosts is empty")

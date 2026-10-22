@@ -5791,6 +5791,107 @@ def test_every_seat_loads_the_plugin_and_doctor_names_one_that_does_not(env, pac
     assert plugin_enabled(profile_dir("gatekeeper")) is False
 
 
+# What each fixture attaches: acme a root plugin and a skill on every seat, bravo a plugin and a skill on some seats.
+EXTRAS = {
+    "acme": {"root": ["ledger-view"], "plugins": {}, "skills": {kind: ["house-style"] for kind in
+             ("intake", "reviewer", "analyst", "worker", "tester", "gatekeeper")}},
+    "bravo": {"root": [], "plugins": {"worker": ["trace-tap"], "tester": ["trace-tap"]}, "skills": {"worker": ["bench-notes"]}},
+}
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_extra_plugins_and_seat_skills_land_where_the_pack_puts_them(env, pack_file, monkeypatch, tmp_path):
+    import shutil
+    import yaml
+    from cockpitlib.doctor import run as doctor_run
+    from cockpitlib.errors import PackError
+    from cockpitlib.lanes import profile_dir, seats_from
+    from cockpitlib.pack import check_known_providers, known_providers
+    from cockpitlib.setup import plugin_enabled, plugin_present, setup
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    expected = EXTRAS[pack["name"]]
+    other = EXTRAS["bravo" if pack["name"] == "acme" else "acme"]
+    paths = {plugin["name"]: plugin["path"] for plugin in pack["extra_plugins"]}
+    root_config = env["home"] / "config.yaml"
+    root_config.write_text(yaml.safe_dump({"plugins": {"enabled": ["other"]}}), encoding="utf-8")
+
+    setup(pack)
+    names = {name for plugins in (expected["root"], *expected["plugins"].values()) for name in plugins}
+    others = {name for plugins in (other["root"], *other["plugins"].values()) for name in plugins}
+    assert names and not names & others
+    home = str(env["home"])
+    root_enabled = yaml.safe_load(root_config.read_text(encoding="utf-8"))["plugins"]["enabled"]
+    assert root_enabled[0] == "other" and set(root_enabled) == {"other", "cockpit", *expected["root"]}
+    for name in names | others:
+        assert plugin_present(home, name) is (name in expected["root"])
+    for kind, lanes in seats_from(pack).items():
+        for lane in lanes:
+            folder = profile_dir(lane)
+            enabled = yaml.safe_load(open(os.path.join(folder, "config.yaml"), encoding="utf-8"))["plugins"]["enabled"]
+            assert enabled == ["cockpit", *expected["plugins"].get(kind, [])]
+            for name in names | others:
+                attached = name in expected["plugins"].get(kind, [])
+                assert plugin_present(folder, name) is attached and plugin_enabled(folder, name) is attached
+                if attached:
+                    assert os.path.realpath(os.path.join(folder, "plugins", name)) == paths[name]
+            skills = sorted(entry for entry in os.listdir(os.path.join(folder, "skills"))
+                            if entry in {*sum(expected["skills"].values(), []), *sum(other["skills"].values(), [])})
+            assert skills == expected["skills"].get(kind, [])
+    assert doctor_run(pack) == []
+
+    kind = next(iter(expected["plugins"] or {"root": None}))
+    seat = profile_dir(seats_from(pack)[kind][0]) if kind != "root" else home
+    plugin = (expected["plugins"].get(kind) or expected["root"])[0]
+    os.remove(os.path.join(seat, "plugins", plugin))
+    skill_kind = next(iter(expected["skills"]))
+    skill_lane = seats_from(pack)[skill_kind][0]
+    skill = expected["skills"][skill_kind][0]
+    os.remove(os.path.join(profile_dir(skill_lane), "skills", skill))
+    label = seats_from(pack)[kind][0] if kind != "root" else "root"
+    assert {item for item in doctor_run(pack) if "lacks" in item} == {f"{label} plugins/ lacks {plugin}",
+                                                                       f"{skill_lane} skills/ lacks {skill}"}
+    setup(pack)
+    assert doctor_run(pack) == []
+
+    # A seat is its own Hermes home: a provider plugin in the root home is not loaded there until the pack attaches it.
+    ident = "relay-" + pack["name"][0]
+    copied = tmp_path / "packs" / pack["name"]
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    provider = copied / "plugins" / ident
+    provider.mkdir(parents=True)
+    (provider / "plugin.yaml").write_text(f"name: {ident}\nkind: model-provider\n", encoding="utf-8")
+    (provider / "__init__.py").write_text("", encoding="utf-8")
+    (env["home"] / "plugins" / "model-providers" / ident).mkdir(parents=True)
+    raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    raw["providers"]["relay"] = {"hermes_provider": ident, "model": "fixture-relay"}
+    raw["roles"]["gatekeeper"] = "relay"
+    (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    relayed = load(str(copied / "pack.yaml"))
+    with pytest.raises(PackError, match=f"provider {ident} is a plugin of the root home only; attach it to gatekeeper"):
+        check_known_providers(relayed, home)
+    raw["extra_plugins"].append({"name": ident, "path": f"plugins/{ident}", "where": ["gatekeeper"]})
+    (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    relayed = load(str(copied / "pack.yaml"))
+    check_known_providers(relayed, home)
+    setup(relayed)
+    lane = seats_from(relayed)["gatekeeper"][0]
+    gatekeeper = profile_dir(lane)
+    assert ident in known_providers(gatekeeper)
+    assert plugin_present(gatekeeper, ident, provider=True) and not plugin_enabled(gatekeeper, ident)
+    assert any(f"--seat {lane}" in item for item in doctor_run(relayed))
+    setup(relayed, rerender=True, seat=lane)
+    assert yaml.safe_load(open(os.path.join(gatekeeper, "config.yaml"), encoding="utf-8"))["model"]["provider"] == ident
+    assert doctor_run(relayed) == []
+    os.remove(os.path.join(gatekeeper, "plugins", "model-providers", ident))
+    assert f"{seats_from(relayed)['gatekeeper'][0]} plugins/ lacks {ident}" in doctor_run(relayed)
+    shutil.rmtree(env["home"] / "plugins" / "model-providers" / ident)
+    raw["extra_plugins"].pop()
+    (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    with pytest.raises(PackError, match=f"provider {ident} is not configured in Hermes"):
+        check_known_providers(load(str(copied / "pack.yaml")), home)
+
+
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_seat_souls_carry_the_lane_procedures_and_no_adopter_name(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -6018,13 +6119,14 @@ def test_a_seat_carries_the_packs_settings_under_the_ones_cockpit_owns(env, pack
     copied = tmp_path / "packs" / pack["name"]
     shutil.copytree(os.path.dirname(pack_file), copied)
     text = (copied / "pack.yaml").read_text(encoding="utf-8")
+    assert "  intake:\n" not in text
     for bad, message in (
-        ("  worker:\n    hermes:\n      hooks_auto_accept: true\n", "worker.hermes: hooks_auto_accept is set by cockpit"),
-        ("  worker:\n    hermes:\n      model:\n        provider: other\n", "worker.hermes: model.provider is set by cockpit"),
+        ("  intake:\n    hermes:\n      hooks_auto_accept: true\n", "intake.hermes: hooks_auto_accept is set by cockpit"),
+        ("  intake:\n    hermes:\n      model:\n        provider: other\n", "intake.hermes: model.provider is set by cockpit"),
         ("  planner:\n    hermes: {}\n", "seat_config planner: not a seat kind"),
-        ("  worker:\n    mood: calm\n", "seat_config worker: mood is not a seat field"),
-        ("  worker: nope\n", "seat_config worker must be a mapping"),
-        ("  worker:\n    hermes: nope\n", "seat_config worker.hermes must be a mapping"),
+        ("  intake:\n    mood: calm\n", "seat_config intake: mood is not a seat field"),
+        ("  intake: nope\n", "seat_config intake must be a mapping"),
+        ("  intake:\n    hermes: nope\n", "seat_config intake.hermes must be a mapping"),
     ):
         (copied / "pack.yaml").write_text(text.replace("seat_config:\n", "seat_config:\n" + bad), encoding="utf-8")
         with pytest.raises(PackError, match=message.replace(".", "\\.")):

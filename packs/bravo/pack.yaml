@@ -83,6 +83,10 @@ roles:
   analyst: worker
   gatekeeper: judgment
   advisor: advisor
+extra_plugins:
+  - name: trace-tap
+    path: plugins/trace-tap
+    where: [worker, tester]
 seat_config:
   _common:
     hermes:
@@ -96,5 +100,9 @@ seat_config:
     hermes:
       display:
         compact: true
+  worker:
+    skills:
+      - name: bench-notes
+        path: seat-skills/bench-notes
   root:
     soul: souls/root.md

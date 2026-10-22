@@ -82,9 +82,16 @@ roles:
   analyst: worker
   gatekeeper: judgment
   advisor: advisor
+extra_plugins:
+  - name: ledger-view
+    path: plugins/ledger-view
+    where: root
 seat_config:
   _common:
     memory_seed: memory.md
+    skills:
+      - name: house-style
+        path: seat-skills/house-style
     soul: souls/common.md
     hermes:
       agent:

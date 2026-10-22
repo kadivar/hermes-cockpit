@@ -915,3 +915,41 @@ def test_a_pack_soul_must_be_a_file_and_root_takes_only_a_soul(env, tmp_path):
             load(str(copied / "pack.yaml"))
     (copied / "pack.yaml").write_text(text.replace("    soul: souls/reviewer.md\n", f"    soul: {copied / 'souls' / 'reviewer.md'}\n"), encoding="utf-8")
     assert load(str(copied / "pack.yaml"))["seat_config"]["reviewer"]["soul"] == str((copied / "souls" / "reviewer.md").resolve())
+
+
+def test_an_extra_plugin_and_a_seat_skill_must_name_a_real_folder(env, tmp_path):
+    import re
+    import shutil
+    from cockpitlib.errors import PackError
+    copied = tmp_path / "packs" / "acme"
+    shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
+    (copied / "plugins" / "bare").mkdir()
+    (copied / "seat-skills" / "bare").mkdir()
+    text = (copied / "pack.yaml").read_text(encoding="utf-8")
+    plugin = "  - name: ledger-view\n    path: plugins/ledger-view\n    where: root\n"
+    skill = "      - name: house-style\n        path: seat-skills/house-style\n"
+    for old, new, message in (
+        ("extra_plugins:\n" + plugin, "extra_plugins: {}\n", "extra_plugins must be a list"),
+        (plugin, "  - name: ledger-view\n", "each entry is {name, path, where}"),
+        (plugin, plugin.replace("ledger-view\n    path", "cockpit\n    path"), "cockpit is not a new plugin name"),
+        (plugin, plugin + plugin, "ledger-view is not a new plugin name"),
+        (plugin, plugin.replace("name: ledger-view", "name: Ledger"), "Ledger is not a new plugin name"),
+        (plugin, plugin.replace("path: plugins/ledger-view", "path: 3"), "extra_plugins ledger-view must be a path"),
+        (plugin, plugin.replace("plugins/ledger-view", "plugins/missing"), "extra_plugins ledger-view: missing"),
+        (plugin, plugin.replace("plugins/ledger-view", "plugins/bare"), "has no plugin.yaml"),
+        (plugin, plugin.replace("where: root", "where: [root, nowhere]"), "where is root, seats, or a list of seat kinds"),
+        (plugin, plugin.replace("where: root", "where: []"), "where is root, seats, or a list of seat kinds"),
+        (skill, "      - house-style\n", "each entry is {name, path}"),
+        (skill, skill + skill, "house-style is not a new skill name"),
+        (skill, skill.replace("seat-skills/house-style", "seat-skills/bare"), "has no SKILL.md"),
+        ("    skills:\n" + skill, "    skills: house-style\n", "seat_config _common.skills must be a list"),
+    ):
+        assert old in text
+        (copied / "pack.yaml").write_text(text.replace(old, new), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))
+    (copied / "pack.yaml").write_text(text.replace("where: root", "where: seats"), encoding="utf-8")
+    from cockpitlib.pack import extra_plugins_for
+    seated = load(str(copied / "pack.yaml"))
+    assert [plugin["name"] for plugin in extra_plugins_for(seated, "gatekeeper")] == ["ledger-view"]
+    assert extra_plugins_for(seated, "root") == []

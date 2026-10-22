@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 from .errors import CockpitError
 from .lanes import profile_dir, role_provider, seats_from
-from .pack import check_known_providers, plugin_root
+from .pack import check_known_providers, extra_plugins_for, plugin_root, seat_skills_for
 from .paths import hermes_home
 
 # Schedules match the watcher table. --no-agent: the script is the job.
@@ -133,11 +133,12 @@ def setup(pack, rerender=False, seat="") -> list:
             written.append(_profile(pack, lane, kind))
         else:
             written.append(_ensure_profile(pack, lane, kind))
-        _seat_plugin(lane)
+        _seat_plugin(lane, pack, kind)
     _root_soul(pack)
     written.append(_board_flags(pack))
     if calls_tools(hermes_home()):
         _link_plugin(hermes_home())
+    _root_plugins(pack)
     written.append(_crons(pack))
     _retire_crons()
     written.append(_gateway_marker())
@@ -193,7 +194,7 @@ def _seat_settings(pack, lane: str, kind: str) -> dict:
             "deny": ["git push*", "cockpit publish*"],
             "unattended_mode": "deny", "cron_mode": "deny", "single_query_mode": "deny",
         },
-        "plugins": {"enabled": ["cockpit"]},
+        "plugins": {"enabled": enabled_plugins(pack, kind)},
     }
     if provider.get("reasoning_effort"):
         owned["agent"] = {"reasoning_effort": provider["reasoning_effort"]}
@@ -308,16 +309,25 @@ def _config_data(home) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def plugin_enabled(home) -> bool:
+def enabled_plugins(pack, kind) -> list:
+    """The names a home of this kind lists in plugins.enabled. Provider plugins load without it."""
+    return ["cockpit", *[plugin["name"] for plugin in extra_plugins_for(pack, kind) if not plugin["provider"]]]
+
+
+def plugin_enabled(home, name="cockpit") -> bool:
     """Hermes loads a plugin for this home only when this home's own config lists it."""
     plugins = _config_data(home).get("plugins")
     enabled = plugins.get("enabled") if isinstance(plugins, dict) else None
-    return isinstance(enabled, list) and "cockpit" in enabled
+    return isinstance(enabled, list) and name in enabled
 
 
-def plugin_present(home) -> bool:
+def _plugin_link(home, name="cockpit", provider=False) -> str:
+    return os.path.join(home, "plugins", *(["model-providers"] if provider else []), name)
+
+
+def plugin_present(home, name="cockpit", provider=False) -> bool:
     """Hermes scans this home's own plugins/ folder, not the root one."""
-    return os.path.isfile(os.path.join(home, "plugins", "cockpit", "plugin.yaml"))
+    return os.path.isfile(os.path.join(_plugin_link(home, name, provider), "plugin.yaml"))
 
 
 def calls_tools(home) -> bool:
@@ -328,10 +338,8 @@ def calls_tools(home) -> bool:
     return any(value != [] for value in toolsets.values())
 
 
-def _link_plugin(home) -> None:
-    """Point this home's plugins/cockpit at the plugin tree. An installed copy is left as it is."""
-    link = os.path.join(home, "plugins", "cockpit")
-    target = plugin_root()
+def _link(link, target) -> None:
+    """Point link at target. A link to somewhere else is replaced; an installed copy is left as it is."""
     if os.path.islink(link) and os.path.realpath(link) != os.path.realpath(target):
         os.remove(link)
     if os.path.lexists(link):
@@ -340,26 +348,65 @@ def _link_plugin(home) -> None:
     os.symlink(target, link)
 
 
-def _seat_plugin(lane) -> None:
-    """A seat loads register() only from its own plugins/ and its own plugins.enabled."""
+def _link_plugin(home, plugin=None) -> None:
+    """Point this home's plugins/<name> at the plugin tree: cockpit's own, or an extra plugin of the pack."""
+    if plugin is None:
+        _link(_plugin_link(home), plugin_root())
+        return
+    _link(_plugin_link(home, plugin["name"], plugin["provider"]), plugin["path"])
+
+
+def _enable(text, names) -> str:
+    """Add each name to plugins.enabled: in the parsed config when it parses, else as text."""
     import yaml
-    folder = profile_dir(lane)
-    _link_plugin(folder)
-    path = os.path.join(folder, "config.yaml")
-    text = open(path, encoding="utf-8").read()
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError:
         data = None
     if not isinstance(data, dict):
-        _write(path, _ensure_plugin(text))
-        return
+        for name in names:
+            text = _ensure_plugin(text, name)
+        return text
     plugins = data.get("plugins") if isinstance(data.get("plugins"), dict) else {}
     enabled = plugins.get("enabled") if isinstance(plugins.get("enabled"), list) else []
-    if "cockpit" in enabled and data.get("plugins") is plugins:
+    missing = [name for name in names if name not in enabled]
+    if not missing and data.get("plugins") is plugins:
+        return text
+    data["plugins"] = {**plugins, "enabled": [*enabled, *missing]}
+    return yaml.safe_dump(data, sort_keys=False)
+
+
+def _seat_plugin(lane, pack=None, kind="") -> None:
+    """A seat loads register() only from its own plugins/ and its own plugins.enabled, and skills from its skills/."""
+    folder = profile_dir(lane)
+    _link_plugin(folder)
+    for plugin in extra_plugins_for(pack, kind):
+        _link_plugin(folder, plugin)
+    for skill in seat_skills_for(pack, kind):
+        _link(os.path.join(folder, "skills", skill["name"]), skill["path"])
+    path = os.path.join(folder, "config.yaml")
+    text = open(path, encoding="utf-8").read()
+    merged = _enable(text, enabled_plugins(pack, kind))
+    if merged != text:
+        _write(path, merged)
+
+
+def _root_plugins(pack) -> None:
+    """The pack's root plugins, beside cockpit in the root home."""
+    plugins = extra_plugins_for(pack, "root")
+    if not plugins:
         return
-    data["plugins"] = {**plugins, "enabled": [*enabled, "cockpit"] if "cockpit" not in enabled else enabled}
-    _write(path, yaml.safe_dump(data, sort_keys=False))
+    for plugin in plugins:
+        _link_plugin(hermes_home(), plugin)
+    path = os.path.join(hermes_home(), "config.yaml")
+    text = open(path, encoding="utf-8").read()
+    merged = text
+    # The root config is the human's file: edited as text, so its comments and layout stay.
+    for plugin in plugins:
+        if not plugin["provider"]:
+            merged = _ensure_plugin(merged, plugin["name"])
+    if merged != text:
+        _write(path, merged)
 
 
 def _link_map_skill(folder) -> None:
@@ -546,13 +593,13 @@ def _ensure_resume(text) -> str:
     return merged
 
 
-def _ensure_plugin(text) -> str:
+def _ensure_plugin(text, name="cockpit") -> str:
     lines = text.splitlines()
     spans = [span for span in _top_level_spans(lines) if span[0] == "plugins"]
     if not spans:
         if text and not text.endswith("\n"):
             text += "\n"
-        return text + "plugins:\n  enabled:\n    - cockpit\n"
+        return text + f"plugins:\n  enabled:\n    - {name}\n"
     _name, start, end = spans[0]
     block = lines[start:end]
     enabled_at = None
@@ -562,7 +609,7 @@ def _ensure_plugin(text) -> str:
             break
     if enabled_at is None:
         block.insert(1, "  enabled:")
-        block.insert(2, "    - cockpit")
+        block.insert(2, f"    - {name}")
         lines[start:end] = block
         merged = "\n".join(lines)
         if not merged.endswith("\n"):
@@ -570,19 +617,22 @@ def _ensure_plugin(text) -> str:
         return merged
     has = False
     insert_at = enabled_at + 1
+    # A YAML dump writes the items at the key's own indent ("  - x"); a hand-written file often indents them.
+    item = "    - "
     for index in range(enabled_at + 1, len(block)):
         line = block[index]
         if not line.strip() or line.strip().startswith("#"):
             insert_at = index + 1
             continue
-        if line.startswith("    - "):
+        if line.startswith("    - ") or line.startswith("  - "):
+            item = line[:line.index("-") + 2]
             insert_at = index + 1
-            if line.strip() == "- cockpit":
+            if line.strip() == f"- {name}":
                 has = True
             continue
         break
     if not has:
-        block.insert(insert_at, "    - cockpit")
+        block.insert(insert_at, f"{item}{name}")
     lines[start:end] = block
     merged = "\n".join(lines)
     if not merged.endswith("\n"):
