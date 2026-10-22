@@ -14,7 +14,7 @@ KNOWN = {
     "slot_provider", "finding_labels", "agent",
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
     "hours", "standup_hour", "grooming", "runtime", "slot_browser", "dev_servers", "records_dir", "seat_config",
-    "extra_plugins", "board_workdir", "testflow",
+    "extra_plugins", "board_workdir", "testflow", "mcp_servers",
 }
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 # cockpit's own skills (skills/<name>). Hermes names a plugin's skill <plugin>:<name>, so a pack lists them as cockpit:<name>.
@@ -93,6 +93,7 @@ def load(path: str) -> dict:
     _grooming(data)
     _runtime(data)
     _records_dir(data)
+    _mcp_servers(data)
     _seat_config(data)
     _extra_plugins(data)
     _board_workdir(data)
@@ -136,13 +137,14 @@ def _runtime(data) -> None:
 
 
 SEAT_KINDS = ("_common", "root", "intake", "reviewer", "analyst", "worker", "tester", "gatekeeper")
-SEAT_FIELDS = ("hermes", "soul", "memory_seed", "skills")
+SEAT_FIELDS = ("hermes", "soul", "memory_seed", "skills", "mcp", "env", "env_files")
 ROOT_FIELDS = ("soul",)
 # Settings cockpit owns on every seat (setup._seat_settings). An overlay may not set them.
 KERNEL_OWNED = (
     ("model", "default"), ("model", "provider"), ("hooks_auto_accept",), ("kanban", "auto_decompose"),
     ("kanban", "review_dispatch"), ("approvals", "unattended_mode"), ("approvals", "cron_mode"),
     ("approvals", "single_query_mode"), ("delegation", "max_concurrent_children"), ("delegation", "inherit_mcp_toolsets"),
+    ("mcp_servers",),
 )
 
 
@@ -165,6 +167,10 @@ def _seat_config(data) -> None:
                 block[field] = _pack_file(data, block[field], f"seat_config {kind}.{field}")
         if "skills" in block:
             block["skills"] = _seat_skills(data, block["skills"], f"seat_config {kind}.skills")
+        mcp = block.get("mcp") or []
+        if not isinstance(mcp, list) or any(name not in (data.get("mcp_servers") or {}) for name in mcp):
+            raise PackError(f"seat_config {kind}.mcp names servers from mcp_servers")
+        _seat_env(block, f"seat_config {kind}")
         overlay = block.get("hermes") or {}
         if not isinstance(overlay, dict):
             raise PackError(f"seat_config {kind}.hermes must be a mapping")
@@ -177,6 +183,105 @@ def _seat_config(data) -> None:
 
 
 PLUGIN_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+MCP_FIELDS = {"command", "url", "env_keys", "headers_env", "include_tools", "exclude_tools"}
+
+
+def _mcp_servers(data) -> None:
+    """mcp_servers: {name: {command | url, env_keys, headers_env, include_tools, exclude_tools}}. A secret is named by
+    its environment key, which Hermes fills from the seat's own environment; the pack holds no value."""
+    raw = data.get("mcp_servers")
+    if raw is None:
+        return
+    if not isinstance(raw, dict):
+        raise PackError("mcp_servers must be a mapping")
+    for name, server in raw.items():
+        label = f"mcp_servers {name}"
+        if not isinstance(name, str) or not PLUGIN_NAME.match(name) or not isinstance(server, dict) or set(server) - MCP_FIELDS:
+            raise PackError(f"{label}: a name and {{command | url, env_keys, headers_env, include_tools, exclude_tools}}")
+        if bool(server.get("command")) == bool(server.get("url")):
+            raise PackError(f"{label}: a command or a url, not both")
+        command = server.get("command") or []
+        if command and (not isinstance(command, list) or not all(isinstance(word, str) and word for word in command)):
+            raise PackError(f"{label}.command must be a list of words")
+        for field in ("env_keys", "include_tools", "exclude_tools"):
+            value = server.get(field) or []
+            if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
+                raise PackError(f"{label}.{field} must be a list")
+        if any(not ENV_NAME.match(key) for key in server.get("env_keys") or []):
+            raise PackError(f"{label}.env_keys are environment names")
+        headers = server.get("headers_env") or {}
+        if not isinstance(headers, dict) or any(not isinstance(value, str) or not ENV_NAME.match(value) for value in headers.values()):
+            raise PackError(f"{label}.headers_env maps a header to an environment name")
+
+
+SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|API_KEY|PRIVATE|CREDENTIAL", re.IGNORECASE)
+
+
+def _seat_env(block, label) -> None:
+    """env: plain values a seat's .env carries; env_files: absolute files (mode 600, outside any git tree) for the
+    secrets. A name that reads like a secret belongs in an env file."""
+    env = block.get("env") or {}
+    if not isinstance(env, dict) or any(not isinstance(key, str) or not ENV_NAME.match(key) or not isinstance(value, (str, int, float)) for key, value in env.items()):
+        raise PackError(f"{label}.env maps environment names to plain values")
+    secret = next((key for key in env if SECRET_NAME.search(key)), "")
+    if secret:
+        raise PackError(f"{label}.env: {secret} reads like a secret; put it in an env_files file")
+    files = block.get("env_files") or []
+    if not isinstance(files, list) or not all(isinstance(item, str) and os.path.isabs(item) for item in files):
+        raise PackError(f"{label}.env_files lists absolute paths")
+
+
+def seat_env(data, kind: str) -> dict:
+    """The .env values the pack gives a seat of this kind: _common's, the kind's own, then each env file's."""
+    config = (data or {}).get("seat_config") or {}
+    values = {}
+    files = []
+    for block in (config.get("_common") or {}, config.get(kind) or {}):
+        values.update({key: str(value) for key, value in (block.get("env") or {}).items()})
+        files += block.get("env_files") or []
+    for path in files:
+        if not os.path.isfile(path):
+            continue
+        for line in open(path, encoding="utf-8"):
+            text = line.strip()
+            if text and not text.startswith("#") and "=" in text:
+                key, value = text.split("=", 1)
+                values[key.strip()] = value.strip()
+    return values
+
+
+def seat_env_files(data, kind: str) -> list:
+    config = (data or {}).get("seat_config") or {}
+    return list(dict.fromkeys([*((config.get("_common") or {}).get("env_files") or []), *((config.get(kind) or {}).get("env_files") or [])]))
+
+
+def mcp_config(data, kind: str) -> dict:
+    """The Hermes mcp_servers block for a seat of this kind: _common's servers and the kind's own."""
+    config = (data or {}).get("seat_config") or {}
+    names = list(dict.fromkeys([*((config.get("_common") or {}).get("mcp") or []), *((config.get(kind) or {}).get("mcp") or [])]))
+    rendered = {}
+    for name in names:
+        server = data["mcp_servers"][name]
+        entry = {}
+        if server.get("command"):
+            entry["command"] = server["command"][0]
+            entry["args"] = list(server["command"][1:])
+            if server.get("env_keys"):
+                entry["env"] = {key: "${" + key + "}" for key in server["env_keys"]}
+        else:
+            entry["url"] = server["url"]
+            if server.get("headers_env"):
+                entry["headers"] = {header: "${" + key + "}" for header, key in server["headers_env"].items()}
+        tools = {}
+        if "include_tools" in server:
+            tools["include"] = list(server["include_tools"] or [])
+        if server.get("exclude_tools"):
+            tools["exclude"] = list(server["exclude_tools"])
+        if tools:
+            entry["tools"] = tools
+        rendered[name] = entry
+    return rendered
 
 
 def _seat_skills(data, raw, label) -> list:

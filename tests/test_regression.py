@@ -6565,6 +6565,89 @@ def test_an_editor_agent_outside_the_lanes_meets_closed_slots_and_vaults(env, pa
     assert guard({"tool_name": "Bash", "tool_input": {"command": "cockpit vault list"}, "cwd": outside})[0] == 0
 
 
+# What each fixture renders: its MCP servers by seat kind, and its plain env values by seat kind.
+SEAT_RENDER = {
+    "acme": {"mcp": {"reviewer": {"docs": {"command": "fixture-docs-mcp", "args": ["--stdio"], "env": {"DOCS_TOKEN": "${DOCS_TOKEN}"},
+                                           "tools": {"include": ["search", "get_page"]}}}},
+             "env": {kind: {"ACME_REGION": "eu-1"} for kind in ("intake", "reviewer", "analyst", "worker", "tester", "gatekeeper")}},
+    "bravo": {"mcp": {kind: {"fleet": {"url": "https://mcp.north.test/sse", "headers": {"Authorization": "${NORTH_MCP_AUTH}"},
+                                       "tools": {"exclude": ["deploy_*"]}}} for kind in ("intake", "reviewer", "analyst", "worker", "tester", "gatekeeper")},
+              "env": {"worker": {"NORTH_ZONE": "b"}}},
+}
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_seats_get_the_packs_mcp_servers_and_env_and_no_secret_value(env, pack_file, monkeypatch, tmp_path):
+    import shutil
+    import subprocess
+    import yaml
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    expected = SEAT_RENDER[pack["name"]]
+    from cockpitlib.doctor import _env_file_problems
+    from cockpitlib.errors import PackError
+    from cockpitlib.lanes import profile_dir, seats_from
+    from cockpitlib.setup import _pack_env_names, seat_drift, setup
+    setup(pack)
+    for kind, lanes in seats_from(pack).items():
+        for lane in lanes:
+            config = yaml.safe_load(open(os.path.join(profile_dir(lane), "config.yaml"), encoding="utf-8"))
+            assert config.get("mcp_servers", {}) == expected["mcp"].get(kind, {}), lane
+            text = open(os.path.join(profile_dir(lane), ".env"), encoding="utf-8").read()
+            assert sorted(_pack_env_names(text)) == sorted(expected["env"].get(kind, {}))
+            for key, value in expected["env"].get(kind, {}).items():
+                assert f"{key}={value}" in text
+            assert oct(os.stat(os.path.join(profile_dir(lane), ".env")).st_mode & 0o777) == "0o600"
+    assert seat_drift(pack) == []
+
+    # A changed value is not drift; a missing name is. A person's own line stays through a rerender.
+    kind, values = next(iter(expected["env"].items()))
+    lane = seats_from(pack)[kind][0]
+    path = os.path.join(profile_dir(lane), ".env")
+    key = next(iter(values))
+    text = open(path, encoding="utf-8").read()
+    open(path, "w", encoding="utf-8").write(text.replace(f"{key}={values[key]}", f"{key}=changed") + "MINE=kept\n")
+    assert seat_drift(pack) == []
+    text = open(path, encoding="utf-8").read()
+    open(path, "w", encoding="utf-8").write(text.replace(f"{key}=changed\n", ""))
+    assert seat_drift(pack) == [f"seat drift {lane} (cockpit setup --rerender --seat {lane})"]
+    setup(pack, rerender=True, seat=lane)
+    assert f"{key}={values[key]}" in open(path, encoding="utf-8").read() and "MINE=kept" in open(path, encoding="utf-8").read()
+
+    # Secrets come from an env file outside every git tree, mode 600; doctor says when one is not.
+    copied = tmp_path / "packs" / pack["name"]
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    secrets_dir = tmp_path / "private"
+    secrets_dir.mkdir()
+    secret_file = secrets_dir / "seat.env"
+    secret_file.write_text(f"TRACKER_TOKEN=tok-{pack['name']}\n# a note\n", encoding="utf-8")
+    secret_file.chmod(0o600)
+    raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    raw["seat_config"].setdefault("tester", {})["env_files"] = [str(secret_file)]
+    (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    secured = load(str(copied / "pack.yaml"))
+    assert _env_file_problems(secured) == []
+    setup(secured, rerender=True, seat="tester-1")
+    assert f"TRACKER_TOKEN=tok-{pack['name']}" in open(os.path.join(profile_dir("tester-1"), ".env"), encoding="utf-8").read()
+    assert f"tok-{pack['name']}" not in (copied / "pack.yaml").read_text(encoding="utf-8")
+    secret_file.chmod(0o644)
+    assert _env_file_problems(secured) == [f"env file {secret_file} is readable by others (chmod 600)"]
+    secret_file.chmod(0o600)
+    subprocess.run(["git", "init", "-q", str(secrets_dir)], check=True)
+    assert _env_file_problems(secured) == [f"env file {secret_file} is inside a git tree"]
+    os.remove(secret_file)
+    assert _env_file_problems(secured) == [f"env file missing {secret_file}"]
+    raw["seat_config"]["tester"]["env"] = {"DEPLOY_TOKEN": "x"}
+    (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    with pytest.raises(PackError, match="DEPLOY_TOKEN reads like a secret"):
+        load(str(copied / "pack.yaml"))
+    raw["seat_config"]["tester"].pop("env")
+    raw["seat_config"]["tester"]["hermes"] = {"mcp_servers": {"x": {"url": "https://x.test"}}}
+    (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    with pytest.raises(PackError, match="mcp_servers is set by cockpit"):
+        load(str(copied / "pack.yaml"))
+
+
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_seat_souls_carry_the_lane_procedures_and_no_adopter_name(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -8640,6 +8723,8 @@ def test_doctor_lists_every_seat_whose_profile_differs(env, pack_file, monkeypat
     drifted = seat_drift(changed)
     assert "seat drift intake (cockpit setup --rerender --seat intake)" in drifted and "seat drift reviewer (cockpit setup --rerender --seat reviewer)" in drifted
     open(os.path.join(folder, "config.yaml"), "w", encoding="utf-8").write(rendered["config"])
+    from cockpitlib.setup import _write_seat_env
+    _write_seat_env(changed, "intake", os.path.join(folder, ".env"), "intake")
     fixed = seat_drift(changed)
     assert "seat drift intake (cockpit setup --rerender --seat intake)" not in fixed and "seat drift reviewer (cockpit setup --rerender --seat reviewer)" in fixed
     broken = copy.deepcopy(changed)

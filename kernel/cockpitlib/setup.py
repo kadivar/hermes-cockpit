@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 from .errors import CockpitError
 from .lanes import profile_dir, role_provider, seats_from
-from .pack import check_known_providers, extra_plugins_for, plugin_root, seat_skills_for
+from .pack import check_known_providers, extra_plugins_for, mcp_config, plugin_root, seat_env, seat_skills_for
 from .paths import hermes_home
 
 # Schedules match the watcher table. --no-agent: the script is the job.
@@ -198,6 +198,9 @@ def _seat_settings(pack, lane: str, kind: str) -> dict:
     }
     if provider.get("reasoning_effort"):
         owned["agent"] = {"reasoning_effort": provider["reasoning_effort"]}
+    servers = mcp_config(pack, kind)
+    if servers:
+        owned["mcp_servers"] = servers
     from .egress import DELEGATE_SEATS, MAX_DELEGATES
     if kind in DELEGATE_SEATS:
         owned["delegation"] = {"max_concurrent_children": MAX_DELEGATES, "inherit_mcp_toolsets": False}
@@ -273,7 +276,7 @@ def _profile(pack, lane, kind) -> str:
     _write(os.path.join(folder, "config.yaml"), config)
     _write(os.path.join(folder, "SOUL.md"), _soul(pack, lane, kind))
     env_path = os.path.join(folder, ".env")
-    _write_seat_env(pack, lane, env_path)
+    _write_seat_env(pack, lane, env_path, kind)
     _seed_memory(pack, folder, kind)
     link = os.path.join(folder, "skills", "workspace")
     if not os.path.islink(link):
@@ -284,16 +287,50 @@ def _profile(pack, lane, kind) -> str:
     return folder
 
 
-def _write_seat_env(pack, lane, env_path) -> None:
+ENV_BEGIN = "# cockpit: the pack's env begins"
+ENV_END = "# cockpit: the pack's env ends"
+
+
+def _pack_env_names(text: str) -> list:
+    """The names inside the pack's block of a seat .env."""
+    names = []
+    inside = False
+    for line in text.splitlines():
+        if line == ENV_BEGIN:
+            inside = True
+            continue
+        if line == ENV_END:
+            inside = False
+            continue
+        if inside and "=" in line:
+            names.append(line.split("=", 1)[0])
+    return names
+
+
+def _write_seat_env(pack, lane, env_path, kind="") -> None:
+    """COCKPIT_LANE, the agent's arguments, and the pack's block (seat_config env and env_files). Lines a person
+    added stay. The file is 0600: env files carry secrets."""
     import shlex
     from .pack import agent_launch
     text = open(env_path, encoding="utf-8").read() if os.path.isfile(env_path) else ""
-    kept = [line for line in text.splitlines() if not line.startswith("COCKPIT_LANE=") and not line.startswith("HERMES_CURSOR_AGENT_ARGS=")]
+    kept = []
+    inside = False
+    for line in text.splitlines():
+        if line in (ENV_BEGIN, ENV_END):
+            inside = line == ENV_BEGIN
+            continue
+        if inside or line.startswith("COCKPIT_LANE=") or line.startswith("HERMES_CURSOR_AGENT_ARGS="):
+            continue
+        kept.append(line)
     kept.append(f"COCKPIT_LANE={lane}")
     args = agent_launch(pack)["args"]
     if args:
         kept.append("HERMES_CURSOR_AGENT_ARGS=" + shlex.join(args))
+    values = seat_env(pack, kind)
+    if values:
+        kept += [ENV_BEGIN, *[f"{key}={value}" for key, value in values.items()], ENV_END]
     _write(env_path, "\n".join(kept) + "\n")
+    os.chmod(env_path, 0o600)
 
 
 def _config_data(home) -> dict:
@@ -474,6 +511,12 @@ def seat_drift(pack) -> list:
                 problems.append(f"seat drift {lane} (cockpit setup --rerender --seat {lane})")
                 continue
             if os.path.isfile(config_path) and _settings_of(open(config_path, encoding="utf-8").read()) != _settings_of(rendered["config"]):
+                problems.append(f"seat drift {lane} (cockpit setup --rerender --seat {lane})")
+                continue
+            env_path = os.path.join(folder, ".env")
+            # Only names are compared: a secret's value is not drift.
+            current = _pack_env_names(open(env_path, encoding="utf-8").read()) if os.path.isfile(env_path) else []
+            if os.path.isfile(config_path) and sorted(current) != sorted(seat_env(pack, kind)):
                 problems.append(f"seat drift {lane} (cockpit setup --rerender --seat {lane})")
     return problems
 

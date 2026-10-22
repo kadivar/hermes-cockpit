@@ -93,8 +93,14 @@ extra_plugins:
   - name: trace-tap
     path: plugins/trace-tap
     where: [worker, tester]
+mcp_servers:
+  fleet:
+    url: https://mcp.north.test/sse
+    headers_env: {Authorization: NORTH_MCP_AUTH}
+    exclude_tools: [deploy_*]
 seat_config:
   _common:
+    mcp: [fleet]
     hermes:
       agent:
         max_turns: 80
@@ -107,6 +113,8 @@ seat_config:
       display:
         compact: true
   worker:
+    env:
+      NORTH_ZONE: b
     skills:
       - name: bench-notes
         path: seat-skills/bench-notes

@@ -1217,3 +1217,30 @@ def test_an_accounts_manifest_is_shaped(env, tmp_path):
         load(str(copied / "pack.yaml"))
     (copied / "accounts.yaml").write_text(good, encoding="utf-8")
     assert manifest({"logins": {}}) == {"command": [], "accounts": []}
+
+
+def test_mcp_servers_and_seat_env_are_shaped(env, tmp_path):
+    import re
+    import shutil
+    from cockpitlib.errors import PackError
+    copied = tmp_path / "packs" / "acme"
+    shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
+    text = (copied / "pack.yaml").read_text(encoding="utf-8")
+    block = "mcp_servers:\n  docs:\n    command: [fixture-docs-mcp, --stdio]\n    env_keys: [DOCS_TOKEN]\n    include_tools: [search, get_page]\n"
+    assert block in text
+    for new, message in (("mcp_servers: []\n", "mcp_servers must be a mapping"),
+                         ("mcp_servers:\n  docs: {command: [x], mood: calm}\n", "a name and {command | url"),
+                         ("mcp_servers:\n  docs: {}\n", "a command or a url, not both"),
+                         ("mcp_servers:\n  docs: {command: x}\n", "docs.command must be a list of words"),
+                         ("mcp_servers:\n  docs: {command: [x], env_keys: DOCS}\n", "docs.env_keys must be a list"),
+                         ("mcp_servers:\n  docs: {command: [x], env_keys: [docs-token]}\n", "env_keys are environment names"),
+                         ("mcp_servers:\n  docs: {url: https://x.test, headers_env: {Authorization: bad-name}}\n", "headers_env maps a header"),
+                         ("", "seat_config reviewer.mcp names servers from mcp_servers")):
+        (copied / "pack.yaml").write_text(text.replace(block, new), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))
+    for new, message in (("    env:\n      ACME_REGION: [x]\n", "_common.env maps environment names to plain values"),
+                         ("    env_files: [relative.env]\n", "_common.env_files lists absolute paths")):
+        (copied / "pack.yaml").write_text(text.replace("    env:\n      ACME_REGION: eu-1\n", new), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))

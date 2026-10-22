@@ -53,6 +53,25 @@ def _skill_problems(name, home, skills) -> list:
             if not os.path.isfile(os.path.join(home, "skills", skill["name"], "SKILL.md"))]
 
 
+def _env_file_problems(pack) -> list:
+    """A seat env file holds secrets: it exists, only its owner reads it, and it is outside every git tree."""
+    import subprocess
+    from .pack import seat_env_files
+    problems = []
+    for kind in seats_from(pack):
+        for path in seat_env_files(pack, kind):
+            if not os.path.isfile(path):
+                problems.append(f"env file missing {path}")
+                continue
+            if os.stat(path).st_mode & 0o077:
+                problems.append(f"env file {path} is readable by others (chmod 600)")
+            done = subprocess.run(["git", "-C", os.path.dirname(path), "rev-parse", "--is-inside-work-tree"],
+                                  capture_output=True, text=True, check=False)
+            if done.stdout.strip() == "true":
+                problems.append(f"env file {path} is inside a git tree")
+    return sorted(set(problems))
+
+
 def run(pack) -> list:
     """Return problem strings. Empty means green."""
     problems = []
@@ -129,6 +148,7 @@ def run(pack) -> list:
         problems.append("agent home missing")
     if (pack.get("skills") or {}).get("router") and not os.path.isfile(launch["router"]):
         problems.append("skill router missing")
+    problems.extend(_env_file_problems(pack))
     from .scrub import locked
     if locked():
         problems.append("vault locked: the scrub index lacks logins added since (cockpit vault index)")

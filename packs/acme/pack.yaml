@@ -92,9 +92,16 @@ extra_plugins:
   - name: ledger-view
     path: plugins/ledger-view
     where: root
+mcp_servers:
+  docs:
+    command: [fixture-docs-mcp, --stdio]
+    env_keys: [DOCS_TOKEN]
+    include_tools: [search, get_page]
 seat_config:
   _common:
     memory_seed: memory.md
+    env:
+      ACME_REGION: eu-1
     skills:
       - name: house-style
         path: seat-skills/house-style
@@ -106,6 +113,7 @@ seat_config:
         deny: ["vaultctl *"]
   reviewer:
     soul: souls/reviewer.md
+    mcp: [docs]
     hermes:
       compression:
         enabled: true
