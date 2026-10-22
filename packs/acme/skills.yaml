@@ -14,7 +14,7 @@ intent:
   pr-edit: [pr-review, open-prs]
   open-pr: [open-prs]
   push-branch: []
-  jira-comment: [jira-tickets]
+  jira-comment: [[jira-tickets, test]]
   jira-create: [jira-tickets]
   jira-transition: [jira-tickets]
   ci-rerun: []

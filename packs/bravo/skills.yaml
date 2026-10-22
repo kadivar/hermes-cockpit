@@ -15,7 +15,7 @@ intent:
   open-pr: [open-prs]
   push-branch: []
   jira-comment: [jira-tickets]
-  jira-create: [jira-tickets]
+  jira-create: [[jira-tickets, analyze-ticket]]
   jira-transition: [jira-tickets]
   ci-rerun: []
   ticket-done: []

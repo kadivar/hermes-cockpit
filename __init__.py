@@ -33,7 +33,14 @@ def register(ctx):
             return None
         return cleaned
 
-    def on_result(result=None, **_kwargs):
+    def on_result(result=None, tool_name=None, args=None, **_kwargs):
+        if tool_name == "skill_view":
+            # Recording never changes or breaks the result the lane sees.
+            try:
+                from cockpitlib.skilllog import record_view
+                record_view(args, result)
+            except Exception:
+                pass
         return _scrubbed(result)
 
     def on_terminal(output=None, **_kwargs):

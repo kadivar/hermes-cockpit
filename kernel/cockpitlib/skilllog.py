@@ -1,0 +1,125 @@
+"""Which skills a lane loaded for a ticket.
+
+Hermes loads a skill two ways: the lane calls skill_view, or the card names it and Hermes preloads it with
+--skills. The first is recorded here from the skill_view result, one log per ticket and lane, so one lane's
+load never answers for another. The second is read off the card.
+"""
+import json
+import os
+
+from .errors import CockpitError
+
+
+def log_path(ticket: str, lane: str) -> str:
+    from .paths import qa
+    if not ticket or not lane or os.sep in lane or lane.startswith("."):
+        raise CockpitError("skill log needs a ticket and a lane")
+    return os.path.join(qa(), ticket, "skills", f"{lane}.log")
+
+
+def loaded(ticket: str, lane: str) -> list:
+    path = log_path(ticket, lane)
+    text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
+    return names_in(text)
+
+
+def names_in(text) -> list:
+    names = []
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line.startswith("skill:"):
+            continue
+        name = line.split(":", 1)[1].strip()
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def append(ticket: str, lane: str, name: str) -> str:
+    label = (name or "").strip()
+    if not label:
+        raise CockpitError("skill")
+    path = log_path(ticket, lane)
+    if label in loaded(ticket, lane):
+        return label
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(f"skill:{label}\n")
+    return label
+
+
+def viewed_name(args, result) -> str:
+    """The skill a skill_view result loaded, or empty. A plugin skill keeps its plugin:name; a local one is
+    named as its SKILL.md names it. Reading one of a skill's other files is not loading it."""
+    if not isinstance(args, dict) or args.get("file_path"):
+        return ""
+    try:
+        payload = json.loads(result) if isinstance(result, str) else None
+    except ValueError:
+        return ""
+    if not isinstance(payload, dict) or payload.get("success") is not True:
+        return ""
+    asked = str(args.get("name") or "").strip()
+    if ":" in asked:
+        return asked
+    return str(payload.get("name") or asked).strip()
+
+
+def current_card(env=None) -> tuple:
+    """(board, card) of the kanban run this process belongs to. Hermes names both in a worker's environment."""
+    env = os.environ if env is None else env
+    card = env.get("HERMES_KANBAN_TASK") or ""
+    board = env.get("HERMES_KANBAN_BOARD") or ""
+    if card and not board:
+        from .pack import load
+        from .paths import pack_path
+        board = str(load(pack_path())["board"])
+    return board, card
+
+
+def card_of(board: str, card: str) -> dict:
+    from .kanban import board_cards
+    return next((row for row in board_cards(board) if row["id"] == card), {}) if board and card else {}
+
+
+def current_ticket(env=None) -> str:
+    env = os.environ if env is None else env
+    if env.get("COCKPIT_TICKET"):
+        return env["COCKPIT_TICKET"]
+    return card_of(*current_card(env)).get("ticket") or ""
+
+
+def record_view(args, result, env=None) -> str:
+    """transform_tool_result for skill_view: log what the lane loaded on its current ticket."""
+    env = os.environ if env is None else env
+    lane = env.get("COCKPIT_LANE") or ""
+    name = viewed_name(args, result)
+    if not lane or not name:
+        return ""
+    ticket = current_ticket(env)
+    if not ticket:
+        return ""
+    return append(ticket, lane, name)
+
+
+def missing(pack, intent) -> list:
+    """The intent type's required skills the creating lane has not loaded. An entry that is a list is any one of
+    them. A human's intent requires none."""
+    lane = intent.get("created_by") or "human"
+    required = ((pack.get("skills") or {}).get("intent") or {}).get(intent["type"]) or []
+    if lane in ("human", "") or not required:
+        return []
+    have = set(loaded(intent["ticket"], lane))
+    card = card_of(str(pack["board"]), intent.get("card_id") or "")
+    if card.get("assignee") == lane:
+        have.update(card.get("skills") or [])
+    gaps = []
+    for entry in required:
+        options = entry if isinstance(entry, list) else [entry]
+        if not have.intersection(options):
+            gaps.append(" or ".join(options))
+    return gaps
+
+
+def still_running(pack, intent) -> bool:
+    return card_of(str(pack["board"]), intent.get("card_id") or "").get("status") == "running"

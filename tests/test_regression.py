@@ -646,10 +646,7 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
     with pytest.raises(CockpitError, match="local reference"):
         create(pack, "TASK-400", "push-branch", "c", "ship", {"repo": "api", "body": "see qa/TASK-400"})
     held = create(pack, "TASK-500", "pr-comment", "c", "note", {"repo": "api", "body": "hi"})
-    log = os.path.join(qa(), "TASK-500", "skills.log")
-    os.makedirs(os.path.dirname(log), exist_ok=True)
-    open(log, "w", encoding="utf-8").write("no skills\n")
-    missing = create(pack, "TASK-500", "pr-comment", "c", "note", {"repo": "api", "body": "again"})
+    missing = create(pack, "TASK-500", "pr-comment", "c", "note", {"repo": "api", "body": "again"}, created_by="reviewer")
     assert missing["status"] == "held"
     returned = client.post("/return", json={"id": held["id"], "instruction": "fix the note"}).json()
     assert returned["card_id"]
@@ -2649,28 +2646,27 @@ def test_the_router_adds_one_skill(env, pack_file):
     assert open(agent_launch(pack)["router"], encoding="utf-8").read() != open(agent_launch(other)["router"], encoding="utf-8").read()
     from cockpitlib.acts import answer_card
     from cockpitlib.kanban import place_card
-    from cockpitlib.outbox import extra_skills, record_skill
-    from cockpitlib.paths import qa
+    from cockpitlib.outbox import extra_skills
     from cockpitlib.plan import append
+    from cockpitlib.skilllog import append as load_skill, log_path
     ticket = "TASK-8920"
-    assert record_skill(pack, ticket, "worker", "cockpit:outbox") == "cockpit:outbox"
-    assert record_skill(pack, ticket, "worker", "cockpit:outbox") == "cockpit:outbox"
-    assert record_skill(pack, ticket, "worker", "pr-review") == "pr-review"
-    with pytest.raises(CockpitError, match="one skill"):
-        record_skill(pack, ticket, "worker", "test")
+    assert load_skill(ticket, "worker-1", "cockpit:outbox") == "cockpit:outbox"
+    assert load_skill(ticket, "worker-1", "cockpit:outbox") == "cockpit:outbox"
     with pytest.raises(CockpitError, match="skill"):
-        record_skill(pack, ticket, "worker", " ")
-    log = os.path.join(qa(), ticket, "skills.log")
-    assert "skill:test" not in open(log, encoding="utf-8").read()
+        load_skill(ticket, "worker-1", " ")
+    with pytest.raises(CockpitError, match="a ticket and a lane"):
+        log_path(ticket, "../worker-1")
     assert extra_skills(pack, "worker", ["cockpit:outbox", "pr-review"]) == ["pr-review"]
     assert extra_skills(pack, "worker", ["", "pr-review", "pr-review"]) == ["pr-review"]
     assert other["skills"]["kickoff"]["worker"] == pack["skills"]["kickoff"]["worker"]
-    open(log, "w", encoding="utf-8").write("skill:cockpit:outbox\nskill:pr-review\nskill:test\n")
+    for name in ("pr-review", "test"):
+        load_skill(ticket, "worker-1", name)
+    load_skill(ticket, "worker-2", "jira-tickets")
     append(ticket, "Delivered", f"shipped {pack['name']}")
     card = place_card(pack["board"], f"{ticket}: work", "worker-1", "blocked")
     with pytest.raises(CockpitError, match="one skill"):
         answer_card(pack, card, "complete")
-    open(log, "w", encoding="utf-8").write("skill:cockpit:outbox\nskill:pr-review\n")
+    open(log_path(ticket, "worker-1"), "w", encoding="utf-8").write("skill:cockpit:outbox\nskill:pr-review\n")
     assert answer_card(pack, card, "complete")["ok"]
 
 
@@ -4798,46 +4794,133 @@ def test_publish_stops_when_the_remote_readback_does_not_match(env, pack_file, m
     assert stayed.get("receipt", {}).get("ok") is False
 
 
+def _cockpit_hooks():
+    import importlib.util
+
+    class Ctx:
+        def __init__(self):
+            self.hooks = {}
+
+        def register_skill(self, name, path):
+            pass
+
+        def register_hook(self, event, fn):
+            self.hooks[event] = fn
+
+    spec = importlib.util.spec_from_file_location("cockpit_plugin_hooks", os.path.join(ROOT, "__init__.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    ctx = Ctx()
+    module.register(ctx)
+    return ctx.hooks
+
+
+def _viewed(name, ok=True, **extra):
+    return json.dumps({"success": ok, "name": name.split(":")[-1], "content": "x", **extra})
+
+
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_publish_holds_an_intent_whose_run_missed_a_skill(env, pack_file, monkeypatch):
+def test_an_intent_counts_only_the_skills_its_own_lane_loaded(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     repo = pack["repos"]["repos"][0]["name"]
-    assert repo != other["repos"]["repos"][0]["name"]
-    from cockpitlib.intents import load as load_intent
+    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.kanban import place_card
     from cockpitlib.outbox import create, endorse
-    from cockpitlib.paths import qa
-    from cockpitlib.publish import execute
-    ticket = "TASK-1016"
-    required = ((pack.get("skills") or {}).get("intent") or {}).get("pr-comment") or []
-    other_required = ((other.get("skills") or {}).get("intent") or {}).get("pr-comment") or []
-    assert required and required == other_required
-    made = create(pack, ticket, "pr-comment", "c", "note", {"repo": repo, "number": 2, "body": f"note {pack['name']}"})
-    assert made["status"] == "held" and made["hold"]["reason"] == "missing skill"
-    folder = os.path.join(qa(), ticket)
+    from cockpitlib.publish import MemoryForge, execute
+    from cockpitlib.skilllog import loaded, log_path
+    from tests.boards import raw
+    from tests.hermes_contract import call
+    board = pack["board"]
+    ticket = "NORTH-1016" if pack["name"] == "bravo" else "TASK-1016"
+    required = pack["skills"]["intent"]["pr-comment"]
+    assert required == ["pr-review"]
+    choice_type, choice = next((kind, names[0]) for kind, names in pack["skills"]["intent"].items() if names and isinstance(names[0], list))
+    other_choice = next(kind for kind, names in other["skills"]["intent"].items() if names and isinstance(names[0], list))
+    assert choice_type != other_choice
+
+    def note(lane, card="c", text="note"):
+        return create(pack, ticket, "pr-comment", card, text, {"repo": repo, "number": 2, "body": f"{text} {pack['name']}"}, created_by=lane)
+
+    made = note("reviewer")
+    assert made["status"] == "held" and made["hold"] == {**made["hold"], "reason": "missing skill: pr-review", "waits": "lane"}
+    assert note("human")["status"] == "pending"
+
+    # The held intent's publish is refused while the gap stays.
     absent = endorse(made["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
-    refused_absent = _client().post("/publish", json={"id": absent["id"], "confirm": absent["id"]})
-    assert refused_absent.status_code == 400 and "missing skill" in refused_absent.text
-    assert load_intent(absent["id"])["status"] == "held"
-    os.makedirs(folder, exist_ok=True)
-    open(os.path.join(folder, "skills.log"), "w", encoding="utf-8").write(f"skill:other {pack['name']}\n")
-    row = endorse(made["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
-    refused = _client().post("/publish", json={"id": row["id"], "confirm": row["id"]})
+    refused = _client().post("/publish", json={"id": absent["id"], "confirm": absent["id"]})
     assert refused.status_code == 400 and "missing skill" in refused.text
-    held = load_intent(row["id"])
-    assert held["status"] == "held"
-    assert held["hold"]["reason"] == "missing skill"
-    open(os.path.join(folder, "skills.log"), "w", encoding="utf-8").write("skill:pr-review\n")
-    ready = create(pack, ticket, "pr-comment", "c", "note", {"repo": repo, "number": 2, "body": f"ready {pack['name']}"})
-    ready = endorse(ready["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
-    from cockpitlib.intents import save
-    from cockpitlib.publish import MemoryForge
-    receipt = execute(ready, MemoryForge(), pack=pack)
-    assert receipt["ok"] is True
+    assert load_intent(absent["id"])["status"] == "held"
+
+    # The hook records what Hermes's skill_view loaded, for the lane and the ticket of the card it runs.
+    hooks = _cockpit_hooks()
+    card = place_card(board, f"{ticket}: review", "reviewer", "ready")
+    other_card = place_card(board, f"{ticket}: work", "worker-1", "ready")
+    monkeypatch.setenv("HERMES_KANBAN_TASK", other_card)
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    result = call(hooks["transform_tool_result"], "transform_tool_result", tool_name="skill_view", args={"name": "pr-review"}, result=_viewed("pr-review"))
+    assert result is None
+    assert loaded(ticket, "worker-1") == ["pr-review"] and loaded(ticket, "reviewer") == []
+    monkeypatch.delenv("COCKPIT_LANE")
+    assert note("reviewer")["status"] == "held"
+    monkeypatch.setenv("COCKPIT_LANE", "reviewer")
+    monkeypatch.setenv("HERMES_KANBAN_TASK", card)
+    for args, text in (({"name": "pr-review", "file_path": "references/a.md"}, _viewed("pr-review")),
+                       ({"name": "pr-review"}, _viewed("pr-review", ok=False)),
+                       ({"name": "pr-review"}, "not json"),
+                       ("pr-review", _viewed("pr-review"))):
+        call(hooks["transform_tool_result"], "transform_tool_result", tool_name="skill_view", args=args, result=text)
+    call(hooks["transform_tool_result"], "transform_tool_result", tool_name="read_file", args={"name": "pr-review"}, result=_viewed("pr-review"))
+    assert not os.path.exists(log_path(ticket, "reviewer"))
+    call(hooks["transform_tool_result"], "transform_tool_result", tool_name="skill_view", args={"name": "workspace/pr-review"}, result=_viewed("pr-review"))
+    call(hooks["transform_tool_result"], "transform_tool_result", tool_name="skill_view", args={"name": "cockpit:outbox"}, result=_viewed("cockpit:outbox"))
+    assert loaded(ticket, "reviewer") == ["pr-review", "cockpit:outbox"]
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_gone")
+    call(hooks["transform_tool_result"], "transform_tool_result", tool_name="skill_view", args={"name": "jira-tickets"}, result=_viewed("jira-tickets"))
+    assert "jira-tickets" not in loaded(ticket, "reviewer")
+    monkeypatch.delenv("COCKPIT_LANE")
+    monkeypatch.delenv("HERMES_KANBAN_TASK")
+    ready = endorse(note("reviewer", card)["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large", pack=pack)
+    assert execute(ready, MemoryForge(), pack=pack)["ok"] is True
     save(ready)
     assert load_intent(ready["id"])["status"] == "published"
+
+    # A skill the card carries is loaded for the lane the card is assigned to, and only for it.
+    carried = place_card(board, f"{ticket}: test", "tester-1", "ready", skills=[choice[-1]])
+    assert create(pack, ticket, choice_type, carried, "x", {"body": "x"}, created_by="tester-1")["status"] == "pending"
+    assert create(pack, ticket, choice_type, carried, "x", {"body": "x"}, created_by="tester-2")["status"] == "held"
+
+    # While the lane's card still runs, the gap only defers the intent; it is held once the run has ended.
+    connection = raw(board)
+    connection.execute("update tasks set status = 'running' where id = ?", (other_card,))
+    connection.commit()
+    waiting = create(pack, ticket, choice_type, other_card, "x", {"body": "x"}, created_by="worker-1")
+    assert waiting["status"] == "pending" and waiting["skills_deferred"] == [" or ".join(choice)]
+    with pytest.raises(CockpitError, match="deferred while the lane runs"):
+        endorse(waiting["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large", pack=pack)
+    from cockpitlib.skilllog import append
+    append(ticket, "worker-1", choice[0])
+    cleared = endorse(waiting["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large", pack=pack)
+    assert cleared["status"] == "endorsed" and "skills_deferred" not in load_intent(waiting["id"])
+    late = create(pack, ticket, "pr-edit", other_card, "x", {"repo": repo, "number": 2}, created_by="worker-1")
+    assert late["skills_deferred"]
+    connection.execute("update tasks set status = 'done' where id = ?", (other_card,))
+    connection.commit()
+    connection.close()
+    with pytest.raises(CockpitError, match="missing skill: open-prs"):
+        endorse(late["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large", pack=pack)
+    assert load_intent(late["id"])["status"] == "held"
+
+    # The command line names the lane that ran it.
+    monkeypatch.setenv("COCKPIT_LANE", "reviewer")
+    from cockpitlib.cli import main
+    import contextlib
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        assert main(["outbox", "new", ticket, "pr-comment", card, "from the lane"]) == 0
+    assert load_intent(printed.getvalue().strip())["created_by"] == "reviewer"
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -5898,7 +5981,7 @@ def test_a_pack_skill_and_a_cockpit_skill_of_one_name_both_resolve(env, pack_fil
     from cockpitlib.acts import kickoff_text
     from cockpitlib.errors import PackError
     from cockpitlib.lanes import profile_dir
-    from cockpitlib.outbox import record_skill, skills_exit
+    from cockpitlib.skilllog import append, missing
     from cockpitlib.pack import find_skill, plugin_root
     from cockpitlib.paths import qa
     from cockpitlib.setup import setup
@@ -5916,12 +5999,15 @@ def test_a_pack_skill_and_a_cockpit_skill_of_one_name_both_resolve(env, pack_fil
     ticket = "NORTH-31" if has_own else "TASK-331"
     loaded = ["test", "cockpit:outbox", *(["outbox"] if has_own else [])]
     for name in loaded:
-        record_skill(pack, ticket, "tester", name)
-    text = open(os.path.join(qa(), ticket, "skills.log"), encoding="utf-8").read()
+        append(ticket, "tester-1", name)
+    text = open(os.path.join(qa(), ticket, "skills", "tester-1.log"), encoding="utf-8").read()
     assert text.splitlines() == [f"skill:{name}" for name in loaded]
-    assert skills_exit("skill:cockpit:outbox\n", ["outbox"]) == 1
-    assert skills_exit("skill:test-extra\n", ["test"]) == 1
-    assert skills_exit(text, loaded) == 0
+    asks = {"skills": {"intent": {"jira-comment": ["outbox"], "pr-comment": ["test"]}}, "board": pack["board"]}
+    intent = {"type": "jira-comment", "ticket": "TASK-332", "created_by": "tester-1"}
+    append("TASK-332", "tester-1", "cockpit:outbox")
+    append("TASK-332", "tester-1", "test-extra")
+    assert missing(asks, intent) == ["outbox"]
+    assert missing(asks, {**intent, "type": "pr-comment"}) == ["test"]
 
     copied = tmp_path / "packs" / pack["name"]
     shutil.copytree(os.path.dirname(pack_file), copied)
@@ -7336,7 +7422,7 @@ def test_a_chain_stays_hidden_until_the_next_intent_is_endorsed(env, pack_file, 
     from cockpitlib.outbox import create, endorse
     ticket = "TASK-9950"
     push = create(pack, ticket, "push-branch", "c", "ship", {"repo": repo, "sha": "abc"})
-    comment = create(pack, ticket, "pr-comment", "c", f"note {pack['name']}", {"repo": repo, "number": 3, "body": "hi"})
+    comment = create(pack, ticket, "pr-comment", "c", f"note {pack['name']}", {"repo": repo, "number": 3, "body": "hi"}, created_by="reviewer")
     assert comment["payload"]["after"] == push["id"]
     assert comment["status"] == "held"
     endorse(push["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")

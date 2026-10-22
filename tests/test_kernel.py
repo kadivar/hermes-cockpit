@@ -24,7 +24,7 @@ from cockpitlib.kanban import card_flow, mentions, open_cards, open_same, ticket
 from tests.boards import init_db, insert_card
 from cockpitlib.localrefs import find_local_refs
 from cockpitlib.migrate import discover, draft, rollback, secrets_scan
-from cockpitlib.outbox import create, endorse, hold, skills_exit, verify
+from cockpitlib.outbox import create, endorse, hold, verify
 from cockpitlib.pack import load
 from cockpitlib.patchapply import actions, leave_open
 from cockpitlib.plan import append, init, sections
@@ -174,9 +174,8 @@ def test_outbox_publish_and_walk(env):
     assert walked["status"] == "published"
     assert walked["verdict"] == "APPROVED"
     assert advise(pack, "C0", "DEVIATES from outline")["verdict"] == "DEVIATES"
-    assert skills_exit(None, ["outbox"]) == 2
-    assert skills_exit("skill:outbox", ["outbox"]) == 0
-    assert skills_exit("nothing", ["outbox"]) == 1
+    from cockpitlib.skilllog import names_in
+    assert names_in(None) == [] and names_in("nothing\nskill: \nskill:a\nskill:a\n") == ["a"]
     held = create(pack, "TASK-100", "pr-comment", "c3", "comment", {"repo": "api", "body": "hi"})
     hold(held["id"], "rewrite", rework="shorter")
     assert load_intent(held["id"])["status"] == "pending"
@@ -954,3 +953,20 @@ def test_an_extra_plugin_and_a_seat_skill_must_name_a_real_folder(env, tmp_path)
     seated = load(str(copied / "pack.yaml"))
     assert [plugin["name"] for plugin in extra_plugins_for(seated, "gatekeeper")] == ["ledger-view"]
     assert extra_plugins_for(seated, "root") == []
+
+
+def test_a_skill_list_holds_names_and_a_card_skill_column_may_be_junk(env, tmp_path, monkeypatch):
+    import shutil
+    from cockpitlib.errors import PackError
+    from cockpitlib.kanban import _skills_of
+    from cockpitlib.skilllog import current_ticket
+    assert _skills_of("not json") == [] and _skills_of('{"a": 1}') == [] and _skills_of('["a", 2]') == ["a", "2"]
+    assert current_ticket({"COCKPIT_TICKET": "TASK-7"}) == "TASK-7"
+    assert current_ticket({}) == ""
+    copied = tmp_path / "packs" / "acme"
+    shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
+    text = (copied / "skills.yaml").read_text(encoding="utf-8")
+    for bad in ("  worker: [[cockpit:outbox]]\n", "  worker: [3]\n"):
+        (copied / "skills.yaml").write_text(text.replace("  worker: [cockpit:outbox]\n", bad), encoding="utf-8")
+        with pytest.raises(PackError, match="skills.yaml kickoff: .* is not a skill name"):
+            load(str(copied / "pack.yaml"))

@@ -71,8 +71,11 @@ def _request_sweep(ticket: str) -> None:
         handle.write(ticket + "\n")
 
 
-def endorse(iid, risk, notes, lane, provider, model) -> dict:
+def endorse(iid, risk, notes, lane, provider, model, pack=None) -> dict:
     intent = load(iid)
+    if pack and intent.get("skills_deferred"):
+        refuse_skill_gap(pack, intent)
+        intent = load(iid)
     advance(intent, "endorsed", lane or "gatekeeper")
     intent["endorsement"] = {
         "sha": (intent.get("payload") or {}).get("sha") or "",
@@ -190,39 +193,30 @@ def verify(iid=None, head_sha=None, remote_tip=None, intent=None) -> list:
 
 
 def _maybe_hold_skills(pack, intent) -> dict:
-    from .paths import qa
-    required = ((pack.get("skills") or {}).get("intent") or {}).get(intent["type"]) or []
-    if not required:
+    """An intent whose lane has not loaded the type's skills is held for that lane. While the lane's card is still
+    running the lane may yet load them, so the intent is deferred instead."""
+    from .skilllog import missing, still_running
+    gaps = missing(pack, intent)
+    if not gaps:
+        if intent.pop("skills_deferred", None) is not None:
+            save(intent)
         return intent
-    path = os.path.join(qa(), intent["ticket"], "skills.log")
-    text = None
-    if os.path.isfile(path):
-        text = open(path, encoding="utf-8").read()
-    if skills_exit(text, required) == 0:
+    if still_running(pack, intent):
+        intent["skills_deferred"] = gaps
+        save(intent)
         return intent
-    return hold(intent["id"], "missing skill", waits="lane")
+    intent.pop("skills_deferred", None)
+    save(intent)
+    return hold(intent["id"], "missing skill: " + ", ".join(gaps), waits="lane")
 
 
-def skills_exit(log_text, required) -> int:
-    """0 ok, 1 missing skill, 2 log not written yet."""
-    if log_text is None:
-        return 2
-    loaded = skills_named(log_text)
-    if any(name not in loaded for name in required):
-        return 1
-    return 0
-
-
-def skills_named(log_text) -> list:
-    names = []
-    for line in (log_text or "").splitlines():
-        text = line.strip()
-        if not text.startswith("skill:"):
-            continue
-        name = text.split(":", 1)[1].strip()
-        if name and name not in names:
-            names.append(name)
-    return names
+def refuse_skill_gap(pack, intent) -> None:
+    """Endorse and publish stop on an intent whose lane still lacks a required skill."""
+    checked = _maybe_hold_skills(pack, intent)
+    if checked.get("status") == "held":
+        raise CockpitError(checked["hold"]["reason"])
+    if checked.get("skills_deferred"):
+        raise CockpitError("deferred while the lane runs: missing skill " + ", ".join(checked["skills_deferred"]))
 
 
 def extra_skills(pack, mode: str, names) -> list:
@@ -236,27 +230,6 @@ def extra_skills(pack, mode: str, names) -> list:
             continue
         extras.append(label)
     return extras
-
-
-def record_skill(pack, ticket: str, mode: str, name: str) -> str:
-    """Record a skill the lane loaded. A second skill outside the kickoff list is refused."""
-    from .paths import qa
-    label = (name or "").strip()
-    if not ticket or not label:
-        raise CockpitError("skill")
-    folder = os.path.join(qa(), ticket)
-    os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, "skills.log")
-    current = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
-    loaded = skills_named(current)
-    if label not in loaded:
-        loaded.append(label)
-    if len(extra_skills(pack, mode, loaded)) > 1:
-        raise CockpitError("the router chooses one skill")
-    if label not in skills_named(current):
-        with open(path, "a", encoding="utf-8") as handle:
-            handle.write(f"skill:{label}\n")
-    return label
 
 
 def ack(iid) -> dict:

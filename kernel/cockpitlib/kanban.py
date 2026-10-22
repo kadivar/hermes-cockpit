@@ -146,8 +146,18 @@ def board_cards(slug: str) -> list:
             "flow": KIND_FLOWS.get(kind or "") or card_flow(title),
             "created_at": row["created_at"] if "created_at" in columns else "",
             "body": row["body"] if "body" in columns else "",
+            "skills": _skills_of(row["skills"]) if "skills" in columns else [],
         })
     return found
+
+
+def _skills_of(raw) -> list:
+    """Hermes stores a card's skills as a JSON list."""
+    try:
+        value = json.loads(raw) if raw else []
+    except (TypeError, ValueError):
+        return []
+    return [str(item) for item in value] if isinstance(value, list) else []
 
 
 def _ticket_ids(connection, ticket: str) -> list:

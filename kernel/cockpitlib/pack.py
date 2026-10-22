@@ -422,7 +422,14 @@ def _skill_names(data) -> list:
         for values in block.values():
             if not isinstance(values, list):
                 raise PackError("skills.yaml entries must be lists")
-            names.extend(values)
+            for value in values:
+                # An intent type may accept any one of several skills: a list inside the list.
+                if group == "intent" and isinstance(value, list) and value and all(isinstance(item, str) for item in value):
+                    names.extend(value)
+                    continue
+                if not isinstance(value, str):
+                    raise PackError(f"skills.yaml {group}: {value!r} is not a skill name")
+                names.append(value)
     return names
 
 

@@ -199,10 +199,8 @@ def execute(intent, forge, dry_run=False, by_id=None, explicit_approve=False, pa
     if intent.get("status") not in ("endorsed", "posted"):
         raise CockpitError("not endorsed")
     if pack:
-        from .outbox import _maybe_hold_skills
-        checked = _maybe_hold_skills(pack, intent)
-        if checked.get("status") == "held":
-            raise CockpitError("missing skill")
+        from .outbox import refuse_skill_gap
+        refuse_skill_gap(pack, intent)
     from .outbox import refuse_unread, verify
     refuse_unread(intent)
     mismatch = [item for item in verify(intent=intent) if item.startswith("sha does not match")]

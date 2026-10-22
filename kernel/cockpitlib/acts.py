@@ -206,11 +206,9 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
                 else:
                     require_section(ticket, body or "Delivered")
                 if str(assignee_now).startswith("worker"):
-                    from .outbox import extra_skills, skills_named
-                    from .paths import qa
-                    log_path = os.path.join(qa(), ticket, "skills.log")
-                    log_text = open(log_path, encoding="utf-8").read() if os.path.isfile(log_path) else ""
-                    if len(extra_skills(pack, "worker", skills_named(log_text))) > 1:
+                    from .outbox import extra_skills
+                    from .skilllog import loaded
+                    if len(extra_skills(pack, "worker", loaded(ticket, str(assignee_now)))) > 1:
                         raise CockpitError("the router chooses one skill")
             _logout_ticket(pack, row["title"] if "title" in row.keys() else "")
         status = row["status"] if "status" in row.keys() else ""

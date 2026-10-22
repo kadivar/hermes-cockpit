@@ -227,7 +227,7 @@ def cmd_outbox(argv) -> int:
     from .outbox import ack, create, drop, endorse, hold, verify
     data = _pack()
     if action == "new":
-        intent = create(data, argv[1], argv[2], argv[3], argv[4], {})
+        intent = create(data, argv[1], argv[2], argv[3], argv[4], {}, created_by=os.environ.get("COCKPIT_LANE") or "human")
         print(intent["id"])
         return 0
     if action == "list":
@@ -236,7 +236,7 @@ def cmd_outbox(argv) -> int:
         return 0
     if action == "endorse":
         provider = data["providers"][data["roles"]["gatekeeper"]]
-        endorse(argv[1], argv[2], argv[3] if len(argv) > 3 else "", "gatekeeper", provider["hermes_provider"], provider["model"])
+        endorse(argv[1], argv[2], argv[3] if len(argv) > 3 else "", "gatekeeper", provider["hermes_provider"], provider["model"], pack=data)
         print("endorsed")
         return 0
     if action == "hold":
