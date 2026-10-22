@@ -1465,7 +1465,7 @@ function Detail({ id }) {
         },
         className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40",
         style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" },
-        title: r.status === "endorsed" ? "Publish this intent now (cockpit publish --id <intent>). You confirm on the next step." : `Needs the gatekeeper's endorsement first (ppx gatekeeper "Sweep the outbox")`
+        title: r.status === "endorsed" ? "Publish this intent now (cockpit publish --id <intent>). You confirm on the next step." : "Needs the gatekeeper's endorsement first (Inbox \u2192 Gate tools \u2192 Sweep now)"
       }, r.chain && r.chain.role === "content" ? r.chain.step1_rebase === false ? `\u2713 Publish both (${r.chain.step1_type}, then ${r.type})` : "\u2713 Publish both (rebase, then change)" : r.type === "pr-review-submit" ? "\u2713 Post as pending review" : "\u2713 Publish") : null,
       canAct ? btn("Copy publish line", copy2, { title: publishLine(r) + "  \u2014 the same thing from your own shell" }) : null,
       btn("Open IDE", () => openIde({ id: r.id }), { title: "VS Code on the ticket workspace: every repo of this ticket + the rules folder, bound to its slot" }),
