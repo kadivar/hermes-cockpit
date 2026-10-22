@@ -2448,24 +2448,23 @@ def standup_send(pack, text) -> dict:
             body = open(draft, encoding="utf-8").read().strip()
     if not body:
         raise CockpitError("the note is empty")
-    command = (pack.get("notify") or {}).get("standup") or []
-    if not isinstance(command, list):
-        command = []
+    from .notify import command, run
     folder = platform_dir()
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, "standup.md"), "w", encoding="utf-8") as handle:
         handle.write(body + "\n")
     sent_path = os.path.join(folder, "standup.sent")
-    if not command:
+    if not command(pack, "standup"):
         if os.path.isfile(sent_path):
             os.remove(sent_path)
         return {"ok": True, "sent": False, "out": "standup stored"}
-    result = subprocess.run([*command, body], capture_output=True, text=True, check=False)
-    if result.returncode != 0:
-        raise CockpitError((result.stderr or result.stdout or "standup send failed").strip())
+    # The human sends the standup and sees a failure at once, so it is not kept for the Inbox.
+    sent, detail = run(pack, "standup", body, key=time.strftime("%Y-%m-%d"))
+    if not sent:
+        raise CockpitError(detail)
     with open(sent_path, "w", encoding="utf-8") as handle:
         handle.write(body + "\n")
-    return {"ok": True, "sent": True, "out": f"standup sent {' '.join(command)}".strip()}
+    return {"ok": True, "sent": True, "out": detail}
 
 
 def kickoff_text(pack, ticket, mode, prompt) -> str:

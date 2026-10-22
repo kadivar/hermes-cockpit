@@ -52,6 +52,7 @@ logins:
       email: shared@acme.test
 notify:
   standup: ["true"]
+  ci_green: ["bin/notify", "{event}", "{key}"]
 skills_dir: "@skills"
 slot_provider: none
 runtime: mounted

@@ -53,6 +53,11 @@ def _health_hold(name, detail):
     return record
 
 
+def _announce_green(pack, ticket, sha) -> None:
+    from .notify import notify
+    notify(pack, "ci_green", f"{ticket}@{sha}", f"{ticket}: CI is green on {sha}\n", ticket=ticket, sha=sha)
+
+
 def _repos(pack):
     return [repo for repo in pack["repos"]["repos"] if repo.get("name")]
 
@@ -191,6 +196,7 @@ def watch_ci(pack=None, runner=None):
                 open_analyst(pack, "ci", ticket, repos=[check.get("repo") or ""], sha=sha)
         if conclusion in ("success", "green") and sha and note_green(ticket, sha):
             announced.append(sha)
+            _announce_green(pack, ticket, sha)
     for intent in all_intents():
         ci = intent.get("ci") or {}
         ticket = intent.get("ticket") or ""
@@ -201,6 +207,7 @@ def watch_ci(pack=None, runner=None):
                 open_analyst(pack, "ci", ticket, repos=[(intent.get("payload") or {}).get("repo") or ""], sha=sha)
         if ci.get("state") == "success" and sha and note_green(ticket, sha):
             announced.append(sha)
+            _announce_green(pack, ticket, sha)
     _write(os.path.join(platform_dir(), "ci-watch.json"), {"failed": failed, "announced": announced, "errors": errors})
     house_failed = ""
     if pack is not None:

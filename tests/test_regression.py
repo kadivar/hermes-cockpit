@@ -426,10 +426,12 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     standup_draft({"name": "legacy", "standup_hour": 6, "working_days": [1]})
     assert "T06:00:00" in open(note, encoding="utf-8").read()
     calls = []
+    sent_input = []
     real_run = __import__("subprocess").run
 
     def _sent(argv, **_kwargs):
         calls.append(list(argv))
+        sent_input.append(_kwargs.get("input") or "")
 
         class Result:
             returncode = 0
@@ -441,8 +443,8 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     monkeypatch.setattr("cockpitlib.acts.subprocess.run", _sent)
     confirmed = _client().post("/standup-confirm", json={})
     assert confirmed.status_code == 200
-    assert calls[0][:-1] == list(pack["notify"]["standup"])
-    assert "Standup" in calls[0][-1]
+    assert calls[0] == list(pack["notify"]["standup"])
+    assert "Standup" in sent_input[0]
     assert _client().get("/standup").json()["status"] == "sent"
     sent_path = os.path.join(platform_dir(), "standup.sent")
     os.remove(sent_path)
@@ -3676,6 +3678,48 @@ def test_continue_opens_a_new_card_and_leaves_closed_cards_closed(env, pack_file
     assert refused.status_code == 400
 
 
+# How each fixture's notifier writes a CI-green line: its own prefix and its own arguments.
+NOTIFIED = {
+    "acme": ("acme|ci_green|ci_green {key}|{body}", "acme pager down"),
+    "bravo": ("bravo|ci_green|--to north:{ticket}|{body}", "north relay refused"),
+}
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_an_event_goes_out_once_per_key_and_a_failed_send_waits_in_the_inbox(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    line, refusal = NOTIFIED[pack["name"]]
+    assert line != NOTIFIED["bravo" if pack["name"] == "acme" else "acme"][0]
+    from cockpitlib.notify import notify
+    from cockpitlib.ops import watch_ci
+    log = env["root"] / "notified.log"
+
+    def lines():
+        return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+
+    ticket = f"{pack['jira_project']}-71"
+    first = notify(pack, "ci_green", f"{ticket}@abc", "green abc\n", ticket=ticket, sha="abc")
+    assert first["sent"] is True and lines() == [line.format(key=f"{ticket}@abc", ticket=ticket, body="green abc")]
+    again = notify(pack, "ci_green", f"{ticket}@abc", "green abc\n", ticket=ticket, sha="abc")
+    assert again == {**again, "sent": False, "already": True} and len(lines()) == 1
+    assert notify(pack, "nothing_named", "k", "x")["out"] == "no notify.nothing_named"
+
+    failed = notify(pack, "ci_green", f"{ticket}@def", "FAIL\n", ticket=ticket, sha="def")
+    assert failed["ok"] is False and refusal in failed["out"] and len(lines()) == 1
+    rows = {row["name"]: row for row in _client().get("/needs-you").json()["watchers"]}
+    assert refusal in rows["notify-ci_green"]["reason"]
+    retried = notify(pack, "ci_green", f"{ticket}@def", "green def\n", ticket=ticket, sha="def")
+    assert retried["sent"] is True and len(lines()) == 2
+    assert "notify-ci_green" not in {row["name"] for row in _client().get("/needs-you").json()["watchers"]}
+
+    # The CI watch announces a green head through the same event, once.
+    green = f"{pack['jira_project']}-72"
+    for _ in range(2):
+        watch_ci(pack, runner=lambda _pack: [{"ticket": green, "sha": "fff", "conclusion": "success"}])
+    assert [row for row in lines() if green in row] == [line.format(key=f"{green}@fff", ticket=green, body=f"{green}: CI is green on fff")]
+
+
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_standup_without_a_command_is_stored_and_not_sent(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -3737,7 +3781,7 @@ def test_standup_update_replaces_an_edit_with_a_fresh_draft(env, pack_file, monk
 
     monkeypatch.setattr("cockpitlib.acts.subprocess.run", _sent)
     assert _client().post("/standup-confirm", json={}).status_code == 200
-    assert calls[0][:-1] == list(pack["notify"]["standup"])
+    assert calls[0] == list(pack["notify"]["standup"])
     body = _client().get("/standup").json()
     assert body["status"] == "sent" and body["since"] and hour in body["since"]
     from cockpitlib.intents import save

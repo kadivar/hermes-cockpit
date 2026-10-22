@@ -35,6 +35,12 @@ def policy(pack) -> dict:
         raise PackError("refused, allowed, and privileged must be mappings")
     if not isinstance(logins, dict) or not isinstance(notify, dict):
         raise PackError("logins and notify must be mappings")
+    from .notify import EVENT
+    for event, argv in notify.items():
+        if not isinstance(event, str) or not EVENT.match(event):
+            raise PackError(f"notify {event}: an event name is lowercase words")
+        if not isinstance(argv, list) or not all(isinstance(part, str) and part for part in argv):
+            raise PackError(f"notify.{event} must be a command: a list of words")
     days = pack.get("working_days")
     if days is None:
         days = []

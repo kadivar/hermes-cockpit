@@ -52,6 +52,7 @@ logins:
       email: shared@north.test
 notify:
   standup: ["north-notify"]
+  ci_green: ["bin/tell", "--to", "north:{ticket}"]
 skills_dir: '@skills'
 slot_provider: none
 runtime: worktree

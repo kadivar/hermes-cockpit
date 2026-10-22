@@ -1010,3 +1010,30 @@ def test_card_skills_and_titles_must_be_shaped_and_start_with_the_ticket(env, tm
     bare = load(str(copied / "pack.yaml"))
     assert card_skills(bare, "rework", ["api", "nope"], base=["test", "test"]) == ["test"]
     assert card_title("analyst", "TASK-1", pack=bare) == "TASK-1: analyst"
+
+
+def test_a_notify_command_that_cannot_run_or_hangs_is_a_failed_send(env, tmp_path, monkeypatch):
+    import re
+    import shutil
+    from cockpitlib import notify as bus
+    from cockpitlib.errors import PackError
+    missing = {"notify": {"ping": [str(tmp_path / "nope")]}}
+    sent, detail = bus.run(missing, "ping", "x")
+    assert sent is False and detail.startswith("notify ping failed:")
+    monkeypatch.setattr(bus, "TIMEOUT", 0.2)
+    assert bus.run({"notify": {"ping": ["sleep", "5"]}}, "ping", "x")[0] is False
+    assert bus.run({"notify": {"ping": ["sh", "-c", "exit 4"]}}, "ping", "x") == (False, "notify ping failed: exit 4")
+    assert bus.command({"notify": {"ping": "true"}}, "ping") == []
+    assert bus.run({}, "ping", "x") == (False, "")
+    from cockpitlib.ops import _announce_green
+    assert _announce_green(None, "TASK-1", "abc") is None
+    copied = tmp_path / "packs" / "acme"
+    shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
+    text = (copied / "pack.yaml").read_text(encoding="utf-8")
+    line = '  ci_green: ["bin/notify", "{event}", "{key}"]\n'
+    for new, message in (('  CI Green: ["true"]\n', "notify CI Green: an event name is lowercase words"),
+                         ('  ci_green: "true"\n', "notify.ci_green must be a command: a list of words"),
+                         ('  ci_green: ["true", ""]\n', "notify.ci_green must be a command: a list of words")):
+        (copied / "pack.yaml").write_text(text.replace(line, new), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))
