@@ -105,6 +105,7 @@ slots:
     ready: {argv: [bin/runtime, --slot, "{slot}", --do, check]}
     status: {argv: [bin/runtime, --slot, "{slot}", --do, describe, --port, "{port.web}"]}
     exec: {argv: [bin/runtime, --slot, "{slot}", --do, run, --, "{args...}"], passthrough: true}
+    test: {argv: [bin/runtime, --slot, "{slot}", --do, suite, --, "{args...}"], passthrough: true}
     login: {argv: [bin/runtime, --slot, "{slot}", --do, demo-user], who: human}
     cache-warm: {argv: [bin/runtime, --slot, "{slot}", --do, cache-warm, --port, "{port.cdp}"]}
   session:

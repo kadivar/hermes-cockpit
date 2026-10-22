@@ -1369,3 +1369,13 @@ def test_gate_runner_edges(env, monkeypatch):
     assert gates.wait(run_id) == (1, [f"gate run {run_id} ended without a result"])
     gates._write(gates._record_path("TASK-92", "slow"), {"id": "slow", "status": "running", "pid": os.getpid()})
     assert gates.wait("slow", timeout=0) == (2, ["gate run slow still running"])
+
+
+def test_a_bad_skills_group_names_the_file_read(env, tmp_path):
+    import shutil
+    from cockpitlib.errors import PackError
+    copied = tmp_path / "packs" / "acme"
+    shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
+    (copied / "skills.yaml").write_text("kickoff: []\nintent: {}\n", encoding="utf-8")
+    with pytest.raises(PackError, match=r"skills.yaml kickoff must be a mapping \(read .*skills.yaml: 'kickoff: \[\]"):
+        load(str(copied / "pack.yaml"))

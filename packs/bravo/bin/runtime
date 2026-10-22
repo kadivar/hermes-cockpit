@@ -9,6 +9,7 @@ case "$verb" in
   check) [ -f "$mark.warming" ] && exit 2; [ -f "$mark.dependency" ] && { echo "north cache is down" >&2; exit 3; }; echo ready;;
   describe) printf '{"web": "up", "web_port": %s}\n' "$port";;
   run) echo "ran: $*";;
+  suite) echo "north suite: $*"; [ -f "$mark.red" ] && exit 1; exit 0;;
   demo-user) printf '{"user": "north-%s", "password": "demo-north-%s"}\n' "$COCKPIT_TICKET" "$slot";;
   cache-warm) echo "cache warm on $port";;
   cdn) echo "$1" > "$mark.cdn"; cat "$mark.cdn";;

@@ -9,6 +9,7 @@ case "$verb" in
   ready) [ -f "$mark.warming" ] && exit 2; [ -f "$mark.dependency" ] && { echo "acme db is down" >&2; exit 3; }; echo ready;;
   status) printf '{"db": "up", "app_port": %s}\n' "$1";;
   exec) echo "ran: $*";;
+  test) echo "acme suite: $*"; [ -f "$mark.red" ] && exit 1; exit 0;;
   login) printf '{"user": "%s", "password": "demo-acme-%s"}\n' "$2" "$slot";;
   ledger-check) echo "ledger ok in $1";;
   mail) echo "$1" > "$mark.mail"; cat "$mark.mail";;

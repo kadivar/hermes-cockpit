@@ -754,7 +754,10 @@ def _skill_names(data) -> list:
     for group in ("kickoff", "intent"):
         block = skills.get(group)
         if not isinstance(block, dict):
-            raise PackError(f"skills.yaml {group} must be a mapping")
+            # Name the file read and how it began, so a file that changed under the loader can be traced.
+            path = os.path.join(data["_dir"], "skills.yaml")
+            head = open(path, encoding="utf-8").read(80) if os.path.isfile(path) else "(missing)"
+            raise PackError(f"skills.yaml {group} must be a mapping (read {path}: {head!r})")
         for values in block.values():
             if not isinstance(values, list):
                 raise PackError("skills.yaml entries must be lists")
