@@ -2,6 +2,7 @@
 
 A ticket token does not match a longer key.
 """
+import json
 import os
 import re
 import sqlite3
@@ -197,6 +198,70 @@ def init_db(slug: str) -> str:
     connection.commit()
     connection.close()
     return path
+
+
+def block_reason(connection, card_id: str) -> str:
+    """Why a card is blocked. Hermes keeps it on the card's latest blocked event; an older board kept it in result."""
+    tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
+    if "task_events" in tables:
+        row = connection.execute(
+            "select payload from task_events where task_id = ? and kind = 'blocked' order by id desc limit 1", (card_id,)
+        ).fetchone()
+        try:
+            payload = json.loads(row[0]) if row and row[0] else {}
+        except json.JSONDecodeError:
+            payload = {}
+        reason = str(payload.get("reason") or "") if isinstance(payload, dict) else ""
+        if reason and reason != "initial_status":
+            return reason
+    if "result" in {row[1] for row in connection.execute("pragma table_info(tasks)")}:
+        row = connection.execute("select result from tasks where id = ?", (card_id,)).fetchone()
+        if row and row[0]:
+            return str(row[0])
+    return ""
+
+
+class BoardWrites:
+    """Card writes queued while the board is read, then sent to Hermes in one helper call."""
+
+    def __init__(self, slug: str):
+        self.slug = slug
+        self.ops = []
+
+    def _add(self, op: str, **fields) -> None:
+        self.ops.append({"op": op, **{key: value for key, value in fields.items() if value is not None}})
+
+    def block(self, card: str, reason: str, kind=None) -> None:
+        self._add("block", id=card, reason=reason, kind=kind)
+
+    def unblock(self, card: str) -> None:
+        self._add("unblock", id=card)
+
+    def complete(self, card: str, result=None, summary=None) -> None:
+        self._add("complete", id=card, result=result, summary=summary)
+
+    def assign(self, card: str, lane: str) -> None:
+        self._add("assign", id=card, profile=lane)
+
+    def comment(self, card: str, author: str, body: str) -> None:
+        self._add("comment", id=card, author=author, body=body)
+
+    def edit(self, card: str, body=None) -> None:
+        self._add("edit", id=card, body=body)
+
+    def archive(self, card: str) -> None:
+        self._add("archive", id=card)
+
+    def promote(self, card: str, reason=None) -> None:
+        self._add("promote", id=card, actor="cockpit", reason=reason)
+
+    def flush(self) -> list:
+        """One answer per queued write, in order. Nothing queued sends nothing."""
+        from .hermesrt import run_helper
+        if not self.ops:
+            return []
+        ops, self.ops = self.ops, []
+        return run_helper("board", {"board": self.slug, "ops": ops})["results"]
 
 
 def place_card(slug: str, title: str, lane: str, status: str = "ready", body=None, skills=None, parents=()) -> str:

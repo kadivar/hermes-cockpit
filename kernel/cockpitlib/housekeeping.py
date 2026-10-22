@@ -4,7 +4,7 @@ import os
 import re
 import sqlite3
 
-from .kanban import db_path
+from .kanban import BoardWrites, block_reason, db_path
 from .lend import take_back
 from .ops import _health, _health_hold
 from .slots import claim, data_ready, free_slots, warm_slot
@@ -42,18 +42,17 @@ def settle_reviews(pack) -> str:
         if "id" not in columns or "status" not in columns or "title" not in columns:
             return "0"
         rows = connection.execute("select id, title from tasks where status = 'review'").fetchall()
-        done = 0
+        writes = BoardWrites(pack["board"])
         for card_id, title in rows:
-            if not str(_report(connection, columns, card_id, title or "")).strip():
+            report = str(_report(connection, columns, card_id, title or "")).strip()
+            if not report:
                 continue
-            connection.execute("update tasks set status = 'done' where id = ?", (card_id,))
-            done += 1
-        connection.commit()
-        return str(done)
+            writes.complete(card_id, result=report)
     except sqlite3.Error as exc:
         raise RuntimeError(str(exc)) from exc
     finally:
         connection.close()
+    return str(sum(1 for done in writes.flush() if done))
 
 
 def _tester_lane(connection, ticket: str, pack) -> str:
@@ -82,7 +81,7 @@ def return_unfinished(pack) -> str:
     except sqlite3.Error as exc:
         connection.close()
         raise RuntimeError(str(exc)) from exc
-    sent = 0
+    writes = BoardWrites(pack["board"])
     for card_id, title, assignee in rows:
         review = str(assignee or "").startswith("reviewer") or ": review" in str(title or "")
         if not review:
@@ -95,12 +94,11 @@ def return_unfinished(pack) -> str:
         from .testflow import results_still_open
         if not results_still_open(text):
             continue
-        tester = _tester_lane(connection, ticket, pack)
-        connection.execute("update tasks set status = 'ready', assignee = ? where id = ?", (tester, card_id))
-        sent += 1
-    connection.commit()
+        writes.assign(card_id, _tester_lane(connection, ticket, pack))
+        writes.unblock(card_id)
     connection.close()
-    return str(sent)
+    answers = writes.flush()
+    return str(sum(1 for unblocked in answers[1::2] if unblocked))
 
 
 def note_other_session(lane: str, account: str, own: str) -> dict:
@@ -201,10 +199,9 @@ def _own_emails(lane: str) -> set:
 
 def _card_session_text(connection, card_id, columns) -> str:
     parts = []
-    if "result" in columns:
-        got = connection.execute("select result from tasks where id = ?", (card_id,)).fetchone()
-        if got and got[0]:
-            parts.append(str(got[0]))
+    reason = block_reason(connection, card_id)
+    if reason:
+        parts.append(reason)
     if "body" in columns:
         got = connection.execute("select body from tasks where id = ?", (card_id,)).fetchone()
         if got and got[0]:
@@ -235,18 +232,12 @@ def _remember_question(lane: str, account: str) -> None:
     open(path, "w", encoding="utf-8").write(json.dumps(kept))
 
 
-def _release_session(connection, card: str, columns) -> None:
-    if "result" in columns:
-        connection.execute("update tasks set status = 'ready', result = '' where id = ?", (card,))
-        return
-    connection.execute("update tasks set status = 'ready' where id = ?", (card,))
-
-
 def _answer_other_session(pack) -> int:
     """Clear a block that names the lane's own account, once. Any other account stays a question."""
     connection = _db(pack)
     if connection is None:
         return 0
+    writes = BoardWrites(pack["board"])
     try:
         columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
         if "id" not in columns or "status" not in columns or "assignee" not in columns:
@@ -278,23 +269,23 @@ def _answer_other_session(pack) -> int:
                     _remember_question(lane, email)
                 continue
             if named:
-                _release_session(connection, card, columns)
+                writes.unblock(card)
                 cleared.add(card)
                 sent += 1
                 continue
             if len(own) != 1:
                 continue
-            _release_session(connection, card, columns)
+            writes.unblock(card)
             cleared.add(card)
             sent += 1
         if sent:
             json.dump(sorted(cleared), open(cleared_path, "w", encoding="utf-8"))
-        connection.commit()
-        return sent
     except sqlite3.Error as exc:
         raise RuntimeError(str(exc)) from exc
     finally:
         connection.close()
+    writes.flush()
+    return sent
 
 
 def clear_own_session(pack) -> str:
@@ -303,6 +294,7 @@ def clear_own_session(pack) -> str:
 
 
 STALE_RATE_LIMIT = 900
+RATE_LIMITED = "rate-limited"
 
 
 def _rate_path() -> str:
@@ -340,13 +332,10 @@ def stamp_rate_limit(pack, card: str, ticket: str = "", now=None) -> dict:
     connection = _db(pack)
     if connection is None:
         return entry
-    try:
-        connection.execute("update tasks set status = 'blocked' where id = ?", (str(card),))
-        connection.commit()
-    except sqlite3.Error:
-        return entry
-    finally:
-        connection.close()
+    connection.close()
+    writes = BoardWrites(pack["board"])
+    writes.block(str(card), RATE_LIMITED)
+    writes.flush()
     return entry
 
 
@@ -380,10 +369,6 @@ def stamp_from_transcript(pack, path: str, now=None) -> str:
     return ""
 
 
-def _release_card(connection, card: str) -> None:
-    connection.execute("update tasks set status = 'ready' where id = ? and status = 'blocked'", (card,))
-
-
 def unstrand(pack, now=None) -> str:
     """A card parked on a stale rate-limit stamp becomes ready again. A fresh stamp stays."""
     import time
@@ -391,18 +376,21 @@ def unstrand(pack, now=None) -> str:
     cleared = set()
     connection = _db(pack)
     if connection is not None:
+        writes = BoardWrites(pack["board"])
         try:
             columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
             record = _load_rates()
-            if "result" in columns and "id" in columns:
-                rows = connection.execute("select id from tasks where status = 'blocked' and result like '%rate-limited%'").fetchall()
+            if "id" in columns and "status" in columns:
+                rows = connection.execute("select id from tasks where status = 'blocked'").fetchall()
                 for row in rows:
                     card = str(row[0])
+                    if RATE_LIMITED not in block_reason(connection, card):
+                        continue
                     entry = record.get(card)
                     stale = isinstance(entry, dict) and isinstance(entry.get("at"), int) and moment - entry["at"] >= STALE_RATE_LIMIT
                     if not stale:
                         continue
-                    connection.execute("update tasks set status = 'ready', result = '' where id = ?", (card,))
+                    writes.unblock(card)
                     cleared.add(card)
             kept = {}
             for card, entry in record.items():
@@ -412,16 +400,16 @@ def unstrand(pack, now=None) -> str:
                 if moment - entry["at"] < STALE_RATE_LIMIT:
                     kept[card] = entry
                     continue
-                if "id" in columns:
-                    _release_card(connection, str(card))
+                if "id" in columns and str(card) not in cleared:
+                    writes.unblock(str(card))
                 cleared.add(str(card))
             if record != kept:
                 _save_rates(kept)
-            connection.commit()
         except sqlite3.Error as exc:
             raise RuntimeError(str(exc)) from exc
         finally:
             connection.close()
+        writes.flush()
     return str(len(cleared))
 
 
@@ -495,9 +483,9 @@ def _save_logins(seen) -> None:
 def _credential_cards(connection, columns) -> list:
     """Cards blocked for a login. The reason may be the result column or the card comment."""
     found = []
-    if "id" in columns and "status" in columns and "result" in columns:
-        rows = connection.execute("select id from tasks where status = 'blocked' and result like 'CREDENTIALS NEEDED%'").fetchall()
-        found.extend(str(row[0]) for row in rows)
+    if "id" in columns and "status" in columns:
+        rows = connection.execute("select id from tasks where status = 'blocked'").fetchall()
+        found.extend(str(row[0]) for row in rows if block_reason(connection, str(row[0])).startswith("CREDENTIALS NEEDED"))
     tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
     if "task_comments" not in tables or "id" not in columns or "status" not in columns:
         return found
@@ -529,6 +517,7 @@ def unblock_logins(pack) -> str:
     connection = _db(pack)
     if connection is None:
         return "0"
+    writes = BoardWrites(pack["board"])
     try:
         columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
         seen = _seen_logins()
@@ -537,19 +526,16 @@ def unblock_logins(pack) -> str:
             key = _block_key(connection, card_id)
             if key in seen:
                 continue
-            if "result" in columns:
-                connection.execute("update tasks set status = 'ready', result = '' where id = ?", (card_id,))
-            else:
-                connection.execute("update tasks set status = 'ready' where id = ?", (card_id,))
+            writes.unblock(card_id)
             seen.add(key)
             sent += 1
-        connection.commit()
-        _save_logins(seen)
-        return str(sent)
     except sqlite3.Error as exc:
         raise RuntimeError(str(exc)) from exc
     finally:
         connection.close()
+    writes.flush()
+    _save_logins(seen)
+    return str(sent)
 
 
 def _has_slot(ticket: str, count: int) -> bool:

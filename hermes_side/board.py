@@ -44,7 +44,28 @@ def _link(conn, op):
     return kanban_db.link_tasks(conn, op["parent"], op["child"])
 
 
+def _assign(conn, op):
+    return kanban_db.assign_task(conn, op["id"], op.get("profile"))
+
+
+def _edit(conn, op):
+    return kanban_db.edit_task(conn, op["id"], body=op.get("body"))
+
+
+def _archive(conn, op):
+    return kanban_db.archive_task(conn, op["id"])
+
+
+def _promote(conn, op):
+    ok, _reason = kanban_db.promote_task(conn, op["id"], actor=op.get("actor") or "cockpit", reason=op.get("reason"))
+    return ok
+
+
 OPS = {
+    "assign": _assign,
+    "edit": _edit,
+    "archive": _archive,
+    "promote": _promote,
     "create": _create,
     "block": _block,
     "unblock": _unblock,

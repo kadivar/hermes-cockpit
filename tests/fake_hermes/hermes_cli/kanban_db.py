@@ -136,3 +136,45 @@ def link_tasks(conn, parent_id, child_id, *, expected_child_run_id=None):
     _event(conn, child_id, "linked", {"parent": parent_id, "child": child_id})
     conn.commit()
     return True
+
+
+def assign_task(conn, task_id, profile):
+    if _status(conn, task_id) is None:
+        return False
+    if _status(conn, task_id) == "running":
+        raise RuntimeError("task is running under a claim")
+    _set(conn, task_id, assignee=profile)
+    _event(conn, task_id, "assigned", {"assignee": profile})
+    conn.commit()
+    return True
+
+
+def edit_task(conn, task_id, *, title=None, body=None, priority=None, result=None, summary=None, metadata=None, board=None):
+    changed = {key: value for key, value in (("title", title), ("body", body), ("priority", priority), ("result", result)) if value is not None}
+    if not changed or _status(conn, task_id) is None:
+        return False
+    _set(conn, task_id, **changed)
+    _event(conn, task_id, "edited", {"fields": sorted(changed)})
+    conn.commit()
+    return True
+
+
+def archive_task(conn, task_id, *, signal_fn=None):
+    if _status(conn, task_id) in (None, "archived"):
+        return False
+    _set(conn, task_id, status="archived", worker_pid=None)
+    _event(conn, task_id, "archived", {})
+    conn.commit()
+    return True
+
+
+def promote_task(conn, task_id, *, actor, reason=None, dry_run=False):
+    if _status(conn, task_id) not in ("todo", "blocked"):
+        return False, "not todo or blocked"
+    if _open_parent(conn, task_id):
+        return False, "a parent is not done"
+    if not dry_run:
+        _set(conn, task_id, status="ready")
+        _event(conn, task_id, "promoted", {"actor": actor, "reason": reason})
+        conn.commit()
+    return True, None

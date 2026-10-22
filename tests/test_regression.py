@@ -5810,6 +5810,47 @@ def test_a_card_is_created_by_hermes_with_its_body_skills_and_parent(env, pack_f
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_housekeeping_sees_a_block_hermes_recorded(env, pack_file, monkeypatch):
+    import sqlite3
+    from cockpitlib.housekeeping import STALE_RATE_LIMIT, settle_reviews, stamp_rate_limit, unblock_logins, unstrand
+    from cockpitlib.kanban import BoardWrites, block_reason, board_cards, db_path, place_card
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    board = pack["board"]
+    ticket = f"{pack['jira_project']}-320"
+    login = place_card(board, f"{ticket}: test", "tester-1")
+    parked = place_card(board, f"{ticket}: work", "worker-1")
+    other = place_card(board, f"{ticket}: other", "worker-1")
+    writes = BoardWrites(board)
+    reason = f"CREDENTIALS NEEDED · {pack['privileged']['environment']} · qa@{pack['name']}.test"
+    writes.block(login, reason)
+    writes.block(other, "missing the switch")
+    assert writes.flush() == [True, True]
+    db = sqlite3.connect(db_path(board))
+    assert block_reason(db, login) == reason
+    assert db.execute("select result from tasks where id = ?", (login,)).fetchone()[0] in (None, "")
+    db.close()
+    assert unblock_logins(pack) == "1"
+    statuses = {card["id"]: card["status"] for card in board_cards(board)}
+    assert statuses[login] == "ready" and statuses[other] == "blocked"
+    stamp_rate_limit(pack, parked, ticket, now=1_000)
+    assert {card["id"]: card["status"] for card in board_cards(board)}[parked] == "blocked"
+    assert unstrand(pack, now=1_000 + STALE_RATE_LIMIT - 1) == "0"
+    assert unstrand(pack, now=1_000 + STALE_RATE_LIMIT) == "1"
+    assert {card["id"]: card["status"] for card in board_cards(board)}[parked] == "ready"
+    review = put_card(board, f"{ticket}: review", "reviewer", "review")
+    db = sqlite3.connect(db_path(board))
+    db.execute("update tasks set result = ? where id = ?", (f"report for {pack['name']}", review))
+    db.commit()
+    db.close()
+    assert settle_reviews(pack) == "1"
+    db = sqlite3.connect(db_path(board))
+    assert db.execute("select status, result from tasks where id = ?", (review,)).fetchone() == ("done", f"report for {pack['name']}")
+    assert db.execute("select kind from task_events where task_id = ? order by id desc limit 1", (review,)).fetchone() == ("completed",)
+    db.close()
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_each_pack_refuses_its_own_infra_commands(env, pack_file, monkeypatch):
     from tests.hermes_contract import block_message, call
     monkeypatch.setenv("COCKPIT_PACK", pack_file)

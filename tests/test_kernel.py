@@ -759,3 +759,48 @@ def test_a_helper_runs_inside_hermes_and_answers_json(env, monkeypatch):
     monkeypatch.setenv("PATH", "/nonexistent")
     with pytest.raises(CockpitError, match="hermes not found"):
         hermesrt.runtime_argv("x.py")
+
+
+def test_older_board_shapes_and_every_board_write(env):
+    import sqlite3
+    from cockpitlib.housekeeping import _credential_cards, _save_rates, settle_reviews, unstrand
+    from cockpitlib.kanban import BoardWrites, block_reason, db_path, place_card
+    pack = load(os.environ["COCKPIT_PACK"])
+    bare = sqlite3.connect(":memory:")
+    bare.execute("create table tasks (id text, status text, result text)")
+    bare.execute("insert into tasks values ('a', 'blocked', 'CREDENTIALS NEEDED · lab')")
+    assert _credential_cards(bare, {"id", "status", "result"}) == ["a"]
+    bare.execute("create table task_comments (id integer primary key, task_id text, body text)")
+    bare.execute("insert into tasks values ('b', 'blocked', '')")
+    bare.execute("insert into task_comments (task_id, body) values ('b', 'CREDENTIALS NEEDED · lab')")
+    assert _credential_cards(bare, {"id", "status", "result"}) == ["a", "b"]
+    bare.execute("create table task_events (id integer primary key, task_id text, kind text, payload text)")
+    bare.execute("insert into task_events (task_id, kind, payload) values ('a', 'blocked', 'not json')")
+    assert block_reason(bare, "a") == "CREDENTIALS NEEDED · lab"
+    bare.close()
+
+    path = db_path(pack["board"])
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    thin = sqlite3.connect(path)
+    thin.execute("create table tasks (id text, status text)")
+    thin.commit()
+    thin.close()
+    assert settle_reviews(pack) == "0"
+    os.remove(path)
+
+    ready = place_card(pack["board"], "TASK-100: work", "worker-1")
+    _save_rates({ready: {"ticket": "TASK-100", "at": 0}})
+    assert unstrand(pack, now=10**6) == "1"
+
+    parked = place_card(pack["board"], "TASK-100: wait", "intake", "blocked")
+    writes = BoardWrites(pack["board"])
+    writes.comment(parked, "cockpit", "why it waits")
+    writes.edit(parked, body="the new body")
+    writes.promote(parked, reason="go")
+    writes.archive(ready)
+    assert writes.flush() == [1, True, True, True]
+    assert writes.flush() == []
+    db = sqlite3.connect(path)
+    rows = dict((row[0], row[1:]) for row in db.execute("select id, status, body from tasks"))
+    db.close()
+    assert rows[parked] == ("ready", "the new body") and rows[ready][0] == "archived"
