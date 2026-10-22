@@ -106,6 +106,9 @@ slots:
     exec: {argv: [bin/runtime, --slot, "{slot}", --do, run, --, "{args...}"], passthrough: true}
     login: {argv: [bin/runtime, --slot, "{slot}", --do, demo-user], who: human}
     cache-warm: {argv: [bin/runtime, --slot, "{slot}", --do, cache-warm, --port, "{port.cdp}"]}
+  session:
+    open: [bin/runtime, --slot, "{slot}", --do, session-open]
+    close: [bin/runtime, --slot, "{slot}", --do, session-close]
   toggles:
     cdn: {on: [bin/runtime, --slot, "{slot}", --do, cdn, --, "on"], off: [bin/runtime, --slot, "{slot}", --do, cdn, --, "off"], status: [bin/runtime, --slot, "{slot}", --do, cdn, --, "status"]}
 extra_plugins:

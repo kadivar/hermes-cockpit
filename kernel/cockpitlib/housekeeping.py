@@ -612,6 +612,40 @@ def warm_waiting(pack) -> str:
     return str(warmed)
 
 
+def slot_assign(pack) -> str:
+    """A ready worker or tester card whose ticket has no slot of its own (every slot taken, or its slot is the human's
+    session) gets one comment saying it waits for a slot. warm-waiting gives it a slot when one frees."""
+    from .slots import read_owner, read_ticket, slot_of
+    from .paths import watch_dir
+    slots = (pack.get("seats") or {}).get("slots") or 0
+    path = os.path.join(watch_dir(), "slot-assign.json")
+    try:
+        told = json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError):
+        told = {}
+    from .kanban import board_cards
+    commented = 0
+    writes = BoardWrites(pack["board"])
+    for card in board_cards(pack["board"]):
+        kind = str(card.get("assignee") or "").split("-")[0]
+        if card.get("status") != "ready" or kind not in ("worker", "tester"):
+            continue
+        ticket = card["ticket"]
+        human = next((number for number in range(1, slots + 1) if read_ticket(number) == ticket and read_owner(number) == "human"), 0)
+        if slot_of(ticket, slots) and not human:
+            continue
+        reason = f"waiting for a slot: slot {human} is the human's session" if human else "waiting for a slot: every slot is taken"
+        if told.get(card["id"]) == reason:
+            continue
+        writes.comment(card["id"], "cockpit", reason)
+        told[card["id"]] = reason
+        commented += 1
+    writes.flush()
+    os.makedirs(watch_dir(), exist_ok=True)
+    json.dump(told, open(path, "w", encoding="utf-8"))
+    return str(commented)
+
+
 def staging_audit(pack) -> str:
     """The seat stores hold what cockpit placed and nothing else. A finding turns housekeeping red until fixed."""
     from .lanevault import audit, store_stamps
@@ -640,6 +674,7 @@ STEPS = (
     ("return-lends", return_lends),
     ("unblock-logins", unblock_logins),
     ("warm-waiting", warm_waiting),
+    ("slot-assign", slot_assign),
     ("staging-audit", staging_audit),
 )
 

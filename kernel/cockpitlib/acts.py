@@ -2264,6 +2264,7 @@ def session_open(pack, slot, ticket) -> str:
     from .slots import capture_baseline, touch
     capture_baseline(pack, number)
     touch(number)
+    _session_command(pack, "open", number, ticket, human_only=True)
     record = {"slot": number, "ticket": ticket, "org": pack["github_org"], "action": "open"}
     _write(os.path.join(qa(), ticket, "session.json"), record)
     return f"session {ticket}"
@@ -2301,12 +2302,26 @@ def finish_open_runs(pack, ticket: str) -> list:
     return failed
 
 
+def _session_command(pack, action: str, slot: int, ticket: str, human_only: bool = False) -> None:
+    """The pack's slots.session open or close command. Open's extras are the human's session only."""
+    from .slots import CommandProvider, caller
+    words = (((pack or {}).get("slots") or {}).get("session") or {}).get(action)
+    if not words or (human_only and caller() != "human"):
+        return
+    result = CommandProvider(pack).run(f"session-{action}", slot, ticket, words=words)
+    if result["state"] not in ("ok", "working"):
+        raise CockpitError(f"session {action} {result['state']}: {result['tail']}".strip(": "))
+
+
 def session_close(pack, slot) -> str:
+    """Stop the runtime, run the pack's close, and put the checkout back in lane mode, which cannot push."""
     from .slots import read_owner, read_ticket, stop_slot_runtime, write_owner, write_ticket
     number = int(slot)
     previous = read_ticket(number) or "free"
     if previous and previous != "free":
         finish_open_runs(pack, previous)
+        _session_command(pack, "close", number, previous)
+        _set_push_mode(pack, previous, False)
     stopped = stop_slot_runtime(number)
     provider = _provider(pack)
     provider.down(number)
@@ -2316,10 +2331,14 @@ def session_close(pack, slot) -> str:
 
 
 def session_handoff(pack, slot, lane) -> str:
+    """The human hands a slot to the lanes: its browser stops, a worker card takes the ticket, and a tester and a
+    reviewer card wait on it. A slot that is not the human's is refused."""
     from .halt import refuse
     from .kanban import place_card
-    from .slots import read_ticket, write_owner
+    from .slots import _read_runtime, _stop_pid, read_owner, read_ticket, write_owner
     number = int(slot)
+    if read_owner(number) not in ("human", "free"):
+        raise CockpitError(f"slot {number} is not the human's to hand off ({read_owner(number)})")
     ticket = read_ticket(number)
     if ticket:
         refuse(ticket)
@@ -2331,11 +2350,21 @@ def session_handoff(pack, slot, lane) -> str:
         from .lanes import free_lane
         seat = free_lane("worker", pack, open_cards(pack["board"]))
     owner = f"lane:{seat}"
+    record = _read_runtime(number)
+    if record.get("browser"):
+        _stop_pid(record["browser"])
     write_owner(number, owner)
     if ticket:
-        place_card(pack["board"], card_title("work", ticket, pack=pack), seat, "ready", kind="work", ticket=ticket, pack=pack)
+        from .kanban import open_cards
+        from .lanes import free_lane
+        work = place_card(pack["board"], card_title("work", ticket, pack=pack), seat, "ready", kind="work", ticket=ticket, pack=pack)
+        tester = free_lane("tester", pack, open_cards(pack["board"]))
+        test = place_card(pack["board"], card_title("test", ticket, pack=pack), tester, "ready", parents=[work], kind="test", ticket=ticket, pack=pack)
+        reviewer = free_lane("reviewer", pack, open_cards(pack["board"]))
+        place_card(pack["board"], card_title("review", ticket, pack=pack), reviewer, "ready", parents=[test], kind="review", ticket=ticket, pack=pack)
         _set_push_mode(pack, ticket, False)
     return f"handoff {number} {owner}"
+
 
 
 def _origin_probe(url: str) -> bool:

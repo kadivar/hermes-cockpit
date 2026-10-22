@@ -3875,8 +3875,8 @@ def test_handoff_without_a_lane_skips_a_frozen_worker(env, pack_file, monkeypatc
     opened = [card for card in board_cards(pack["board"]) if card.get("title") == f"{ticket}: work"]
     assert opened and opened[-1]["assignee"] == "worker-2"
     assert other["name"] not in opened[-1]["title"]
-    again = session_handoff(pack, 1, "lane:worker-2")
-    assert again.endswith("lane:worker-2")
+    with pytest.raises(CockpitError, match="slot 1 is not the human's to hand off"):
+        session_handoff(pack, 1, "lane:worker-2")
     assert all(card.get("assignee") != "lane:worker-2" for card in board_cards(pack["board"]))
 
 
@@ -6852,6 +6852,66 @@ def test_a_slot_comes_up_detached_under_one_lock_for_one_ticket_and_stays_while_
     collected = provider_for("command", pack).gc(pack["slots"]["idle_minutes"], 7)
     assert collected == [7]
     assert read_owner(1) == "lane:worker-1" and read_owner(6) == "lane:worker-1" and read_owner(7) == "free"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_waiting_card_hears_once_and_a_session_hands_over_and_closes_cleanly(env, pack_file, monkeypatch):
+    import subprocess
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    own = RUNTIMES[pack["name"]]
+    from cockpitlib.acts import session_close, session_handoff, session_open
+    from cockpitlib.housekeeping import slot_assign
+    from cockpitlib.kanban import board_cards, place_card
+    from cockpitlib.slots import read_owner, write_owner, write_ticket
+    from tests.boards import raw
+    project = pack["jira_project"]
+    slots = pack["seats"]["slots"]
+
+    # Every slot taken: a ready card hears it waits, once; a ticket on the human's slot hears that, once.
+    for number in range(1, slots + 1):
+        write_owner(number, "lane:worker-9")
+        write_ticket(number, f"{project}-14{number}")
+    waiting = place_card(pack["board"], f"{project}-150: work", "worker-1", "ready")
+    write_owner(1, "human")
+    write_ticket(1, f"{project}-151")
+    human = place_card(pack["board"], f"{project}-151: test", "tester-1", "ready")
+    assert slot_assign(pack) == "2" and slot_assign(pack) == "0"
+    connection = raw(pack["board"])
+    said = dict(connection.execute("select task_id, body from task_comments").fetchall())
+    connection.close()
+    assert said[waiting] == "waiting for a slot: every slot is taken"
+    assert said[human] == "waiting for a slot: slot 1 is the human's session"
+
+    # The human's session: its open extras run, the handoff makes linked worker, tester and reviewer cards and stops
+    # the browser; a slot that is a lane's is not the human's to hand off.
+    for number in range(1, slots + 1):
+        write_owner(number, "free")
+        write_ticket(number, "")
+    for repo in pack["repos"]["repos"]:
+        source = env["root"] / "repos" / repo["name"]
+        if not (source / ".git").exists():
+            source.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["git", "init", "-q", str(source)], check=True)
+            (source / "README").write_text("x\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(source), "add", "README"], check=True)
+            subprocess.run(["git", "-C", str(source), "-c", "user.name=Dev", "-c", "user.email=d@x.test", "commit", "-qm", "init"], check=True)
+    ticket = f"{project}-160"
+    session_open(pack, 1, ticket)
+    log = env["root"] / own["log"]
+    assert log.read_text(encoding="utf-8").splitlines()[-1].startswith("session-open slot=1")
+    handed = session_handoff(pack, 1, "worker-1")
+    assert handed == "handoff 1 lane:worker-1" and read_owner(1) == "lane:worker-1"
+    made = [card for card in board_cards(pack["board"]) if card["ticket"] == ticket]
+    assert sorted(card["status"] for card in made) == ["ready", "todo", "todo"]
+    with pytest.raises(CockpitError, match="not the human's to hand off"):
+        session_handoff(pack, 1, "worker-2")
+    # Closing runs the pack's close and puts the checkouts back in lane mode, which cannot push.
+    pushed = []
+    monkeypatch.setattr("cockpitlib.worktree.mode", lambda t, repo, human: pushed.append((t, repo, human)))
+    assert session_close(pack, 1).startswith("closed 1")
+    assert log.read_text(encoding="utf-8").splitlines()[-1].startswith("session-close slot=1")
+    assert pushed and all(human is False for _t, _repo, human in pushed)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

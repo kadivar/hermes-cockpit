@@ -54,7 +54,7 @@ from cockpitlib.outbox import create
 from cockpitlib.pack import load
 from cockpitlib.settings import load as load_settings
 from cockpitlib.settings import save as save_settings
-from cockpitlib.slots import provider_for, write_owner
+from cockpitlib.slots import provider_for, write_owner, write_ticket
 from dashboard.cockpit.api import router
 from tests.boards import put_card, set_body
 
@@ -436,7 +436,10 @@ def test_remaining_act_branches(env, monkeypatch):
     assert main(["ticket", "delete", "TASK-700", "--force"]) == 0
     assert main(["session"]) == 2
     assert main(["session", "open"]) == 2
+    write_owner(1, "human")
+    write_ticket(1, "")
     assert main(["session", "handoff", "1", "worker-1"]) == 0
     assert main(["session", "later"]) == 2
     client = _client()
-    assert client.post("/kickoff", json={"ticket": "TASK-220", "mode": "bumps", "repo": "api", "prs": [4]}).status_code == 200
+    kicked = client.post("/kickoff", json={"ticket": "TASK-220", "mode": "bumps", "repo": "api", "prs": [4]})
+    assert kicked.status_code == 200, kicked.text

@@ -105,6 +105,9 @@ slots:
     exec: {argv: [bin/slot, exec, "{slot}", "{args...}"], passthrough: true}
     login: {argv: [bin/slot, login, "{slot}", "{ticket}", "{args...}"], passthrough: true, who: human}
     ledger-check: {argv: [bin/slot, ledger-check, "{slot}", "{data_dir}"], who: lane}
+  session:
+    open: [bin/slot, session-open, "{slot}", "{ticket}"]
+    close: [bin/slot, session-close, "{slot}", "{ticket}"]
   toggles:
     mail: {on: [bin/slot, mail, "{slot}", "on"], off: [bin/slot, mail, "{slot}", "off"], status: [bin/slot, mail, "{slot}", "status"]}
 extra_plugins:
