@@ -726,9 +726,10 @@ def staging_audit(pack) -> str:
     if not stamps or last.get("stamps") == stamps:
         return "0"
     findings = audit(pack)
-    if findings:
-        raise CockpitError(f"vault audit: {len(findings)} findings ({findings[0]}); cockpit vault audit --fix")
     os.makedirs(watch_dir(), exist_ok=True)
+    if findings:
+        json.dump({"findings": [str(item) for item in findings]}, open(path, "w", encoding="utf-8"))
+        raise CockpitError(f"vault audit: {len(findings)} findings ({findings[0]}); cockpit vault audit --fix")
     json.dump({"stamps": stamps}, open(path, "w", encoding="utf-8"))
     return "0"
 

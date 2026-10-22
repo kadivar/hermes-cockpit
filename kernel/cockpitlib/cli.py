@@ -45,6 +45,8 @@ EXAMPLES = {
     "helper": "cockpit helper run web start",
     "reply": "cockpit reply 'publish 1-3'",
     "ci": "cockpit ci flaky TASK-100 <sha> --run-id 18234567890",
+    "flow": "cockpit flow decompose TASK-100 breakdown.json | flow reopen TASK-100 'what changed'",
+    "test": "cockpit test plan TASK-100 plan.md | test fail TASK-100 3 'what broke' | test run-dir TASK-100",
 }
 FLAGS = {
     "publish": {"--dry-run", "--approve", "--id", "--all"},
@@ -58,7 +60,7 @@ FLAGS = {
     "helper": {"--choice", "--run-id", "--background", "--group", "--json"},
 }
 # Commands that check their own flags (their payload flags come from the intent schema).
-SELF_PARSED = {"outbox", "ci"}
+SELF_PARSED = {"outbox", "ci", "test", "advise", "flow"}
 ZERO_ARGS = {
     "doctor", "up", "down", "status", "apply",
     "watch-pr", "watch-ci", "watch-base", "workspace-watch",
@@ -84,7 +86,7 @@ def _unknown_flag(name, argv) -> str:
 
 
 def _print_help() -> None:
-    print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper|reply|ci>")
+    print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper|reply|ci|test|flow>")
     print("A wrong argument prints the reason, the usage, and an example, and does not run. This help is the longer explanation.")
     for example in EXAMPLES.values():
         print(f"  {example}")
@@ -220,14 +222,16 @@ OUTBOX_USAGE = ("cockpit outbox new <ticket> <type> --card <id> --summary <text>
                 "[--top-level] [payload flags] | list [<ticket>] | show <id> | endorse <id> <risk> [notes] | hold <id> --reason <text> "
                 "[--waits lane] [--rework <text> [--chain]] [--ask <question> --option <answer>...] | return <id> --instruction <text> "
                 "[--assignee <lane>] [--evidence <path>]... [--no-chain] | drop <id> [--note <text>] | verify <id> | ack <id> | digest | "
-                "reconcile [<ticket>] | sweep")
+                "reconcile [<ticket>] | sweep | rework <ticket> --instruction <text> [--repo <repo>] [--evidence <path>]... | "
+                "chain <ticket> <after-card> --instruction <text> [--repo <repo>]")
 OUTBOX_VALUES = {"--card", "--summary", "--risk", "--evidence", "--reason", "--waits", "--rework", "--ask", "--option",
                  "--instruction", "--assignee", "--note"}
 OUTBOX_REPEATS = {"--evidence", "--attach", "--option"}
 OUTBOX_SWITCHES = {"--top-level", "--chain", "--no-chain"}
 # flags each action takes besides the payload flags of new and amend
 ACTION_FLAGS = {"hold": {"--reason", "--waits", "--rework", "--ask", "--option", "--chain"},
-                "return": {"--instruction", "--assignee", "--evidence", "--no-chain"}, "drop": {"--note"}}
+                "return": {"--instruction", "--assignee", "--evidence", "--no-chain"}, "drop": {"--note"},
+                "rework": {"--instruction", "--repo", "--evidence"}, "chain": {"--instruction", "--repo"}}
 
 
 def _payload_flags():
@@ -289,7 +293,7 @@ def cmd_outbox(argv) -> int:
         return 2
     bounds = {"new": (2, 2), "amend": (1, 1), "list": (0, 1), "show": (1, 1), "endorse": (2, 3), "hold": (1, 2),
               "drop": (1, 2), "verify": (1, 1), "ack": (1, 1), "return": (1, 1), "digest": (0, 0), "reconcile": (0, 1),
-              "sweep": (0, 0)}
+              "sweep": (0, 0), "rework": (1, 1), "chain": (2, 2)}
     if action not in bounds:
         _header("invalid value", OUTBOX_USAGE)
         return 2
@@ -305,6 +309,20 @@ def cmd_outbox(argv) -> int:
     from .outbox import ack, amend, create, drop, endorse, hold, verify
     data = _pack()
     lane = os.environ.get("COCKPIT_LANE") or "human"
+    if action in ("rework", "chain"):
+        if "--instruction" not in found:
+            _header(f"{action} needs --instruction", OUTBOX_USAGE)
+            return 2
+        _own_ticket(words[0])
+        repo = found.get("--repo", "")
+        if action == "rework":
+            from .acts import continue_ticket
+            print(json.dumps(continue_ticket(data, words[0], found["--instruction"], found.get("--evidence") or [], "rework",
+                                             repos=[repo] if repo else None)))
+            return 0
+        from .gate import _chain
+        print(json.dumps({"ok": True, "chain": _chain(data, {"ticket": words[0], "payload": {"repo": repo}}, words[1], found["--instruction"])}))
+        return 0
     if action == "new":
         if "--card" not in found or "--summary" not in found:
             _header("new needs --card and --summary", OUTBOX_USAGE)
@@ -467,18 +485,88 @@ def cmd_publish(argv) -> int:
 
 def cmd_ci(argv) -> int:
     """cockpit ci flaky|real <ticket> <sha> [--run-id N] [--repo R]: the analyst's verdict on a failed CI run."""
-    usage = "cockpit ci flaky <ticket> <sha> --run-id <id> [--repo <repo>] | ci real <ticket> <sha>"
+    usage = "cockpit ci flaky <ticket> <sha> --run-id <id> [--repo <repo>] | ci real <ticket> <sha> | ci rework <ticket> <sha> [--repo <repo>]"
     try:
         words, found = _split_flags(list(argv), {"--run-id", "--repo"}, set(), set())
     except CockpitError as exc:
         _header(str(exc), usage)
         return 2
-    if len(words) != 3 or words[0] not in ("flaky", "real"):
+    if len(words) != 3 or words[0] not in ("flaky", "real", "rework"):
         _header("ci takes a verdict, the ticket and the sha", usage)
         return 2
+    _own_ticket(words[1])
+    if words[0] == "rework":
+        from .acts import continue_ticket
+        repo = found.get("--repo", "")
+        instruction = f"CI failed at {words[2][:9]}" + (f" in {repo}" if repo else "") + ": fix what the analyst's card names."
+        print(json.dumps(continue_ticket(_pack(), words[1], instruction, kind="rework", repos=[repo] if repo else None)))
+        return 0
     from .acts import mark_ci
     marked = mark_ci(_pack(), words[1], words[2], words[0], found.get("--repo", ""), found.get("--run-id", ""))
     print(json.dumps(marked))
+    return 0
+
+
+def cmd_flow(argv) -> int:
+    """cockpit flow decompose <ticket> <file>: intake's breakdown after go becomes the linked cards. flow reopen <ticket>
+    "<what changed>": a lane reopens its own ticket; intake proposes again."""
+    flag = next((word for word in argv if word.startswith("--")), "")
+    if flag:
+        _header(f"unknown option {flag}", EXAMPLES["flow"])
+        return 2
+    if len(argv) != 3 or argv[0] not in ("decompose", "reopen"):
+        _header("flow takes decompose or reopen, the ticket and one more word", EXAMPLES["flow"])
+        return 2
+    pack = _pack()
+    _own_ticket(argv[1])
+    if argv[0] == "decompose":
+        import yaml
+        from .decompose import decompose
+        if not os.path.isfile(argv[2]):
+            _header(f"no breakdown file {argv[2]}", EXAMPLES["flow"])
+            return 2
+        print(json.dumps(decompose(pack, argv[1], yaml.safe_load(open(argv[2], encoding="utf-8")))))
+        return 0
+    from .acts import continue_ticket
+    print(json.dumps(continue_ticket(pack, argv[1], argv[2])))
+    return 0
+
+
+def _own_ticket(ticket: str) -> None:
+    """A lane acts only on the ticket of the card it runs; the human (no lane) on any."""
+    if not os.environ.get("COCKPIT_LANE"):
+        return
+    from .skilllog import current_ticket
+    mine = current_ticket()
+    if mine != ticket:
+        raise CockpitError(f"{ticket} is not this card's ticket ({mine or 'no card'})")
+
+
+def cmd_test(argv) -> int:
+    """cockpit test plan <ticket> <file>: post the test plan and wait for go. test fail <ticket> <row> "<note>": the one
+    recording of a failed row. test run-dir <ticket>: the folder the next run writes to."""
+    shapes = {"plan": 3, "fail": 4, "run-dir": 2}
+    flag = next((word for word in argv if word.startswith("--")), "")
+    if flag:
+        _header(f"unknown option {flag}", EXAMPLES["test"])
+        return 2
+    if not argv or argv[0] not in shapes or len(argv) != shapes[argv[0]] or any(word.startswith("--") for word in argv):
+        _header("test takes plan, fail or run-dir", EXAMPLES["test"])
+        return 2
+    from .acts import post_test_plan, record_fail
+    if argv[0] == "plan":
+        if not os.path.isfile(argv[2]):
+            _header(f"no plan file {argv[2]}", EXAMPLES["test"])
+            return 2
+        print(json.dumps(post_test_plan(_pack(), argv[1], open(argv[2], encoding="utf-8").read())))
+        return 0
+    if argv[0] == "fail":
+        print(json.dumps(record_fail(argv[1], argv[2], argv[3])))
+        return 0
+    from .paths import qa
+    from .testflow import next_run_dir
+    folder = os.path.join(qa(), argv[1])
+    print(next_run_dir(_pack(), folder))
     return 0
 
 
@@ -518,12 +606,27 @@ def cmd_plan(argv) -> int:
 
 def cmd_migrate(argv) -> int:
     from .migrate import discover, draft, rollback
-    if not argv or argv[0] not in ("discover", "draft", "rollback"):
+    if not argv or argv[0] not in ("discover", "draft", "rollback", "plan", "apply", "verify"):
         _header("missing argument" if not argv else "invalid value", EXAMPLES["migrate"])
         return 2
+    if argv[0] in ("plan", "apply", "verify"):
+        if _fits(argv, 1, 1, EXAMPLES["migrate"]):
+            return 2
+        from . import migration
+        if argv[0] == "verify":
+            lines = migration.verify(_pack())
+            for ok, line, evidence in lines:
+                print(f"{'ok  ' if ok else 'FAIL'} {line}: {evidence}")
+            return 0 if all(ok for ok, _line, _evidence in lines) else 1
+        print(json.dumps(getattr(migration, argv[0])(_pack()), indent=1))
+        return 0
     if argv[0] == "rollback":
         if _fits(argv, 2, 2, EXAMPLES["migrate"]):
             return 2
+        from .migration import rollback as roll_back, snapshots_dir
+        if os.path.isdir(os.path.join(snapshots_dir(), argv[1])):
+            print("\n".join(roll_back(_pack(), argv[1])))
+            return 0
         print("\n".join(rollback(argv[1])))
         return 0
     if _fits(argv, 1, 1, EXAMPLES["migrate"]):
@@ -783,6 +886,12 @@ def cmd_vault(argv) -> int:
     if not argv:
         _header("missing argument", EXAMPLES["vault"])
         return 2
+    if argv[0] == "import":
+        if _fits(argv, 1, 1, EXAMPLES["vault"]):
+            return 2
+        from .vault import import_logins
+        print(json.dumps(import_logins(sys.stdin.read(), _pack())))
+        return 0
     if argv[0] == "restore":
         if _fits(argv, 1, 2, EXAMPLES["vault"]):
             return 2
@@ -1132,12 +1241,19 @@ def cmd_perf(_argv) -> int:
 
 
 def cmd_advise(argv) -> int:
-    if _fits(argv, 1, 2, EXAMPLES["advise"]):
+    """cockpit advise <checkpoint> [note] [--ticket T] [--card C]: ask the advisor; exit 1 when it gave no verdict."""
+    try:
+        words, found = _split_flags(list(argv), {"--ticket", "--card"}, set(), set())
+    except CockpitError as exc:
+        _header(str(exc), EXAMPLES["advise"])
+        return 2
+    if not 1 <= len(words) <= 2:
+        _header("stray argument" if words else "missing argument", EXAMPLES["advise"])
         return 2
     from .advise import advise
-    result = advise(_pack(), argv[0], argv[1] if len(argv) > 1 else "")
-    print(json.dumps(result))
-    return 0
+    result = advise(_pack(), words[0], words[1] if len(words) > 1 else "", found.get("--ticket", ""), found.get("--card", ""))
+    print(json.dumps({key: value for key, value in result.items() if key != "reply"}))
+    return 0 if result["ok"] else 1
 
 
 COMMANDS = {
@@ -1175,4 +1291,6 @@ COMMANDS = {
     "helper": cmd_helper,
     "reply": cmd_reply,
     "ci": cmd_ci,
+    "test": cmd_test,
+    "flow": cmd_flow,
 }

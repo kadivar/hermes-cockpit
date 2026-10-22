@@ -80,7 +80,8 @@ def _env_file_problems(pack) -> list:
 
 def run(pack) -> list:
     """Return problem strings. Empty means green."""
-    problems = []
+    from .prompts import problems as prompt_problems
+    problems = list(prompt_problems(pack))
     if check("git push origin x"):
         pass
     else:

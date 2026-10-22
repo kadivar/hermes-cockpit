@@ -656,7 +656,7 @@ def check_tool(name: str, tool_input) -> str:
     reason = _staging_write(runs, pack) or _shared_browser_leaves(name, tool_input, pack)
     if reason:
         return reason
-    reason = _mcp_write(name, pack)
+    reason = _mcp_write(name, pack) or _advisor_report(name, tool_input, pack)
     if reason:
         return reason
     if name not in EXEC_INPUTS and not isinstance(tool_input, str):
@@ -674,6 +674,17 @@ def check_tool(name: str, tool_input) -> str:
     if worker:
         return worker
     return _readonly_write(fenced, pack)
+
+
+def _advisor_report(name: str, tool_input, pack) -> str:
+    """A worker's board complete must carry the advisor's line when the pack's advisor runs inside the coding tool."""
+    if name != "kanban_complete" or (os.environ.get("COCKPIT_LANE") or "").split("-")[0] != "worker":
+        return ""
+    if not ((pack or {}).get("advisor") or {}).get("in_tool"):
+        return ""
+    from .advise import report_refusal
+    fields = tool_input if isinstance(tool_input, dict) else {}
+    return report_refusal(pack, "\n".join(str(fields.get(key) or "") for key in ("summary", "result")))
 
 
 def _worker_write(command: str, pack) -> str:

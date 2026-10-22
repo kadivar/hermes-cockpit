@@ -674,6 +674,7 @@
  "standup": {},
  "capacity": {
   "time": "t",
+  "environments": [{"name": "staging", "slot": false}, {"name": "local", "slot": true}],
   "flows": [
    {
     "key": "dev",

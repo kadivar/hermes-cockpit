@@ -181,3 +181,17 @@ watchers:
     noise: ["CHANGELOG*", "fixtures/**"]
   ci:
     failed_states: [stale]
+environments:
+  - {name: bench, slot: true}
+  - {name: preprod, slot: false, origins: {app: "https://app.north.test", portal: "https://portal.north.test"}}
+capacity:
+  test_needs_slot: true
+  audit_blocks_tests: false
+prompts:
+  plan-format: prompts/north-plan.md
+advisor:
+  in_tool: true
+  report_line: '^north-advice: C0 (OK|DRIFT) / C2 (OK|FIX)$'
+  checkpoints:
+    C0: {answers: [OK, DRIFT]}
+    C2: {answers: [OK, FIX]}

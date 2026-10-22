@@ -214,10 +214,10 @@ test('inbox: a lane that cannot log in to staging → "staging login", and its p
 })
 test('kickoff: Test → tester, staging by default with a local choice; dev tickets stay intake', () => {
   const t = render(createElement(KickoffForm, { onDone() {}, initialMode: 'test' }))
-  for (const s of ['Ticket → intake', 'Test → tester (plan, your go, run, your review, post)', 'PR review → reviewer', 'Question → analyst', 'Staging (test accounts)', 'Local slot']) assert.ok(t.includes(s), s)
+  for (const s of ['Ticket → intake', 'Test → tester (plan, your go, run, your review, post)', 'PR review → reviewer', 'Question → analyst', 'staging (test accounts)', 'local (a slot of this machine)']) assert.ok(t.includes(s), s)
   assert.match(t, /it never sees a password/); assert.match(t, /Nothing destructive, nothing outside the test accounts/); assert.match(t, /Hand to a tester \(staging\)/)
   const i = render(createElement(KickoffForm, { onDone() {} }))
-  assert.doesNotMatch(i, /Staging \(test accounts\)/); assert.match(i, /Hand to intake/)
+  assert.doesNotMatch(i, /staging \(test accounts\)/); assert.match(i, /Hand to intake/)
 })
 test('board: Done keeps the cards of tickets active in the last 24 h in view, in order; the rest stay behind "show N done"', () => {
   const now = Date.parse('2026-10-13T12:00:00Z'); const hAgo = (h) => new Date(now - h * 3600e3).toISOString()

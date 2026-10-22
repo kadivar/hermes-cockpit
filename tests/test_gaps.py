@@ -122,7 +122,7 @@ def test_cli_and_api(env):
     assert main(["slot", "nope"]) == 2
     assert main(["migrate", "draft"]) == 0
     assert main(["migrate", "nope"]) == 2
-    assert main(["advise", "C1"]) == 0
+    assert main(["advise", "C1"]) == 1
     assert main(["pack"]) == 2
     done = create(pack, "TASK-100", "ticket-done", "c", "done", {})
     assert main(["outbox", "ack", done["id"]]) == 0

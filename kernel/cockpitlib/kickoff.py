@@ -56,7 +56,8 @@ def _bumps_batch(pack, mode, named, body, prompt) -> dict:
 
 
 def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: str = "", prs=(), chrome: bool = False,
-          policy: str = "kickoff", body: str = "", idempotency_key: str = "", model_override: str = "", seats=None) -> dict:
+          policy: str = "kickoff", body: str = "", idempotency_key: str = "", model_override: str = "", seats=None,
+          environment: str = "", evidence=()) -> dict:
     """Start one card for this mode. A refusal raises Conflict with the reason the page shows."""
     from .capacity import compute, refusal_for
     from .halt import describe, halted
@@ -72,7 +73,12 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
     if mode not in modes:
         raise Conflict(f"unknown kickoff mode {mode}")
     entry = modes[mode]
-    steps = entry["preflight"]
+    steps = list(entry["preflight"])
+    from .environments import pick
+    place = pick(pack, environment) if (environment or entry["capacity_bucket"] == "test") else None
+    if place is not None and not place["slot"]:
+        steps = [step for step in steps if step not in ("tester_slot", "manual_plan", "slot")]   # nothing of this machine
+    proofs = _evidence(evidence)
     marker = halted(ticket) if ticket else None
     if marker:
         raise Conflict(describe(ticket, marker))
@@ -93,10 +99,12 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
         if intake_waiting(pack, ticket):
             raise Conflict("intake is waiting for go")
     seats = seats or load_settings(pack)["seats"]
-    from .settings import budget_state
-    budget = budget_state(pack)
-    caps = compute(len(free_slots(seats["slots"])), open_cards(pack["board"]), seats, budget["over"], budget["why"])
-    why = refusal_for(entry["capacity_bucket"], caps)
+    from .capacity import caps_for
+    caps = caps_for(pack, seats, len(free_slots(seats["slots"])), open_cards(pack["board"]))
+    bucket = entry["capacity_bucket"]
+    if bucket == "test" and place is not None and place["slot"]:
+        bucket = "test_local"
+    why = refusal_for(bucket, caps)
     named = [str(item).strip() for item in repos or () if str(item).strip()]
     batch = mode == "bumps" and named and not repo
     if why and not batch:
@@ -133,6 +141,10 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
     text = kickoff_text(pack, ticket, mode, prompt)
     if body:
         text += body if body.endswith("\n") else body + "\n"
+    if place is not None:
+        from .environments import lines
+        text += lines(place)
+    text += "".join(f"Evidence: {path}\n" for path in proofs)
     if policy == "release":
         text += "policy: release (the go and the intake wait are recorded, not asked)\n"
     if chrome:
@@ -144,6 +156,11 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
     with open(os.path.join(folder, f"{mode}.md"), "w", encoding="utf-8") as handle:
         handle.write(text)
     skills = ((pack.get("skills") or {}).get("kickoff") or {}).get(mode) or []
+    if mode == "rework" and named:
+        from .acts import _rework_per_repo
+        made = _rework_per_repo(pack, ticket, title, text, prompt or text, named)
+        return {"ok": True, "title": title, "card_id": made[0]["card"], "lane": made[0]["lane"], "cards": made,
+                "display_name": pack["providers"]["coding"].get("display_name") or "Chat"}
     card_id = place_card(
         pack["board"], title, lane, "blocked" if waiting_for_tester else "ready", body=text, skills=skills,
         reason="waiting for the tester" if waiting_for_tester else "", kind=entry["title_kind"] if mode != "bumps" else "",
@@ -154,3 +171,15 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
         take_bumps(pack, repo, card_id, list(prs))
     return {"ok": True, "title": title, "card_id": card_id, "lane": lane,
             "display_name": pack["providers"]["coding"].get("display_name") or "Chat"}
+
+
+def _evidence(paths) -> list:
+    """The human's evidence files, as paths under the workspace; one outside it, or missing, is refused."""
+    from .paths import workspace
+    found = []
+    for path in paths or ():
+        real = os.path.realpath(os.path.join(workspace(), str(path)))
+        if not real.startswith(os.path.realpath(workspace()) + os.sep) or not os.path.isfile(real):
+            raise CockpitError(f"evidence {path}: not a file in the workspace")
+        found.append(os.path.relpath(real, workspace()))
+    return found

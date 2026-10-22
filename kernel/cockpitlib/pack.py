@@ -15,7 +15,7 @@ KNOWN = {
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
     "hours", "standup_hour", "grooming", "runtime", "slot_browser", "dev_servers", "records_dir", "seat_config",
     "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
-    "tracker", "forge", "outbox", "watchers", "perf", "export",
+    "tracker", "forge", "outbox", "watchers", "perf", "export", "environments", "capacity", "prompts", "advisor",
 }
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 # cockpit's own skills (skills/<name>). Hermes names a plugin's skill <plugin>:<name>, so a pack lists them as cockpit:<name>.
@@ -109,6 +109,9 @@ def load(path: str) -> dict:
     _outbox_policy(data)
     _watchers(data)
     _perf_export(data)
+    _environments(data)
+    _prompts(data)
+    _advisor(data)
     _companions(data)
     _policy(data)
     from .accounts import manifest
@@ -151,7 +154,7 @@ def _runtime(data) -> None:
         data["runtime"] = raw
 
 
-SEAT_KINDS = ("_common", "root", "intake", "reviewer", "analyst", "worker", "tester", "gatekeeper")
+SEAT_KINDS = ("_common", "root", "intake", "reviewer", "analyst", "worker", "tester", "gatekeeper", "advisor")
 SEAT_FIELDS = ("hermes", "soul", "memory_seed", "skills", "mcp", "env", "env_files")
 ROOT_FIELDS = ("soul",)
 # Settings cockpit owns on every seat (setup._seat_settings). An overlay may not set them.
@@ -825,6 +828,79 @@ def _watchers(data) -> None:
             raise PackError(f"watchers.{field}.{key} is a list")
 
 
+ADVISOR_KEYS = {"command", "prompt", "max_calls", "checkpoints", "report_line", "in_tool"}
+
+
+def _advisor(data) -> None:
+    """advisor: {checkpoints: {C0: {answers: [..]}}, command, prompt, max_calls, report_line, in_tool}."""
+    raw = data.get("advisor")
+    if raw is None:
+        return
+    if not isinstance(raw, dict) or set(raw) - ADVISOR_KEYS:
+        raise PackError(f"advisor takes {', '.join(sorted(ADVISOR_KEYS))}")
+    checkpoints = raw.get("checkpoints")
+    if not isinstance(checkpoints, dict) or not checkpoints:
+        raise PackError("advisor.checkpoints names each checkpoint and the answers it may give")
+    for name, entry in checkpoints.items():
+        answers = (entry or {}).get("answers") if isinstance(entry, dict) else None
+        if not isinstance(answers, list) or not answers or not all(isinstance(item, str) and re.fullmatch(r"[A-Z][A-Z_-]*", item) for item in answers):
+            raise PackError(f"advisor.checkpoints.{name}.answers is a list of upper-case words")
+    if raw.get("command") is not None:
+        _argv(raw["command"], "advisor.command")
+    if raw.get("prompt") is not None:
+        if not isinstance(raw["prompt"], str) or not raw["prompt"]:
+            raise PackError("advisor.prompt is a file path")
+        raw["prompt"] = raw["prompt"] if os.path.isabs(raw["prompt"]) else os.path.join(data["_dir"], raw["prompt"])
+    if raw.get("max_calls") is not None and (not isinstance(raw["max_calls"], int) or isinstance(raw["max_calls"], bool) or raw["max_calls"] < 1):
+        raise PackError("advisor.max_calls is a whole number above zero")
+    if raw.get("in_tool") is not None and not isinstance(raw["in_tool"], bool):
+        raise PackError("advisor.in_tool is true or false")
+    if raw.get("in_tool") and not raw.get("report_line"):
+        raise PackError("an advisor inside the coding tool needs advisor.report_line, the line the worker's report must carry")
+    if raw.get("report_line") is not None:
+        try:
+            re.compile(str(raw["report_line"]))
+        except re.error as exc:
+            raise PackError(f"advisor.report_line: {exc}") from exc
+
+
+def _prompts(data) -> None:
+    """prompts: {name: path}; a relative path is beside pack.yaml. A missing file is doctor's red line, not a load error."""
+    raw = data.get("prompts")
+    if raw is None:
+        return
+    if not isinstance(raw, dict) or not all(isinstance(name, str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name) and isinstance(path, str) and path
+                                            for name, path in raw.items()):
+        raise PackError("prompts maps a lowercase name to a file path")
+    data["prompts"] = {name: path if os.path.isabs(path) else os.path.join(data["_dir"], path) for name, path in raw.items()}
+
+
+def _environments(data) -> None:
+    """environments: [{name, origins: {name: url}, slot: bool}]; capacity: {test_needs_slot, audit_blocks_tests}."""
+    listed = data.get("environments")
+    if listed is not None:
+        if not isinstance(listed, list) or not listed:
+            raise PackError("environments is a list of {name, origins, slot}")
+        names = set()
+        for item in listed:
+            if not isinstance(item, dict) or set(item) - {"name", "origins", "slot"} or not re.fullmatch(r"[a-z][a-z0-9-]*", str(item.get("name") or "")):
+                raise PackError("each environment is {name (lowercase), origins, slot}")
+            if item["name"] in names:
+                raise PackError(f"environment {item['name']} is listed twice")
+            names.add(item["name"])
+            origins = item.get("origins") or {}
+            if not isinstance(origins, dict) or not all(isinstance(value, str) and re.match(r"https?://", value) for value in origins.values()):
+                raise PackError(f"environments {item['name']}: origins map a name to an http(s) origin")
+            if not isinstance(item.get("slot", False), bool):
+                raise PackError(f"environments {item['name']}: slot is true or false")
+    capacity = data.get("capacity")
+    if capacity is None:
+        return
+    if not isinstance(capacity, dict) or set(capacity) - {"test_needs_slot", "audit_blocks_tests"} or not all(
+            isinstance(value, bool) for value in capacity.values()):
+        raise PackError("capacity takes test_needs_slot and audit_blocks_tests, each true or false")
+
+
 def _perf_export(data) -> None:
     """perf: {command: argv}; export: {commands: [argv], keep: whole weeks}."""
     perf = data.get("perf")
@@ -940,8 +1016,22 @@ def _cards(data) -> None:
     cards = data["skills"].get("cards")
     if cards is None:
         return
-    if not isinstance(cards, dict) or set(cards) - {"skills", "titles"}:
-        raise PackError("skills.yaml cards takes skills and titles")
+    if not isinstance(cards, dict) or set(cards) - {"skills", "titles", "body", "decompose"}:
+        raise PackError("skills.yaml cards takes skills, titles, body and decompose")
+    chain = cards.get("decompose")
+    if chain is not None:
+        from .decompose import ROLE_OF
+        if not isinstance(chain, list) or not chain or not all(kind in ROLE_OF for kind in chain) or chain[0] not in ("work", "rework"):
+            raise PackError(f"skills.yaml cards.decompose is the chain per repo, starting with work ({', '.join(ROLE_OF)})")
+    if cards.get("body") is not None:
+        path = cards["body"] if os.path.isabs(str(cards["body"])) else os.path.join(data["_dir"], str(cards["body"]))
+        if not os.path.isfile(path):
+            raise PackError(f"skills.yaml cards.body: no file {path}")
+        try:
+            open(path, encoding="utf-8").read().format(ticket="T-1", role="worker", repo="r", plan="p", slot="1", prs="", plan_gate="auto", note="")
+        except (KeyError, IndexError, ValueError) as exc:
+            raise PackError(f"skills.yaml cards.body: {exc} (fields: ticket, role, repo, plan, slot, prs, plan_gate, note)") from exc
+        cards["body"] = path
     for field, shape in (("skills", list), ("titles", str)):
         block = {} if cards.get(field) is None else cards[field]
         if not isinstance(block, dict):

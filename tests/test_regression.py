@@ -12041,3 +12041,625 @@ def test_the_inbox_asks_for_a_dashboard_restart_when_cockpits_code_changed(env, 
     assert len(shown) == 1 and "hermes dashboard --stop" in shown[0]["reason"]
     monkeypatch.setattr("cockpitlib.paths.PLUGIN_ROOT", os.path.join(os.environ["COCKPIT_ROOT"], "no-tree"))
     assert api.code_stamp() == 0.0
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_test_runs_where_the_pack_says_with_its_evidence_and_its_capacity_rules(env, pack_file, monkeypatch, tmp_path, capsys):
+    import shutil
+    import yaml
+    from cockpitlib.errors import PackError
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = _other(pack)
+    from cockpitlib.environments import environments, pick
+    from cockpitlib.kanban import board_cards
+    from cockpitlib.paths import qa, watch_dir, workspace
+    from cockpitlib.plan import init
+    from cockpitlib.settings import load as load_settings
+    from cockpitlib.slots import write_owner, write_ticket
+    places = environments(pack)
+    assert [item["name"] for item in places] != [item["name"] for item in environments(other)]
+    slotted = next(item["name"] for item in places if item["slot"])
+    remote = next(item for item in places if not item["slot"])
+    assert pick(pack)["name"] == places[0]["name"]
+    with pytest.raises(CockpitError, match="no environment moon"):
+        pick(pack, "moon")
+    ticket = f"{pack['jira_project']}-71"
+    init(ticket, "plan", "go")
+    client = _client()
+    from cockpitlib.settings import save as save_settings
+    seats = {**load_settings(pack)["seats"], "slots": 3}
+    save_settings(pack, {"seats": seats})
+    write_owner(1, "human")
+    write_ticket(1, ticket)
+    refused = client.post("/kickoff", json={"ticket": ticket, "mode": "test", "env": slotted})
+    assert refused.status_code == 409 and "manual session" in refused.text      # a slot test needs this machine's slot
+    proof = os.path.join(workspace(), "proofs", f"{pack['name']}.png")
+    os.makedirs(os.path.dirname(proof), exist_ok=True)
+    open(proof, "wb").write(b"png")
+    assert client.post("/kickoff", json={"ticket": ticket, "mode": "test", "env": remote["name"],
+                                         "evidence": ["../outside.png"]}).status_code == 409
+    assert client.post("/kickoff", json={"ticket": ticket, "mode": "test", "env": "moon"}).status_code == 409
+    started = client.post("/kickoff", json={"ticket": ticket, "mode": "test", "env": remote["name"], "evidence": [f"proofs/{pack['name']}.png"]})
+    assert started.status_code == 200, started.text
+    body = next(card["body"] for card in board_cards(pack["board"]) if card["id"] == started.json()["card_id"])
+    assert f"Environment: {remote['name']} (no slot)" in body and f"Evidence: proofs/{pack['name']}.png" in body
+    assert all(f"Origin {key}: {value}" in body for key, value in remote["origins"].items())
+    for number in range(1, seats["slots"] + 1):
+        write_owner(number, "lane:worker-1")
+        write_ticket(number, f"{pack['jira_project']}-9{number}")
+    flows = {flow["key"]: flow for flow in client.get("/capacity").json()["flows"]}
+    assert flows["test"]["local"] == 0
+    needs = pack["capacity"]["test_needs_slot"]
+    assert (flows["test"]["free"] == 0) is needs                      # a staging test needs no slot where the pack says so
+    shown = client.get("/capacity").json()
+    assert {item["name"] for item in shown["environments"]} == {item["name"] for item in places}
+    second = f"{pack['jira_project']}-72"
+    init(second, "plan", "go")
+    answer = client.post("/kickoff", json={"ticket": second, "mode": "test", "env": remote["name"]})
+    assert (answer.status_code == 200) is (not needs), answer.text
+    os.makedirs(watch_dir(), exist_ok=True)
+    json.dump({"findings": [f"stray login {pack['name']}"]}, open(os.path.join(watch_dir(), "staging-audit.json"), "w", encoding="utf-8"))
+    third = f"{pack['jira_project']}-73"
+    init(third, "plan", "go")
+    blocked = client.post("/kickoff", json={"ticket": third, "mode": "test", "env": remote["name"]})
+    blocks = pack["capacity"]["audit_blocks_tests"]
+    if blocks:
+        assert blocked.status_code == 409 and f"stray login {pack['name']}" in blocked.text
+        assert f"stray login {pack['name']}" in {flow["key"]: flow for flow in client.get("/capacity").json()["flows"]}["test"]["why"]
+    else:
+        assert f"stray login" not in blocked.text
+    from cockpitlib.capacity import audit_finding
+    open(os.path.join(watch_dir(), "staging-audit.json"), "w", encoding="utf-8").write("{bad")
+    assert audit_finding() == ""
+    from cockpitlib.cli import main
+    plan = tmp_path / "plan.md"
+    plan.write_text(f"row one {pack['name']}\n", encoding="utf-8")
+    assert main(["test", "plan", f"{pack['jira_project']}-74", str(plan)]) == 0
+    assert '"blocked": true' in capsys.readouterr().out
+    assert main(["test", "plan", f"{pack['jira_project']}-74", str(tmp_path / "none.md")]) == 2
+    assert main(["test", "fail", f"{pack['jira_project']}-74", "2", f"broke {pack['name']}"]) == 0
+    assert '"recordings": 1' in capsys.readouterr().out
+    assert main(["test", "run-dir", f"{pack['jira_project']}-74"]) == 0
+    assert capsys.readouterr().out.strip().startswith(os.path.join(qa(), f"{pack['jira_project']}-74"))
+    assert main(["test", "nope"]) == 2 and main(["test", "fail", "a", "b", "c", "--x"]) == 2
+    name = os.path.basename(os.path.dirname(pack_file))
+    copied = tmp_path / "packs" / name
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    for change, message in ((("environments", []), "environments is a list"),
+                            (("environments", [{"name": "Bad"}]), "each environment is"),
+                            (("environments", [{"name": "a"}, {"name": "a"}]), "listed twice"),
+                            (("environments", [{"name": "a", "origins": {"app": "ftp://x"}}]), "http(s) origin"),
+                            (("environments", [{"name": "a", "slot": "yes"}]), "slot is true or false"),
+                            (("capacity", {"test_needs_slot": 1}), "capacity takes")):
+        (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, change[0]: change[1]}, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))
+    plain = {key: value for key, value in raw.items() if key not in ("environments", "capacity")}
+    (copied / "pack.yaml").write_text(yaml.safe_dump(plain, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    defaults = environments(load(str(copied / "pack.yaml")))
+    assert [(item["name"], item["slot"]) for item in defaults] == [("local", True), ("staging", False)]
+    assert defaults[1]["origins"]["app"] == yaml.safe_load((copied / "staging.yaml").read_text(encoding="utf-8"))["origins"]["app"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_named_prompts_fill_souls_and_kickoff_text_and_a_missing_one_turns_doctor_red(env, pack_file, monkeypatch, tmp_path):
+    import shutil
+    import yaml
+    from cockpitlib.errors import PackError
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = _other(pack)
+    from cockpitlib.acts import kickoff_text
+    from cockpitlib.doctor import run as doctor_run
+    from cockpitlib.paths import records_name
+    from cockpitlib.prompts import path_of, resolve
+    from cockpitlib.setup import _soul
+    own = open(pack["prompts"]["plan-format"], encoding="utf-8").read().strip()
+    theirs = open(other["prompts"]["plan-format"], encoding="utf-8").read().strip()
+    assert own != theirs
+    soul = _soul(pack, "intake", "intake")
+    assert own in soul and theirs not in soul and "{{prompt:" not in soul and "{{RECORDS}}" not in _soul(pack, "worker-1", "worker")
+    assert f"`{records_name()}/qa`" in _soul(pack, "reviewer", "reviewer")
+    named = "handover" if "handover" in pack["prompts"] else "plan-format"
+    assert own in kickoff_text(pack, "TASK-1", "intake", f"please {{{{prompt:{named}}}}}")
+    with pytest.raises(CockpitError, match="no prompt nowhere"):
+        resolve(pack, "{{prompt:nowhere}}")
+    bare = {key: value for key, value in pack.items() if key != "prompts"}
+    assert path_of(bare, "plan-format").endswith(os.path.join("prompts", "plan-format.md"))      # cockpit's own default
+    assert path_of(bare, "nowhere") == ""
+    assert not any(item.startswith("prompt ") for item in doctor_run(pack))
+    name = os.path.basename(os.path.dirname(pack_file))
+    copied = tmp_path / "packs" / name
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "prompts": {"plan-format": "prompts/gone.md"}}, sort_keys=False), encoding="utf-8")
+    broken = load(str(copied / "pack.yaml"))
+    assert f"prompt plan-format missing: {copied / 'prompts' / 'gone.md'}" in doctor_run(broken)
+    for value in ({"Bad Name": "x"}, ["x"], {"ok": ""}):
+        (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "prompts": value}, sort_keys=False), encoding="utf-8")
+        with pytest.raises(PackError, match="prompts maps a lowercase name"):
+            load(str(copied / "pack.yaml"))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_advisor_answers_in_the_packs_grammar_is_limited_and_blocks_on_failure(env, pack_file, monkeypatch, tmp_path):
+    import shutil
+    import sqlite3
+    import yaml
+    from cockpitlib.errors import PackError
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = _other(pack)
+    from cockpitlib.acts import answer_card
+    from cockpitlib.advise import advise, calls, parse, report_refusal
+    from cockpitlib.cli import main
+    from cockpitlib.egress import check_tool
+    from cockpitlib.kanban import board_cards, db_path, place_card
+    from cockpitlib.lanes import advisor_seat, seats_from
+    from cockpitlib.plan import init, show
+    cfg = pack["advisor"]
+    assert set(cfg["checkpoints"]["C0"]["answers"]) != set(other["advisor"]["checkpoints"]["C0"]["answers"])
+    assert "advisor" not in seats_from(pack)                       # a command or an in-tool advisor needs no seat
+    ticket = f"{pack['jira_project']}-81"
+    init(ticket, f"plan {pack['name']}", "go")
+    card = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready")
+    with pytest.raises(CockpitError, match="no checkpoint C9"):
+        advise(pack, "C9", ticket=ticket)
+    with pytest.raises(CockpitError, match="needs the ticket"):
+        advise(pack, "C0")
+    if cfg.get("in_tool"):
+        with pytest.raises(CockpitError, match="inside the coding tool"):
+            advise(pack, "C0", ticket=ticket)
+        good = "\n".join(["delivered", f"north-advice: C0 {cfg['checkpoints']['C0']['answers'][0]} / C2 {cfg['checkpoints']['C2']['answers'][0]}"])
+        assert report_refusal(pack, good) == "" and "lacks the advisor line" in report_refusal(pack, "delivered")
+        monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+        assert "lacks the advisor line" in check_tool("kanban_complete", {"summary": "done", "result": ""})
+        assert check_tool("kanban_complete", {"summary": good}) == ""
+        monkeypatch.setenv("COCKPIT_LANE", "reviewer")
+        assert check_tool("kanban_complete", {"summary": "done"}) == ""
+        monkeypatch.delenv("COCKPIT_LANE")
+        blocked = place_card(pack["board"], f"{ticket}: work two", "worker-1", "blocked")
+        init(ticket, "plan", "go")
+        assert answer_card(pack, blocked, "complete: shipped")["ok"]       # the human completing a card is not the worker's report
+        assert main(["advise", "C0", "--ticket", ticket]) == 1
+    else:
+        assert report_refusal(pack, "anything") == ""
+        monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+        assert check_tool("kanban_complete", {"summary": "done"}) == ""
+        monkeypatch.delenv("COCKPIT_LANE")
+        approved = advise(pack, "C0", f"note {pack['name']}", ticket=ticket, card=card)
+        assert approved["ok"] and approved["verdict"] == "APPROVED"
+        logged = open(os.path.join(os.environ["COCKPIT_ROOT"], "advise.log"), encoding="utf-8").read()
+        assert "You advise the acme lanes" in logged and "APPROVED, DEVIATES" in logged
+        monkeypatch.setenv("ACME_ADVICE", "DEVIATES")
+        assert advise(pack, "C0", ticket=ticket)["verdict"] == "DEVIATES"
+        assert "## Advisor" in show(ticket) and "C0: DEVIATES" in show(ticket)
+        monkeypatch.setenv("ACME_ADVICE", "MAYBE")
+        unparsed = advise(pack, "C2", ticket=ticket, card=card)
+        assert unparsed["ok"] is False and "names none of APPROVED, CHANGES" in unparsed["reason"]
+        assert {item["id"]: item["status"] for item in board_cards(pack["board"])}[card] == "blocked"
+        connection = sqlite3.connect(db_path(pack["board"]))
+        said = [row[0] for row in connection.execute("select body from task_comments where task_id = ? and author = 'advisor'", (card,))]
+        connection.close()
+        assert said[0].startswith("C0: APPROVED") and len(said) == 2
+        assert len(calls(ticket)) == 3
+        with pytest.raises(CockpitError, match="advisor limit: 3 calls"):
+            advise(pack, "C0", ticket=ticket)
+        assert main(["advise", "C0", "--ticket", ticket]) == 1
+        ticket2 = f"{pack['jira_project']}-82"
+        monkeypatch.setenv("ACME_ADVICE", "fail")
+        failed = advise(pack, "C0", ticket=ticket2)
+        assert failed["ok"] is False and "acme advisor offline" in failed["reason"]
+        monkeypatch.setenv("ACME_ADVICE", "APPROVED")
+        monkeypatch.setenv("HERMES_KANBAN_TASK", card)
+        assert main(["advise", "C2", "fine", "--ticket", ticket2]) == 0
+        monkeypatch.delenv("HERMES_KANBAN_TASK")
+    assert main(["advise"]) == 2 and main(["advise", "C0", "--nope"]) == 2
+    assert parse(["OK", "FIX"], "## OK, fine") == "OK" and parse(["OK"], "OKAY") == "" and parse(["OK"], "") == ""
+    name = os.path.basename(os.path.dirname(pack_file))
+    copied = tmp_path / "packs" / name
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    seated = {"checkpoints": {"C0": {"answers": ["YES", "NO"]}}, "max_calls": 2}
+    (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "advisor": seated}, sort_keys=False), encoding="utf-8")
+    seat_pack = load(str(copied / "pack.yaml"))
+    assert advisor_seat(seat_pack) and seats_from(seat_pack)["advisor"] == ["advisor"]
+    from cockpitlib.setup import _seat_settings, _soul, calls_tools
+    assert _seat_settings(seat_pack, "advisor", "advisor")["platform_toolsets"] == {"cli": []}
+    assert "You have no tools" in _soul(seat_pack, "advisor", "advisor")
+    from cockpitlib.advise import DEFAULT_COMMAND, _run
+    assert DEFAULT_COMMAND[:2] == ["hermes", "--profile"]
+    report = tmp_path / "report.json"
+    fake = tmp_path / "fake-advisor"
+    fake.write_text("#!/bin/sh\nprintf '{\"pid\": 1, \"exit_code\": 0, \"error\": \"\", \"reply\": \"YES from report\"}' > \"$HERMES_QUIET_TURN_REPORT_FILE\"\n"
+                    "env | grep -q HERMES_KANBAN_ && exit 9\necho ignored\n", encoding="utf-8")
+    fake.chmod(0o755)
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "leaks")
+    reply, error = _run({**seat_pack, "advisor": {**seated, "command": [str(fake)]}}, "q", str(report), "C0", "T-1")
+    assert (reply, error) == ("YES from report", "")
+    fake.write_text("#!/bin/sh\nprintf '{\"exit_code\": 2, \"error\": \"model refused\"}' > \"$HERMES_QUIET_TURN_REPORT_FILE\"\nexit 0\n", encoding="utf-8")
+    assert _run({**seat_pack, "advisor": {**seated, "command": [str(fake)]}}, "q", str(report), "C0", "T-1")[1] == "advisor failed: model refused"
+    assert "did not answer" in _run({**seat_pack, "advisor": {**seated, "command": [str(tmp_path / "missing")]}}, "q", str(tmp_path / "r2"), "C0", "T-1")[1]
+    for value, message in (({"checkpoints": {}}, "advisor.checkpoints names"), ({"checkpoints": {"C0": {"answers": ["low"]}}}, "upper-case words"),
+                           ({**seated, "bogus": 1}, "advisor takes"), ({**seated, "command": "x"}, "advisor.command must be a command"),
+                           ({**seated, "prompt": ""}, "advisor.prompt is a file path"), ({**seated, "max_calls": 0}, "max_calls is a whole number"),
+                           ({**seated, "in_tool": "y"}, "in_tool is true or false"), ({**seated, "in_tool": True}, "needs advisor.report_line"),
+                           ({**seated, "report_line": "("}, "advisor.report_line:")):
+        (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "advisor": value}, sort_keys=False), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))
+
+
+def _parents(pack, card):
+    import sqlite3
+    from cockpitlib.kanban import db_path
+    connection = sqlite3.connect(db_path(pack["board"]))
+    found = [row[0] for row in connection.execute("select parent_id from task_links where child_id = ?", (card,))]
+    connection.close()
+    return found
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_after_go_intake_breaks_the_ticket_into_the_packs_linked_cards_and_the_plan_gate_holds_pushes(env, pack_file, monkeypatch, tmp_path, capsys):
+    import shutil
+    import yaml
+    from cockpitlib.errors import PackError
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = _other(pack)
+    from cockpitlib.cli import main
+    from cockpitlib.decompose import chain, check, decompose
+    from cockpitlib.kanban import BoardWrites, board_cards, place_card
+    from cockpitlib.outbox import create
+    from cockpitlib.plan import init
+    from cockpitlib.plangate import declared, gate, waits
+    assert chain(pack) != chain(other)
+    repos = [repo["name"] for repo in pack["repos"]["repos"]][:2]
+    ticket = f"{pack['jira_project']}-91"
+    breakdown = {"repos": [{"repo": repos[0], "slot": "1", "prs": ["#4"], "plan_gate": "human"},
+                           {"repo": repos[-1], "plan_gate": "auto", "note": f"careful {pack['name']}"}]}
+    with pytest.raises(CockpitError, match="has no go"):
+        check(pack, ticket, breakdown)
+    init(ticket, "plan", "go")
+    for bad, message in (({}, "the breakdown lists repos"), ({"repos": [{"repo": "moon"}]}, "not a repo of this pack"),
+                         ({"repos": [{"repo": repos[0], "x": 1}]}, "each breakdown row takes"),
+                         ({"repos": [{"repo": repos[0]}, {"repo": repos[0]}]}, "listed twice"),
+                         ({"repos": [{"repo": repos[0], "plan_gate": "maybe"}]}, "plan_gate is auto or human"),
+                         ({"repos": [{"repo": repos[0], "prs": "#1"}]}, "prs is a list")):
+        with pytest.raises(CockpitError, match=re.escape(message)):
+            check(pack, ticket, bad)
+    intake = place_card(pack["board"], f"{ticket}: intake", "intake", "ready")
+    monkeypatch.setenv("HERMES_KANBAN_TASK", intake)
+    made = decompose(pack, ticket, breakdown)["cards"]
+    monkeypatch.delenv("HERMES_KANBAN_TASK")
+    per_repo = len(chain(pack))
+    assert len(made) == per_repo * len(breakdown["repos"])
+    cards = {card["id"]: card for card in board_cards(pack["board"])}
+    first = [row for row in made if row["repo"] == repos[0]]
+    assert [row["kind"] for row in first] == chain(pack) and first[0]["parent"] == intake
+    for before, after in zip(first, first[1:]):
+        assert _parents(pack, after["card"]) == [before["card"]]
+    body = cards[first[0]["card"]]["body"]
+    assert "Plan gate: human" in body and "Slot: 1" in body and "PRs: #4" in body and repos[0] in body
+    assert ("Read the plan at" in body) is (pack["name"] == "acme") and ("Plan file:" in body) is (pack["name"] == "bravo")
+    assert decompose(pack, ticket, breakdown)["cards"][0]["card"] == first[0]["card"]           # made once
+    worker = first[0]["card"]
+    assert declared(body) == "human" and gate(pack, worker) == "human" and gate(pack, "nope") == "auto"
+    monkeypatch.setenv("HERMES_KANBAN_TASK", worker)
+    held = create(pack, ticket, "push-branch", worker, "ship", {"repo": repos[0], "branch": "main"})
+    assert held["status"] == "held" and any("plan gate" in item for item in str(held.get("hold") or held).split("'"))
+    writes = BoardWrites(pack["board"])
+    writes.comment(worker, "human", "Human: plan ok")
+    writes.flush()
+    assert waits(pack, worker) == ""
+    free = create(pack, ticket, "push-branch", worker, "ship again", {"repo": repos[0], "branch": f"work/{ticket}"})
+    assert free["status"] == "pending"
+    auto = next(row for row in made if row["repo"] == repos[-1] and row["kind"] == "work")["card"]
+    monkeypatch.setenv("HERMES_KANBAN_TASK", auto)
+    assert waits(pack, auto) == ""
+    if pack["advisor"].get("command"):
+        from cockpitlib.advise import advise
+        monkeypatch.setenv("ACME_ADVICE", "DEVIATES")
+        advise(pack, "C0", ticket=ticket, card=auto)
+        assert gate(pack, auto) == "human" and "plan gate" in waits(pack, auto)   # a deviation at C0 asks the human
+    monkeypatch.delenv("HERMES_KANBAN_TASK")
+    breakdown_file = tmp_path / "breakdown.json"
+    breakdown_file.write_text(json.dumps({"repos": [{"repo": repos[0]}]}), encoding="utf-8")
+    second = f"{pack['jira_project']}-92"
+    init(second, "plan", "go")
+    assert main(["flow", "decompose", second, str(breakdown_file)]) == 0
+    assert len(json.loads(capsys.readouterr().out)["cards"]) == per_repo
+    assert main(["flow", "decompose", second, str(tmp_path / "none.json")]) == 2
+    assert main(["flow", "nope", second, "x"]) == 2
+    monkeypatch.setenv("COCKPIT_LANE", "intake")
+    monkeypatch.setenv("COCKPIT_TICKET", ticket)
+    assert main(["flow", "reopen", second, "x"]) == 1                     # a lane acts on its own ticket only
+    assert main(["flow", "reopen", ticket, f"again {pack['name']}"]) == 0
+    assert json.loads(capsys.readouterr().out)["title"] == f"{ticket}: reopened"
+    from cockpitlib.paths import wt
+    os.makedirs(os.path.join(wt(), ticket, repos[0]), exist_ok=True)
+    assert main(["outbox", "rework", ticket, "--instruction", f"fix {pack['name']}"]) == 0
+    reworked = json.loads(capsys.readouterr().out)["cards"]
+    assert [row["repo"] for row in reworked] == [repos[0]] and [lane for lane, _card in reworked[0]["chain"]][0].startswith("tester")
+    assert main(["outbox", "rework", ticket]) == 2
+    assert main(["outbox", "chain", ticket, worker, "--instruction", "check it"]) == 0
+    assert len(json.loads(capsys.readouterr().out)["chain"]) == 2
+    assert main(["ci", "rework", ticket, "a" * 40, "--repo", repos[-1]]) == 0
+    assert json.loads(capsys.readouterr().out)["cards"][0]["repo"] == repos[-1]
+    monkeypatch.delenv("COCKPIT_LANE")
+    monkeypatch.delenv("COCKPIT_TICKET")
+    from cockpitlib.acts import continue_ticket
+    both = continue_ticket(pack, ticket, "two repos", kind="rework", repos=repos)
+    titles = {card["title"] for card in board_cards(pack["board"])}
+    assert len(both["cards"]) == len(repos) == 2 and all(f"{ticket}: rework ({repo})" in titles for repo in repos)
+    with pytest.raises(CockpitError, match="moon is not a repo"):
+        continue_ticket(pack, ticket, "x", kind="rework", repos=["moon"])
+    client = _client()
+    assert client.post("/kickoff", json={"ticket": ticket, "mode": "rework", "repos": [repos[0]]}).status_code == 409   # a rework is open
+    third = f"{pack['jira_project']}-93"
+    init(third, "plan", "go")
+    closing = BoardWrites(pack["board"])
+    for card in board_cards(pack["board"]):
+        if str(card.get("lane") or card.get("assignee") or "").startswith("intake") and card["status"] not in ("done", "archived"):
+            closing.complete(card["id"], result="done")   # the intake seat is free again
+    closing.flush()
+    routed = client.post("/kickoff", json={"ticket": third, "mode": "rework", "repos": [repos[0]], "prompt": "via kickoff"})
+    assert routed.status_code == 200, routed.text
+    assert routed.json()["cards"][0]["repo"] == repos[0] and len(routed.json()["cards"][0]["chain"]) == 2
+    name = os.path.basename(os.path.dirname(pack_file))
+    copied = tmp_path / "packs" / name
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    skills = yaml.safe_load((copied / "skills.yaml").read_text(encoding="utf-8"))
+    for value, message in (({"decompose": ["review"]}, "cards.decompose is the chain"), ({"decompose": ["work", "moon"]}, "cards.decompose is the chain"),
+                           ({"body": "cards/none.md"}, "cards.body: no file"), ({"body": "cards/bad.md"}, "cards.body: 'oops'"),
+                           ({"other": 1}, "cards takes skills, titles, body and decompose")):
+        (copied / "cards" / "bad.md").write_text("{oops}", encoding="utf-8")
+        (copied / "skills.yaml").write_text(yaml.safe_dump({**skills, "cards": {**skills["cards"], **value}}, sort_keys=False), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_legacy_install_is_planned_applied_verified_and_rolled_back(env, pack_file, monkeypatch, tmp_path, capsys):
+    import shutil
+    import sqlite3
+    import yaml
+    from cockpitlib.errors import PackError
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = _other(pack)
+    from cockpitlib import migration
+    from cockpitlib.cli import main
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.kanban import board_cards, db_path
+    from cockpitlib.lanevault import items
+    from cockpitlib.paths import hermes_home, workspace
+    from cockpitlib.slots import read_owner, read_ticket
+    from tests.legacy import build
+    from tests.test_vault import seal_ephemeral
+    seal_ephemeral(monkeypatch, str(env["home"]))
+    spec = migration.load_spec(pack)
+    assert spec["legacy"]["crons"] != migration.load_spec(other)["legacy"]["crons"]
+    origin = yaml.safe_load(open(os.path.join(pack["_dir"], "staging.yaml"), encoding="utf-8"))["origins"]["app"]
+    built = build(pack, spec, origin)
+    home = hermes_home()
+    before = {name: open(os.path.join(home, name), encoding="utf-8").read() for name in ("config.yaml", "SOUL.md", ".env", "cron/jobs.json")}
+    planned = migration.plan(pack)
+    counts = planned["actions"]
+    assert counts["profiles_remove"] == len(spec["legacy"]["profiles"]["remove"]) and counts["crons"] == len(spec["legacy"]["crons"]["retire"]) + len(spec["legacy"]["crons"]["replace"])
+    assert counts["plugins"] == 1 and counts["shell_hooks"] == 1 and counts["records"] == len(spec["records"]["map"]) and counts["cards"] == 1
+    assert counts["vault_logins"] == built["logins"] and planned["ready"] == []
+    assert not any("pw-one" in json.dumps(value) for value in planned.values())          # the plan reads no secret
+    lines = {line: ok for ok, line, _evidence in migration.verify(pack, expected_logins=built["logins"])}
+    assert lines["no legacy cron is registered"] is False and lines["the old record locations are empty"] is False
+    connection = sqlite3.connect(db_path(pack["board"]))
+    connection.execute("update tasks set status = 'running' where id = ?", (built["card"],))
+    connection.commit()
+    with pytest.raises(CockpitError, match="still running"):
+        migration.apply(pack)
+    connection.execute("update tasks set status = 'ready' where id = ?", (built["card"],))
+    connection.commit()
+    connection.close()
+    open(os.path.join(home, "gateway.state"), "w", encoding="utf-8").write("running\n")   # cockpit's switch, not the process
+    assert migration._gateway_running() is False
+    pidfile = os.path.join(home, "gateway.pid")
+    json.dump({"pid": os.getpid(), "kind": "hermes-gateway", "hermes_home": home}, open(pidfile, "w", encoding="utf-8"))
+    with pytest.raises(CockpitError, match="gateway is running"):
+        migration.apply(pack)                                          # Hermes's own pid file for this home, a live process
+    for stale in ({"pid": 2 ** 22 + 12345}, {"pid": "x"}, "{bad"):
+        open(pidfile, "w", encoding="utf-8").write(stale if isinstance(stale, str) else json.dumps(stale))
+        assert migration._gateway_running() is False
+    import errno
+    real_kill = os.kill
+    monkeypatch.setattr("cockpitlib.migration.os.kill", lambda *a: (_ for _ in ()).throw(PermissionError(errno.EPERM, "not ours")))
+    open(pidfile, "w", encoding="utf-8").write(json.dumps({"pid": 1}))
+    assert migration._gateway_running() is True                        # alive, owned by someone else
+    monkeypatch.setattr("cockpitlib.migration.os.kill", real_kill)
+    os.remove(pidfile)
+    applied = migration.apply(pack)
+    assert applied["vault"] == {"imported": 2, "kept": 0} and applied["replace_profiles"] == spec["legacy"]["profiles"]["replace"]
+    journal = open(applied["journal"], encoding="utf-8").read()
+    assert "pw-one" not in journal and "pw-two" not in journal
+    lines = {line: (ok, evidence) for ok, line, evidence in migration.verify(pack, expected_logins=built["logins"])}
+    for line in ("no legacy cron is registered", "no legacy plugin is enabled", "no legacy shell hook is registered", "no legacy profile remains",
+                 "the root holds no legacy soul block, env key or config key", "the old record locations are empty",
+                 "no open card body calls a legacy command", "every intent loads with a cockpit type", "every open card maps to a flow",
+                 "the seat stores hold every exported login"):
+        assert lines[line][0], (line, lines[line])
+    config = yaml.safe_load(open(os.path.join(home, "config.yaml"), encoding="utf-8"))
+    assert config["plugins"]["enabled"] == [*spec["legacy"]["plugins"]["keep"], "cockpit"]
+    assert [entry["command"] for entry in next(iter(config["hooks"].values()))] == ["/usr/bin/true"]
+    soul = open(os.path.join(home, "SOUL.md"), encoding="utf-8").read()
+    assert "legacy concierge" not in soul and "kept before" in soul and "kept after" in soul
+    assert open(os.path.join(home, ".env"), encoding="utf-8").read() == "KEEP_ME=1\n"
+    left = [job["name"] for job in json.load(open(os.path.join(home, "cron", "jobs.json"), encoding="utf-8"))["jobs"]]
+    assert left == ["someone-elses-job", *spec["legacy"]["crons"]["replace"]]   # cockpit's own job of a replaced name stays
+    ticket = f"{pack['jira_project']}-501"
+    kept = load_intent(f"{ticket}/001-jira-comment")
+    assert kept["payload"] == {"body": "kept"} and kept["legacy"] == {"lane_mood": "calm", "payload.legacy_channel": "x"}
+    parked = load_intent(f"{ticket}/002-deploy")
+    assert parked["type"] == "infra-note" and parked["status"] == "held" and parked["legacy"]["type"] == "deploy-now"
+    body = next(card["body"] for card in board_cards(pack["board"]) if card["id"] == built["card"])
+    assert re.search(spec["board"]["rewrite"][0]["pattern"], body) is None and "cockpit" in body
+    binding = spec["slots"]["bindings"][0]
+    assert (read_ticket(1) == f"{pack['jira_project']}-503") if binding["to"] == "ticket" else (read_owner(1) == "lane:worker-1")
+    assert {item["identifier"] for item in items("tester-1")} >= {f"qa1@{pack['name']}.test", f"qa2@{pack['name']}.test"}
+    assert all(not os.path.exists(os.path.join(home, "profiles", name)) for name in spec["legacy"]["profiles"]["remove"])
+    if pack["name"] == "acme":
+        assert os.path.isfile(os.path.join(os.environ["COCKPIT_ROOT"], "relay-archived"))
+    restored = migration.rollback(pack, applied["snapshot"])
+    assert restored
+    for name, text in before.items():
+        assert open(os.path.join(home, name), encoding="utf-8").read() == text, name
+    assert all(os.path.exists(os.path.join(workspace(), row["from"])) for row in spec["records"]["map"])
+    assert all(os.path.isdir(os.path.join(home, "profiles", name)) for name in spec["legacy"]["profiles"]["remove"])
+    body = next(card["body"] for card in board_cards(pack["board"]) if card["id"] == built["card"])
+    assert re.search(spec["board"]["rewrite"][0]["pattern"], body)
+    again = migration.apply(pack)                                      # a second apply after the rollback succeeds
+    assert again["vault"] == {"imported": 2, "kept": 0}                  # the rollback took the seat stores back too
+    from cockpitlib.vault import import_logins
+    exported = open(os.path.join(os.environ["COCKPIT_ROOT"], "relay-logins.jsonl" if pack["name"] == "acme" else "tide-logins.jsonl"),
+                    encoding="utf-8").read()
+    assert import_logins(exported, pack) == {"imported": 0, "kept": 2}  # what the seat store holds is kept
+    with pytest.raises(CockpitError, match="no snapshot nope"):
+        migration.rollback(pack, "nope")
+    assert main(["migrate", "plan"]) == 0 and '"actions"' in capsys.readouterr().out
+    assert main(["migrate", "verify"]) in (0, 1) and "no legacy cron is registered" in capsys.readouterr().out
+    assert main(["migrate", "rollback", again["snapshot"]]) == 0
+    assert main(["migrate", "apply"]) == 0 and '"snapshot"' in capsys.readouterr().out
+    login = json.dumps({"lane": "tester-1", "origin": origin, "email": f"cli@{pack['name']}.test", "secret": "pw-cli"})
+    monkeypatch.setattr("sys.stdin", io.StringIO(login + "\n\n"))
+    assert main(["vault", "import"]) == 0 and '"imported": 1' in capsys.readouterr().out
+    with pytest.raises(CockpitError, match="line 1 is not JSON"):
+        import_logins("{bad")
+    with pytest.raises(CockpitError, match="a login is"):
+        import_logins(json.dumps({"origin": origin}))
+    name = os.path.basename(os.path.dirname(pack_file))
+    copied = tmp_path / "packs" / name
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    bare = load(str(copied / "pack.yaml"))
+    (copied / "migrate.yaml").unlink()
+    assert migration.load_spec(load(str(copied / "pack.yaml"))) == {}
+    with pytest.raises(CockpitError, match="nothing to migrate"):
+        migration.apply(load(str(copied / "pack.yaml")))
+    raw = spec
+    for change, message in ((("legacy", {"nope": 1}), "legacy takes"), (("legacy", {"profiles": {"remove": "x"}}), "legacy.profiles takes"),
+                            (("legacy", {"plugins": {"keep": ["ghost"]}}), "keeps plugin ghost"),
+                            (("legacy", {"shell_hooks": [{"event": "x"}]}), "shell_hooks lists"),
+                            (("legacy", {"root": {"soul_blocks": [{"start": "a"}]}}), "soul_blocks lists"),
+                            (("legacy", {"root": {"x": 1}}), "legacy.root takes"),
+                            (("records", {"map": [{"from": "/abs", "to": "x"}]}), "stay inside it"),
+                            (("records", {"map": [{"from": "a", "to": "b", "kind": "zip"}]}), "records.map lists"),
+                            (("board", {"rewrite": [{"pattern": "(", "replace": ""}]}), "board.rewrite ("),
+                            (("board", {"flows": [{"pattern": "x"}]}), "board.flows lists"),
+                            (("slots", {"bindings": [{"from": "x", "to": "ticket", "format": ""}]}), "slots.bindings lists"),
+                            (("exporters", {"vault": {"argv": []}}), "exporters.vault is"),
+                            (("exporters", {"extra": [{"name": "x"}]}), "exporters.extra lists"),
+                            (("other", 1), "migrate.yaml takes")):
+        (copied / "migrate.yaml").write_text(yaml.safe_dump({**raw, change[0]: change[1]}, sort_keys=False), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            migration.load_spec(bare)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_migration_moves_tracked_records_with_git_and_stops_on_a_failed_exporter(env, pack_file, monkeypatch, tmp_path):
+    import shutil
+    import subprocess
+    import yaml
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib import migration
+    from cockpitlib.paths import hermes_home, workspace
+    name = os.path.basename(os.path.dirname(pack_file))
+    copied = tmp_path / "packs" / name
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    repo = os.path.join(workspace(), f"legacy-{pack['name']}")
+    os.makedirs(os.path.join(repo, "old"), exist_ok=True)
+    os.makedirs(os.path.join(repo, "new", "keep"), exist_ok=True)
+    open(os.path.join(repo, "old", "a.md"), "w", encoding="utf-8").write("tracked\n")
+    open(os.path.join(repo, "new", "keep", "b.md"), "w", encoding="utf-8").write("already here\n")
+    for argv in (["init", "-q"], ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"]):
+        subprocess.run(["git", "-C", repo, *argv], check=True, capture_output=True)
+    script = tmp_path / "export.sh"
+    script.write_text("#!/bin/sh\n[ \"$1\" = count ] && { [ -n \"$BAD_COUNT\" ] && { echo nope; exit 0; }; [ -n \"$FAIL_COUNT\" ] && exit 2; echo 0; exit 0; }\n"
+                      "[ -n \"$FAIL_DUMP\" ] && exit 3\nexit 0\n", encoding="utf-8")
+    script.chmod(0o755)
+    spec = {"records": {"map": [{"from": f"legacy-{pack['name']}/old", "to": f"legacy-{pack['name']}/new", "kind": "dir"}]},
+            "exporters": {"vault": {"argv": [str(script), "dump"], "count_argv": [str(script), "count"]},
+                          "extra": [{"name": "last", "argv": [str(script), "extra"]}]}}
+    (copied / "migrate.yaml").write_text(yaml.safe_dump(spec), encoding="utf-8")
+    moved = load(str(copied / "pack.yaml"))
+    monkeypatch.setenv("FAIL_COUNT", "1")
+    with pytest.raises(CockpitError, match="vault exporter count failed"):
+        migration.plan(moved)
+    monkeypatch.delenv("FAIL_COUNT")
+    monkeypatch.setenv("BAD_COUNT", "1")
+    with pytest.raises(CockpitError, match="answered no number"):
+        migration.plan(moved)
+    monkeypatch.delenv("BAD_COUNT")
+    open(os.path.join(hermes_home(), "config.yaml"), "w", encoding="utf-8").write("{ broken")
+    assert migration.plan(moved)["actions"]["records"] == 1          # an unreadable config is read as empty
+    monkeypatch.setenv("FAIL_DUMP", "1")
+    with pytest.raises(CockpitError, match="vault exporter failed"):
+        migration.apply(moved)
+    monkeypatch.delenv("FAIL_DUMP")
+    stamp = sorted(os.listdir(migration.snapshots_dir()))[-1]
+    migration.rollback(moved, stamp)
+    assert os.path.isfile(os.path.join(repo, "old", "a.md"))
+    applied = migration.apply(moved)
+    assert os.path.isfile(os.path.join(repo, "new", "a.md")) and os.path.isfile(os.path.join(repo, "new", "keep", "b.md"))
+    status = subprocess.run(["git", "-C", repo, "status", "--porcelain"], capture_output=True, text=True, check=True).stdout
+    assert "R  old/a.md -> new/a.md" in status                         # moved inside one repository: a git mv
+    migration.rollback(moved, applied["snapshot"])
+    assert os.path.isfile(os.path.join(repo, "old", "a.md")) and not os.path.exists(os.path.join(repo, "new", "a.md"))
+    assert subprocess.run(["git", "-C", repo, "status", "--porcelain"], capture_output=True, text=True, check=True).stdout == ""
+    spec["exporters"]["extra"] = [{"name": "last", "argv": ["/bin/false"]}]
+    (copied / "migrate.yaml").write_text(yaml.safe_dump(spec), encoding="utf-8")
+    with pytest.raises(CockpitError, match="exporter last failed"):
+        migration.apply(load(str(copied / "pack.yaml")))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_two_seats_of_every_role_render_every_seat(env, pack_file, monkeypatch, tmp_path):
+    import shutil
+    import yaml
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    from cockpitlib.lanes import profile_dir, seats_from
+    from cockpitlib.setup import setup
+    name = os.path.basename(os.path.dirname(pack_file))
+    copied = tmp_path / "packs" / name
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    raw["seats"] = {"slots": 2, "intake": 2, "reviewer": 2, "analyst": 2}
+    (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    pack = load(str(copied / "pack.yaml"))
+    seats = seats_from(pack)
+    assert seats["intake"] == ["intake", "intake-2"] and seats["worker"] == ["worker-1", "worker-2"] and seats["tester"] == ["tester-1", "tester-2"]
+    setup(pack)
+    for lane in [lane for names in seats.values() for lane in names]:
+        assert os.path.isfile(os.path.join(profile_dir(lane), "config.yaml")), lane
+        assert lane in open(os.path.join(profile_dir(lane), "SOUL.md"), encoding="utf-8").read()
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_advisor_and_plan_gate_read_damaged_records_as_empty(env, pack_file, monkeypatch, tmp_path):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.advise import _folder, _run, calls
+    from cockpitlib.plangate import said_ok
+    ticket = f"{pack['jira_project']}-95"
+    os.makedirs(_folder(ticket), exist_ok=True)
+    open(os.path.join(_folder(ticket), "calls.jsonl"), "w", encoding="utf-8").write('{bad\n[1]\n{"checkpoint": "C0"}\n')
+    assert calls(ticket) == [{"checkpoint": "C0"}]
+    fake = tmp_path / "advisor"
+    fake.write_text("#!/bin/sh\nprintf '{bad' > \"$HERMES_QUIET_TURN_REPORT_FILE\"\necho STDOUT-ANSWER\n", encoding="utf-8")
+    fake.chmod(0o755)
+    assert _run({**pack, "advisor": {"command": [str(fake)]}}, "q", str(tmp_path / "r.json"), "C0", ticket) == ("STDOUT-ANSWER\n", "")
+    assert said_ok({"board": f"no-board-{pack['name']}"}, "t_1") is False
+    import sqlite3
+    real = sqlite3.connect
+    monkeypatch.setattr("cockpitlib.plangate.sqlite3.connect", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("locked")))
+    assert said_ok(pack, "t_1") is False
+    monkeypatch.setattr("cockpitlib.plangate.sqlite3.connect", real)

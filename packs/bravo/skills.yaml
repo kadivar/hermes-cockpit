@@ -8,6 +8,8 @@ kickoff:
   worker: [cockpit:outbox]
   tester: [test, outbox, cockpit:outbox]
 cards:
+  body: cards/body.md
+  decompose: [work, review]
   skills:
     pr-treat: [finding-moderation]
     test-kickoff: [jira-tickets]

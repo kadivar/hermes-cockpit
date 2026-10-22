@@ -235,6 +235,12 @@ def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str
         if kind == "open-pr":
             payload["remote_sha"] = (load(earlier).get("payload") or {}).get("sha", "")
     waits = _probe(pack, ticket, kind, payload)
+    if pack and kind in ("push-branch", "pr-patch-apply", "open-pr"):
+        from .plangate import waits as gate_waits
+        from .skilllog import current_card
+        held = gate_waits(pack, current_card()[1])
+        if held:
+            waits.append(held)
     if kind == "pr-patch-apply" and new_comments(ticket, payload):
         waits.append(new_comments(ticket, payload))
     if kind == "pr-patch-apply":

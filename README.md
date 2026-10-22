@@ -62,6 +62,24 @@ Replacing an older cockpit is the same call. Keep the workspace. Do not copy the
 
 A red `doctor` means the agent home or the skill router file is missing, staging or egress is empty, a repo has no gate, or the vault key is not sealed. Fix the pack, or run `cockpit vault init`, then `doctor` again. `cockpit migrate rollback <snapshot>` restores the Hermes snapshot and does not delete `hermes/`.
 
+### Moving off an earlier pipeline
+
+A pack that replaces another pipeline carries `migrate.yaml` beside `pack.yaml`: the legacy profiles, plugins, crons,
+shell hooks, root soul blocks, `.env` and config keys to retire, the record folders to move (and convert), the board
+cards to rewrite or map to a flow, the slot bindings to carry over, and the adopter's exporters (logins as neutral JSON
+lines on a pipe). The engine knows none of those names.
+
+```sh
+cockpit migrate plan       # what would change, with counts; exporters only count, no secret is read
+cockpit migrate apply      # refused while this home's Hermes gateway runs or a card runs; snapshot first, then a journal
+cockpit migrate verify     # the cutover gate: one line per check, with its evidence; exit 1 on any FAIL
+cockpit migrate rollback <stamp>   # the snapshot back; record moves reversed (git mv inside one repository)
+```
+
+`cockpit vault import` reads the same JSON lines on stdin and keeps a login the seat store already holds.
+
+`tests/real/run-all.sh` runs cockpit against the installed Hermes on fresh temporary homes for both fixture packs.
+
 Records for this workspace live in one directory, `hermes/`, so the workspace root stays the pack and the project files:
 
 | Directory | What it holds |

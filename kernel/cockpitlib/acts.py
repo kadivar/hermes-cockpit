@@ -884,8 +884,9 @@ def resume_ticket(ticket) -> str:
     return f"{ticket} was not halted"
 
 
-def continue_ticket(pack, ticket: str, prompt: str, evidence=None, kind: str = "reopen") -> dict:
-    """A new Reopen or Rework card. It does not reopen a card that already closed."""
+def continue_ticket(pack, ticket: str, prompt: str, evidence=None, kind: str = "reopen", repos=None) -> dict:
+    """A new Reopen card, or Rework cards: one per repo (the named ones, else those the ticket has a checkout of), each
+    with a tester and a reviewer behind it. It does not reopen a card that already closed."""
     from .halt import describe, halted
     from .kanban import board_cards, open_cards, place_card
     from .lanes import free_lane
@@ -922,8 +923,12 @@ def continue_ticket(pack, ticket: str, prompt: str, evidence=None, kind: str = "
     open(path, "w", encoding="utf-8").write(body)
     card_body = REOPEN_BODY[mode].format(ticket=ticket, text=text, path=path,
                                          evidence="\n".join(f"- {item}" for item in paths) or "- none attached")
-    card_id = place_card(pack["board"], title, lane, status, body=card_body, kind="rework" if mode == "rework" else "reopened",
-                         ticket=ticket, pack=pack)
+    made = []
+    if mode == "rework":
+        made = _rework_per_repo(pack, ticket, title, card_body, text, repos)
+        card_id, lane = made[0]["card"], made[0]["lane"]
+    else:
+        card_id = place_card(pack["board"], title, lane, status, body=card_body, kind="reopened", ticket=ticket, pack=pack)
     stayed = [card["id"] for card in board_cards(pack["board"]) if card["id"] in closed and card.get("status") in ("done", "archived")]
     return {
         "ok": True,
@@ -933,8 +938,39 @@ def continue_ticket(pack, ticket: str, prompt: str, evidence=None, kind: str = "
         "lane": lane,
         "path": path,
         "closed": stayed,
+        "cards": made,
         "out": f"{mode} {ticket}",
     }
+
+
+def _ticket_repos(pack, ticket: str) -> list:
+    """The pack's repos the ticket has a checkout of, in the pack's order."""
+    folder = os.path.join(wt(), ticket)
+    present = set(os.listdir(folder)) if os.path.isdir(folder) else set()
+    return [repo["name"] for repo in pack["repos"]["repos"] if repo.get("name") in present]
+
+
+def _rework_per_repo(pack, ticket: str, title: str, body: str, instruction: str, repos=None) -> list:
+    """One worker card per repo with the pack's rework skills and the repo's, then its tester and reviewer."""
+    from .gate import _chain
+    from .kanban import card_skills, open_cards, place_card
+    from .lanes import free_lane
+    known = {repo["name"] for repo in pack["repos"]["repos"]}
+    named = [str(repo) for repo in (repos or []) if str(repo).strip()]
+    unknown = [repo for repo in named if repo not in known]
+    if unknown:
+        raise CockpitError(f"{unknown[0]} is not a repo of this pack")
+    chosen = named or _ticket_repos(pack, ticket) or [""]
+    made = []
+    for repo in chosen:
+        lane = free_lane("worker", pack, open_cards(pack["board"]))
+        named_title = f"{title} ({repo})" if repo and len(chosen) > 1 else title
+        card = place_card(pack["board"], named_title, lane, "ready", body=body + (f"\nRepo: {repo}\n" if repo else ""),
+                          skills=card_skills(pack, "rework", repos=[repo] if repo else []), kind="rework", ticket=ticket, pack=pack,
+                          repos=[repo] if repo else [])
+        chain = _chain(pack, {"ticket": ticket, "payload": {"repo": repo}}, card, instruction)
+        made.append({"repo": repo, "card": card, "lane": lane, "chain": chain})
+    return made
 
 
 REOPEN_BODY = {
@@ -2350,11 +2386,12 @@ def standup_send(pack, text) -> dict:
 
 def kickoff_text(pack, ticket, mode, prompt) -> str:
     from .pack import agent_launch
+    from .prompts import resolve
     skills = ((pack.get("skills") or {}).get("kickoff") or {}).get(mode) or []
     launch = agent_launch(pack)
     lines = [
         f"{ticket}: {mode}",
-        prompt or f"Kick off {ticket}.",
+        resolve(pack, prompt) if prompt else f"Kick off {ticket}.",
         "Skills for this kickoff: " + (", ".join(skills) if skills else "(none)"),
         "Finish with the board's complete call. The human reads it on the Cockpit page.",
     ]

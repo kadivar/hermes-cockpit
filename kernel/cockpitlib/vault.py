@@ -692,3 +692,33 @@ def restore_vault(stamp: str = "") -> str:
         os.close(fd)
     rebuild()
     return "vault restored"
+
+
+IMPORT_KEYS = {"scope", "lane", "origin", "email", "label", "identifier_type", "secret", "otp", "org", "privileged"}
+
+
+def import_logins(text: str, pack=None) -> dict:
+    """Neutral JSON lines from an adopter's exporter: each login is placed where it belongs (its lane's seat store, else
+    the human's scope). One the seat store already holds is kept as it is. {imported, kept}; no secret is returned."""
+    from .fence import refuse_outside
+    refuse_outside()
+    from .lanevault import _origin_of, items
+    imported = kept = 0
+    for number, line in enumerate((text or "").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError as exc:
+            raise CockpitError(f"vault import line {number} is not JSON") from exc
+        if not isinstance(row, dict) or set(row) - IMPORT_KEYS or not row.get("origin") or not row.get("email"):
+            raise CockpitError(f"vault import line {number}: a login is {{origin, email, secret, lane, otp, org, privileged, ...}}")
+        lane = str(row.get("lane") or "")
+        if lane and any(item.get("identifier") == row["email"] and _origin_of(item.get("origin")) == _origin_of(row["origin"])
+                        for item in items(lane)):
+            kept += 1
+            continue
+        store_login(str(row["origin"]), str(row["email"]), str(row.get("secret") or ""), org=str(row.get("org") or ""),
+                    otp=row.get("otp") or None, privileged=bool(row.get("privileged")), lane=lane, pack=pack)
+        imported += 1
+    return {"imported": imported, "kept": kept}

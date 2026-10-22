@@ -183,3 +183,19 @@ watchers:
     noise: ["docs/*.md", "*.lock"]
   ci:
     failed_states: [cancelled]
+environments:
+  - {name: local, slot: true}
+  - {name: staging, slot: false, origins: {app: "https://app.acme.test"}}
+capacity:
+  test_needs_slot: false
+  audit_blocks_tests: true
+prompts:
+  plan-format: prompts/plan.md
+  handover: prompts/plan.md
+advisor:
+  command: ["bin/advise", "{query_file}", "{checkpoint}"]
+  prompt: prompts/advisor.md
+  max_calls: 3
+  checkpoints:
+    C0: {answers: [APPROVED, DEVIATES]}
+    C2: {answers: [APPROVED, CHANGES]}

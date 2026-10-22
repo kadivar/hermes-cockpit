@@ -206,6 +206,8 @@ def _seat_settings(pack, lane: str, kind: str) -> dict:
     from .egress import DELEGATE_SEATS, MAX_DELEGATES
     if kind in DELEGATE_SEATS:
         owned["delegation"] = {"max_concurrent_children": MAX_DELEGATES, "inherit_mcp_toolsets": False}
+    if kind == "advisor":
+        owned["platform_toolsets"] = {"cli": []}   # a saved empty list: the advisor answers and calls no tool
     return _merged(_seat_overlay(pack, kind), owned)
 
 
@@ -539,7 +541,10 @@ def _soul(pack, lane, kind) -> str:
     if os.path.isfile(common):
         parts.append(open(common, encoding="utf-8").read())
     slot = lane.rsplit("-", 1)[1] if kind in ("worker", "tester") and "-" in lane else ""
-    return "\n".join(parts).replace("{{LANE}}", lane).replace("{{SLOT}}", slot)
+    from .paths import records_name
+    from .prompts import resolve
+    text = "\n".join(parts).replace("{{LANE}}", lane).replace("{{SLOT}}", slot).replace("{{RECORDS}}", records_name())
+    return resolve(pack, text)
 
 
 def _board_flags(pack) -> str:

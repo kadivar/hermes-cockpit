@@ -164,9 +164,7 @@ def test_outbox_publish_and_walk(env):
     assert execute(posted, pack=pack, explicit_approve=True)["stage"] == "pending" and posted["status"] == "posted"
     with pytest.raises(Exception, match="APPROVE waits for green checks"):
         submit_review(posted, forge_for(pack), pack=pack)
-    assert advise(pack, "C0", "DEVIATES from outline")["verdict"] == "DEVIATES"
-    assert advise(pack, "C0", "matches the outline")["verdict"] == "APPROVED"
-    assert advise(pack, "C2", "B: a bug")["verdict"] == "CHANGES" and advise(pack, "C2", "clean")["verdict"] == "APPROVED"
+    assert advise(pack, "C0", "matches the outline", ticket="TASK-100")["verdict"] == "APPROVED"
     from cockpitlib.skilllog import names_in
     assert names_in(None) == [] and names_in("nothing\nskill: \nskill:a\nskill:a\n") == ["a"]
     held = create(pack, "TASK-100", "pr-comment", "c3", "comment", {"repo": "api", "number": 1, "body": "hi"})
@@ -233,7 +231,7 @@ def test_setup_doctor_cli_and_slots(env, monkeypatch):
     assert main(["down"]) == 0
     assert main(["up"]) == 0
     assert main(["pack", "check"]) == 0
-    assert main(["advise", "C2", "B: line"]) == 0
+    assert main(["advise", "C2", "a line", "--ticket", "TASK-100"]) == 0
     assert main(["plan", "init", "TASK-100", "outline", "go"]) == 0
     assert main(["plan", "sections", "TASK-100"]) == 0
     assert main(["outbox", "list"]) == 0
@@ -965,11 +963,12 @@ def test_card_skills_and_titles_must_be_shaped_and_start_with_the_ticket(env, tm
     copied = tmp_path / "packs" / "acme"
     shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
     skills = (copied / "skills.yaml").read_text(encoding="utf-8")
-    cards = 'cards:\n  skills:\n    rework: [local-review]\n    ci: [analyze-ticket]\n  titles:\n    analyst: "{ticket}: analysis"\n'
+    cards = ('cards:\n  body: cards/body.md\n  decompose: [work, test, review]\n  skills:\n    rework: [local-review]\n    ci: [analyze-ticket]\n'
+             '  titles:\n    analyst: "{ticket}: analysis"\n')
     assert cards in skills
     for new, message in (
-        ("cards: []\n", "skills.yaml cards takes skills and titles"),
-        ("cards:\n  body: x\n", "skills.yaml cards takes skills and titles"),
+        ("cards: []\n", "skills.yaml cards takes skills, titles, body and decompose"),
+        ("cards:\n  owner: x\n", "skills.yaml cards takes skills, titles, body and decompose"),
         ("cards:\n  skills: []\n", "skills.yaml cards.skills must be a mapping"),
         ("cards:\n  skills:\n    planning: [test]\n", "skills.yaml cards.skills: planning is not a card kind"),
         ("cards:\n  skills:\n    rework: test\n", "skills.yaml cards.skills.rework must be a list"),

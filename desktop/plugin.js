@@ -3819,11 +3819,11 @@ function CapacityPills() {
     })
   );
 }
-var capFree = (flows, mode, env) => {
+var capFree = (flows, mode, slotted) => {
   const f = (flows || []).find((x) => x.key === (mode === "intake" || mode === "rework" ? "dev" : mode === "test" ? "test" : ""));
   if (!f) return null;
-  const n = mode === "test" && env === "local" ? f.local : f.free;
-  return n <= 0 ? { label: f.label + (mode === "test" && env === "local" ? " on a local slot" : ""), why: f.why } : null;
+  const n = mode === "test" && slotted ? f.local : f.free;
+  return n <= 0 ? { label: f.label + (mode === "test" && slotted ? " on a local slot" : ""), why: f.why } : null;
 };
 var KICKOFF_TABS = [["intake", "Ticket \u2192 intake (plan, then your go)"], ["test", "Test \u2192 tester (plan, your go, run, your review, post)"], ["review", "PR review \u2192 reviewer (review intents to publish)"], ["bumps", "Bumps \u2192 reviewer (organize-bumps on a repo)"], ["analyst", "Question \u2192 analyst"]];
 function KickoffForm({ onDone, initialMode = "intake" }) {
@@ -3835,7 +3835,7 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
   const [files, setFiles] = useState16([]);
   const [busy, setBusy] = useState16(false);
   const [mode, setMode] = useState16(initialMode);
-  const [env, setEnv] = useState16("staging");
+  const [pickedEnv, setEnv] = useState16("");
   const [chrome, setChrome] = useState16(false);
   const scq = useQuery({ queryKey: ["cockpit", "shared-chrome"], queryFn: () => CTX.rest("/shared-chrome"), refetchInterval: POLL_MS * 2, retry: 0 });
   const lent = scq.data && scq.data.ticket ? scq.data : null;
@@ -3846,7 +3846,10 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
   const added = (mq.data && mq.data.modes || []).filter((m) => m.owner);
   const plugged = added.find((m) => m.mode === mode);
   const cq = useCapacity();
-  const full = capFree(cq.data && cq.data.flows, mode, env);
+  const envs = cq.data && cq.data.environments || [];
+  const env = pickedEnv || (envs.find((e) => !e.slot) || envs[0] || { name: "" }).name;
+  const slotted = Boolean((envs.find((e) => e.name === env) || {}).slot);
+  const full = capFree(cq.data && cq.data.flows, mode, slotted);
   const ok = (mode === "bumps" ? repos.length > 0 : /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)+$/.test(key)) && !full;
   const go = async () => {
     if (!ok || busy) return;
@@ -3866,8 +3869,8 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
     "div",
     { className: "flex flex-col gap-2 border-b px-3 py-2 text-xs", style: { borderColor: "var(--ui-accent)" } },
     h("div", { className: "flex items-center gap-2" }, h("div", { className: "font-medium" }, "Kick off"), tabs(mode, setMode, [...KICKOFF_TABS, ...added.map((m) => [m.mode, m.label])])),
-    mode === "test" ? h("div", { className: "flex items-center gap-2" }, h("span", { style: sub }, "where"), tabs(env, setEnv, [["staging", "Staging (test accounts)"], ["local", "Local slot"]])) : null,
-    h("div", { style: sub }, mode === "intake" ? 'A tracker key is enough: intake reads the ticket, reproduces on a free slot, proposes the plan on a card and asks you "go?" here. For an issue without a ticket, pick a key like ' + localKey(PROJECT) + " and describe it; intake proposes the ticket too." : mode === "test" ? env === "staging" ? 'A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on staging with the test accounts in its vault (it never sees a password; a failed login asks you here in a masked form). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. Nothing destructive, nothing outside the test accounts; the test data it creates is kept as the reference and the evidence.' : `A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on its local slot (the ticket's worktree branches when there are any, else the base branch). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. The test data it creates is kept as the reference and the evidence.` : mode === "review" ? "The reviewer checks each PR head out in a worktree, runs your pr-review skill (review \u2192 judge \u2192 moderate) against the real code, leaves the findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing reaches the forge before that." : mode === "bumps" ? "Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you which (the skill's batch confirmation); then per PR: tracker ticket, retarget onto the base branch, rebase, the push (dependency-bot branches only), and the approval once CI is green \u2014 every write comes back here for you to publish. The weekday scan offers the candidates in the Inbox by itself." : plugged ? plugged.text || plugged.label : "The analyst answers with evidence from code, staging and logs (read-only) and posts it on the card."),
+    mode === "test" ? h("div", { className: "flex items-center gap-2" }, h("span", { style: sub }, "where"), tabs(env, setEnv, envs.map((e) => [e.name, e.slot ? `${e.name} (a slot of this machine)` : `${e.name} (test accounts)`]))) : null,
+    h("div", { style: sub }, mode === "intake" ? 'A tracker key is enough: intake reads the ticket, reproduces on a free slot, proposes the plan on a card and asks you "go?" here. For an issue without a ticket, pick a key like ' + localKey(PROJECT) + " and describe it; intake proposes the ticket too." : mode === "test" ? !slotted ? 'A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on staging with the test accounts in its vault (it never sees a password; a failed login asks you here in a masked form). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. Nothing destructive, nothing outside the test accounts; the test data it creates is kept as the reference and the evidence.' : `A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on its local slot (the ticket's worktree branches when there are any, else the base branch). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. The test data it creates is kept as the reference and the evidence.` : mode === "review" ? "The reviewer checks each PR head out in a worktree, runs your pr-review skill (review \u2192 judge \u2192 moderate) against the real code, leaves the findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing reaches the forge before that." : mode === "bumps" ? "Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you which (the skill's batch confirmation); then per PR: tracker ticket, retarget onto the base branch, rebase, the push (dependency-bot branches only), and the approval once CI is green \u2014 every write comes back here for you to publish. The weekday scan offers the candidates in the Inbox by itself." : plugged ? plugged.text || plugged.label : "The analyst answers with evidence from code, staging and logs (read-only) and posts it on the card."),
     h(
       "div",
       { className: "flex gap-2" },

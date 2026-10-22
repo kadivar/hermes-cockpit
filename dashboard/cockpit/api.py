@@ -227,10 +227,9 @@ def capacity():
     from cockpitlib.kanban import open_cards
     from cockpitlib.slots import free_slots
     from cockpitlib.settings import load as load_settings
-    from cockpitlib.settings import budget_state
+    from cockpitlib.capacity import caps_for
     seats = load_settings(pack)["seats"]
-    budget = budget_state(pack)
-    caps = compute(len(free_slots(seats["slots"])), open_cards(pack["board"]), seats, budget["over"], budget["why"])
+    caps = caps_for(pack, seats, len(free_slots(seats["slots"])), open_cards(pack["board"]))
     spec = (
         ("dev", "Dev", caps["dev"], max(seats["intake"], 1)),
         ("test", "Test", caps["test"], max(seats["slots"], seats["intake"])),
@@ -245,9 +244,12 @@ def capacity():
             tone = "danger"
         if free == 1:
             tone = "warn"
-        flows.append({"key": key, "label": label, "free": free, "of": total, "tone": tone, "why": f"{label} {free} of {total}"})
+        flows.append({"key": key, "label": label, "free": free, "of": total, "tone": tone, "why": caps["test_why"] if key == "test" and caps["test_why"]
+                      else f"{label} {free} of {total}", **({"local": caps["test_local"]} if key == "test" else {})})
     caps["flows"] = flows
     caps["time"] = "now"
+    from cockpitlib.environments import environments
+    caps["environments"] = [{"name": item["name"], "slot": item["slot"]} for item in environments(pack)]
     return caps
 
 
@@ -282,7 +284,8 @@ def kickoff(body: dict):
     try:
         return start(pack, body.get("mode") or "intake", ticket=body.get("ticket") or "", prompt=body.get("prompt") or "",
                      repos=body.get("repos") or [], repo=body.get("repo") or "", prs=body.get("prs") or [],
-                     chrome=bool(body.get("chrome")), seats=load_settings(pack)["seats"])
+                     chrome=bool(body.get("chrome")), seats=load_settings(pack)["seats"], environment=body.get("env") or "",
+                     evidence=body.get("evidence") or [])
     except CockpitError as exc:
         raise HTTPException(409, str(exc)) from exc
 

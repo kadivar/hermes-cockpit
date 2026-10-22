@@ -20,7 +20,15 @@ def seats_from(pack) -> dict:
         "worker": lanes_of("worker", seats["slots"], True),
         "tester": lanes_of("tester", seats["slots"], True),
         "gatekeeper": ["gatekeeper"],
+        **({"advisor": ["advisor"]} if advisor_seat(pack) else {}),
     }
+
+
+def advisor_seat(pack) -> bool:
+    """The kernel asks the advisor through its own seat: the pack names checkpoints, no command of its own, and the
+    advisor does not run inside the coding tool."""
+    advisor = (pack or {}).get("advisor") or {}
+    return bool(advisor.get("checkpoints")) and not advisor.get("command") and not advisor.get("in_tool")
 
 
 def free_lane(kind: str, pack, open_cards: dict) -> str:

@@ -8,6 +8,8 @@ kickoff:
   worker: [cockpit:outbox]
   tester: [test, cockpit:outbox]
 cards:
+  body: cards/body.md
+  decompose: [work, test, review]
   skills:
     rework: [local-review]
     ci: [analyze-ticket]

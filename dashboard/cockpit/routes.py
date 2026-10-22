@@ -445,6 +445,7 @@ def mount(router):
                 body.get("prompt") or "",
                 body.get("evidence") or [],
                 body.get("kind") or "reopen",
+                repos=body.get("repos") or None,
             )
         except Conflict as exc:
             raise HTTPException(409, str(exc)) from exc

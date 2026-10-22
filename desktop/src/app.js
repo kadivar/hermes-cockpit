@@ -27,13 +27,13 @@ function CapacityPills() {
       return h('span', { key: c.key, className: 'cockpit-cap', title: c.why, style: { color, borderColor: color, background: `color-mix(in srgb, ${color} 12%, transparent)` } }, `${c.label} ${c.free}`) }))
 }
 // the form's own check: a Ticket needs Dev, a Test needs Test (on a local slot: a slot too)
-const capFree = (flows, mode, env) => { const f = (flows || []).find((x) => x.key === (mode === 'intake' || mode === 'rework' ? 'dev' : mode === 'test' ? 'test' : '')); if (!f) return null; const n = mode === 'test' && env === 'local' ? f.local : f.free; return n <= 0 ? { label: f.label + (mode === 'test' && env === 'local' ? ' on a local slot' : ''), why: f.why } : null }
+const capFree = (flows, mode, slotted) => { const f = (flows || []).find((x) => x.key === (mode === 'intake' || mode === 'rework' ? 'dev' : mode === 'test' ? 'test' : '')); if (!f) return null; const n = mode === 'test' && slotted ? f.local : f.free; return n <= 0 ? { label: f.label + (mode === 'test' && slotted ? ' on a local slot' : ''), why: f.why } : null }
 // cockpit's own modes, worded for this form; GET /kickoff-modes adds the ones plugins register
 const KICKOFF_TABS = [['intake', 'Ticket → intake (plan, then your go)'], ['test', 'Test → tester (plan, your go, run, your review, post)'], ['review', 'PR review → reviewer (review intents to publish)'], ['bumps', 'Bumps → reviewer (organize-bumps on a repo)'], ['analyst', 'Question → analyst']]
 function KickoffForm({ onDone, initialMode = 'intake' }) {
   const info = useRepoInfo(); const REPOS = info.repos || []; const PROJECT = info.project
   const [ticket, setTicket] = useState(''); const [prompt, setPrompt] = useState(''); const [files, setFiles] = useState([]); const [busy, setBusy] = useState(false); const [mode, setMode] = useState(initialMode)
-  const [env, setEnv] = useState('staging')   // Test only: dev tickets are always tested locally (intake → worker → tester)
+  const [pickedEnv, setEnv] = useState('')   // Test only: where it runs, from the pack's environments (GET /capacity)
   const [chrome, setChrome] = useState(false)   // lend the human's own Chrome to this ticket (cockpitlib.sharedchrome)
   const scq = useQuery({ queryKey: ['cockpit', 'shared-chrome'], queryFn: () => CTX.rest('/shared-chrome'), refetchInterval: POLL_MS * 2, retry: 0 }); const lent = (scq.data && scq.data.ticket) ? scq.data : null
   const [repos, setRepos] = useState([])      // Bumps only: one card per repo, under the week's batch key
@@ -41,7 +41,9 @@ function KickoffForm({ onDone, initialMode = 'intake' }) {
   const mq = useQuery({ queryKey: ['cockpit', 'kickoff-modes'], queryFn: () => CTX.rest('/kickoff-modes'), staleTime: POLL_MS * 6, retry: 0 })
   const added = ((mq.data && mq.data.modes) || []).filter((m) => m.owner)   // modes a plugin beside cockpit registered (cockpitlib.registry)
   const plugged = added.find((m) => m.mode === mode)
-  const cq = useCapacity(); const full = capFree(cq.data && cq.data.flows, mode, env)   // no capacity: the form says why instead of a button
+  const cq = useCapacity(); const envs = (cq.data && cq.data.environments) || []; const env = pickedEnv || (envs.find((e) => !e.slot) || envs[0] || { name: '' }).name
+  const slotted = Boolean((envs.find((e) => e.name === env) || {}).slot)
+  const full = capFree(cq.data && cq.data.flows, mode, slotted)   // no capacity: the form says why instead of a button
   const ok = (mode === 'bumps' ? repos.length > 0 : /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)+$/.test(key)) && !full
   const go = async () => {
     if (!ok || busy) return; setBusy(true)
@@ -50,9 +52,9 @@ function KickoffForm({ onDone, initialMode = 'intake' }) {
   }
   return h('div', { className: 'flex flex-col gap-2 border-b px-3 py-2 text-xs', style: { borderColor: 'var(--ui-accent)' } },
     h('div', { className: 'flex items-center gap-2' }, h('div', { className: 'font-medium' }, 'Kick off'), tabs(mode, setMode, [...KICKOFF_TABS, ...added.map((m) => [m.mode, m.label])])),
-    mode === 'test' ? h('div', { className: 'flex items-center gap-2' }, h('span', { style: sub }, 'where'), tabs(env, setEnv, [['staging', 'Staging (test accounts)'], ['local', 'Local slot']])) : null,
+    mode === 'test' ? h('div', { className: 'flex items-center gap-2' }, h('span', { style: sub }, 'where'), tabs(env, setEnv, envs.map((e) => [e.name, e.slot ? `${e.name} (a slot of this machine)` : `${e.name} (test accounts)`]))) : null,
     h('div', { style: sub }, mode === 'intake' ? 'A tracker key is enough: intake reads the ticket, reproduces on a free slot, proposes the plan on a card and asks you "go?" here. For an issue without a ticket, pick a key like ' + localKey(PROJECT) + ' and describe it; intake proposes the ticket too.'
-      : mode === 'test' ? (env === 'staging'
+      : mode === 'test' ? (!slotted
         ? 'A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on staging with the test accounts in its vault (it never sees a password; a failed login asks you here in a masked form). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. Nothing destructive, nothing outside the test accounts; the test data it creates is kept as the reference and the evidence.'
         : 'A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on its local slot (the ticket\'s worktree branches when there are any, else the base branch). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. The test data it creates is kept as the reference and the evidence.')
       : mode === 'review' ? 'The reviewer checks each PR head out in a worktree, runs your pr-review skill (review → judge → moderate) against the real code, leaves the findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing reaches the forge before that.'
