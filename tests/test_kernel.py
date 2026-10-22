@@ -1055,3 +1055,18 @@ def test_a_board_workdir_starts_at_the_workspace_or_the_root(env, tmp_path):
     (copied / "pack.yaml").write_text(text.replace('board_workdir: "{workspace}"\n', ""), encoding="utf-8")
     from cockpitlib.pack import board_workdir
     assert board_workdir(load(str(copied / "pack.yaml"))) == ""
+
+
+def test_guard_edges_parse_what_a_shell_would(env, monkeypatch):
+    from cockpitlib import egress
+    assert egress._wide_search("ls -la ; ; find / -name x")
+    assert egress._http_write("curl -X POST https://x.test", []) is False
+    assert egress._http_write("curl https://x.test && ; curl -d a https://x.test", ["x.test"])
+    assert egress._commit_skips_hooks("git commit -m 'unclosed -n") is True
+    assert egress._commit_skips_hooks("git commit --author 'A <a@b>' --amend -m x") is False
+    assert egress._commit_skips_hooks("git commit --fixup -n") is False
+    assert egress.protected(os.path.realpath(os.path.join(str(env["home"]), "profiles"))) is False
+    assert egress.protected(os.path.realpath(str(env["home"]))) is False
+    assert egress._leaves(3) == [] and egress._leaves(("a", {"b": ["c", 1]})) == ["a", "c"]
+    assert egress._refused_host(["https://secret.acme.test"], {}) == ""
+    assert egress.wide_root("/home") and not egress.wide_root("/tmp")

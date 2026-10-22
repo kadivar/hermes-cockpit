@@ -11,9 +11,30 @@ KERNEL_DENY = (
     r"\bgit\s+config\b.*(pushurl|hooksPath)",
     r"--no-verify",
     r"\bHUSKY=0\b",
-    r"\bgh\s+pr\s+(create|comment|review|edit|merge|ready|close)\b",
-    r"\bgh\s+release\s+(create|edit|delete)\b",
+    r"\bgh\s+pr\s+(create|comment|review|edit|merge|ready|close|reopen|lock|unlock)\b",
+    r"\bgh\s+release\s+(create|edit|delete|upload|delete-asset)\b",
     r"\bgh\s+api\b.*\s(--method|-X)\s*(POST|PUT|PATCH|DELETE)\b",
+    # Forge writes outside the outbox. gh api with a field or an input file is a POST unless told otherwise.
+    r"\bgh\s+issue\s+(create|comment|edit|close|reopen|delete|transfer|lock|unlock|pin|unpin|develop)\b",
+    r"\bgh\s+workflow\s+(run|enable|disable)\b",
+    r"\bgh\s+run\s+(rerun|cancel|delete)\b",
+    r"\bgh\s+repo\s+(create|delete|edit|fork|rename|archive|unarchive|sync|set-default|deploy-key)\b",
+    r"\bgh\s+label\s+(create|edit|delete|clone)\b",
+    r"\bgh\s+(secret|variable)\s+(set|delete|remove)\b",
+    r"\bgh\s+gist\s+(create|edit|delete)\b",
+    r"\bgh\s+api\b.*\s(-f|-F|--field|--raw-field|--input)(\s|=)",
+    r"\bgh\s+api\b.*\bmutation\b",
+    # Skipping the hooks that guard a commit.
+    r"-c\s+core\.hooksPath",
+    r"\bHUSKY_SKIP_HOOKS\b",
+    # The vault, the keychain, and the board stay out of a lane's reach.
+    r"\bsecurity\s+(find-generic-password|find-internet-password|dump-keychain|export)\b",
+    r"\bsecret-tool\s+lookup\b",
+    r"\bhermes\b(?:\s+(?:-p|--profile)\s+\S+)?\s+vault\s+(add|rm|remove)\b",
+    r"\bHERMES_DELEGATED_CHILD_CONTEXT\s*=",
+    r"\bhermes\b[^|;&]*\bkanban\s+comment\b[^|;&]*--author\b",
+    r"\bkanban\.db\b",
+    r"\bhermes\b[^|;&]*\bcron\s+(create|add|edit|remove|rm|delete|pause|resume|run)\b",
     r"\bkubectl\s+delete\b",
     r"\bminikube\s+delete\b",
     r"\bhelm\s+(uninstall|delete)\b",
@@ -22,22 +43,114 @@ KERNEL_DENY = (
     r"\bcockpit\s+apply\b",
     r"\bcockpit\s+setup\b",
 )
-WIDE = {"/", "~", "~/"}
+WIDE = {"/", "~", "~/", "$HOME", "${HOME}", "$HOME/", "${HOME}/", "/home", "/Users", "/Volumes"}
 SEARCHERS = {"find", "rg", "fd", "grep", "du", "tree"}
 
 
+def wide_root(path: str) -> bool:
+    """The machine root, a home folder, or every home: too wide for a search."""
+    text = str(path or "").strip().strip("'\"")
+    if text in WIDE or text.startswith("/Volumes"):
+        return True
+    home = os.path.expanduser("~").rstrip("/")
+    expanded = os.path.expandvars(os.path.expanduser(text)).rstrip("/") or "/"
+    if expanded in ("/", home):
+        return True
+    parent = os.path.dirname(expanded)
+    return parent in ("/home", "/Users") or expanded in ("/home", "/Users")
+
+
 def _wide_search(command: str) -> bool:
+    here = ""
     for segment in re.split(r"&&|\|\||;|\|", command):
         words = segment.split()
         if not words:
             continue
         tool = os.path.basename(words[0])
-        recursive = tool in SEARCHERS or (tool == "grep" and any(word.startswith("-") and "r" in word for word in words[1:]))
+        if tool == "cd":
+            here = words[1] if len(words) > 1 else "~"
+            continue
+        listing = tool == "ls" and any(word.startswith("-") and not word.startswith("--") and "R" in word for word in words[1:])
+        recursive = listing or tool in SEARCHERS or (tool == "grep" and any(word.startswith("-") and "r" in word for word in words[1:]))
         if not recursive:
             continue
-        roots = [word for word in words[1:] if not word.startswith("-")] or ["."]
-        if any(root in WIDE or root.startswith("/Volumes") for root in roots):
+        roots = [word for word in words[1:] if not word.startswith("-")]
+        if tool in ("grep", "rg") and roots:
+            roots = roots[1:]
+        roots = roots or ["."]
+        for root in roots:
+            if wide_root(root) or (root in (".", "./") and here and wide_root(here)):
+                return True
+    return False
+
+
+# Writes to the forge or the tracker that skip the outbox: a write verb or a body, aimed at their host.
+HTTP_WRITE_FLAGS = ("-d", "--data", "--data-raw", "--data-binary", "--data-urlencode", "--json", "-F", "--form", "-T", "--upload-file")
+
+
+def _http_write(text: str, hosts) -> bool:
+    if not hosts:
+        return False
+    for segment in re.split(r"&&|\|\||;|\|", text):
+        words = segment.split()
+        if not words:
+            continue
+        tool = os.path.basename(words[0])
+        aimed = any(any(host in word for host in hosts) for word in words[1:])
+        if not aimed:
+            continue
+        if tool == "curl":
+            method = re.search(r"(?:-X|--request)\s*=?\s*['\"]?(POST|PUT|PATCH|DELETE)\b", segment, re.IGNORECASE)
+            if method or any(word == flag or word.startswith(flag + "=") for word in words for flag in HTTP_WRITE_FLAGS):
+                return True
+        if tool == "wget" and any(word.startswith(("--post-data", "--post-file", "--method", "--body-data", "--body-file")) for word in words):
             return True
+        if tool in ("http", "https", "xh", "xhs"):
+            verbs = [word for word in words[1:] if not word.startswith("-")]
+            if verbs and verbs[0].upper() in ("POST", "PUT", "PATCH", "DELETE"):
+                return True
+            if any(re.match(r"^[^:=@\s/]+(=|:=|@)", word) for word in verbs[1:]):
+                return True
+    return False
+
+
+def forge_hosts(pack) -> list:
+    """The forge (GitHub, which the outbox publishes to) and the pack's tracker host."""
+    from urllib.parse import urlsplit
+    hosts = ["github.com"]
+    tracker = urlsplit(str((pack or {}).get("jira_url") or "")).hostname
+    if tracker:
+        hosts.append(tracker)
+    return hosts
+
+
+COMMIT_VALUE_FLAGS = ("-m", "-F", "-C", "-c", "-t", "--message", "--file", "--author", "--date", "--template", "--reuse-message",
+                      "--reedit-message", "--fixup", "--squash", "--cleanup", "--trailer", "--pathspec-from-file")
+
+
+def _commit_skips_hooks(text: str) -> bool:
+    """git commit -n (alone or in a cluster such as -anm): the hooks that guard a commit do not run."""
+    import shlex
+    for segment in re.split(r"&&|\|\||;|\|", text):
+        try:
+            words = shlex.split(segment)
+        except ValueError:
+            words = segment.split()
+        if "git" not in [os.path.basename(word) for word in words[:1]] or "commit" not in words:
+            continue
+        rest = words[words.index("commit") + 1:]
+        skip = False
+        for word in rest:
+            if skip:
+                skip = False
+                continue
+            if word.startswith("--"):
+                skip = word in COMMIT_VALUE_FLAGS
+                continue
+            if word.startswith("-") and len(word) > 1:
+                if "n" in word[1:].split("m", 1)[0] or ("n" in word[1:] and not any(flag in word[1:] for flag in "mFCct")):
+                    return True
+                skip = word[-1] in "mFCct"
     return False
 
 
@@ -49,7 +162,7 @@ def check(command: str, extra_deny=(), production_hosts=(), sacred=(), infra_pat
     for pattern in list(KERNEL_DENY) + list(extra_deny or []):
         if re.search(pattern, text):
             return "blocked"
-    if _wide_search(text):
+    if _wide_search(text) or _commit_skips_hooks(text):
         return "blocked"
     for pattern in production_hosts or []:
         if pattern and re.search(pattern, text):
@@ -179,23 +292,35 @@ def _readonly_write(command: str, pack) -> str:
     return ""
 
 
+def protected(real: str) -> bool:
+    """Files no tool may touch: every vault (root and seat), Hermes's credentials, and the board database."""
+    from .paths import hermes_home, volumes
+    home = os.path.realpath(hermes_home())
+    slots = os.path.realpath(volumes())
+    if real == home or not real.startswith(home + os.sep):
+        return os.path.basename(real) == "login.json" and real.startswith(slots + os.sep)
+    parts = os.path.relpath(real, home).split(os.sep)
+    if parts[0] == "profiles" and len(parts) > 1:
+        parts = parts[2:]
+    if not parts:
+        return False
+    if parts[0] == "vault" or parts[0] in (".env", "auth.json"):
+        return True
+    return parts[0] == "kanban" and any(part.startswith("kanban.db") for part in parts)
+
+
 def _secret_read(text: str) -> str:
-    """A tool may not read the slot login or the vault. The model never receives the secret."""
+    """A tool may not read the slot login, a vault, Hermes's credentials, or the board database."""
     raw = str(text or "").strip()
     if not raw:
         return ""
-    from .paths import hermes_home, volumes
-    vault = os.path.realpath(os.path.join(hermes_home(), "vault"))
-    slots = os.path.realpath(volumes())
-    for token in raw.split():
-        cleaned = token.strip("'\"")
-        if cleaned.startswith("http://") or cleaned.startswith("https://"):
+    for token in re.split(r"[\s=<>]+", raw):
+        cleaned = token.strip("'\"()`;")
+        if not cleaned or cleaned.startswith("http://") or cleaned.startswith("https://"):
             continue
-        candidate = cleaned if os.path.isabs(cleaned) else os.path.abspath(cleaned)
-        real = os.path.realpath(candidate)
-        if real == vault or real.startswith(vault + os.sep):
-            return "blocked"
-        if os.path.basename(real) == "login.json" and real.startswith(slots + os.sep):
+        expanded = os.path.expandvars(os.path.expanduser(cleaned))
+        candidate = expanded if os.path.isabs(expanded) else os.path.abspath(expanded)
+        if protected(os.path.realpath(candidate)):
             return "blocked"
     return ""
 
@@ -219,6 +344,8 @@ def check_bound(command: str) -> str:
     reason = check(command, list(deny) + literal_commands, list(hosts) + literal_hosts, sacred, paths)
     if reason:
         return reason
+    if _http_write(str(command or ""), forge_hosts(pack)):
+        return "blocked"
     shared = _shared_browser(command, pack)
     if shared:
         return shared
@@ -307,33 +434,89 @@ def _note_review_read(name, tool_input) -> None:
     note_read(ticket, f"{path}:{line}")
 
 
+# Hermes 0.22.2 tool inputs (tests/contract/hermes-tools.json). What runs is checked like a shell line; what is
+# fetched is checked for refused hosts; any other tool's string leaves are checked for refused hosts too.
+EXEC_INPUTS = {
+    "terminal": ("command",), "execute_code": ("code",), "browser_exec": ("code",), "browser_console": ("expression",),
+    "process_manage": ("data",), "browser_cdp": ("method", "params"),
+}
+PATH_KEYS = ("path", "file_path", "file")
+LANE_REFUSED_TOOLS = {"cronjob_manage": "a lane does not schedule jobs"}
+
+
+def _leaves(value) -> list:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [leaf for item in value.values() for leaf in _leaves(item)]
+    if isinstance(value, (list, tuple)):
+        return [leaf for item in value for leaf in _leaves(item)]
+    return []
+
+
+def _exec_texts(name: str, tool_input) -> list:
+    if isinstance(tool_input, str):
+        return [tool_input]
+    if not isinstance(tool_input, dict):
+        return []
+    keys = EXEC_INPUTS.get(name, ("command",))
+    return [leaf for key in keys for leaf in _leaves(tool_input.get(key))]
+
+
+def _refused_host(texts, pack) -> str:
+    """A production or refused host anywhere in a fetched URL or another tool's arguments."""
+    from .pack import policy
+    hosts = list(pack_rules()[1])
+    if pack:
+        hosts += [re.escape(str(item)) for item in policy(pack).get("hosts") or [] if str(item)]
+    for text in texts:
+        for pattern in hosts:
+            if pattern and re.search(pattern, text):
+                return "blocked"
+    return ""
+
+
+def _bound_pack() -> dict:
+    try:
+        from .pack import load
+        from .paths import pack_path
+        return load(pack_path())
+    except Exception:
+        return {}
+
+
 def check_tool(name: str, tool_input) -> str:
-    """Shell commands and file-edit paths. A worker edit outside a ticket checkout is refused."""
-    command = ""
+    """Every tool's input. A shell line, code, and browser scripts get every check; a URL or any other argument is
+    checked for refused hosts; file paths are fenced. A worker edit outside a ticket checkout is refused."""
+    name = str(name or "")
+    if os.environ.get("COCKPIT_LANE") and name in LANE_REFUSED_TOOLS:
+        action = str((tool_input or {}).get("action") or "") if isinstance(tool_input, dict) else ""
+        if action != "list":
+            return LANE_REFUSED_TOOLS[name]
+    # A tool off the map that takes a command (a shell MCP server, say) is checked as a shell line too.
+    runs = _exec_texts(name, tool_input)
+    for text in runs:
+        if _secret_read(text):
+            return "blocked"
     if isinstance(tool_input, dict):
-        command = str(tool_input.get("command") or "")
-    elif isinstance(tool_input, str):
-        command = tool_input
-    if _secret_read(command):
-        return "blocked"
-    if isinstance(tool_input, dict):
-        for key in ("path", "file_path", "file"):
+        for key in PATH_KEYS:
             if _secret_read(str(tool_input.get(key) or "")):
                 return "blocked"
-    reason = check_bound(command)
-    if reason:
-        return reason
+        if name == "search_files" and wide_root(str(tool_input.get("path") or "")):
+            return "blocked"
+    for text in runs or [""]:
+        reason = check_bound(text) if text else ""
+        if reason:
+            return reason
+    pack = _bound_pack()
+    if name not in EXEC_INPUTS and not isinstance(tool_input, str):
+        reason = _refused_host(_leaves(tool_input), pack)
+        if reason:
+            return reason
     target = _edit_path(name, tool_input)
     if not target:
         _note_review_read(name, tool_input)
         return ""
-    pack = {}
-    try:
-        from .pack import load
-        from .paths import pack_path
-        pack = load(pack_path())
-    except Exception:
-        pack = {}
     fenced = "> " + target
     worker = _worker_write(fenced, pack)
     if worker:

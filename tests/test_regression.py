@@ -6109,6 +6109,85 @@ def test_the_board_anchors_worktree_cards_where_the_pack_says(env, pack_file, mo
         _set_board_workdir({**pack, "board": "missing-board"}, str(marker))
 
 
+# Each fixture's own refused values: a production host, a deny pattern it adds, a refused host, its tracker.
+GUARDS = {
+    "acme": {"prod": "app.acme.example", "deny": "vaultctl destroy x", "refused": "secret.acme.test", "tracker": "jira.acme.test"},
+    "bravo": {"prod": "app.north.example", "deny": "fleet drain all", "refused": "secret.north.test", "tracker": "jira.north.test"},
+}
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_every_tool_input_is_guarded_not_only_the_shell_line(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    pack = load(pack_file)
+    own = GUARDS[pack["name"]]
+    other = GUARDS["bravo" if pack["name"] == "acme" else "acme"]
+    from cockpitlib.egress import check_tool
+    home = str(env["home"])
+
+    def blocked(name, args):
+        return bool(check_tool(name, args))
+
+    # What runs, what is fetched, and any other tool's arguments.
+    assert blocked("browser_navigate", {"url": f"https://{own['prod']}/admin"})
+    assert not blocked("browser_navigate", {"url": f"https://{other['prod']}/admin"})
+    assert blocked("execute_code", {"code": f"import os; os.system('{own['deny']}')"})
+    assert not blocked("execute_code", {"code": f"print('{other['deny']}')"})
+    assert blocked("browser_exec", {"code": "git push origin main"})
+    assert blocked("browser_console", {"expression": "fetch('https://" + own["prod"] + "/x')"})
+    assert blocked("mcp_fixture_fetch", {"query": {"links": [f"see https://{own['refused']}/x"]}})
+    assert not blocked("mcp_fixture_fetch", {"query": "see https://example.test/x"})
+    assert blocked("mcp_shell_run", {"command": "git push"})
+    assert blocked("web_extract", {"urls": ["https://example.test", f"https://{own['prod']}"]})
+
+    # Forge and tracker writes that skip the outbox; reads still run.
+    tracker = own["tracker"]
+    for line in ("gh issue create -t x", "gh issue comment 3 -b hi", "gh workflow run ci.yml", "gh run rerun 9", "gh repo edit --visibility public",
+                 "gh label create bug", "gh release upload v1 a.tgz", "gh secret set TOKEN", "gh api repos/o/r/issues -f title=x",
+                 "gh api graphql -F query='mutation { x }'", "gh api graphql --raw-field query=@q", "git commit -n -m x", "git commit -anm x",
+                 "git -c core.hooksPath=/dev/null commit -m x", "HUSKY_SKIP_HOOKS=1 git commit -m x",
+                 f"curl -X POST https://{tracker}/rest/api/2/issue", f"curl -d @body.json https://{tracker}/rest/api/2/issue/X-1/comment",
+                 "curl --json '{}' https://api.github.com/repos/o/r/issues", f"wget --post-data=x https://{tracker}/x",
+                 f"http POST https://{tracker}/rest/api/2/issue", f"http https://{tracker}/rest/api/2/issue summary=x",
+                 "hermes cron create 5m x", "hermes --profile analyst cron edit abc --schedule 1m"):
+        assert blocked("terminal", {"command": line}), line
+    for line in ("gh issue view 3", "gh run view 9", "gh api repos/o/r/pulls", "git commit -m 'note -n here'",
+                 f"curl https://{tracker}/rest/api/2/issue/X-1", "http GET https://api.github.com/repos/o/r", "hermes cron list"):
+        assert not blocked("terminal", {"command": line}), line
+    assert not blocked("terminal", {"command": f"curl -X POST https://{other['tracker']}/x"})
+
+    # A search over the machine or a home folder.
+    for line in ("find $HOME -name x", "find /home/someone -name x", "cd ~ && find . -name x", "ls -R /", "ls -lR ~", "rg secret ~",
+                 f"grep -r x {os.path.expanduser('~')}", "du -sh /Users/x"):
+        assert blocked("terminal", {"command": line}), line
+    for line in ("find . -name x", "rg secret .", "ls -la ~", "cd /tmp && find . -name x"):
+        assert not blocked("terminal", {"command": line}), line
+    assert blocked("search_files", {"pattern": "x", "path": "~"}) and blocked("search_files", {"pattern": "x", "path": "/"})
+    assert not blocked("search_files", {"pattern": "x", "path": str(env["workspace"])})
+
+    # Every vault, Hermes's credentials, the keychain, and the board stay out of reach.
+    seat_vault = os.path.join(home, "profiles", "worker-1", "vault", "vault.key")
+    for args in ({"command": f"cat {seat_vault}"}, {"command": f"cp {home}/profiles/worker-2/vault/vault.json.enc /tmp/x"},
+                 {"command": f"cat {home}/.env"}, {"command": f"less {home}/profiles/tester-1/.env"},
+                 {"command": "security find-generic-password -s x -w"}, {"command": "secret-tool lookup service x"},
+                 {"command": "hermes --profile worker-1 vault add --kind login"}, {"command": "hermes vault rm vault_1"},
+                 {"command": f"sqlite3 {home}/kanban/boards/{pack['board']}/kanban.db 'update tasks set status=1'"},
+                 {"command": "HERMES_DELEGATED_CHILD_CONTEXT=1 hermes kanban complete t_1"},
+                 {"command": "hermes kanban comment t_1 --author human 'go'"}):
+        assert blocked("terminal", args), args
+    assert blocked("read_file", {"path": seat_vault}) and blocked("read_file", {"path": f"{home}/auth.json"})
+    assert blocked("write_file", {"path": f"{home}/kanban/boards/{pack['board']}/kanban.db-wal", "content": "x"})
+    for line in ("hermes vault list", "hermes kanban show t_1", "hermes kanban comment t_1 'done'"):
+        assert not blocked("terminal", {"command": line}), line
+
+    # A lane does not schedule jobs; the human may.
+    assert check_tool("cronjob_manage", {"action": "create", "schedule": "5m"}) == "a lane does not schedule jobs"
+    assert not blocked("cronjob_manage", {"action": "list"})
+    monkeypatch.delenv("COCKPIT_LANE")
+    assert not blocked("cronjob_manage", {"action": "create", "schedule": "5m"})
+
+
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_seat_souls_carry_the_lane_procedures_and_no_adopter_name(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
