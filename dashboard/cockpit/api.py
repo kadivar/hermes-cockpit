@@ -272,7 +272,7 @@ def kickoff(body: dict):
     named = [str(item).strip() for item in (body.get("repos") or []) if str(item).strip()]
     if mode == "bumps" and named and not body.get("repo"):
         import os
-        from cockpitlib.acts import kickoff_text, note_card
+        from cockpitlib.acts import kickoff_text
         from cockpitlib.paths import qa
         project = str(pack.get("jira_project") or "BATCH")
         made = []
@@ -283,18 +283,16 @@ def kickoff(body: dict):
                 made.append({"repo": repo_name, "card_id": twin_card, "already": True})
                 continue
             repo_lane = free_lane("reviewer", pack, open_cards(pack["board"]))
-            repo_card = place_card(pack["board"], repo_title, repo_lane, "ready")
             text = kickoff_text(pack, f"{project}-BUMPS", "bumps", body.get("prompt") or "")
             folder = os.path.join(qa(), f"{project}-BUMPS", "human")
             os.makedirs(folder, exist_ok=True)
             with open(os.path.join(folder, f"{repo_name}.md"), "w", encoding="utf-8") as handle:
                 handle.write(text)
             skills = ((pack.get("skills") or {}).get("kickoff") or {}).get("bumps") or []
-            note_card(pack["board"], repo_card, text, skills)
+            repo_card = place_card(pack["board"], repo_title, repo_lane, "ready", body=text, skills=skills)
             made.append({"repo": repo_name, "card_id": repo_card, "lane": repo_lane, "already": False})
         return {"ok": True, "cards": made, "card_id": made[-1]["card_id"], "title": f"{project}-BUMPS: bumps on {named[-1]}", "lane": made[-1].get("lane") or ""}
-    card_id = place_card(pack["board"], title, lane, "blocked" if waiting_for_tester else "ready")
-    from cockpitlib.acts import kickoff_text, note_card, take_bumps
+    from cockpitlib.acts import kickoff_text, take_bumps
     import os
     from cockpitlib.paths import platform_dir, qa
     body_text = kickoff_text(pack, ticket, mode, body.get("prompt") or "")
@@ -307,7 +305,7 @@ def kickoff(body: dict):
     with open(os.path.join(folder, f"{mode}.md"), "w", encoding="utf-8") as handle:
         handle.write(body_text)
     skills = ((pack.get("skills") or {}).get("kickoff") or {}).get(mode) or []
-    note_card(pack["board"], card_id, body_text, skills)
+    card_id = place_card(pack["board"], title, lane, "blocked" if waiting_for_tester else "ready", body=body_text, skills=skills)
     if mode == "bumps":
         take_bumps(pack, body.get("repo") or "", card_id, body.get("prs") or [])
     return {"ok": True, "title": title, "card_id": card_id, "lane": lane, "display_name": pack["providers"]["coding"].get("display_name") or "Chat"}

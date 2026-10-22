@@ -201,7 +201,8 @@ def init_db(slug: str) -> str:
 
 
 def block_reason(connection, card_id: str) -> str:
-    """Why a card is blocked. Hermes keeps it on the card's latest blocked event; an older board kept it in result."""
+    """Why the card's latest block happened; ask it of a blocked card. Hermes keeps it on the latest blocked event,
+    an older board kept it in result."""
     tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
     if "task_events" in tables:
         row = connection.execute(
@@ -251,6 +252,13 @@ class BoardWrites:
 
     def archive(self, card: str) -> None:
         self._add("archive", id=card)
+
+    def reclaim(self, card: str, reason=None) -> None:
+        self._add("reclaim", id=card, reason=reason)
+
+    def specify(self, card: str) -> None:
+        """triage -> todo (Hermes keeps parent gating); promote then makes it ready."""
+        self._add("specify", id=card)
 
     def promote(self, card: str, reason=None) -> None:
         self._add("promote", id=card, actor="cockpit", reason=reason)

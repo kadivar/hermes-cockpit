@@ -61,7 +61,12 @@ def _promote(conn, op):
     return ok
 
 
+def _specify(conn, op):
+    return kanban_db.specify_triage_task(conn, op["id"])
+
+
 OPS = {
+    "specify": _specify,
     "assign": _assign,
     "edit": _edit,
     "archive": _archive,

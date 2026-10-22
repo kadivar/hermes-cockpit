@@ -14,3 +14,16 @@ def put_card(slug: str, title: str, lane: str, status: str) -> str:
     connection.commit()
     connection.close()
     return card
+
+
+def set_body(slug: str, card: str, body: str) -> None:
+    """Edit a card's body through Hermes, as an editing human or lane would."""
+    from cockpitlib.kanban import BoardWrites
+    writes = BoardWrites(slug)
+    writes.edit(card, body=body)
+    writes.flush()
+
+
+def raw(slug: str):
+    """A writable connection for test setup only. Cockpit itself writes through Hermes."""
+    return sqlite3.connect(db_path(slug))

@@ -15,7 +15,7 @@ from .chat import end_chat
 from .errors import CockpitError, Conflict
 from .gh import ForgeError, run_json
 from .halt import clear, write
-from .kanban import archive_ticket_cards, board_cards, db_path, delete_ticket_cards, ticket_of
+from .kanban import BoardWrites, archive_ticket_cards, board_cards, db_path, delete_ticket_cards, ticket_of
 from .paths import PLUGIN_ROOT, outbox, platform_dir, qa, watch_dir, wt
 from .worktree import dest, list_worktrees, repo_source
 
@@ -50,74 +50,62 @@ def _columns(connection, table):
         return set()
 
 
+class _Board:
+    """The board while an act runs: reads on a read-only connection, writes queued for Hermes until commit."""
+
+    def __init__(self, slug, path):
+        self.reader = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        self.reader.row_factory = sqlite3.Row
+        self.writes = BoardWrites(slug)
+
+    def execute(self, *args):
+        return self.reader.execute(*args)
+
+    def commit(self):
+        self.writes.flush()
+
+    def close(self):
+        self.reader.close()
+
+
 def _open(slug):
     path = db_path(slug)
     if not os.path.isfile(path):
         return None
-    connection = sqlite3.connect(path)
-    connection.row_factory = sqlite3.Row
-    return connection
-
-
-def _insert(connection, table, mapping):
-    columns = _columns(connection, table)
-    fields = [key for key in mapping if key in columns]
-    if not fields:
-        return
-    marks = ", ".join("?" for _ in fields)
-    connection.execute(
-        f"insert into {table} ({', '.join(fields)}) values ({marks})",
-        [mapping[key] for key in fields],
-    )
-
-
-def _ensure(connection, table, ddl, required):
-    if required in _columns(connection, table):
-        return
-    connection.execute(ddl)
+    return _Board(slug, path)
 
 
 def _comment(connection, card_id, author, body):
-    _ensure(
-        connection,
-        "task_comments",
-        "create table task_comments (id integer primary key, task_id text, author text, body text, created_at text)",
-        "task_id",
-    )
-    _insert(connection, "task_comments", {
-        "task_id": card_id,
-        "author": author,
-        "body": body,
-        "created_at": int(time.time()),
-    })
-
-
-def _event(connection, card_id, kind, payload):
-    _ensure(
-        connection,
-        "task_events",
-        "create table task_events (id integer primary key, task_id text, kind text, payload text, created_at text)",
-        "kind",
-    )
-    _insert(connection, "task_events", {
-        "task_id": card_id,
-        "kind": kind,
-        "payload": json.dumps({"text": payload}),
-        "created_at": int(time.time()),
-    })
+    connection.writes.comment(card_id, author, body)
 
 
 def _status(connection, card_id, status, result=""):
-    columns = _columns(connection, "tasks")
-    sets = ["status = ?"]
-    values = [status]
-    if status in ("done", "archived") and "completed_at" in columns:
-        sets.append("completed_at = ?")
-        values.append(int(time.time()))
-    if result and "result" in columns:
-        sets.append("result = ?")
-        values.append(result)
-    connection.execute(f"update tasks set {', '.join(sets)} where id = ?", (*values, card_id))
+    """Move a card the way Hermes moves it. The card's current status decides which move that is."""
+    row = connection.execute("select status from tasks where id = ?", (card_id,)).fetchone()
+    current = row[0] if row else ""
+    writes = connection.writes
+    if status == "ready":
+        if current == "triage":
+            writes.specify(card_id)
+            writes.promote(card_id)
+            return
+        if current in ("blocked", "scheduled"):
+            writes.unblock(card_id)
+        return
+    if status in ("blocked", "failed"):
+        if current == "blocked":
+            writes.unblock(card_id)
+        writes.block(card_id, result or status)
+        return
+    if status == "done":
+        if current == "running":
+            writes.reclaim(card_id, result or None)
+        writes.complete(card_id, result=result or None)
+        return
+    if status == "archived":
+        writes.archive(card_id)
+        return
+    raise CockpitError(f"no board move to {status}")
 
 
 def _task(connection, card_id):
@@ -242,14 +230,12 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
                 why = f"no path to {target or 'the value'}"
                 line = request_line(pack, "read the value", why)
                 _comment(connection, card_id, "human", f"Human: {text}")
-                _event(connection, card_id, "comment", text)
                 _status(connection, card_id, "blocked", line)
                 note_block(line, card_id)
                 connection.commit()
                 return {"ok": False, "blocked": True, "text": line, "id": card_id}
             wanted = expected_read(text)
             _comment(connection, card_id, "human", f"path: {target} read {wanted}")
-            _event(connection, card_id, "comment", f"path: {target} read {wanted}")
             restated = True
             if wanted:
                 try:
@@ -263,10 +249,8 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
                     return {"ok": False, "blocked": True, "text": line, "id": card_id}
         if not restated:
             _comment(connection, card_id, "human", f"Human: {text}")
-            _event(connection, card_id, "comment", text)
         if text.lower().startswith("complete") or STOP.match(text):
             _status(connection, card_id, "done", text)
-            _event(connection, card_id, "completed", text)
             out = "completed"
         elif status == "triage":
             _status(connection, card_id, "ready")
@@ -555,8 +539,7 @@ def post_test_plan(pack, ticket: str, body: str) -> dict:
     if any(row.get("human") for row in rows):
         handover_human_rows(ticket, rows)
     lane = free_lane("tester", pack, open_cards(pack["board"]))
-    card = place_card(pack["board"], f"{ticket}: test kickoff", lane, "blocked")
-    note_card(pack["board"], card, body or "", [])
+    card = place_card(pack["board"], f"{ticket}: test kickoff", lane, "blocked", body=body or None)
     intent = create(pack, ticket, "jira-comment", card, "tracker", {"body": "test kickoff started"})
     return {"card": card, "intent": intent["id"], "blocked": True}
 
@@ -785,7 +768,6 @@ def archive_card(pack, card_id) -> dict:
         if row is None:
             raise CockpitError(f"no card {card_id}")
         _status(connection, card_id, "archived")
-        _event(connection, card_id, "archived", card_id)
         connection.commit()
     finally:
         connection.close()
@@ -849,29 +831,10 @@ def finish_intake(pack, card_id, proposal) -> dict:
         open(path, "w", encoding="utf-8").write(text + "\n")
         _comment(connection, card_id, "intake", "waiting for go")
         _status(connection, card_id, "blocked", "waiting for go")
-        _event(connection, card_id, "blocked", "waiting for go")
         connection.commit()
     finally:
         connection.close()
     return {"ok": True, "blocked": True, "proposal": path, "published": ""}
-
-
-def note_card(slug, card_id, body, skills) -> None:
-    connection = _open(slug)
-    if connection is None:
-        return
-    try:
-        columns = _columns(connection, "tasks")
-        if "body" not in columns and "id" in columns:
-            connection.execute("alter table tasks add column body text")
-            columns.add("body")
-        if "body" in columns:
-            connection.execute("update tasks set body = ? where id = ?", (body, card_id))
-        if "skills" in columns:
-            connection.execute("update tasks set skills = ? where id = ?", (json.dumps(skills), card_id))
-        connection.commit()
-    finally:
-        connection.close()
 
 
 def halt_ticket(pack, ticket, note="") -> list:
@@ -889,7 +852,6 @@ def halt_ticket(pack, ticket, note="") -> list:
                     continue
                 _comment(connection, card["id"], "human", reason)
                 _status(connection, card["id"], "done", reason)
-                _event(connection, card["id"], "completed", reason)
                 lines.append(f"closed {card['id']}")
             connection.commit()
         finally:
@@ -2050,7 +2012,6 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
             continue
         amend(intent["id"], summary=f"amend for {repo}#{number}", created_by=lane)
         amended.append(intent["id"])
-    card_id = place_card(pack["board"], title, lane, "ready")
     lines = [f"New comments on {repo}#{number}. Keep the checkout. Amend the existing intents. Do not open new ones."]
     if amended:
         lines.append("Amend: " + ", ".join(amended))
@@ -2068,7 +2029,7 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
     path = os.path.join(folder, f"pr-{repo}-{number}.md")
     with open(path, "w", encoding="utf-8") as handle:
         handle.write(body + "\n")
-    note_card(pack["board"], card_id, body, [])
+    card_id = place_card(pack["board"], title, lane, "ready", body=body)
     return {"ok": True, "card_id": card_id, "out": body, "path": path, "amended": amended, "checkout": kept}
 
 
@@ -2312,7 +2273,10 @@ def session_open(pack, slot, ticket) -> str:
 
 
 def finish_open_runs(pack, ticket: str) -> list:
-    """A tester run that ends without complete or block is failed."""
+    """A tester run that ends without complete or block is failed: Hermes blocks it with the failure as its reason.
+
+    A card still waiting on a parent (todo) has not run, so it is left as it is.
+    """
     from .kanban import board_cards
     failed = []
     connection = _open(pack["board"])
@@ -2326,7 +2290,7 @@ def finish_open_runs(pack, ticket: str) -> list:
             title = str(card.get("title") or "")
             if not assignee.startswith("tester") and ": test" not in title:
                 continue
-            if card.get("status") not in ("ready", "todo", "running", "in_progress", "claimed"):
+            if card.get("status") not in ("ready", "running", "in_progress", "claimed"):
                 continue
             _status(connection, card["id"], "failed", f"failed {pack.get('name') or ''}")
             failed.append(card["id"])

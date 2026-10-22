@@ -975,10 +975,10 @@ def test_remaining_branches(env, monkeypatch):
     assert check_bound("curl http://127.0.0.1:9222") == "blocked"
     open(os.path.join(watch, "shared-chrome.json"), "w", encoding="utf-8").write(json.dumps({"ticket": "TASK-100", "until": 9_999_999_999}))
     assert check_bound("curl http://127.0.0.1:9222") == "blocked"
-    from cockpitlib.acts import note_card
+    from tests.boards import set_body
     from cockpitlib.kanban import place_card
     lent = place_card(pack["board"], "TASK-100: work", "worker-1", "ready")
-    note_card(pack["board"], lent, "browser lent\n", [])
+    set_body(pack["board"], lent, "browser lent\n")
     assert check_bound("curl http://127.0.0.1:9222") == ""
     from cockpitlib.housekeeping import warm_waiting
     assert warm_waiting({"stores": [{"name": "x", "present": False}], "seats": {"slots": 1}, "board": pack["board"]}) == "0"
@@ -1037,9 +1037,9 @@ def test_resume_reviewer_and_shared_tabs(env, monkeypatch):
     assert "tool dump" not in logged
 
     monkeypatch.setenv("COCKPIT_LANE", "tester-1")
-    from cockpitlib.acts import note_card
+    from tests.boards import set_body
     lent = place_card(pack["board"], "TASK-910: work", "worker-1", "ready")
-    note_card(pack["board"], lent, "browser lent\n", [])
+    set_body(pack["board"], lent, "browser lent\n")
     loan = {"ticket": "TASK-910", "until": 9_999_999_999, "tabs": []}
     open(os.path.join(watch_dir(), "shared-chrome.json"), "w", encoding="utf-8").write(json.dumps(loan))
     assert check_bound("curl http://127.0.0.1:9222 close-tab other") == "blocked"
@@ -1089,7 +1089,8 @@ def test_the_browser_stays_closed_until_the_card_says_so(env, pack_file, monkeyp
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     assert int(pack["shared_chrome_hours"]) != int(other["shared_chrome_hours"])
-    from cockpitlib.acts import _comment, _open, note_card
+    from cockpitlib.acts import _comment, _open
+    from tests.boards import set_body
     from cockpitlib.egress import check_bound
     from cockpitlib.kanban import place_card
     from cockpitlib.paths import watch_dir
@@ -1100,11 +1101,11 @@ def test_the_browser_stays_closed_until_the_card_says_so(env, pack_file, monkeyp
     assert loan["hours"] == float(pack["shared_chrome_hours"])
     assert check_bound(command) == "blocked"
     card = place_card(pack["board"], "TASK-880: work", "worker-1", "ready")
-    note_card(pack["board"], card, "edit the checkout\n", [])
+    set_body(pack["board"], card, "edit the checkout\n")
     assert check_bound(command) == "blocked"
-    note_card(pack["board"], card, "browser lent for the step\n", [])
+    set_body(pack["board"], card, "browser lent for the step\n")
     assert check_bound(command) == ""
-    note_card(pack["board"], card, "edit the checkout\n", [])
+    set_body(pack["board"], card, "edit the checkout\n")
     assert check_bound(command) == "blocked"
     connection = _open(pack["board"])
     _comment(connection, card, "human", "chrome: shared")
@@ -1276,8 +1277,8 @@ def test_a_reviewed_pull_request_is_rereviewed_once_per_head(env, pack_file, mon
     assert len(open_reviews()) == 1
     scan_prs(pack, runner=lambda _argv: Reply("bbb"), now=start + 8000 + 7200)
     assert len(open_reviews()) == 1
-    from cockpitlib.acts import _open
-    connection = _open(pack["board"])
+    from tests.boards import raw
+    connection = raw(pack["board"])
     connection.execute("update tasks set status = ? where id = ?", ("done", opened[0]["id"]))
     connection.commit()
     connection.close()
@@ -1590,7 +1591,8 @@ def test_a_login_block_is_answered_once_per_block(env, pack_file):
     cards = {card["id"]: card["status"] for card in board_cards(pack["board"])}
     assert cards[waiting] == "ready"
     assert cards[other_card] == "blocked"
-    connection = _open(pack["board"])
+    from tests.boards import raw
+    connection = raw(pack["board"])
     connection.execute("update tasks set status = 'blocked' where id = ?", (waiting,))
     connection.commit()
     connection.close()
@@ -1605,7 +1607,8 @@ def test_a_login_block_is_answered_once_per_block(env, pack_file):
     cards = {card["id"]: card["status"] for card in board_cards(pack["board"])}
     assert cards[waiting] == "ready"
     assert cards[other_card] == "blocked"
-    connection = _open(pack["board"])
+    from tests.boards import raw
+    connection = raw(pack["board"])
     connection.execute("update tasks set status = 'blocked' where id = ?", (waiting,))
     connection.commit()
     connection.close()
@@ -3345,7 +3348,8 @@ def test_each_lane_fills_only_its_own_origin(env, monkeypatch):
 def test_another_session_on_the_lanes_account_is_cleared_once(env, pack_file, monkeypatch):
     import time
     import yaml
-    from cockpitlib.acts import _comment, _open, note_card
+    from cockpitlib.acts import _comment, _open
+    from tests.boards import set_body
     from cockpitlib.housekeeping import clear_own_session
     from cockpitlib.kanban import board_cards, place_card
     from cockpitlib.paths import watch_dir
@@ -3388,7 +3392,8 @@ def test_another_session_on_the_lanes_account_is_cleared_once(env, pack_file, mo
     comment(named, f"already in another session {own}")
     assert clear_own_session(pack) == "1"
     assert status_of(named) == "ready"
-    connection = _open(pack["board"])
+    from tests.boards import raw
+    connection = raw(pack["board"])
     connection.execute("update tasks set status = 'blocked' where id = ?", (named,))
     connection.commit()
     connection.close()
@@ -3417,12 +3422,12 @@ def test_another_session_on_the_lanes_account_is_cleared_once(env, pack_file, mo
     assert {"lane": "tester-1", "account": own} not in mixed_questions
     time.sleep(0.01)
     bare = place_card(pack["board"], f"{project}-444: test", "tester-1", "blocked")
-    note_card(pack["board"], bare, "already in another session", [])
+    set_body(pack["board"], bare, "already in another session")
     assert clear_own_session(pack) == "1"
     assert status_of(bare) == "ready"
     time.sleep(0.01)
     unnamed = place_card(pack["board"], f"{project}-445: test", "reviewer", "blocked")
-    note_card(pack["board"], unnamed, "already in another session", [])
+    set_body(pack["board"], unnamed, "already in another session")
     assert clear_own_session(pack) == "0"
     assert status_of(unnamed) == "blocked"
     connection = _open(pack["board"])
@@ -3432,7 +3437,8 @@ def test_another_session_on_the_lanes_account_is_cleared_once(env, pack_file, mo
     time.sleep(0.01)
     connection.close()
     reported = place_card(pack["board"], f"{project}-446: test", "tester-1", "blocked")
-    connection = _open(pack["board"])
+    from tests.boards import raw
+    connection = raw(pack["board"])
     connection.execute(
         "update tasks set result = ? where id = ?",
         (f"already in another session {own}", reported),
@@ -4240,13 +4246,13 @@ def test_a_lane_closes_only_a_tab_it_opened(env, pack_file, monkeypatch):
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     port = str(pack["human_browser_port"])
     assert port
-    from cockpitlib.acts import note_card
+    from tests.boards import set_body
     from cockpitlib.egress import check_bound
     from cockpitlib.kanban import place_card
     from cockpitlib.paths import watch_dir
     ticket = "TASK-9966"
     card = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready")
-    note_card(pack["board"], card, "browser lent\n", [])
+    set_body(pack["board"], card, "browser lent\n")
     mine = f"mine-{pack['name']}"
     theirs = f"mine-{other['name']}"
     assert mine != theirs
@@ -4359,6 +4365,10 @@ def test_a_new_block_takes_the_lend_back(env, pack_file):
     moment = int(time.time())
     connection = _open(pack["board"])
     _comment(connection, card, "human", f"waiting {pack['privileged']['label']}")
+    connection.commit()
+    connection.close()
+    from tests.boards import raw
+    connection = raw(pack["board"])
     connection.execute("update task_comments set created_at = ? where task_id = ?", (moment - 50, card))
     connection.commit()
     connection.close()
@@ -4369,6 +4379,10 @@ def test_a_new_block_takes_the_lend_back(env, pack_file):
     assert return_lends(pack) == "0"
     connection = _open(pack["board"])
     _comment(connection, card, "human", "blocked again")
+    connection.commit()
+    connection.close()
+    from tests.boards import raw
+    connection = raw(pack["board"])
     connection.execute(
         "update task_comments set created_at = ? where id = (select max(id) from task_comments where task_id = ?)",
         (moment + 5, card),
@@ -4381,7 +4395,7 @@ def test_a_new_block_takes_the_lend_back(env, pack_file):
     log = open(os.path.join(folder, "admin-lends.log"), encoding="utf-8").read()
     assert "blocked again" in log
     assert other["privileged"]["label"] not in log
-    connection = _open(pack["board"])
+    connection = raw(pack["board"])
     connection.execute("update task_comments set created_at = ? where task_id = ?", ("soon", card))
     connection.commit()
     connection.close()
@@ -5149,8 +5163,8 @@ def test_login_unblock_happens_once(env, pack_file):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     connection = sqlite3.connect(path)
     connection.execute("create table tasks (id text, title text, status text, result text)")
-    connection.execute("insert into tasks values ('login', 'TASK-1: test', 'blocked', 'CREDENTIALS NEEDED · app')")
-    connection.execute("insert into tasks values ('other', 'TASK-1: test', 'blocked', 'CREDENTIALS NEEDED · other')")
+    connection.execute("insert into tasks (id, title, status, result) values ('login', 'TASK-1: test', 'blocked', 'CREDENTIALS NEEDED · app')")
+    connection.execute("insert into tasks (id, title, status, result) values ('other', 'TASK-1: test', 'blocked', 'CREDENTIALS NEEDED · other')")
     connection.commit()
     connection.close()
     assert unblock_logins(pack) == "2"
@@ -5167,7 +5181,7 @@ def test_login_unblock_happens_once(env, pack_file):
     assert other[0] == "ready"
     open(os.path.join(watch_dir(), "login-unblocked.json"), "w", encoding="utf-8").write("{")
     connection = sqlite3.connect(path)
-    connection.execute("insert into tasks values ('third', 'TASK-1: test', 'blocked', 'CREDENTIALS NEEDED · third')")
+    connection.execute("insert into tasks (id, title, status, result) values ('third', 'TASK-1: test', 'blocked', 'CREDENTIALS NEEDED · third')")
     connection.commit()
     connection.close()
     assert unblock_logins(pack) == "2"
@@ -6872,17 +6886,22 @@ def test_a_tester_run_without_complete_or_block_is_failed(env, pack_file, monkey
     write_ticket(1, "TASK-997")
     assert session_close(pack, 1).startswith("closed")
     cards = {item["id"]: item["status"] for item in board_cards(pack["board"])}
-    assert cards[running] == "failed"
-    assert cards[ready] == "failed"
-    assert cards[todo] == "failed"
+    from cockpitlib.kanban import block_reason
+    from tests.boards import raw
+    reader = raw(pack["board"])
+    for card in (running, ready):
+        assert cards[card] == "blocked"
+        assert block_reason(reader, card) == f"failed {pack['name']}"
+    reader.close()
+    assert cards[todo] == "todo"
     assert cards[worker] == "todo"
     assert cards[blocked] == "blocked"
     assert cards[done] == "done"
     assert cards[other_ticket] == "ready"
     record = json.load(open(os.path.join(qa(), "TASK-997", "run-ended.json"), encoding="utf-8"))
-    assert record["pack"] == pack["name"] and set(record["failed"]) == {running, ready, todo}
+    assert record["pack"] == pack["name"] and set(record["failed"]) == {running, ready}
     assert session_close(pack, 1).startswith("closed")
-    assert set(json.load(open(os.path.join(qa(), "TASK-997", "run-ended.json"), encoding="utf-8"))["failed"]) == {running, ready, todo}
+    assert set(json.load(open(os.path.join(qa(), "TASK-997", "run-ended.json"), encoding="utf-8"))["failed"]) == {running, ready}
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

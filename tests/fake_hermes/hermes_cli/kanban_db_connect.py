@@ -16,6 +16,15 @@ TABLES = (
 )
 
 
+# Columns Hermes's own migrations add to an older tasks table when it connects.
+MIGRATED = (
+    ("body", "text"), ("assignee", "text"), ("priority", "integer default 0"), ("created_by", "text"),
+    ("created_at", "integer"), ("completed_at", "integer"), ("workspace_kind", "text default 'scratch'"),
+    ("workspace_path", "text"), ("result", "text"), ("idempotency_key", "text"), ("worker_pid", "integer"),
+    ("skills", "text"), ("block_kind", "text"),
+)
+
+
 def connect(db_path=None, *, board=None):
     if db_path is None:
         db_path = os.path.join(os.environ["HERMES_HOME"], "kanban", "boards", board or "default", "kanban.db")
@@ -23,5 +32,9 @@ def connect(db_path=None, *, board=None):
     conn = sqlite3.connect(str(db_path))
     for statement in TABLES:
         conn.execute(statement)
+    present = {row[1] for row in conn.execute("pragma table_info(tasks)")}
+    for name, kind in MIGRATED:
+        if name not in present:
+            conn.execute(f"alter table tasks add column {name} {kind}")
     conn.commit()
     return conn

@@ -178,3 +178,12 @@ def promote_task(conn, task_id, *, actor, reason=None, dry_run=False):
         _event(conn, task_id, "promoted", {"actor": actor, "reason": reason})
         conn.commit()
     return True, None
+
+
+def specify_triage_task(conn, task_id, *, title=None, body=None, assignee=None, author=None):
+    if _status(conn, task_id) != "triage":
+        return False
+    _set(conn, task_id, status="todo")
+    _event(conn, task_id, "specified", {})
+    conn.commit()
+    return True

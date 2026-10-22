@@ -28,7 +28,6 @@ from cockpitlib.acts import (
     mark_pr_seen,
     mark_seen,
     node_diff,
-    note_card,
     remove_worktrees,
     request_sweep,
     resolve_slot,
@@ -57,7 +56,7 @@ from cockpitlib.settings import load as load_settings
 from cockpitlib.settings import save as save_settings
 from cockpitlib.slots import provider_for, start_runtime, stop_runtime, write_owner
 from dashboard.cockpit.api import router
-from tests.boards import put_card
+from tests.boards import put_card, set_body
 
 
 class _Done:
@@ -120,7 +119,6 @@ def test_answer_archive_halt_and_delete(env, monkeypatch):
     assert acts._columns(connection, "tasks")
     connection.close()
     assert acts._columns(connection, "tasks") == set()
-    assert acts._insert(sqlite3.connect(db_path("acme")), "tasks", {"nope": 1}) is None
     intent = create(pack, "TASK-100", "push-branch", "c", "ship", {"repo": "api"})
     lines = halt_ticket(pack, "TASK-100", "pause")
     assert any(line.startswith("held ") for line in lines)
@@ -142,8 +140,6 @@ def test_answer_archive_halt_and_delete(env, monkeypatch):
     assert intent["id"].split("/")[0] == "TASK-100"
     assert "TASK-100" not in os.listdir(os.path.join(env["workspace"], "hermes", "qa")) or True
     assert removed["out"].startswith("deleted")
-    note_card("missing-board", "c0", "body", [])
-    note_card("acme", parked, "body text", ["outbox"])
     junk = db_path("junk")
     os.makedirs(os.path.dirname(junk), exist_ok=True)
     open(junk, "w", encoding="utf-8").write("nope")
@@ -394,7 +390,7 @@ def test_remaining_act_branches(env, monkeypatch):
     connection.commit()
     connection.close()
     card = place_card("acme", "TASK-400: analysis", "analyst", "ready")
-    note_card("acme", card, "body", ["outbox"])
+    set_body("acme", card, "body")
     from cockpitlib.slots import write_ticket
     write_owner(1, "lane:worker-1")
     write_ticket(1, "TASK-400")

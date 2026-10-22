@@ -804,3 +804,14 @@ def test_older_board_shapes_and_every_board_write(env):
     rows = dict((row[0], row[1:]) for row in db.execute("select id, status, body from tasks"))
     db.close()
     assert rows[parked] == ("ready", "the new body") and rows[ready][0] == "archived"
+
+
+def test_a_card_moves_only_the_ways_hermes_moves_it(env):
+    from cockpitlib.acts import _open, _status
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.kanban import place_card
+    card = place_card("acme", "TASK-100: work", "worker-1")
+    board = _open("acme")
+    with pytest.raises(CockpitError, match="no board move to review"):
+        _status(board, card, "review")
+    board.close()
