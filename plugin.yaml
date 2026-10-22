@@ -9,7 +9,7 @@ provides_hooks:
   - pre_tool_call
   - transform_tool_result
   - transform_terminal_output
-requires_hermes: ">=0.21.5"
+requires_hermes: ">=0.22.2"
 platforms:
   - linux
   - macos

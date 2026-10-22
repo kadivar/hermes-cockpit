@@ -816,3 +816,14 @@ def test_a_card_moves_only_the_ways_hermes_moves_it(env):
     with pytest.raises(CockpitError, match="no board move to review"):
         _status(board, card, "review")
     board.close()
+
+
+def test_doctor_names_a_hermes_this_plugin_was_not_checked_against(env, monkeypatch):
+    from cockpitlib.doctor import hermes_version_problem
+    assert hermes_version_problem() == ""
+    monkeypatch.setenv("COCKPIT_STUB_VERSION", "0.23.0")
+    assert hermes_version_problem() == "hermes 0.23.0 is not a version this plugin was checked against (0.22)"
+    monkeypatch.setenv("COCKPIT_STUB_VERSION", "nope")
+    assert hermes_version_problem() == "hermes version unreadable"
+    monkeypatch.setenv("PATH", "/nonexistent")
+    assert hermes_version_problem() == "hermes not found"

@@ -8,6 +8,29 @@ from .paths import hermes_home
 from .setup import CRON_JOBS, calls_tools, cron_home, cron_plan, gateway_status, plugin_enabled, plugin_present, profile_dir, registered_jobs
 
 
+# The Hermes minor versions whose hook, board, delegation, and config shapes this plugin was checked against
+# (recorded under tests/contract). A newer Hermes may change them, so doctor asks for a check before trusting it.
+HERMES_VERIFIED = ("0.22",)
+
+
+def hermes_version_problem() -> str:
+    """Empty when the running Hermes is a version this plugin was checked against."""
+    import re
+    import shutil
+    import subprocess
+    hermes = shutil.which("hermes")
+    if not hermes:
+        return "hermes not found"
+    done = subprocess.run([hermes, "--version"], capture_output=True, text=True, timeout=60, check=False)
+    match = re.search(r"v(\d+)\.(\d+)\.(\d+)", done.stdout or "")
+    if not match:
+        return "hermes version unreadable"
+    minor = f"{match.group(1)}.{match.group(2)}"
+    if minor not in HERMES_VERIFIED:
+        return f"hermes {match.group(0)[1:]} is not a version this plugin was checked against ({', '.join(HERMES_VERIFIED)})"
+    return ""
+
+
 def _plugin_problems(name, home) -> list:
     """register() runs for a profile only when its plugins/ holds cockpit and its plugins.enabled lists it."""
     problems = []
@@ -107,6 +130,9 @@ def run(pack) -> list:
     for name, _schedule, script in CRON_JOBS:
         if not os.path.isfile(os.path.join(cron_home(pack, name), "scripts", script)):
             problems.append(f"{name} script missing")
+    version = hermes_version_problem()
+    if version:
+        problems.append(version)
     for action in cron_plan(registered_jobs(pack), pack):
         if action["op"] == "create":
             problems.append(f"{action['name']} cron not registered")
