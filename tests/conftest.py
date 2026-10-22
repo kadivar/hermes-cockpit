@@ -19,7 +19,7 @@ def env(tmp_path, monkeypatch):
     workspace.mkdir()
     (workspace / "homes" / "acme").mkdir(parents=True)
     (workspace / "homes" / "bravo").mkdir(parents=True)
-    for name in ("api", "web"):
+    for name in ("api", "web", "ledger", "site"):   # acme's repos and bravo's
         repo = root / "repos" / name
         repo.mkdir(parents=True)
         subprocess.run(["git", "init", str(repo)], check=True, capture_output=True)
@@ -31,6 +31,14 @@ def env(tmp_path, monkeypatch):
         (repo / "README").write_text("hello\n", encoding="utf-8")
         subprocess.run(["git", "-C", str(repo), "add", "README"], check=True, capture_output=True)
         subprocess.run(["git", "-C", str(repo), "commit", "-m", "init"], check=True, capture_output=True, env=env)
+        # Each repo has a bare origin, as a forge would, so pushes and their read-backs are real git.
+        remote = root / "remotes" / f"{name}.git"
+        subprocess.run(["git", "init", "--bare", "-q", str(remote)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", str(remote)], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo), "push", "-q", "origin", "main"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo), "fetch", "-q", "origin"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo), "config", "user.email", "dev@example.test"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo), "config", "user.name", "Dev"], check=True, capture_output=True)
     home.mkdir()
     (home / "known-providers").write_text("fixture-a\nfixture-b\n", encoding="utf-8")
     monkeypatch.setenv("COCKPIT_WORKSPACE", str(workspace))
@@ -44,3 +52,21 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", os.path.join(ROOT, "tests", "bin") + os.pathsep + os.environ.get("PATH", ""))
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     return {"workspace": workspace, "root": root, "home": home}
+
+
+@pytest.fixture
+def jira(monkeypatch):
+    """The tracker stand-in on a local port; the pack's tracker reads it with credentials from this shell."""
+    from tests.fakejira import Jira, serve
+    found = Jira()
+    url, stop = serve(found)
+    found.url = url
+    import cockpitlib.tracker as tracker
+    real = tracker._config
+    monkeypatch.setattr(tracker, "_config", lambda pack: {**real(pack), "url": url})
+    for name in ("ACME_TRACKER_EMAIL", "NORTH_TICKETS_USER"):
+        monkeypatch.setenv(name, "human@example.test")
+    for name in ("ACME_TRACKER_TOKEN", "NORTH_TICKETS_KEY"):
+        monkeypatch.setenv(name, "token-1")
+    yield found
+    stop()

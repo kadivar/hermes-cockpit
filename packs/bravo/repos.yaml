@@ -12,6 +12,7 @@ repos:
   base: main
   gates:
   - 'printf north-gate'
+  verify: [["{pack}/bin/fmt-check", "{base}", "{sha}"]]
 - name: site
   path: repos/site
   base: main

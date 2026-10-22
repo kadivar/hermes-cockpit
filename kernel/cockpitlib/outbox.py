@@ -1,8 +1,9 @@
 """Create and move intents. Lanes write. The gatekeeper endorses. The human publishes."""
 import os
+import re
 
 from .errors import CockpitError
-from .intents import TYPES, advance, all_intents, check_ticket, load, next_seq, save
+from .intents import OPEN_STATUSES, PUSHES, TYPES, advance, all_intents, check_ticket, load, next_seq, save
 from .localrefs import find_local_refs
 from .refusals import record
 from .store import log
@@ -10,41 +11,248 @@ from .timeutil import iso
 
 
 def _payload_text(payload) -> str:
+    """The words a lane wrote into the payload. The paths of its drafts are this machine's by nature and never leave,
+    and the git facts cockpit records beside them (commits, probe errors) are not sent either."""
+    from .intents import FIELDS
     parts = []
-    for value in (payload or {}).values():
-        if isinstance(value, str):
+    for key, value in (payload or {}).items():
+        if isinstance(value, str) and FIELDS.get(key) not in (None, "file", "files"):
             parts.append(value)
     return "\n".join(parts)
 
 
-def implied_after(ticket: str, kind: str, payload) -> str:
+CHAINABLE = ("open-pr", "pr-comment", "pr-edit", "jira-transition")
+CLAIMS_FIX = re.compile(r"^\s*(fixed|done|addressed|resolved)\b", re.I)
+
+
+def _body_text(payload) -> str:
+    from .paths import workspace
+    text = str(payload.get("body") or "")
+    path = payload.get("body_file")
+    if path:
+        full = path if os.path.isabs(path) else os.path.join(workspace(), path)
+        if os.path.isfile(full):
+            text += "\n" + open(full, encoding="utf-8", errors="replace").read()
+    return text
+
+
+def implied_after(ticket: str, kind: str, payload, self_id: str = "") -> str:
+    """The open intent this one cannot go out without, when the lane did not name it: the push of the branch an open-pr
+    opens; a push whose commit a reply or edit names; a push before a reply that claims a fix; the same issue's earlier
+    move (a workflow walks one status at a time)."""
     if payload.get("after"):
         return payload["after"]
-    if kind not in ("open-pr", "pr-comment", "pr-edit"):
+    if kind not in CHAINABLE:
         return ""
-    repo = payload.get("repo")
-    for intent in all_intents(ticket):
-        body = intent.get("payload") or {}
-        if intent["type"] == "push-branch" and body.get("repo") == repo and intent["status"] in ("pending", "endorsed"):
-            return intent["id"]
+    rows = [row for row in all_intents(ticket) if row["id"] != self_id and row.get("status") in OPEN_STATUSES]
+    if kind == "jira-transition":
+        names = {payload.get("issue"), payload.get("issue_from")} - {None, ""}
+        earlier = [row for row in rows
+                   if (row.get("type") == "jira-transition" and ((row.get("payload") or {}).get("issue") or (row.get("payload") or {}).get("issue_from")) in names)
+                   or (row.get("type") == "jira-create" and row["id"] == payload.get("issue_from"))]
+        return earlier[-1]["id"] if earlier else ""
+    pushes = [row for row in rows if row.get("type") in PUSHES and (row.get("payload") or {}).get("repo") == payload.get("repo")
+              and not (row.get("payload") or {}).get("rebase_only") and (row.get("payload") or {}).get("sha")]
+    if not pushes:
+        return ""
+    if kind == "open-pr":
+        head = payload.get("head") or payload.get("publish_as") or payload.get("branch")
+        same = [row for row in pushes if (row["payload"].get("publish_as") or row["payload"].get("branch")) == head]
+        return same[-1]["id"] if same else ""
+    text = _body_text(payload) + " " + str(payload.get("title") or "") + " " + str(payload.get("title_append") or "")
+    for row in reversed(pushes):
+        sha = row["payload"]["sha"]
+        if len(sha) >= 7 and re.search(rf"\b{re.escape(sha[:7])}", text):
+            return row["id"]
+    if kind == "pr-comment" and (payload.get("resolve") or CLAIMS_FIX.match(text.strip())):
+        return pushes[-1]["id"]
     return ""
 
 
-def create(pack, ticket, kind, card, summary, payload, created_by="human", risk="low") -> dict:
-    check_ticket(ticket, pack.get("ticket_pattern"))
+def _copy_files(payload, ticket: str, seq: str) -> None:
+    """Drafts the lane names are copied beside the intent, so a later edit of the draft does not change what leaves.
+    Attachments stay where they are, under the workspace."""
+    import shutil
+    from .intents import FIELDS
+    from .paths import outbox, workspace
+    folder = os.path.join(outbox(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    home = os.path.realpath(workspace())
+    for field, shape in FIELDS.items():
+        value = payload.get(field)
+        if not value or shape not in ("file", "files"):
+            continue
+        flag = "--" + field.replace("_", "-")
+        if shape == "files":
+            kept = []
+            for item in value:
+                full = os.path.realpath(item if os.path.isabs(item) else os.path.join(home, item))
+                if not os.path.isfile(full):
+                    raise CockpitError(f"{flag} {item}: no such file")
+                if not full.startswith(home + os.sep):
+                    raise CockpitError(f"{flag} {item}: an attachment lives under the workspace")
+                kept.append(os.path.relpath(full, home))
+            payload[field] = sorted(set(kept))
+            continue
+        full = os.path.realpath(value if os.path.isabs(value) else os.path.join(home, value))
+        if not os.path.isfile(full):
+            raise CockpitError(f"{flag} {value}: no such file")
+        if full.startswith(os.path.realpath(folder) + os.sep):
+            payload[field] = os.path.relpath(full, home)
+            continue
+        ext = os.path.splitext(full)[1] or ".md"
+        target = os.path.join(folder, f"{seq}-{field.replace('_file', '').replace('_', '-')}{ext}")
+        shutil.copyfile(full, target)
+        payload[field] = os.path.relpath(target, home)
+
+
+def _pr_state(ticket: str, repo: str, number) -> dict:
+    """What the pull-request watch recorded about this PR, or nothing."""
+    from .paths import qa
+    from .store import read_json
+    if not (ticket and repo and number):
+        return {}
+    data = read_json(os.path.join(qa(), ticket, "pr", f"{repo}-{number}.json"))
+    return data if isinstance(data, dict) else {}
+
+
+def _load_or_refuse(iid: str) -> dict:
+    try:
+        return load(iid)
+    except FileNotFoundError as exc:
+        raise CockpitError(f"no intent {iid}") from exc
+
+
+def _rules(pack, ticket: str, kind: str, payload: dict, self_id: str = "") -> None:
+    """What the forge or the tracker would refuse, or would do wrongly, refused now with the reason."""
+    if kind in PUSHES:
+        head = payload.get("publish_as") or payload.get("branch")
+        twin = [row for row in all_intents(ticket) if row.get("type") in PUSHES and row["id"] not in (self_id, payload.get("after"))
+                and row.get("status") in OPEN_STATUSES and (row.get("payload") or {}).get("repo") == payload.get("repo")
+                and ((row.get("payload") or {}).get("publish_as") or (row.get("payload") or {}).get("branch")) == head]
+        if twin:
+            raise CockpitError(f"{twin[-1]['id']} is already an open push of {payload.get('repo')} {head}: amend or drop it")
+    if kind == "push-branch" and payload.get("rebase_only") and payload.get("after"):
+        raise CockpitError("a rebase-only push is the first of the pair; --after belongs on the content push that follows it")
+    if kind == "pr-patch-apply":
+        from .patchapply import rows
+        rows(payload["threads_file"])
+        if _pr_state(ticket, payload.get("repo"), payload.get("number")).get("role", "author") != "author":
+            raise CockpitError(f"{payload['repo']}#{payload['number']} is not your PR: reply with a pr-comment instead")
+    if kind == "pr-comment":
+        if payload.get("resolve") and not payload.get("thread"):
+            raise CockpitError("--resolve needs --thread <the review thread's node id>")
+        if (payload.get("react") or payload.get("resolve")) and not payload.get("in_reply_to"):
+            raise CockpitError("--react and --resolve are for a thread reply: add --in-reply-to <review comment id>")
+        if not payload.get("in_reply_to") and not (payload.get("body_file") or payload.get("body")):
+            raise CockpitError("a top-level pr-comment needs --body-file")
+        state = _pr_state(ticket, payload.get("repo"), payload.get("number"))
+        if payload.get("in_reply_to") and state and state.get("role", "author") == "author" and state.get("state", "open") == "open" \
+                and not state.get("merged"):
+            raise CockpitError(f"{payload['repo']}#{payload['number']} is your own open PR: its thread replies go in its pr-patch-apply, with the push")
+    if kind == "pr-review-submit":
+        if payload.get("review_id") and payload.get("event"):
+            raise CockpitError("--review-id appends to your pending review and never submits it: drop --event")
+        if (payload.get("patch_comments") or payload.get("review_body_update")) and not payload.get("review_id"):
+            raise CockpitError("--patch-comments and --review-body-update need --review-id <pending review id>")
+    if kind == "pr-edit" and payload.get("title") and payload.get("title_append"):
+        raise CockpitError("--title replaces and --title-append appends: pick one")
+    if kind == "jira-comment":
+        payload.setdefault("issue", ticket)
+        if payload.get("comment_id"):
+            payload.pop("probe_title", None)
+        if payload.get("comment_from"):
+            source = _load_or_refuse(payload["comment_from"])
+            if source["type"] != "jira-comment" or (source.get("payload") or {}).get("issue") != payload["issue"]:
+                raise CockpitError("--comment-from names a jira-comment intent on the same issue")
+    if kind == "jira-create":
+        limit = ((pack or {}).get("tracker") or {}).get("summary_max")
+        if limit and len(payload["summary"]) > int(limit):
+            raise CockpitError(f"the summary is {len(payload['summary'])} characters; this tracker takes {limit}")
+    if kind == "jira-transition":
+        if not payload.get("issue") and not payload.get("issue_from"):
+            payload["issue"] = ticket
+        if payload.get("issue_from") and _load_or_refuse(payload["issue_from"])["type"] != "jira-create":
+            raise CockpitError("--issue-from names the jira-create intent that makes the ticket")
+    if payload.get("after"):
+        earlier = _load_or_refuse(payload["after"])
+        if kind == "jira-transition":
+            if earlier["type"] not in ("pr-review-submit", "push-branch", "jira-transition", "jira-create"):
+                raise CockpitError("--after on a jira-transition names the review, push, create or move it follows")
+        elif earlier["type"] not in PUSHES or not (earlier.get("payload") or {}).get("sha"):
+            raise CockpitError(f"--after names a push intent with a sha ({payload['after']})")
+        elif kind in PUSHES or kind == "open-pr":
+            payload["remote_sha"] = earlier["payload"]["sha"]   # the lease: the remote's tip once the earlier push is out
+
+
+def _probe(pack, ticket: str, kind: str, payload: dict) -> list:
+    """A push intent's facts from git; the reasons it waits for the human, if any."""
+    if kind not in PUSHES or not pack or not payload.get("repo"):
+        return []
+    from .gitpush import checkout, probe, rebase_proof
+    lease = payload.get("remote_sha") if payload.get("after") else None
+    payload.pop("probe_error", None)
+    try:
+        probe(pack, ticket, payload)
+    except CockpitError as exc:   # git unreadable now: verify names it, and the gatekeeper does not endorse
+        payload["probe_error"] = str(exc)
+    if lease is not None:
+        payload["remote_sha"] = lease
+    if payload.get("rebase_only"):
+        payload["rebase_proof"] = rebase_proof(checkout(pack, ticket, payload["repo"]), payload)
+    if payload.get("foreign"):
+        return [f"the pushed range has commits by {', '.join(payload['foreign'])}: confirm they belong in this push"]
+    return []
+
+
+def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str = "") -> list:
+    """Check the payload's shape, copy its drafts, apply the rules, chain it, and probe a push. The reasons it waits."""
+    from .gitpush import publish_name
+    from .intents import check_payload
+    payload.update(check_payload(kind, payload))
+    named = payload.get("branch") or ""
+    if named and pack and kind in ("push-branch", "pr-patch-apply", "open-pr") and not payload.get("publish_as"):
+        payload["publish_as"] = publish_name(pack, payload["repo"], named)
+    if kind == "open-pr" and not payload.get("head"):
+        payload["head"] = payload.get("publish_as") or named
+    _copy_files(payload, ticket, seq)
+    _rules(pack, ticket, kind, payload, self_id)
+    hits = find_local_refs(_payload_text(payload) + "\n" + _body_text(payload), pack)
+    if hits:
+        raise CockpitError(f"local reference: {hits[0]} (say it in words, or attach the file)")
+    earlier = implied_after(ticket, kind, payload, self_id)
+    if earlier and not payload.get("after"):
+        payload["after"] = earlier
+        if kind == "open-pr":
+            payload["remote_sha"] = (load(earlier).get("payload") or {}).get("sha", "")
+    waits = _probe(pack, ticket, kind, payload)
+    if kind == "pr-patch-apply":
+        from .paths import outbox, workspace
+        from .patchapply import body, rows
+        path = os.path.join(outbox(), ticket, f"{seq}-body.md")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(body(payload, rows(payload["threads_file"])))
+        payload["body_file"] = os.path.relpath(path, workspace())
+    return waits
+
+
+def create(pack, ticket, kind, card, summary, payload, created_by="human", risk="", evidence=()) -> dict:
+    """A new intent, checked and probed. A refusal is recorded for the Inbox."""
+    check_ticket(ticket, (pack or {}).get("ticket_pattern"))
     from .halt import refuse
     refuse(ticket)
     if kind not in TYPES:
         raise CockpitError(f"unknown type {kind}")
-    hits = find_local_refs(_payload_text(payload), pack)
-    if hits:
-        record(ticket, kind, card, created_by, hits[0])
-        raise CockpitError(f"local reference: {hits[0]}")
     if kind == "pr-review-submit":
         refuse_unread({"type": kind, "ticket": ticket, "payload": payload})
     payload = dict(payload or {})
-    payload["after"] = implied_after(ticket, kind, payload) or payload.get("after") or ""
     seq = next_seq(ticket)
+    try:
+        waits = _prepare(pack, ticket, kind, payload, seq)
+    except CockpitError as exc:
+        record(ticket, kind, card, created_by, str(exc))
+        raise
+    payload["after"] = payload.get("after") or ""
     intent = {
         "id": f"{ticket}/{seq}-{kind}",
         "type": kind,
@@ -53,11 +261,15 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
         "created_at": iso(),
         "created_by": created_by,
         "status": "pending",
-        "risk_hint": risk,
-        "agent_summary": summary[:300],
+        "risk_hint": risk or ("high" if payload.get("event") == "APPROVE" else "low"),
+        "agent_summary": str(summary)[:300],
+        "evidence": list(evidence or []),
         "payload": payload,
     }
     save(intent)
+    log(f"NEW {intent['id']} by {created_by}")
+    if waits:
+        return hold(intent["id"], "; ".join(waits), waits="human")
     _request_sweep(ticket)
     return _maybe_hold_skills(pack, intent)
 
@@ -72,7 +284,13 @@ def _request_sweep(ticket: str) -> None:
 
 
 def endorse(iid, risk, notes, lane, provider, model, pack=None) -> dict:
+    """The gatekeeper's pass on a pending (or held) intent whose checks are clean."""
     intent = load(iid)
+    if intent["status"] not in ("pending", "held"):
+        raise CockpitError(f"{iid} is {intent['status']}; only a pending or held intent is endorsed")
+    problems = verify(intent=intent, pack=pack) if pack else []
+    if problems:
+        raise CockpitError(f"{iid} does not verify: " + "; ".join(problems))
     if pack and intent.get("skills_deferred"):
         refuse_skill_gap(pack, intent)
         intent = load(iid)
@@ -114,15 +332,40 @@ def hold(iid, reason, waits="human", rework="", ask="", options=None) -> dict:
     return intent
 
 
-def amend(iid, summary="", payload=None, created_by="lane") -> dict:
+REPLY_KEYS = ("in_reply_to", "thread", "react", "resolve")
+
+
+def amend(iid, summary="", payload=None, created_by="lane", pack=None, top_level=False) -> dict:
+    """Change an open intent; it goes back to pending for the gatekeeper. A push is probed again (its branch moved)."""
     intent = load(iid)
-    if payload:
-        intent["payload"] = {**(intent.get("payload") or {}), **payload}
+    if intent["status"] == "posted":
+        raise CockpitError(f"{iid} is a pending review on the forge: discard it first")
+    if intent["status"] not in ("pending", "endorsed", "held", "returned"):
+        raise CockpitError(f"{iid} is {intent['status']}; only an open intent is amended")
+    merged = {**(intent.get("payload") or {}), **(payload or {})}
+    if top_level:
+        for key in REPLY_KEYS:
+            merged.pop(key, None)
+    if intent["type"] in PUSHES and "sha" not in (payload or {}):
+        merged.pop("sha", None)
+    seq = os.path.basename(intent["id"].split("/", 1)[1])[:3]
+    try:
+        waits = _prepare(pack, intent["ticket"], intent["type"], merged, seq, self_id=iid) if pack else []
+    except CockpitError as exc:
+        record(intent["ticket"], intent["type"], intent.get("card_id") or "", created_by, str(exc), iid)
+        raise
+    intent["payload"] = merged
     if summary:
         intent["agent_summary"] = summary[:300]
+    if intent["status"] == "returned":
+        intent.setdefault("returned", {})["resolved"] = iso()
     intent.pop("endorsement", None)
+    intent.pop("hold", None)
     advance(intent, "pending", created_by)
     save(intent)
+    log(f"AMEND {iid} by {created_by}")
+    if waits:
+        return hold(iid, "; ".join(waits), waits="human")
     _request_sweep(intent["ticket"])
     return intent
 
@@ -173,7 +416,7 @@ def refuse_unread(intent) -> None:
         keep_finding(str(line), read)
 
 
-def verify(iid=None, head_sha=None, remote_tip=None, intent=None) -> list:
+def verify(iid=None, head_sha=None, remote_tip=None, intent=None, pack=None) -> list:
     """Return a list of problems. Empty means the intent may be endorsed."""
     if intent is None:
         intent = load(iid)
@@ -182,13 +425,94 @@ def verify(iid=None, head_sha=None, remote_tip=None, intent=None) -> list:
     if head_sha is None and payload.get("sha") and payload.get("repo"):
         from .worktree import head_of
         head_sha = head_of(intent.get("ticket") or "", payload.get("repo") or "")
-    if head_sha and payload.get("sha") and payload["sha"] != head_sha:
+    if head_sha and payload.get("sha") and payload["sha"] != head_sha and intent.get("type") in PUSHES:
         problems.append("sha does not match worktree HEAD")
     if remote_tip is not None and payload.get("remote_sha") and payload["remote_sha"] != remote_tip:
         problems.append("lease moved")
-    problems.extend(f"local reference: {hit}" for hit in find_local_refs(_payload_text(payload)))
+    problems.extend(f"local reference: {hit}" for hit in find_local_refs(_payload_text(payload) + "\n" + _body_text(payload), pack))
     if payload.get("rebase_only") and payload.get("content_changed"):
         problems.append("rebase mixed with content")
+    problems.extend(_missing_files(payload))
+    if payload.get("probe_error"):
+        problems.append(f"git could not be read when the intent was written: {payload['probe_error']}")
+    if pack and intent.get("type") in PUSHES and payload.get("repo"):
+        problems.extend(_push_problems(pack, intent))
+    if intent.get("type") == "pr-patch-apply" and payload.get("threads_file"):
+        from .patchapply import rows
+        try:
+            rows(payload["threads_file"])
+        except CockpitError as exc:
+            problems.append(f"manifest: {exc}")
+    return problems
+
+
+def _missing_files(payload) -> list:
+    from .intents import FIELDS
+    from .paths import workspace
+    missing = []
+    for field, shape in FIELDS.items():
+        if shape not in ("file", "files") or not payload.get(field):
+            continue
+        for item in payload[field] if shape == "files" else [payload[field]]:
+            if not os.path.isfile(item if os.path.isabs(item) else os.path.join(workspace(), item)):
+                missing.append(f"missing {item}")
+    return missing
+
+
+def _run_verify(pack, repo, payload, folder) -> list:
+    """The repo's verify commands on the pushed commit: in the checkout when it is at that commit, else in a throwaway
+    checkout of it."""
+    import subprocess
+    import tempfile
+    from .gitpush import source
+    head = subprocess.run(["git", "-C", folder, "rev-parse", "HEAD"], capture_output=True, text=True, check=False).stdout.strip()
+    spare = ""
+    if head != payload.get("sha"):
+        spare = tempfile.mkdtemp(prefix="cockpit-verify-")
+        made = subprocess.run(["git", "-C", source(pack, payload["repo"]), "worktree", "add", "-q", "--detach", spare, payload["sha"]],
+                              capture_output=True, text=True, check=False)
+        if made.returncode != 0:
+            return [f"verify: the pushed commit could not be checked out ({made.stderr.strip()[-200:]})"]
+        folder = spare
+    problems = []
+    try:
+        files = [name for name in payload.get("files") or [] if os.path.isfile(os.path.join(folder, name))]
+        for words in repo["verify"]:
+            if "{files}" in words and not files:
+                continue
+            argv = []
+            for word in words:
+                if word == "{files}":
+                    argv.extend(files)
+                    continue
+                argv.append(word.replace("{base}", str(payload.get("base") or "")).replace("{sha}", str(payload.get("sha") or ""))
+                            .replace("{worktree}", folder).replace("{pack}", pack["_dir"]))
+            done = subprocess.run(argv, cwd=folder, capture_output=True, text=True, check=False)
+            if done.returncode != 0:
+                tail = (done.stdout + done.stderr).strip().splitlines()[-1:] or [f"exit {done.returncode}"]
+                problems.append(f"verify {os.path.basename(argv[0])} failed on the pushed range: {tail[0]}")
+    finally:
+        if spare:
+            subprocess.run(["git", "-C", source(pack, payload["repo"]), "worktree", "remove", "--force", spare], capture_output=True, check=False)
+    return problems
+
+
+def _push_problems(pack, intent) -> list:
+    """The remote still at the lease, and the repo's verify commands green on the pushed range."""
+    from .gitpush import checkout, remote_tip, repo_entry, source
+    payload = intent["payload"]
+    problems = []
+    try:
+        repo = repo_entry(pack, payload["repo"])
+        folder = checkout(pack, intent["ticket"], payload["repo"])
+        tip = remote_tip(source(pack, payload["repo"]), payload.get("publish_as") or payload.get("branch") or "")
+    except CockpitError as exc:
+        return [str(exc)]
+    lease = payload.get("remote_sha") or ""
+    if tip != lease and not (payload.get("after") and tip == ((_load_or_refuse(payload["after"]).get("payload") or {}).get("remote_sha") or "")):
+        problems.append(f"the remote moved since the intent was written ({lease[:10] or 'absent'} → {tip[:10] or 'absent'}): amend it")
+    if repo.get("verify"):
+        problems.extend(_run_verify(pack, repo, payload, folder))
     return problems
 
 

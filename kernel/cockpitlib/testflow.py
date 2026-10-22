@@ -259,3 +259,38 @@ def require_restatement(decision: str, comment: str) -> str:
     if "path" not in body or "read" not in body:
         raise CockpitError("restatement comment")
     return comment or text
+
+
+BANNERS = ("Tested and Not Ok", "Tested and Ok", "In progress")
+
+
+def results_text(pack, ticket: str) -> str:
+    """The ticket's latest test results: the newest run folder's, else the ticket's own file."""
+    from .paths import qa
+    folder = os.path.join(qa(), ticket)
+    for run in reversed(run_folders(pack, folder)):
+        path = os.path.join(folder, run, "test-results.md")
+        if os.path.isfile(path):
+            return open(path, encoding="utf-8").read()
+    path = os.path.join(folder, "test-results.md")
+    return open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
+
+
+def post_problems(pack, intent) -> list:
+    """Why a test results comment may not leave yet: a row still open, or a banner the rows do not call for."""
+    if (intent or {}).get("type") != "jira-comment":
+        return []
+    from .outbox import _body_text
+    body = _body_text(intent.get("payload") or {})
+    said = min(((body.find(phrase), phrase) for phrase in BANNERS if phrase in body), default=(-1, ""))[1]
+    if not said:
+        return []
+    text = results_text(pack, intent.get("ticket") or "")
+    if not text:
+        return ["the ticket has no test results to post"]
+    if results_still_open(text):
+        return ["a row is still open, blocked or waiting on the human"]
+    want = "Tested and Not Ok" if FAIL.search(text) else "Tested and Ok"
+    if said != want:
+        return [f"the post says {said!r} but the rows call for {want!r}"]
+    return []

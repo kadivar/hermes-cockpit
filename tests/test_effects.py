@@ -119,7 +119,7 @@ def test_answer_archive_halt_and_delete(env, monkeypatch):
     assert acts._columns(connection, "tasks")
     connection.close()
     assert acts._columns(connection, "tasks") == set()
-    intent = create(pack, "TASK-100", "push-branch", "c", "ship", {"repo": "api"})
+    intent = create(pack, "TASK-100", "push-branch", "c", "ship", {"repo": "api", "branch": "main"})
     lines = halt_ticket(pack, "TASK-100", "pause")
     assert any(line.startswith("held ") for line in lines)
     assert "pause" in " ".join(lines)
@@ -183,6 +183,8 @@ def test_branches_fetch_and_worktrees(env):
     with pytest.raises(CockpitError):
         fetch_ref(pack, "missing", "main")
     no_origin = root / "repos" / "web"
+    import subprocess
+    subprocess.run(["git", "-C", str(no_origin), "remote", "remove", "origin"], check=True, capture_output=True)
     assert fetch_ref(pack, "web", "")["fetched"] is False
     described = describe_ticket(pack, "TASK-100")
     assert "worktrees" in described and "qa" in described
@@ -247,7 +249,7 @@ def test_bumps_base_watch_and_prs(env, monkeypatch):
 
     monkeypatch.setattr("cockpitlib.acts.repo_source", _unknown)
     assert snapshot(pack, "TASK-1") == []
-    row = create(pack, "TASK-100", "push-branch", "c", "ship", {"repo": "api", "number": 3})
+    row = create(pack, "TASK-100", "push-branch", "c", "ship", {"repo": "api", "branch": "main", "number": 3})
     assert scan_prs(pack, runner=_runner("", code=1)).startswith("forge")
     viewed = {"comments": [{"body": "please"}], "headRefOid": "eee", "url": "https://example.test/3", "state": "OPEN"}
     assert scan_prs(pack, runner=_runner(viewed)).endswith("0")

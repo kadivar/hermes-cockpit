@@ -10,6 +10,7 @@ repos:
     failures: ["^FAIL (\\S+)"]
     base: main
     gates: ["true"]
+    verify: [["{pack}/bin/lint", "{files}"]]
   - name: web
     path: repos/web
     base: main

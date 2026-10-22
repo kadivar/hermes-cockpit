@@ -2,7 +2,7 @@
 import os
 import re
 
-from .errors import CockpitError
+from .errors import CockpitError, UsageError
 from .paths import outbox
 from .store import log, read_json, write_json
 
@@ -39,6 +39,51 @@ TRANSITIONS = {
     "acknowledged": {"reopened"},
     "reopened": set(),
     "dropped": {"pending"},
+}
+# Each payload field an intent may carry, by the shape a flag gives it. Files are copied beside the intent.
+FIELDS = {
+    "repo": "text", "branch": "text", "publish_as": "text", "head": "text", "sha": "text", "base": "text", "title": "text",
+    "number": "int", "issue": "text", "event": "event", "to": "text", "workflow": "text", "run_id": "int", "project": "text",
+    "in_reply_to": "int", "thread": "text", "comment_id": "text", "comment_from": "intent", "probe_title": "text",
+    "review_id": "int", "title_append": "text", "assignee": "text", "component": "text", "sprint": "text", "transition": "text",
+    "issue_from": "intent", "issue_type": "text", "summary": "text", "labels": "list", "add_labels": "list",
+    "remove_labels": "list", "related": "list", "body": "text", "body_file": "file", "threads_file": "file",
+    "patch_file": "file", "patch_comments": "file", "review_body_update": "file", "attach": "files", "after": "intent",
+    "rebase_only": "bool", "react": "bool", "resolve": "bool", "ready": "bool",
+}
+EVENTS = ("REQUEST_CHANGES", "COMMENT", "APPROVE")
+# type: (required fields, optional fields, one of these must be given). A body is a file, or inline text from cockpit itself.
+SCHEMAS = {
+    "push-branch": (("repo", "branch"), ("publish_as", "sha", "base", "rebase_only", "after"), ()),
+    "open-pr": (("repo", "title"), ("branch", "publish_as", "head", "base", "body", "body_file", "labels", "related", "after", "ready", "sha"),
+                ("branch", "head", "publish_as")),
+    "pr-edit": (("repo", "number"), ("base", "title", "title_append", "body", "body_file", "labels", "add_labels", "remove_labels",
+                                     "assignee", "after", "sha", "ready"),
+                ("base", "title", "title_append", "body", "body_file", "labels", "add_labels", "remove_labels", "assignee", "ready")),
+    "pr-patch-apply": (("repo", "number", "branch", "threads_file"), ("publish_as", "sha", "base"), ()),
+    "pr-comment": (("repo", "number"), ("body", "body_file", "in_reply_to", "thread", "react", "resolve", "after", "sha"), ()),
+    "pr-review-submit": (("repo", "number", "sha"), ("event", "body", "body_file", "threads_file", "review_id", "patch_comments",
+                                                    "review_body_update", "after"), ()),
+    "jira-comment": ((), ("issue", "body", "body_file", "comment_id", "comment_from", "probe_title", "attach"), ("body", "body_file")),
+    "jira-create": (("summary",), ("project", "issue_type", "body", "body_file", "labels", "component", "sprint", "assignee", "transition"), ()),
+    "jira-transition": (("to",), ("issue", "issue_from", "assignee", "after"), ()),
+    "infra-note": ((), ("repo", "body", "body_file"), ()),
+    "ci-rerun": (("repo", "run_id"), ("workflow", "sha"), ()),
+    "ticket-done": ((), ("repo", "number", "merged_at", "url"), ()),
+}
+EXAMPLES = {
+    "push-branch": "--repo api --branch work/TASK-1",
+    "open-pr": "--repo api --branch work/TASK-1 --title 'TASK-1: export' --body-file pr.md --labels 'needs review'",
+    "pr-edit": "--repo api --number 12 --add-labels ready",
+    "pr-patch-apply": "--repo api --number 12 --branch work/TASK-1 --threads-file plan.json",
+    "pr-comment": "--repo api --number 12 --in-reply-to 4001 --thread PRRT_1 --body-file reply.md --resolve",
+    "pr-review-submit": "--repo api --number 12 --sha <reviewed head> --threads-file review.json --body-file summary.md",
+    "jira-comment": "--issue TASK-1 --body-file run.md --attach evidence/row-1.mp4",
+    "jira-create": "--summary 'Bump the parser' --labels deps --transition 'In Progress'",
+    "jira-transition": "--issue TASK-1 --to 'In Review'",
+    "infra-note": "--body-file note.md",
+    "ci-rerun": "--repo api --run-id 18234567890",
+    "ticket-done": "",
 }
 ID_RE = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+/[0-9]{3}-[a-z-]+$")
 TICKET_RE = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$")
@@ -116,3 +161,41 @@ def check_ticket(ticket: str, pattern: str) -> str:
     if pattern and not re.match(pattern, ticket):
         raise CockpitError(f"bad ticket {ticket!r}")
     return ticket
+
+
+def check_payload(kind: str, payload) -> dict:
+    """The payload this type takes, in its shapes. A missing or misshapen field is refused with an example."""
+    if kind not in SCHEMAS:
+        raise CockpitError(f"unknown type {kind}")
+    required, optional, one_of = SCHEMAS[kind]
+    payload = dict(payload or {})
+    example = f"cockpit outbox new <ticket> {kind} --card <card> --summary <text> {EXAMPLES[kind]}".rstrip()
+    missing = [field for field in required if payload.get(field) in (None, "", [])]
+    if missing:
+        raise UsageError(f"{kind} needs --{missing[0].replace('_', '-')} (e.g. {example})")
+    for field in [*required, *optional]:
+        value = payload.get(field)
+        if value in (None, ""):
+            continue
+        shape = FIELDS[field]
+        if shape == "int":
+            if not re.fullmatch(r"\d+", str(value)):
+                raise UsageError(f"{kind} --{field.replace('_', '-')} is a number, not {value!r}")
+            payload[field] = int(value)
+        elif shape in ("list", "files"):
+            items = value if isinstance(value, list) else [part.strip() for part in str(value).split(",")]
+            payload[field] = [str(item).strip() for item in items if str(item).strip()]
+        elif shape == "bool":
+            payload[field] = bool(value)
+        elif shape == "event":
+            if str(value).upper() not in EVENTS:
+                raise UsageError(f"--event is one of {', '.join(EVENTS)}, not {value}")
+            payload[field] = str(value).upper()
+        elif shape == "intent":
+            if not ID_RE.match(str(value)):
+                raise UsageError(f"--{field.replace('_', '-')} names an intent like TASK-1/001-push-branch, not {value!r}")
+        else:
+            payload[field] = str(value)
+    if one_of and not any(payload.get(field) not in (None, "", []) for field in one_of):
+        raise UsageError(f"{kind} needs one of {', '.join('--' + field.replace('_', '-') for field in one_of)} (e.g. {example})")
+    return payload

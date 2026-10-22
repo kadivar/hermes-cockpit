@@ -146,3 +146,12 @@ seat_config:
   root:
     soul: souls/root.md
 helpers: helpers.yaml
+tracker:
+  auth_env: [ACME_TRACKER_EMAIL, ACME_TRACKER_TOKEN]
+  issue_type: Task
+  summary_max: 72
+forge:
+  human_login: acme-dev
+  bots: [acme-ci-bot]
+  review_labels:
+    REQUEST_CHANGES: {add: [needs work], remove: [needs review]}

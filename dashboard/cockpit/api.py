@@ -115,27 +115,24 @@ def intent(id: str):
 
 @router.post("/publish")
 def publish(body: dict):
+    """Publish one intent as the human. On a posted review this is stage 2: the verdict and summary the human gives."""
     pack = _guard()
     if body.get("confirm") != body.get("id"):
         raise HTTPException(400, "confirm must echo the id")
-    from cockpitlib.intents import load, save
-    from cockpitlib.publish import execute, forge_for
-    row = load(body["id"])
-    explicit = False
-    if row.get("type") == "pr-review-submit" and row.get("status") == "posted":
-        payload = dict(row.get("payload") or {})
-        if body.get("event"):
-            payload["event"] = body["event"]
-            explicit = body["event"] == "APPROVE"
-        if "summary" in body:
-            payload["body"] = body.get("summary") or ""
-        row["payload"] = payload
     from cockpitlib.errors import CockpitError
+    from cockpitlib.intents import load, save
+    from cockpitlib.publish import execute, forge_for, submit_review
+    row = load(body["id"])
+    dry = bool(body.get("dry_run"))
     try:
-        receipt = execute(row, forge_for(pack), dry_run=bool(body.get("dry_run")), explicit_approve=explicit, pack=pack)
+        if row.get("type") == "pr-review-submit" and row.get("status") == "posted":
+            receipt = submit_review(row, forge_for(pack, dry), event=body.get("event"), body=body.get("summary") if "summary" in body else None,
+                                    explicit=bool(body.get("event")), pack=pack, dry_run=dry)
+        else:
+            receipt = execute(row, forge_for(pack, dry), dry_run=dry, pack=pack)
     except CockpitError as exc:
         raise HTTPException(400, str(exc)) from exc
-    if not body.get("dry_run"):
+    if not dry:
         save(row)
     if not receipt.get("ok") and not receipt.get("dry_run"):
         raise HTTPException(400, str(receipt.get("error") or "refused"))

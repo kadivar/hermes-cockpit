@@ -13,7 +13,6 @@ from cockpitlib.fence import markers, outside
 from cockpitlib.gh import run_json
 from cockpitlib.health import load as load_health, save as save_health
 from cockpitlib.intents import check_ticket, load, next_seq
-from cockpitlib.jira import find_comment, json_text
 from cockpitlib.kanban import db_path, open_cards, ticket_of
 from cockpitlib.lanes import free_lane, kind_of, lanes_of
 from cockpitlib.migrate import discover
@@ -22,13 +21,12 @@ from cockpitlib.pack import check_known_providers, check_repos, find_skill, load
 from cockpitlib.patchapply import leave_open
 from cockpitlib.paths import binding_file, load_binding, pack_path, root, workspace
 from cockpitlib.plan import show
-from cockpitlib.publish import MemoryForge, _act, execute
+from cockpitlib.publish import execute
 from cockpitlib.setup import _soul, gateway_down, setup
 from cockpitlib.slots import claimed_recently, claim, provider_for, read_owner, write_owner, write_ticket
 from cockpitlib.store import read_json
 from cockpitlib.testflow import banner, row_state, screenshot_exists, unfinished
 from cockpitlib.timeutil import iso
-from cockpitlib.watchers import open_intent_count, record_health
 from cockpitlib.worktree import add, list_worktrees, mode, repo_source
 from dashboard.cockpit.api import router
 
@@ -105,7 +103,7 @@ def test_cli_and_api(env):
     pack = load_pack(os.environ["COCKPIT_PACK"])
     setup(pack)
     assert main(["outbox"]) == 2
-    assert main(["outbox", "new", "TASK-100", "push-branch", "card", "summary"]) == 0
+    assert main(["outbox", "new", "TASK-100", "push-branch", "--card", "card", "--summary", "summary", "--repo", "api", "--branch", "main"]) == 0
     assert main(["outbox", "list", "TASK-100"]) == 0
     ident = json.loads(os.popen("true").read() or "[]")
     from cockpitlib.intents import all_intents
@@ -138,7 +136,7 @@ def test_cli_and_api(env):
     from tests.boards import insert_card
     insert_card("acme", "t9", "TASK-100: intake", "intake", "triage")
     assert client.post("/kickoff", json={"ticket": "TASK-100", "mode": "intake"}).status_code == 409
-    pushed = create(pack, "TASK-500", "push-branch", "c", "push", {"repo": "api", "sha": "abc", "publish_as": "b", "remote_sha": ""})
+    pushed = create(pack, "TASK-500", "push-branch", "c", "push", {"repo": "api", "branch": "main"})
     endorse(pushed["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     assert client.post("/publish", json={"id": pushed["id"], "confirm": pushed["id"], "dry_run": True}).status_code == 200
     assert client.get("/intent", params={"id": pushed["id"]}).status_code == 200
@@ -178,25 +176,10 @@ def test_remaining_branches(env, monkeypatch):
     assert next_seq("TASK-900") == "001"
     with pytest.raises(FileNotFoundError):
         load("TASK-900/001-push-branch")
-    intent = create(pack, "TASK-900", "push-branch", "c", "p", {"repo": "api", "sha": "a", "remote_sha": "b", "rebase_only": True, "content_changed": True})
-    assert verify(intent["id"], remote_tip="c")
-    amend(intent["id"], summary="again", payload={"sha": "z"})
+    intent = create(pack, "TASK-900", "push-branch", "c", "p", {"repo": "api", "branch": "main"})
+    assert verify(intent["id"], remote_tip="c") == ["lease moved"]
+    amend(intent["id"], summary="again", payload={"base": "origin/main"}, pack=pack)
     hold(intent["id"], "ask", ask="which?", options=["a", "b"])
-    forge = MemoryForge()
-    row = load(intent["id"])
-    row["status"] = "endorsed"
-    row["type"] = "pr-patch-apply"
-    row["payload"] = {"repo": "api", "publish_as": "b", "sha": "z", "remote_sha": "", "threads": [{"type": "Code", "thread": "t"}]}
-    assert _act(row, forge)["ok"]
-    row["type"] = "jira-transition"
-    assert _act(row, forge)["ok"]
-    row["type"] = "mystery"
-    assert _act(row, forge)["ok"] is False
-    forge2 = MemoryForge()
-    forge2.readback_sha = None
-    pushed = create(pack, "TASK-901", "pr-patch-apply", "c", "patch", {"repo": "api", "sha": "z", "publish_as": "b", "remote_sha": "", "threads": []})
-    endorse(pushed["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
-    assert execute(load(pushed["id"]), forge2)["ok"]
     assert _soul(None, "lane", "missing").startswith("You are") or "lane" in _soul(None, "lane", "missing")
     claim(1)
     assert claimed_recently(1) is True
@@ -225,10 +208,9 @@ def test_remaining_branches(env, monkeypatch):
     (skills / "SKILL.md").write_text("# demo\n", encoding="utf-8")
     found = discover(str(env["workspace"]))
     assert any(path.endswith("skills") or "skills" in path for path in found["skills_dir"]) or found["repos"] == []
-    record_health("ci-watch", False, "timeout")
+    save_health(str(env["workspace"] / "hermes" / "watch"), "ci-watch", {"ok": False, "output": "timeout"})
     assert load_health(str(env["workspace"] / "hermes" / "watch"), "ci-watch")["ok"] is False
     save_health(str(env["workspace"] / "hermes" / "watch"), "empty", {"ok": True})
-    assert open_intent_count("TASK-900") >= 1
     with pytest.raises(Exception, match="no repo"):
         add("TASK-1", "api", "work", str(env["workspace"]))
     with pytest.raises(Exception, match="no worktree"):
@@ -242,8 +224,6 @@ def test_remaining_branches(env, monkeypatch):
         stdout = ""
         stderr = ""
     assert run_json(["true"], runner=lambda argv: Result()) is None
-    assert json_text(["a", {"b": 1}]) 
-    assert find_comment([], "x") is None
     assert markers()
     monkeypatch.setattr("cockpitlib.fence.MARKER_FILE", str(env["workspace"] / "no-markers"))
     assert markers() == []
@@ -265,13 +245,4 @@ def test_remaining_branches(env, monkeypatch):
     assert is_intent_file("notes.json") is False
     from cockpitlib.publish import plan_actions
     assert plan_actions({"type": "open-pr", "payload": {}})
-    forge = MemoryForge()
-    same = forge.open_pr("api", "main", "work/TASK-1", "a")
-    again = forge.open_pr("api", "main", "work/TASK-1", "b")
-    assert same["number"] == again["number"]
-    assert forge.edit_pr("api", 1, {"title": "b"})
-    from cockpitlib.errors import CockpitError
-    def boom(*_a, **_k):
-        raise CockpitError("lease moved")
-    forge.push = boom
-    assert _act({"type": "push-branch", "payload": {"repo": "api", "sha": "a", "publish_as": "b", "remote_sha": "c"}}, forge)["ok"] is False
+

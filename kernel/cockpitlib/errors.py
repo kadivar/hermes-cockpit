@@ -20,3 +20,9 @@ class Conflict(CockpitError):
     """The act is refused because the board or the slot is in another state."""
 
     exit_code = 409
+
+
+class UsageError(CockpitError):
+    """A command or an intent named wrongly: the message carries an example of the right form."""
+
+    exit_code = 2

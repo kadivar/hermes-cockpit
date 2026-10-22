@@ -147,3 +147,11 @@ seat_config:
   root:
     soul: souls/root.md
 helpers: helpers.yaml
+tracker:
+  auth_env: [NORTH_TICKETS_USER, NORTH_TICKETS_KEY]
+  issue_type: Chore
+forge:
+  human_login: north-dev
+  bots: [north-builder]
+  review_labels:
+    APPROVE: {add: [approved], remove: [changes wanted]}

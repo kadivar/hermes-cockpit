@@ -28,10 +28,14 @@ def _client():
     return TestClient(app)
 
 
+_MADE = []
+
+
 def _intent(pack, kind="push-branch"):
     from cockpitlib.halt import clear
     clear("TASK-100")
-    return create(pack, "TASK-100", kind, "c1", "ship", {"repo": "api", "number": 1})
+    _MADE.append(kind)
+    return create(pack, "TASK-100", kind, "c1", "ship", {"repo": "api", "branch": f"work/route-{len(_MADE)}", "number": 1})
 
 
 def test_routes_answer_and_fixture_fields(env):
@@ -214,7 +218,7 @@ def test_error_branches_and_command_usage(env, monkeypatch):
     os.makedirs(folder, exist_ok=True)
     subprocess.run(["git", "init", folder], check=True, capture_output=True)
     assert client.get("/diff", params={"ticket": "TASK-100", "repo": "api"}).status_code == 200
-    row = create(pack, "TASK-100", "push-branch", "c1", "ship", {"repo": "api"})
+    row = create(pack, "TASK-100", "push-branch", "c1", "ship", {"repo": "api", "branch": "main"})
     row["status"] = "published"
     row["ci"] = {"state": "failed", "handled": False, "sha": "abc"}
     from cockpitlib.intents import save

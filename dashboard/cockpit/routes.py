@@ -617,6 +617,7 @@ def mount(router):
             body.get("sha") or "",
             body.get("verdict") or "",
             body.get("repo") or "",
+            body.get("run_id") or "",
         ))
 
     @router.post("/ci-forget")

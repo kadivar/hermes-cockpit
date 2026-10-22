@@ -18,7 +18,7 @@ EXAMPLES = {
     "up": "cockpit up",
     "down": "cockpit down",
     "status": "cockpit status",
-    "outbox": "cockpit outbox list",
+    "outbox": "cockpit outbox new TASK-100 push-branch --card t_1 --summary 'push the export' --repo api --branch work/TASK-100",
     "guard": "cockpit guard < hook-input.json",
     "publish": "cockpit publish --id TASK-100/001-push-branch --dry-run",
     "plan": "cockpit plan show TASK-100",
@@ -55,6 +55,8 @@ FLAGS = {
     "gate": {"--repo", "--wait", "--run-id", "--baseline", "--background"},
     "helper": {"--choice", "--run-id", "--background", "--group", "--json"},
 }
+# Commands that check their own flags (their payload flags come from the intent schema).
+SELF_PARSED = {"outbox"}
 ZERO_ARGS = {
     "doctor", "up", "down", "status", "apply",
     "watch-pr", "watch-ci", "watch-base", "workspace-watch",
@@ -108,7 +110,7 @@ def main(argv=None) -> int:
         if handler is None:
             _header("unknown command " + argv[0], "cockpit doctor")
             return 2
-        flag = _unknown_flag(argv[0], argv[1:])
+        flag = _unknown_flag(argv[0], argv[1:]) if argv[0] not in SELF_PARSED else ""
         if flag:
             _header("unknown option " + flag, EXAMPLES.get(argv[0], "cockpit " + argv[0]))
             return 2
@@ -212,58 +214,145 @@ def cmd_status(_argv) -> int:
     return 0
 
 
+OUTBOX_USAGE = ("cockpit outbox new <ticket> <type> --card <id> --summary <text> [payload flags] | amend <id> [--summary <text>] "
+                "[--top-level] [payload flags] | list [<ticket>] | show <id> | endorse <id> <risk> [notes] | hold <id> <reason> | "
+                "drop <id> [note] | verify <id> | ack <id>")
+OUTBOX_VALUES = {"--card", "--summary", "--risk", "--evidence"}
+OUTBOX_REPEATS = {"--evidence", "--attach"}
+OUTBOX_SWITCHES = {"--top-level"}
+
+
+def _payload_flags():
+    from .intents import FIELDS
+    values = {"--" + name.replace("_", "-") for name, shape in FIELDS.items() if shape != "bool"}
+    switches = {"--" + name.replace("_", "-") for name, shape in FIELDS.items() if shape == "bool"}
+    return values, switches
+
+
+def _split_flags(words, values, switches, repeats):
+    """(positional words, {flag: value or [values] or True}); an unknown flag or a missing value raises."""
+    positional, found = [], {}
+    index = 0
+    while index < len(words):
+        word = words[index]
+        if word in switches:
+            found[word] = True
+            index += 1
+            continue
+        if word in values:
+            if index + 1 >= len(words) or str(words[index + 1]).startswith("--"):
+                raise CockpitError(f"{word} needs a value")
+            if word in repeats:
+                found.setdefault(word, []).append(words[index + 1])
+            else:
+                found[word] = words[index + 1]
+            index += 2
+            continue
+        if word.startswith("--"):
+            raise CockpitError(f"unknown option {word}")
+        positional.append(word)
+        index += 1
+    return positional, found
+
+
+def _payload_of(found) -> dict:
+    from .intents import FIELDS
+    payload = {}
+    for name in FIELDS:
+        flag = "--" + name.replace("_", "-")
+        if flag in found:
+            payload[name] = found[flag]
+    return payload
+
+
 def cmd_outbox(argv) -> int:
-    bounds = {
-        "new": (5, 5),
-        "list": (1, 2),
-        "endorse": (3, 4),
-        "hold": (3, 3),
-        "drop": (2, 3),
-        "verify": (2, 2),
-        "ack": (2, 2),
-    }
     if not argv:
-        _header("missing argument", EXAMPLES["outbox"])
+        _header("missing argument", OUTBOX_USAGE)
         return 2
     action = argv[0]
+    if action.startswith("-"):
+        _header(f"unknown option {action}", OUTBOX_USAGE)
+        return 2
+    values, switches = _payload_flags()
+    try:
+        words, found = _split_flags(argv[1:], values | OUTBOX_VALUES, switches | OUTBOX_SWITCHES, OUTBOX_REPEATS)
+    except CockpitError as exc:
+        _header(str(exc), OUTBOX_USAGE)
+        return 2
+    bounds = {"new": (2, 2), "amend": (1, 1), "list": (0, 1), "show": (1, 1), "endorse": (2, 3), "hold": (2, 2),
+              "drop": (1, 2), "verify": (1, 1), "ack": (1, 1)}
     if action not in bounds:
-        _header("invalid value", EXAMPLES["outbox"])
+        _header("invalid value", OUTBOX_USAGE)
         return 2
     low, high = bounds[action]
-    if _fits(argv, low, high, EXAMPLES["outbox"]):
+    if len(words) > high or (found and action not in ("new", "amend")):
+        _header("stray argument", OUTBOX_USAGE)
         return 2
-    from .outbox import ack, create, drop, endorse, hold, verify
+    if len(words) < low:
+        _header("missing argument", OUTBOX_USAGE)
+        return 2
+    from .outbox import ack, amend, create, drop, endorse, hold, verify
     data = _pack()
+    lane = os.environ.get("COCKPIT_LANE") or "human"
     if action == "new":
-        intent = create(data, argv[1], argv[2], argv[3], argv[4], {}, created_by=os.environ.get("COCKPIT_LANE") or "human")
+        if "--card" not in found or "--summary" not in found:
+            _header("new needs --card and --summary", OUTBOX_USAGE)
+            return 2
+        payload = _payload_of(found)
+        payload.update({flag[2:].replace("-", "_"): True for flag in found if flag in switches})
+        intent = create(data, words[0], words[1], found["--card"], found["--summary"], payload, created_by=lane,
+                        risk=found.get("--risk", ""), evidence=found.get("--evidence") or [])
+        from .intents import path_of
         print(intent["id"])
+        print(path_of(intent["id"]))
+        if intent.get("status") == "held":
+            print(f"held: {intent['hold']['reason']}")
+        return 0
+    if action == "amend":
+        payload = _payload_of(found)
+        payload.update({flag[2:].replace("-", "_"): True for flag in found if flag in switches})
+        intent = amend(words[0], summary=found.get("--summary", ""), payload=payload, created_by=lane, pack=data,
+                       top_level=bool(found.get("--top-level")))
+        print(f"amended {intent['id']} → {intent['status']}")
         return 0
     if action == "list":
         from .intents import all_intents
-        print(json.dumps([item["id"] for item in all_intents(argv[1] if len(argv) > 1 else None)]))
+        print(json.dumps([item["id"] for item in all_intents(words[0] if words else None)]))
+        return 0
+    if action == "show":
+        from .intents import FIELDS, load
+        from .paths import workspace
+        intent = load(words[0])
+        print(json.dumps(intent, indent=2, sort_keys=True))
+        for name, shape in FIELDS.items():
+            value = (intent.get("payload") or {}).get(name)
+            if value and shape == "file":
+                path = os.path.join(workspace(), value)
+                print(f"\n--- {name}: {value} ---")
+                print(open(path, encoding="utf-8", errors="replace").read()[:4000] if os.path.isfile(path) else "(missing)")
         return 0
     if action == "endorse":
         provider = data["providers"][data["roles"]["gatekeeper"]]
-        endorse(argv[1], argv[2], argv[3] if len(argv) > 3 else "", "gatekeeper", provider["hermes_provider"], provider["model"], pack=data)
+        endorse(words[0], words[1], words[2] if len(words) > 2 else "", "gatekeeper", provider["hermes_provider"], provider["model"], pack=data)
         print("endorsed")
         return 0
     if action == "hold":
         from .outbox import human_gate
         human_gate()
-        hold(argv[1], argv[2])
+        hold(words[0], words[1])
         print("held")
         return 0
     if action == "drop":
         from .outbox import human_gate
         human_gate()
-        drop(argv[1], argv[2] if len(argv) > 2 else "")
+        drop(words[0], words[1] if len(words) > 1 else "")
         print("dropped")
         return 0
     if action == "verify":
-        problems = verify(argv[1])
+        problems = verify(words[0], pack=data)
         print("\n".join(problems) if problems else "ok")
         return 1 if problems else 0
-    ack(argv[1])
+    ack(words[0])
     print("acknowledged")
     return 0
 

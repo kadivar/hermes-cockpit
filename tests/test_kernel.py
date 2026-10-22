@@ -19,7 +19,6 @@ from cockpitlib.gh import ForgeError, run_json
 from cockpitlib.halt import clear, describe, halted, write
 from cockpitlib.health import reason, should_retry
 from cockpitlib.intents import advance, can_move
-from cockpitlib.jira import find_comment
 from cockpitlib.kanban import card_flow, mentions, open_cards, open_same, ticket_of
 from tests.boards import init_db, insert_card
 from cockpitlib.localrefs import find_local_refs
@@ -28,7 +27,7 @@ from cockpitlib.outbox import create, endorse, hold, verify
 from cockpitlib.pack import load
 from cockpitlib.patchapply import actions, leave_open
 from cockpitlib.plan import append, init, sections
-from cockpitlib.publish import MemoryForge, execute
+from cockpitlib.publish import execute, forge_for, submit_review
 from cockpitlib.refusals import needs_human, record
 from cockpitlib.settings import load as load_settings, over_budget
 from cockpitlib.setup import setup
@@ -36,8 +35,7 @@ from cockpitlib.slots import check_access, free_slots, provider_for, write_owner
 from cockpitlib.store import log, read_json, write_json
 from cockpitlib.testflow import banner, unfinished
 from cockpitlib.timeutil import iso, quiet
-from cockpitlib.walk import scripted_walk
-from cockpitlib.watchers import open_intent_count, skip_reason, state_commit_eligible, ticket_done_due
+from tests import fakegh
 from cockpitlib.worktree import add, list_worktrees, mode
 
 
@@ -149,54 +147,84 @@ def test_outbox_publish_and_walk(env):
     pack = load(os.environ["COCKPIT_PACK"])
     with pytest.raises(Exception, match="local reference"):
         create(pack, "TASK-100", "jira-comment", "c1", "note", {"body": "see qa/TASK-100/a"})
-    intent = create(pack, "TASK-100", "push-branch", "c1", "push", {"repo": "api", "sha": "abc", "publish_as": "work/TASK-100", "remote_sha": ""}, "worker-1")
+    sha = fakegh.commit("api", "work/TASK-100")
+    intent = create(pack, "TASK-100", "push-branch", "c1", "push", {"repo": "api", "branch": "work/TASK-100"}, "worker-1")
+    assert intent["payload"]["sha"] == sha and intent["payload"]["remote_sha"] == "" and intent["payload"]["publish_as"] == "work/TASK-100"
     assert verify(intent["id"], head_sha="zzz")
-    endorse(intent["id"], "low", "ok", "gatekeeper", "fixture-a", "fixture-large")
-    forge = MemoryForge()
-    forge.readback_sha = "other"
+    endorse(intent["id"], "low", "ok", "gatekeeper", "fixture-a", "fixture-large", pack=pack)
     from cockpitlib.intents import load as load_intent
     row = load_intent(intent["id"])
-    bad = execute(row, forge)
-    assert bad["ok"] is False
-    forge.readback_sha = None
-    row = load_intent(intent["id"])
-    good = execute(row, forge)
-    assert good["ok"] and good["sha"] == "abc"
     os.environ["COCKPIT_LANE"] = "worker-1"
     with pytest.raises(Exception, match="lane"):
-        execute(row, forge)
+        execute(row, pack=pack)
     del os.environ["COCKPIT_LANE"]
-    review = create(pack, "TASK-100", "pr-review-submit", "c2", "review", {"repo": "api", "number": 1, "event": "APPROVE", "ci_green": False})
+    good = execute(row, pack=pack)
+    assert good["ok"] and good["sha"] == sha and fakegh.remote("api", "work/TASK-100") == sha
+    fakegh.pull("acme/api", 1, "work/TASK-100", sha)
+    review = create(pack, "TASK-100", "pr-review-submit", "c2", "review", {"repo": "api", "number": 1, "sha": sha, "event": "APPROVE"})
     endorse(review["id"], "high", "no", "gatekeeper", "fixture-a", "fixture-large")
-    with pytest.raises(Exception, match="APPROVE"):
-        execute(load_intent(review["id"]), MemoryForge(), explicit_approve=True)
-    walked = scripted_walk(pack)
-    assert walked["status"] == "published"
-    assert walked["verdict"] == "APPROVED"
+    posted = load_intent(review["id"])
+    assert execute(posted, pack=pack, explicit_approve=True)["stage"] == "pending" and posted["status"] == "posted"
+    with pytest.raises(Exception, match="APPROVE waits for green checks"):
+        submit_review(posted, forge_for(pack), pack=pack)
     assert advise(pack, "C0", "DEVIATES from outline")["verdict"] == "DEVIATES"
+    assert advise(pack, "C0", "matches the outline")["verdict"] == "APPROVED"
+    assert advise(pack, "C2", "B: a bug")["verdict"] == "CHANGES" and advise(pack, "C2", "clean")["verdict"] == "APPROVED"
     from cockpitlib.skilllog import names_in
     assert names_in(None) == [] and names_in("nothing\nskill: \nskill:a\nskill:a\n") == ["a"]
-    held = create(pack, "TASK-100", "pr-comment", "c3", "comment", {"repo": "api", "body": "hi"})
+    held = create(pack, "TASK-100", "pr-comment", "c3", "comment", {"repo": "api", "number": 1, "body": "hi"})
     hold(held["id"], "rewrite", rework="shorter")
     assert load_intent(held["id"])["status"] == "pending"
     path = init("TASK-100", "body", "go")
     append("TASK-100", "Delivered", "sha abc")
     assert "Delivered" in sections("TASK-100")
     assert os.path.isfile(path)
-    assert open_intent_count("TASK-100") >= 1
-    assert state_commit_eligible(True, 0, 10) is False
-    assert state_commit_eligible(False, 0, 400) is True
-    assert ticket_done_due(True, 0, 0) is True
-    assert skip_reason("LGTM", False, False) == "praise"
-    assert skip_reason("", True, False) == "resolved"
-    assert skip_reason("", False, False) == "empty"
-    assert skip_reason("please fix", False, False) == ""
     write_json(os.path.join(env["workspace"], "outbox", "extra.json"), {"a": 1})
     assert read_json(os.path.join(env["workspace"], "outbox", "extra.json"))["a"] == 1
     assert read_json(os.path.join(env["workspace"], "missing.json")) is None
     log("note")
-    assert find_comment([{"id": "9", "body": "Test Run"}], "Test Run") == "9"
-    assert find_comment([{"id": "9", "body": {"text": "Test Run"}}], "Test Run") == "9"
+    assert main(["help"]) == 0
+    assert main([]) == 2
+    assert main(["nope"]) == 2
+
+
+def test_publish_commands_and_chain(env, jira):
+    pack = load(os.environ["COCKPIT_PACK"])
+    sha = fakegh.commit("api", "work/TASK-300")
+    fakegh.head("acme/api", "work/TASK-300", sha)
+    first = create(pack, "TASK-300", "push-branch", "c", "push", {"repo": "api", "branch": "work/TASK-300"})
+    second = create(pack, "TASK-300", "open-pr", "c", "open", {"repo": "api", "base": "main", "branch": "work/TASK-300", "title": "TASK-300"})
+    assert second["payload"]["after"] == first["id"] and second["payload"]["head"] == "work/TASK-300"
+    endorse(first["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    endorse(second["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    from cockpitlib.intents import all_intents, load as load_intent, save
+    by_id = {item["id"]: item for item in all_intents("TASK-300")}
+    receipt = execute(by_id[second["id"]], by_id=by_id, pack=pack)
+    assert receipt["ok"] and receipt["url"].endswith("/pull/1") and fakegh.remote("api", "work/TASK-300") == sha
+    save(by_id[first["id"]])
+    save(by_id[second["id"]])
+    assert main(["publish", "--id", second["id"], "--dry-run"]) == 1
+    comment = create(pack, "TASK-300", "pr-comment", "c", "note", {"repo": "api", "number": 1, "body": "done"})
+    endorse(comment["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    assert execute(load_intent(comment["id"]), pack=pack)["ok"]
+    edit = create(pack, "TASK-300", "pr-edit", "c", "edit", {"repo": "api", "number": 1, "title": "x"})
+    endorse(edit["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    assert execute(load_intent(edit["id"]), pack=pack)["ok"]
+    rerun = create(pack, "TASK-300", "ci-rerun", "c", "rerun", {"repo": "api", "run_id": "1"})
+    endorse(rerun["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    assert execute(load_intent(rerun["id"]), pack=pack)["ok"]
+    assert fakegh.state()["repos"]["acme/api"]["runs"]["1"]["reruns"] == 1
+    ticket = create(pack, "TASK-300", "jira-create", "c", "ticket", {"summary": "hello"})
+    endorse(ticket["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    assert execute(load_intent(ticket["id"]), pack=pack)["ok"] and list(jira.issues) == ["TASK-101"]
+    done = create(pack, "TASK-300", "ticket-done", "c", "done", {})
+    from cockpitlib.outbox import ack, drop
+    with pytest.raises(Exception, match="not executed"):
+        execute(done, pack=pack)
+    ack(done["id"])
+    dropped = create(pack, "TASK-300", "infra-note", "c", "note", {"body": "later"})
+    drop(dropped["id"], "no")
+    assert load_intent(dropped["id"])["status"] == "dropped"
 
 
 def test_setup_doctor_cli_and_slots(env, monkeypatch):
@@ -236,44 +264,6 @@ def test_setup_doctor_cli_and_slots(env, monkeypatch):
     assert main(["help"]) == 0
     assert main([]) == 2
     assert main(["nope"]) == 2
-
-
-def test_publish_commands_and_chain(env):
-    pack = load(os.environ["COCKPIT_PACK"])
-    first = create(pack, "TASK-300", "push-branch", "c", "push", {"repo": "api", "sha": "aaa", "publish_as": "work/TASK-300", "remote_sha": ""})
-    second = create(pack, "TASK-300", "open-pr", "c", "open", {"repo": "api", "base": "main", "head": "work/TASK-300", "title": "TASK-300"})
-    assert second["payload"]["after"] == first["id"]
-    endorse(first["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
-    endorse(second["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
-    from cockpitlib.intents import all_intents, load as load_intent, save
-    by_id = {item["id"]: item for item in all_intents("TASK-300")}
-    forge = MemoryForge()
-    receipt = execute(by_id[second["id"]], forge, by_id=by_id)
-    assert receipt["ok"]
-    assert forge.pushes and forge.prs
-    save(by_id[first["id"]])
-    save(by_id[second["id"]])
-    assert main(["publish", "--id", second["id"], "--dry-run"]) == 1
-    comment = create(pack, "TASK-300", "pr-comment", "c", "note", {"repo": "api", "number": 1, "body": "done"})
-    endorse(comment["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
-    assert execute(load_intent(comment["id"]), MemoryForge())["ok"]
-    edit = create(pack, "TASK-300", "pr-edit", "c", "edit", {"repo": "api", "number": 1, "title": "x"})
-    endorse(edit["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
-    assert execute(load_intent(edit["id"]), MemoryForge())["ok"]
-    rerun = create(pack, "TASK-300", "ci-rerun", "c", "rerun", {"repo": "api", "run_id": "1"})
-    endorse(rerun["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
-    assert execute(load_intent(rerun["id"]), MemoryForge())["ok"]
-    jira = create(pack, "TASK-300", "jira-create", "c", "ticket", {"summary": "hello"})
-    endorse(jira["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
-    assert execute(load_intent(jira["id"]), MemoryForge())["ok"]
-    done = create(pack, "TASK-300", "ticket-done", "c", "done", {})
-    from cockpitlib.outbox import ack, drop
-    with pytest.raises(Exception, match="not executed"):
-        execute(done, MemoryForge())
-    ack(done["id"])
-    dropped = create(pack, "TASK-300", "infra-note", "c", "note", {"why": "later"})
-    drop(dropped["id"], "no")
-    assert load_intent(dropped["id"])["status"] == "dropped"
 
 
 def test_migrate_worktree_and_page(env):
@@ -349,10 +339,6 @@ def test_bin_and_hook_and_forge(env, monkeypatch, capsys):
     bad.stderr = "nope"
     with pytest.raises(ForgeError):
         run_json(["true"], runner=lambda argv: bad)
-    lease = MemoryForge()
-    lease.tips[("api", "work/TASK-1")] = "old"
-    with pytest.raises(Exception, match="lease"):
-        lease.push("api", "work/TASK-1", "new", "other")
     settings = load_settings(load(os.environ["COCKPIT_PACK"]))
     assert settings["budget"]["monthly_usd"] == 0
     capsys.readouterr()
@@ -604,7 +590,7 @@ def test_screen_panes(env):
     assert _watcher_rows() == []
     assert _qa_files() == []
     assert _chat_sessions() == []
-    intent = create(pack, "TASK-100", "push-branch", "card", "ship it", {"repo": "api"})
+    intent = create(pack, "TASK-100", "push-branch", "card", "ship it", {"repo": "api", "branch": "main"})
     endorse(intent["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     held = create(pack, "TASK-100", "infra-note", "card", "wait", {})
     row = load_intent(held["id"])
@@ -612,13 +598,13 @@ def test_screen_panes(env):
     row["payload"]["ask"] = "which?"
     row["payload"]["options"] = ["a", "b"]
     save_intent(row)
-    posted = create(pack, "TASK-100", "pr-comment", "card", "note", {"repo": "api", "number": 1})
+    posted = create(pack, "TASK-100", "pr-comment", "card", "note", {"repo": "api", "number": 1, "body": "x"})
     posted_row = load_intent(posted["id"])
     posted_row["status"] = "posted"
     posted_row["payload"]["after"] = ""
     save_intent(posted_row)
     done = create(pack, "TASK-100", "ticket-done", "card", "done", {})
-    later = create(pack, "TASK-100", "pr-comment", "card", "later", {"repo": "api"})
+    later = create(pack, "TASK-100", "pr-comment", "card", "later", {"repo": "api", "number": 1, "body": "later"})
     later_row = load_intent(later["id"])
     later_row["payload"]["after"] = ""
     save_intent(later_row)

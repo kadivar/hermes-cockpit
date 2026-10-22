@@ -21,7 +21,8 @@ from cockpitlib.migrate import discover, draft, journal, rollback
 from cockpitlib.outbox import ack, create, verify
 from cockpitlib.pack import load as load_pack
 from cockpitlib.paths import qa
-from cockpitlib.publish import MemoryForge, execute
+from cockpitlib.publish import execute, forge_for
+from tests import fakegh
 from cockpitlib.setup import _bin_link, _board_flags, profile_dir, setup
 from cockpitlib.slots import NoneProvider, provider_for, write_owner
 from cockpitlib.testflow import row_state
@@ -134,8 +135,9 @@ def test_cover_rest(env, monkeypatch, tmp_path):
     (copied / "skills.yaml").write_text("kickoff:\n  intake: [not-a-skill]\nintent: {}\n", encoding="utf-8")
     with pytest.raises(PackError, match="not found"):
         load_pack(str(copied / "pack.yaml"))
-    intent = create(pack, "TASK-700", "open-pr", "c", "open", {"repo": "api", "after": "TASK-700/000-push-branch"})
-    assert intent["payload"]["after"] == "TASK-700/000-push-branch"
+    with pytest.raises(CockpitError, match="no intent TASK-700/000-push-branch"):
+        create(pack, "TASK-700", "open-pr", "c", "open", {"repo": "api", "branch": "work/TASK-700", "title": "x", "after": "TASK-700/000-push-branch"})
+    intent = create(pack, "TASK-700", "infra-note", "c", "note", {"body": "a note"})
     with pytest.raises(CockpitError, match="unknown type"):
         create(pack, "TASK-700", "nope", "c", "x", {})
     jira = create(pack, "TASK-700", "jira-comment", "c", "body", {"body": "hello"})
@@ -147,16 +149,16 @@ def test_cover_rest(env, monkeypatch, tmp_path):
     assert verify(jira["id"])
     with pytest.raises(CockpitError, match="ticket-done"):
         ack(intent["id"])
-    review = create(pack, "TASK-700", "pr-review-submit", "c", "r", {"repo": "api", "number": 1, "event": "COMMENT", "body": "n"})
+    fakegh.pull("acme/api", 1, "work/TASK-700", "a" * 40)
+    review = create(pack, "TASK-700", "pr-review-submit", "c", "r", {"repo": "api", "number": 1, "event": "COMMENT", "body": "n", "sha": "a" * 40})
     from cockpitlib.outbox import endorse
     endorse(review["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
-    assert execute(load_intent(review["id"]), MemoryForge())["ok"]
     posted = load_intent(review["id"])
-    posted["status"] = "posted"
-    posted["payload"]["event"] = "APPROVE"
+    assert execute(posted, pack=pack)["ok"] and posted["status"] == "posted"
+    posted["review"]["proposed_event"] = "APPROVE"
     save(posted)
     with pytest.raises(CockpitError, match="APPROVE"):
-        execute(posted, MemoryForge())
+        execute(posted, pack=pack)
     none = NoneProvider()
     assert none.down(1) is None and none.reset(1) is None
     from cockpitlib.slots import claim, read_owner
@@ -190,7 +192,7 @@ def test_cover_rest(env, monkeypatch, tmp_path):
     assert main(["apply"]) == 0
     monkeypatch.setattr("cockpitlib.doctor.check", lambda command, **kwargs: "")
     assert main(["doctor"]) == 1
-    endorsed = create(pack, "TASK-701", "push-branch", "c", "p", {"repo": "api", "sha": "abc", "publish_as": "b", "remote_sha": ""})
+    endorsed = create(pack, "TASK-701", "push-branch", "c", "p", {"repo": "api", "branch": "main"})
     endorse(endorsed["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     assert main(["publish", "--id", endorsed["id"]]) == 0
     snap = env["root"] / "snap2"

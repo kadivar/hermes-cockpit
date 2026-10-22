@@ -15,6 +15,7 @@ KNOWN = {
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
     "hours", "standup_hour", "grooming", "runtime", "slot_browser", "dev_servers", "records_dir", "seat_config",
     "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
+    "tracker", "forge",
 }
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 # cockpit's own skills (skills/<name>). Hermes names a plugin's skill <plugin>:<name>, so a pack lists them as cockpit:<name>.
@@ -102,6 +103,8 @@ def load(path: str) -> dict:
     _providers(data)
     _seats(data)
     _plugin_blocks(data)
+    _tracker(data)
+    _forge(data)
     _companions(data)
     _policy(data)
     from .accounts import manifest
@@ -716,9 +719,63 @@ def _repo_setup(data, repo) -> None:
         raise PackError(f"{label}: after_add lists commands")
     for argv in after:
         _argv(argv, f"{label} after_add")
+    checks = [] if repo.get("verify") is None else repo["verify"]
+    if not isinstance(checks, list):
+        raise PackError(f"{label}: verify lists commands run on a pushed range ({{base}}, {{sha}}, {{files}}, {{worktree}}, {{pack}})")
+    for argv in checks:
+        _argv(argv, f"{label} verify")
 
 
 VALIDATOR = "cockpit_pack.py"
+
+
+TRACKER_KEYS = {"kind", "url", "project", "auth_env", "issue_type", "command", "summary_max"}
+FORGE_KEYS = {"org", "human_login", "bots", "mention_tags", "review_labels", "ready_labels", "bump_batch"}
+
+
+def _tracker(data) -> None:
+    """tracker: the tracker cockpit writes to. Jira's REST API with the credentials the named environment variables
+    hold, or the pack's own command (argv, {pack} filled), which then receives each intent."""
+    raw = data.get("tracker")
+    if raw is None:
+        return
+    if not isinstance(raw, dict) or set(raw) - TRACKER_KEYS:
+        raise PackError(f"tracker takes {', '.join(sorted(TRACKER_KEYS))}")
+    if raw.get("kind", "jira") not in ("jira", "command"):
+        raise PackError("tracker.kind is jira or command")
+    names = raw.get("auth_env")
+    if names is not None and (not isinstance(names, list) or len(names) != 2 or not all(isinstance(name, str) and name for name in names)):
+        raise PackError("tracker.auth_env names two environment variables: the email and the API token")
+    command = raw.get("command")
+    if command is not None:
+        if not isinstance(command, list) or not command or not all(isinstance(word, str) and word for word in command):
+            raise PackError("tracker.command is an argv list")
+        raw["command"] = [word.replace("{pack}", data["_dir"]) for word in command]
+    if raw.get("kind") == "command" and not raw.get("command"):
+        raise PackError("tracker.kind command needs tracker.command")
+    if raw.get("summary_max") is not None and (not isinstance(raw["summary_max"], int) or raw["summary_max"] < 1):
+        raise PackError("tracker.summary_max is a positive whole number")
+
+
+def _forge(data) -> None:
+    """forge: who the human is on the forge, and the labels each review verdict sets."""
+    raw = data.get("forge")
+    if raw is None:
+        return
+    if not isinstance(raw, dict) or set(raw) - FORGE_KEYS:
+        raise PackError(f"forge takes {', '.join(sorted(FORGE_KEYS))}")
+    for field in ("bots", "mention_tags", "ready_labels"):
+        value = raw.get(field)
+        if value is not None and (not isinstance(value, list) or not all(isinstance(item, str) and item for item in value)):
+            raise PackError(f"forge.{field} is a list of names")
+    labels = raw.get("review_labels")
+    if labels is not None:
+        if not isinstance(labels, dict) or set(labels) - {"REQUEST_CHANGES", "COMMENT", "APPROVE"}:
+            raise PackError("forge.review_labels maps REQUEST_CHANGES, COMMENT or APPROVE to {add, remove}")
+        for event, rule in labels.items():
+            if not isinstance(rule, dict) or set(rule) - {"add", "remove"} or not all(
+                    isinstance(rule.get(key, []), list) for key in ("add", "remove")):
+                raise PackError(f"forge.review_labels.{event} is {{add: [labels], remove: [labels]}}")
 
 
 def plugin_dir(data, name: str) -> str:

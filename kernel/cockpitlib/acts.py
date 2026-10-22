@@ -2104,8 +2104,8 @@ def intake_waiting(pack, ticket: str) -> str:
     return ""
 
 
-def mark_ci(pack, ticket: str, sha: str, verdict: str, repo: str = "") -> dict:
-    """Flaky writes one rerun intent. Real reopens intake and leaves it waiting for go."""
+def mark_ci(pack, ticket: str, sha: str, verdict: str, repo: str = "", run_id: str = "") -> dict:
+    """Flaky writes one rerun intent for the failed run. Real reopens intake and leaves it waiting for go."""
     ticket = (ticket or "").strip()
     sha = (sha or "").strip()
     verdict = (verdict or "").strip().lower()
@@ -2114,16 +2114,16 @@ def mark_ci(pack, ticket: str, sha: str, verdict: str, repo: str = "") -> dict:
     if not ticket or not sha:
         raise CockpitError("ticket and sha")
     if verdict == "flaky":
-        return _mark_flaky(pack, ticket, sha, repo)
+        return _mark_flaky(pack, ticket, sha, repo, str(run_id or "").strip())
     return _mark_real(pack, ticket)
 
 
-def _mark_flaky(pack, ticket: str, sha: str, repo: str) -> dict:
+def _mark_flaky(pack, ticket: str, sha: str, repo: str, run_id: str) -> dict:
     from .intents import all_intents
     from .outbox import create
     for intent in all_intents(ticket):
         payload = intent.get("payload") or {}
-        if intent.get("type") == "ci-rerun" and payload.get("sha") == sha:
+        if intent.get("type") == "ci-rerun" and payload.get("sha") == sha and (not run_id or str(payload.get("run_id")) == run_id):
             return {"ok": True, "verdict": "flaky", "intent": intent["id"], "created": False}
     if not repo:
         for intent in all_intents(ticket):
@@ -2133,7 +2133,9 @@ def _mark_flaky(pack, ticket: str, sha: str, repo: str) -> dict:
                 break
     if not repo:
         raise CockpitError("repo")
-    row = create(pack, ticket, "ci-rerun", "ci", f"rerun {sha}", {"repo": repo, "sha": sha, "run_id": sha})
+    if not run_id:
+        raise CockpitError("flaky needs the id of the failed run, to start its failed jobs again")
+    row = create(pack, ticket, "ci-rerun", "ci", f"rerun {sha[:9]}", {"repo": repo, "sha": sha, "run_id": run_id})
     return {"ok": True, "verdict": "flaky", "intent": row["id"], "created": True}
 
 
