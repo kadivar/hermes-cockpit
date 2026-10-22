@@ -703,13 +703,3 @@ def backfill_related(forge, ticket: str) -> list:
         filled.append(f"{repo}#{number}")
         log(f"BACKFILL {ticket} {repo}#{number}")
     return filled
-
-
-def plan_actions(intent) -> list:
-    """The write a dry run names when the forge is not asked at all."""
-    payload = intent.get("payload") or {}
-    write = {"type": intent.get("type")}
-    for key, value in payload.items():
-        if value not in (None, "", [], {}):
-            write[key] = value
-    return [write]

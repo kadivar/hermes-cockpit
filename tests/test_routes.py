@@ -307,7 +307,7 @@ def test_card_detail_reads_the_board_card(env):
     assert "blocked on login" in body["comments"][0]["html"]
     assert [event["kind"] for event in body["events"]] == ["crashed"]
     assert body["created"].endswith("Z")
-    assert "<pre>" in body["result_html"]
+    assert body["result_html"] == "<p>done</p>"
     other = client.get("/card-detail", params={"id": "c2"}).json()
     assert other["created"] == "2026-10-18T12:00:00Z"
     assert other["skills"] == "["

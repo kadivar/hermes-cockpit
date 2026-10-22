@@ -488,12 +488,6 @@ def mark_ready(slot: int, state: str) -> None:
         os.remove(lock)
 
 
-def finish_warm(slot: int) -> str:
-    """Bring-up ended. The lock is released. A down during warm stays down."""
-    mark_ready(slot, "ready")
-    return open(os.path.join(state_dir(slot), "state"), encoding="utf-8").read().strip()
-
-
 def _slot_count(pack) -> int:
     seats = (pack or {}).get("seats")
     if not isinstance(seats, dict):
@@ -593,16 +587,6 @@ def data_ready(pack, slot: int = 0) -> str:
     if missing:
         return "not ready " + ",".join(missing)
     return "ready"
-
-
-def slot_ready(slot: int) -> int:
-    """0 ready, 1 failed, 2 still warming."""
-    answer = ready_answer(slot)
-    if answer == "still warming":
-        return 2
-    if answer != "ready":
-        return 1
-    return 0
 
 
 def ready_answer(slot: int) -> str:

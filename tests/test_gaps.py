@@ -14,7 +14,7 @@ from cockpitlib.gh import run_json
 from cockpitlib.health import load as load_health, save as save_health
 from cockpitlib.intents import check_ticket, load, next_seq
 from cockpitlib.kanban import db_path, open_cards, ticket_of
-from cockpitlib.lanes import free_lane, kind_of, lanes_of
+from cockpitlib.lanes import free_lane, lanes_of
 from cockpitlib.migrate import discover
 from cockpitlib.outbox import amend, create, endorse, hold, verify
 from cockpitlib.pack import check_known_providers, check_repos, find_skill, load as load_pack
@@ -25,7 +25,7 @@ from cockpitlib.publish import execute
 from cockpitlib.setup import _soul, gateway_down, setup
 from cockpitlib.slots import claimed_recently, claim, provider_for, read_owner, write_owner, write_ticket
 from cockpitlib.store import read_json
-from cockpitlib.testflow import banner, row_state, screenshot_exists, unfinished
+from cockpitlib.testflow import banner, row_state, unfinished
 from cockpitlib.timeutil import iso
 from cockpitlib.worktree import add, list_worktrees, mode, repo_source
 from dashboard.cockpit.api import router
@@ -155,14 +155,11 @@ def test_remaining_branches(env, monkeypatch):
     assert row_state("Not run") == "open"
     assert row_state("Blocked") == "open"
     assert "screenshot" in unfinished([{"n": 3, "result": "✅ Pass", "evidence": "note.txt"}])[0]
-    assert screenshot_exists(str(env["workspace"]), "") is False
-    assert screenshot_exists(str(env["workspace"]), "evidences/a.png") is True
     assert banner([{"n": 1, "result": "⚠️ Blocked", "evidence": ""}]) == "In progress"
     assert leave_open({"type": "Deferred"}, False) is True
     assert iso(None).endswith("Z")
     from datetime import datetime
     assert iso(datetime(2026, 1, 1)).endswith("Z")
-    assert kind_of("worker-2") == "worker"
     assert lanes_of("reviewer", 3, False) == ["reviewer", "reviewer-2", "reviewer-3"]
     assert free_lane("worker", pack, {"worker-1": 2}) == "worker-1"
     assert ticket_of("") == ""
@@ -244,6 +241,4 @@ def test_remaining_branches(env, monkeypatch):
     assert doctor_run(pack)
     from cockpitlib.intents import is_intent_file
     assert is_intent_file("notes.json") is False
-    from cockpitlib.publish import plan_actions
-    assert plan_actions({"type": "open-pr", "payload": {}})
 

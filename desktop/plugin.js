@@ -2417,6 +2417,7 @@ function TicketDetail({ ticket, refresh }) {
     "div",
     { className: "flex h-full flex-col gap-3 overflow-auto p-3" },
     detailHead(t.ticket, { text: halted ? "HALTED" : t.phase, color: halted ? "var(--ui-danger, #d33)" : phaseColor(t.phase) }, (halted ? `halted ${ago(halted.time)} ago${halted.note ? " \xB7 " + halted.note : ""} \xB7 ` : "") + (t.slot ? `slot ${t.slot.slot} \xB7 ${t.slot.owner.replace("lane:", "")}` : "no slot")),
+    t.summary || t.plan_line ? h("div", { className: "text-xs", style: sub }, [t.summary, t.plan_line].filter(Boolean).join(" \xB7 ")) : null,
     (t.prs || []).length ? h("div", { className: "flex items-center gap-2 text-xs" }, h("span", { style: sub }, "PRs:"), prButtons(t.prs)) : null,
     h(
       "div",
@@ -2509,7 +2510,7 @@ function Tickets() {
       const ic = t.intents || {};
       const cc = t.cards || {};
       return trow(TICKET_COLS, { key: t.ticket, onClick: () => setSelected(selected === t.ticket ? null : t.ticket), selected: selected === t.ticket, children: [
-        h("div", { key: "t", className: "font-medium truncate" }, t.ticket),
+        h("div", { key: "t", className: "font-medium truncate", title: t.summary || "" }, t.ticket, t.summary ? h("span", { className: "font-normal", style: sub }, " " + t.summary) : null),
         h("div", { key: "f", className: "truncate", style: sub, title: (t.flows || []).length > 1 ? "flows, in order: " + t.flows.join(" \u2192 ") : "the flow the ticket came from" }, t.flow ? t.flow + ((t.flows || []).length > 1 ? ` +${t.flows.length - 1}` : "") : "\u2013"),
         h("div", { key: "p", className: "truncate", style: { color: phaseColor(t.phase) } }, t.phase),
         h("div", { key: "c", title: Object.entries(cc).map(([k, v]) => `${k}: ${v}`).join(", ") }, t.cards_total ? `${t.cards_open}/${t.cards_total}` + (cc.blocked ? " \u26A0" : "") : "\u2013"),

@@ -34,9 +34,9 @@ def test_discovered_provider_and_context(env, tmp_path):
     home = tmp_path / "discover"
     (home / "plugins" / "model-providers" / "cursor-agent").mkdir(parents=True)
     (home / "config.yaml").write_text("model:\n  provider: cursor-agent\n", encoding="utf-8")
-    from cockpitlib.pack import known_providers
+    from cockpitlib.pack import _listed_providers, _plugin_providers
     from cockpitlib.setup import _profile
-    assert "cursor-agent" in known_providers(str(home))
+    assert "cursor-agent" in _listed_providers(str(home)) | _plugin_providers(str(home))
     pack = load_pack(os.environ["COCKPIT_PACK"])
     pack["providers"]["judgment"]["context_length"] = 246000
     pack["providers"]["judgment"]["reasoning_effort"] = "high"

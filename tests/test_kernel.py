@@ -28,7 +28,7 @@ from cockpitlib.pack import load
 from cockpitlib.patchapply import actions, leave_open
 from cockpitlib.plan import append, init, sections
 from cockpitlib.publish import execute, forge_for, submit_review
-from cockpitlib.refusals import needs_human, record
+from cockpitlib.refusals import record
 from cockpitlib.settings import load as load_settings, over_budget
 from cockpitlib.setup import setup
 from cockpitlib.slots import check_access, free_slots, provider_for, write_owner
@@ -135,9 +135,6 @@ def test_kanban_and_refusals(env):
     assert open_cards("acme")["intake"] == 1
     assert open_same("acme", "TASK-100: intake") == "t1"
     assert open_cards("missing") == {}
-    assert needs_human("running", False) is False
-    assert needs_human("done", False) is True
-    assert needs_human("done", True) is False
     record("TASK-100", "jira-comment", "t1", "tester-1", "local reference")
     assert not counts("slot-assign")
     assert counts("comment")

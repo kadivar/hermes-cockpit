@@ -161,11 +161,9 @@ def _iso(value):
 
 
 def _plain_html(text):
-    import html
-    body = html.escape((text or "")[:20000])
-    if not body:
-        return ""
-    return "<pre>" + body + "</pre>"
+    """A lane's Markdown as safe HTML (cockpitlib.render)."""
+    from cockpitlib.render import markdown
+    return markdown((text or "")[:20000])
 
 
 def _table_columns(connection, table):
@@ -318,7 +316,9 @@ def _ticket_index(pack):
     for card in board_cards(pack["board"], pack):
         grouped_cards.setdefault(card["ticket"], []).append(card)
     keys = sorted(set(grouped_intents) | set(grouped_cards))
-    return {key: _ticket_row(key, grouped_intents.get(key) or [], grouped_cards.get(key) or []) for key in keys}
+    from cockpitlib.tracker import titles
+    named = titles(pack, keys)
+    return {key: {**_ticket_row(key, grouped_intents.get(key) or [], grouped_cards.get(key) or []), "summary": named[key]} for key in keys}
 
 
 def mount(router):
@@ -711,8 +711,15 @@ def mount(router):
         from cockpitlib.halt import halted
         row = _ticket_index(pack).get(ticket) or _ticket_row(ticket, [], [])
         row["halted"] = bool(halted(ticket))
-        row["brief"] = None
-        row["plan_parts"] = []
+        from cockpitlib.activity import ticket_activity
+        from cockpitlib.plan import _parse, show
+        from cockpitlib.render import markdown
+        _head, parts = _parse(show(ticket))
+        brief = next((body for name, body in parts if name.lower() == "brief"), "")
+        row["brief"] = markdown(brief) if brief else None
+        row["plan_parts"] = [{"title": name, "html": markdown(body)} for name, body in parts if name.lower() != "brief"]
+        row["plan_line"] = next((line.strip() for line in brief.splitlines() if line.strip()), "")[:200]
+        row["activity"] = ticket_activity(pack, ticket)[-80:]
         row["intent_list"] = row.pop("intent_rows")
         from cockpitlib.acts import describe_ticket
         row.update(describe_ticket(pack, ticket))
@@ -755,8 +762,8 @@ def mount(router):
 
     @router.get("/card")
     def card(id: str = ""):
-        _guard()
-        return {"id": id, "comments": [], "events": []}
+        pack = _guard()
+        return _card_detail(pack, id)
 
     @router.post("/answer")
     def answer(body: dict):
@@ -851,7 +858,7 @@ def mount(router):
             "note": text,
             "sent": bool(sent_body.strip()) and status == "sent",
             "status": status,
-            "markdown_html": text,
+            "markdown_html": _plain_html(text),
             "items": text.count("\n- "),
             "day": text.split("\n", 1)[0].replace("# Standup ", "").strip(),
             "since": since,
@@ -1299,9 +1306,10 @@ def mount(router):
         return {"runs": out[:40]}
 
     @router.get("/lane-tail")
-    def lane_tail(path: str = "", offset: int = 0):
-        _guard()
-        return {"path": path, "offset": offset, "text": ""}
+    def lane_tail(path: str = "", offset: int = -1):
+        pack = _guard()
+        from cockpitlib.lanefeed import lane_tail as tail
+        return _act(lambda: tail(pack, path, offset))
 
     @router.get("/jobs")
     def jobs():
@@ -1318,10 +1326,12 @@ def mount(router):
 
     @router.get("/job-stream")
     def job_stream(ticket: str = "", since: str = ""):
-        _guard()
-        return {"ticket": ticket, "since": since, "entries": []}
+        pack = _guard()
+        from cockpitlib.lanefeed import job_stream as stream
+        return stream(pack, ticket, since)
 
     @router.get("/lane-stream")
     def lane_stream(card: str = "", since: str = ""):
-        _guard()
-        return {"card": card, "since": since, "entries": []}
+        pack = _guard()
+        from cockpitlib.lanefeed import lane_stream as stream
+        return stream(pack, card, since)

@@ -73,6 +73,13 @@ class CommandTracker:
         found = self._call("transition", intent)
         return found.get("url") or "", str(found.get("output") or found.get("status") or ""), {}
 
+    def summary(self, issue: str) -> str:
+        """The issue's title from the pack's command (action summary); a read, so it is not listed as a write."""
+        writes = list(self.writes)
+        found = self._call("summary", {"ticket": issue, "payload": {"issue": issue}})
+        self.writes = writes
+        return str(found.get("summary") or "")
+
 
 def adf(text: str) -> dict:
     """Plain text as a minimal Atlassian document: one paragraph per blank-line block."""
@@ -102,6 +109,9 @@ class JiraTracker:
         self.url = config["url"]
         self.dry_run = dry_run
         self.writes = []
+
+    def summary(self, issue: str) -> str:
+        return str(((self._request("GET", f"/rest/api/3/issue/{issue}?fields=summary") or {}).get("fields") or {}).get("summary") or "")
 
     def _auth(self) -> str:
         names = list(self.config.get("auth_env") or [])
@@ -364,3 +374,36 @@ class JiraTracker:
                     raise CockpitError(f"read-back: {issue} is not assigned to {account}")
             out += f"; assigned {payload['assignee']}"
         return browse({"tracker": self.config}, issue), out, {}
+
+
+TITLES_FRESH = 6 * 3600
+
+
+def titles(pack, tickets, refresh: bool = False, now=None) -> dict:
+    """{ticket: title} from the cache; with refresh, the missing and stale ones are read from the tracker first. A
+    tracker that cannot answer leaves the cache as it was."""
+    import time
+    from .paths import watch_dir
+    moment = time.time() if now is None else now
+    path = os.path.join(watch_dir(), "tracker-titles.json")
+    try:
+        kept = json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError):
+        kept = {}
+    kept = kept if isinstance(kept, dict) else {}
+    if refresh:
+        reader = tracker_for(pack)
+        changed = False
+        for ticket in tickets:
+            entry = kept.get(ticket) or {}
+            if entry and moment - float(entry.get("at") or 0) < TITLES_FRESH:
+                continue
+            try:
+                kept[ticket] = {"title": reader.summary(ticket), "at": moment}
+            except CockpitError:
+                continue
+            changed = True
+        if changed:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            json.dump(kept, open(path, "w", encoding="utf-8"))
+    return {ticket: (kept.get(ticket) or {}).get("title") or "" for ticket in tickets}

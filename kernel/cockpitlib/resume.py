@@ -168,7 +168,7 @@ def hook_context(data, pack=None) -> str:
     """The note a pre-model call inserts on the first turn after a crash, a rate limit, or a reclaim."""
     if not _first_turn(data):
         return ""
-    path = latest_transcript()
+    path = transcript_for(data)
     if not path or shown_resume(path):
         return ""
     if not _dead_run(path):
@@ -183,31 +183,68 @@ def hook_context(data, pack=None) -> str:
     return note
 
 
-def latest_transcript() -> str:
-    """The newest transcript under the workspace. Empty when the lane has none."""
+def _transcripts() -> list:
+    """(mtime, path) of every lane transcript: under the workspace and the pack's lane-run glob. A subagent's is left
+    out: its note belongs to the run that started it."""
+    from .chat import _pattern, _safe_glob
     from .paths import records_name, workspace
     roots = (
         os.path.join(workspace(), records_name(), "watch", "transcripts"),
         os.path.join(workspace(), "transcripts"),
     )
-    newest = ""
-    stamp = -1.0
+    found = set()
     for root in roots:
-        if not os.path.isdir(root):
+        for dirpath, _dirs, names in os.walk(root) if os.path.isdir(root) else []:
+            found.update(os.path.join(dirpath, name) for name in names if name.endswith(".jsonl"))
+    found.update(path for path in _safe_glob(_pattern("*")) if path.endswith(".jsonl"))
+    rows = []
+    for path in found:
+        if any("subagent" in part for part in path.split(os.sep)):
             continue
-        for dirpath, _dirs, names in os.walk(root):
-            for name in names:
-                if not name.endswith(".jsonl"):
-                    continue
-                path = os.path.join(dirpath, name)
-                try:
-                    mtime = os.path.getmtime(path)
-                except OSError:
-                    continue
-                if mtime >= stamp:
-                    stamp = mtime
-                    newest = path
-    return newest
+        try:
+            rows.append((os.path.getmtime(path), path))
+        except OSError:
+            continue
+    return sorted(rows)
+
+
+def _belongs(path: str, keys: set) -> bool:
+    """The transcript is named after the card or session, sits in a folder so named, or its rows say so."""
+    parts = set(path.split(os.sep)) | {os.path.splitext(os.path.basename(path))[0]}
+    if parts & keys:
+        return True
+    import json
+    try:
+        handle = open(path, encoding="utf-8")
+    except OSError:
+        return False
+    with handle:
+        for line in handle:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and {str(row.get(key) or "") for key in ("card", "task_id", "session_id", "session")} & keys:
+                return True
+    return False
+
+
+def transcript_for(data=None) -> str:
+    """This run's transcript: the one of the card Hermes is running (HERMES_KANBAN_TASK) or of the hook's session. With
+    a card or a session and no transcript of it, none: another card's note never reaches this one."""
+    data = data if isinstance(data, dict) else {}
+    extra = data.get("extra") if isinstance(data.get("extra"), dict) else {}
+    keys = {str(value) for value in (os.environ.get("HERMES_KANBAN_TASK"), data.get("task_id"), extra.get("task_id"),
+                                     data.get("session_id"), extra.get("session_id")) if value}
+    rows = _transcripts()
+    if keys:
+        rows = [(mtime, path) for mtime, path in rows if _belongs(path, keys)]
+    return rows[-1][1] if rows else ""
+
+
+def latest_transcript() -> str:
+    """The newest transcript of this run (see transcript_for). Empty when the lane has none."""
+    return transcript_for({})
 
 
 def shown_resume(key: str) -> bool:

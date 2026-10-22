@@ -9,6 +9,35 @@ from cockpitlib.paths import pack_path
 router = APIRouter()
 
 
+def code_stamp() -> float:
+    """The newest change to cockpit's Python on disk (kernel, dashboard, hooks)."""
+    from cockpitlib.paths import PLUGIN_ROOT
+    newest = 0.0
+    for folder in ("kernel/cockpitlib", "dashboard/cockpit", "hooks"):
+        root = os.path.join(PLUGIN_ROOT, folder)
+        for name in os.listdir(root) if os.path.isdir(root) else []:
+            if name.endswith(".py"):
+                try:
+                    newest = max(newest, os.path.getmtime(os.path.join(root, name)))
+                except OSError:
+                    continue
+    return newest
+
+
+# What this dashboard process loaded. A newer file on disk is not swapped in while it runs: an old and a new copy of
+# one module would disagree on their own classes. The Inbox asks for a restart instead.
+LOADED = code_stamp()
+
+
+def code_row() -> dict:
+    """An Inbox row while cockpit's code on disk is newer than this dashboard's; else an empty dict."""
+    if code_stamp() <= LOADED:
+        return {}
+    text = "cockpit's code changed on disk since this dashboard started: restart it (hermes dashboard --stop, then hermes dashboard)"
+    return {"name": "dashboard", "ok": False, "reason": text, "summary": text, "fails": 0, "last_ok": None, "last_error": None,
+            "error": ""}
+
+
 def _pack():
     path = pack_path()
     if not os.path.isfile(path):
@@ -343,6 +372,8 @@ def needs_you():
             "last_error": record.get("last_error"),
             "error": record.get("output") or "",
         })
+    if code_row():
+        rows.append(code_row())
     from cockpitlib.inbox import rows as plugin_rows
     from cockpitlib.kanban import open_card_rows
     from cockpitlib.lend import inbox_rows

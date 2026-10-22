@@ -86,7 +86,7 @@ def test_vault_edges(env, monkeypatch):
         stderr = b""
     listed = Listed()
     monkeypatch.setattr(vault, "_gpg", lambda *_a, **_k: listed)
-    assert vault.secret_fingerprints() == ["ABCD"]
+    assert vault._fingerprints("sec", "ssb", ["--list-secret-keys"]) == ["ABCD"]
     listed.stdout = "\npub:\nfpr:::::::::ABCD:\nsub:\n"
     assert vault.public_fingerprints() == ["ABCD"]
     monkeypatch.setattr(vault, "public_fingerprints", lambda: ["ABCD"])
@@ -146,7 +146,7 @@ def test_vault_edges(env, monkeypatch):
 def test_vault_backup_restore_and_public_wrap(env, monkeypatch):
     from cockpitlib import vault
     from cockpitlib.ops import export_keep
-    from cockpitlib.vault import backup_vault, needs_seal, public_fingerprints, restore_vault, secret_fingerprints
+    from cockpitlib.vault import _fingerprints, backup_vault, needs_seal, public_fingerprints, restore_vault
     assert backup_vault() == "vault backup 0"
     fingerprint = seal_ephemeral(monkeypatch, str(env["home"]))
     secret_home = os.environ["GNUPGHOME"]
@@ -155,7 +155,7 @@ def test_vault_backup_restore_and_public_wrap(env, monkeypatch):
     os.makedirs(pubonly, mode=0o700)
     monkeypatch.setenv("GNUPGHOME", pubonly)
     subprocess.run(["gpg", "--batch", "--import"], input=exported.stdout, check=True, capture_output=True)
-    assert secret_fingerprints() == []
+    assert _fingerprints("sec", "ssb", ["--list-secret-keys"]) == []
     assert fingerprint in public_fingerprints()
     key = os.path.join(str(env["home"]), "vault", "vault.key")
     open(key, "wb").write(b"local-fernet-key")

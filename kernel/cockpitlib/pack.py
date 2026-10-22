@@ -1036,11 +1036,6 @@ def _plugin_providers(home: str) -> set:
     return {name for name in os.listdir(plugin_dir) if os.path.isdir(os.path.join(plugin_dir, name))}
 
 
-def known_providers(home: str) -> set:
-    """Providers Hermes can already run: an optional list, installed model-provider plugins, and config.yaml."""
-    return _listed_providers(home) | _plugin_providers(home)
-
-
 def check_known_providers(data, home: str) -> None:
     """A seat is a Hermes home of its own and does not load the root's provider plugins: the pack attaches them."""
     listed = _listed_providers(home)

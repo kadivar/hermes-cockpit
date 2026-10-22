@@ -10,7 +10,7 @@ from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
 from cockpitlib.lend import approve, ask, deny, inbox_rows, note_block, take_back
 from cockpitlib.resume import hook_installed, progress_note, unfinished
-from cockpitlib.slots import data_ready, mark_ready, slot_ready, warm_slot
+from cockpitlib.slots import data_ready, mark_ready, ready_answer, warm_slot
 from cockpitlib.window import window_start
 
 
@@ -60,15 +60,15 @@ def test_window_starts_on_the_last_working_day():
 def test_slot_warm_holds_the_lock_and_stores_must_be_present(env):
     assert warm_slot(1, "TASK-100", "lane:worker-1") == "warming"
     assert warm_slot(1, "TASK-100", "lane:worker-1") == "warming"
-    assert slot_ready(1) == 2
+    assert ready_answer(1) == "still warming"
     mark_ready(1, "ready")
-    assert slot_ready(1) == 0
+    assert ready_answer(1) == "ready"
     mark_ready(1, "failed")
-    assert slot_ready(1) == 1
+    assert ready_answer(1) not in ("ready", "still warming")
     assert data_ready({}) == "ready"
     assert data_ready({"stores": [{"name": "db", "present": False}]}).startswith("not ready")
     assert data_ready({"stores": [{"name": "db", "present": True}]}) == "ready"
-    assert slot_ready(9) == 0
+    assert ready_answer(9) == "ready"
     assert warm_slot(2, "TASK-200", "lane:worker-1") == "warming"
     lock = os.path.join(os.environ["COCKPIT_VOLUMES"], "slot-2", "lock")
     os.utime(lock, (time.time() - 4000, time.time() - 4000))

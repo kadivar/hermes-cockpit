@@ -1,0 +1,155 @@
+"""Markdown and tracker documents (ADF) to safe HTML for the page. Text is escaped first; only the markup made here
+reaches the page, and a link keeps only an http(s) or mailto target."""
+import html
+import re
+
+LIMIT = 200_000
+SAFE_LINK = re.compile(r"^(https?://|mailto:)", re.I)
+
+
+def _href(url: str) -> str:
+    url = html.unescape(url or "").strip()
+    return html.escape(url, quote=True) if SAFE_LINK.match(url) else ""
+
+
+def _inline(text: str) -> str:
+    """Escaped text with `code`, **bold**, *italic*, [label](url) and bare http(s) links."""
+    parts = re.split(r"(`[^`\n]+`)", text)
+    out = []
+    for part in parts:
+        if part.startswith("`") and part.endswith("`") and len(part) > 1:
+            out.append(f"<code>{html.escape(part[1:-1])}</code>")
+            continue
+        piece = html.escape(part, quote=False)
+
+        def link(match):
+            target = _href(match.group(2))
+            return f'<a href="{target}" rel="noopener noreferrer">{match.group(1)}</a>' if target else match.group(1)
+
+        piece = re.sub(r"\[([^\]\n]+)\]\(([^)\s]+)\)", link, piece)
+        piece = re.sub(r"(?<![\"'=>])(https?://[^\s<]+)", lambda m: f'<a href="{_href(m.group(1))}" rel="noopener noreferrer">{m.group(1)}</a>', piece)
+        piece = re.sub(r"\*\*([^*\n]+)\*\*", r"<strong>\1</strong>", piece)
+        piece = re.sub(r"(?<![*\w])\*([^*\n]+)\*(?![*\w])", r"<em>\1</em>", piece)
+        out.append(piece)
+    return "".join(out)
+
+
+def markdown(text: str) -> str:
+    """Headings, paragraphs, bullet and numbered lists, fenced code, quotes, simple tables and rules."""
+    lines = str(text or "")[:LIMIT].splitlines()
+    out, para, items, kind = [], [], [], ""
+
+    def flush():
+        nonlocal para, items, kind
+        if para:
+            out.append("<p>" + "<br>".join(_inline(line) for line in para) + "</p>")
+            para = []
+        if items:
+            out.append(f"<{kind}>" + "".join(f"<li>{_inline(item)}</li>" for item in items) + f"</{kind}>")
+            items, kind = [], ""
+
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            flush()
+            code = []
+            index += 1
+            while index < len(lines) and not lines[index].strip().startswith("```"):
+                code.append(lines[index])
+                index += 1
+            out.append("<pre><code>" + html.escape("\n".join(code)) + "</code></pre>")
+            index += 1
+            continue
+        heading = re.match(r"^(#{1,6})\s+(.*)$", stripped)
+        bullet = re.match(r"^[-*+]\s+(.*)$", stripped)
+        number = re.match(r"^\d+[.)]\s+(.*)$", stripped)
+        if not stripped:
+            flush()
+        elif heading:
+            flush()
+            level = len(heading.group(1))
+            out.append(f"<h{level}>{_inline(heading.group(2))}</h{level}>")
+        elif re.fullmatch(r"(-{3,}|\*{3,}|_{3,})", stripped):
+            flush()
+            out.append("<hr>")
+        elif stripped.startswith(">"):
+            flush()
+            out.append(f"<blockquote>{_inline(stripped.lstrip('>').strip())}</blockquote>")
+        elif stripped.startswith("|") and index + 1 < len(lines) and re.fullmatch(r"\|?\s*:?-{2,}.*", lines[index + 1].strip()):
+            flush()
+            rows = [stripped]
+            index += 2
+            while index < len(lines) and lines[index].strip().startswith("|"):
+                rows.append(lines[index].strip())
+                index += 1
+            cells = [[cell.strip() for cell in row.strip("|").split("|")] for row in rows]
+            head = "".join(f"<th>{_inline(cell)}</th>" for cell in cells[0])
+            body = "".join("<tr>" + "".join(f"<td>{_inline(cell)}</td>" for cell in row) + "</tr>" for row in cells[1:])
+            out.append(f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
+            continue
+        elif bullet or number:
+            want = "ul" if bullet else "ol"
+            if para or (items and kind != want):
+                flush()
+            kind = want
+            items.append((bullet or number).group(1))
+        else:
+            if items:
+                flush()
+            para.append(stripped)
+        index += 1
+    flush()
+    return "\n".join(out)
+
+
+def _adf_text(node: dict) -> str:
+    text = html.escape(str(node.get("text") or ""), quote=False)
+    for mark in node.get("marks") or []:
+        kind = mark.get("type")
+        if kind == "strong":
+            text = f"<strong>{text}</strong>"
+        elif kind == "em":
+            text = f"<em>{text}</em>"
+        elif kind == "code":
+            text = f"<code>{text}</code>"
+        elif kind == "link":
+            target = _href(str((mark.get("attrs") or {}).get("href") or ""))
+            text = f'<a href="{target}" rel="noopener noreferrer">{text}</a>' if target else text
+    return text
+
+
+ADF_BLOCKS = {"paragraph": "p", "bulletList": "ul", "orderedList": "ol", "listItem": "li", "blockquote": "blockquote",
+              "table": "table", "tableRow": "tr", "tableHeader": "th", "tableCell": "td"}
+
+
+def adf(node) -> str:
+    """A tracker document (Atlassian Document Format) as HTML. An unknown node keeps its children."""
+    if isinstance(node, list):
+        return "".join(adf(child) for child in node)
+    if not isinstance(node, dict):
+        return html.escape(str(node or ""), quote=False)
+    kind = node.get("type")
+    inner = adf(node.get("content") or [])
+    if kind == "text":
+        return _adf_text(node)
+    if kind == "hardBreak":
+        return "<br>"
+    if kind == "rule":
+        return "<hr>"
+    if kind == "heading":
+        level = min(max(int((node.get("attrs") or {}).get("level") or 1), 1), 6)
+        return f"<h{level}>{inner}</h{level}>"
+    if kind == "codeBlock":
+        return "<pre><code>" + "".join(html.escape(str(child.get("text") or "")) for child in node.get("content") or []
+                                       if isinstance(child, dict)) + "</code></pre>"
+    if kind in ("mention", "emoji"):
+        return html.escape(str((node.get("attrs") or {}).get("text") or ""), quote=False)
+    if kind in ("inlineCard", "blockCard"):
+        target = _href(str((node.get("attrs") or {}).get("url") or ""))
+        return f'<a href="{target}" rel="noopener noreferrer">{target}</a>' if target else ""
+    if kind == "table":
+        return f"<table><tbody>{inner}</tbody></table>"
+    tag = ADF_BLOCKS.get(kind)
+    return f"<{tag}>{inner}</{tag}>" if tag else inner

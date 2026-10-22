@@ -47,14 +47,6 @@ def unfinished(rows) -> list:
     return open_rows
 
 
-def screenshot_exists(workspace: str, evidence: str) -> bool:
-    if "evidences/" not in (evidence or ""):
-        return False
-    relative = evidence.split("qa/", 1)[-1]
-    from .paths import records_name
-    return os.path.isfile(os.path.join(workspace, records_name(), "qa", relative)) if evidence.startswith("qa/") else True
-
-
 def banner(rows) -> str:
     if unfinished(rows):
         return "In progress"

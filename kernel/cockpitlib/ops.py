@@ -281,7 +281,11 @@ def _read_json(path):
 
 
 def workspace_watch(pack):
+    from .kanban import OPEN_STATUSES, board_cards
     from .statecommit import state_commit as commit_state
+    from .tracker import titles
+    titles(pack, sorted({card["ticket"] for card in board_cards(pack["board"]) if card.get("ticket") and card.get("status") in OPEN_STATUSES}),
+           refresh=True)
     message = commit_state(pack)
     if message.startswith("HOLD "):
         text = message[5:]

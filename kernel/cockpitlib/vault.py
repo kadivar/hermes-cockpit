@@ -110,10 +110,6 @@ def _fingerprints(primary: str, sub: str, args: list) -> list:
     return found
 
 
-def secret_fingerprints() -> list:
-    return _fingerprints("sec", "ssb", ["--list-secret-keys"])
-
-
 def public_fingerprints() -> list:
     return _fingerprints("pub", "sub", ["--list-keys"])
 
@@ -443,18 +439,6 @@ def current_code(origin: str, email: str, moment=None) -> str:
     if not seed:
         return ""
     return totp(seed, moment)
-
-
-def scrub_tool(text: str, origin: str, email: str) -> str:
-    """A tool result never carries the current code or the password."""
-    cleaned = text or ""
-    code = current_code(origin, email)
-    if code:
-        cleaned = cleaned.replace(code, "")
-    secret = human_secret(origin, email)
-    if secret:
-        cleaned = cleaned.replace(secret, "")
-    return cleaned
 
 
 def scrub_result(text: str) -> str:

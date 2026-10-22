@@ -5,10 +5,6 @@ import re
 from .paths import hermes_home
 
 
-def kind_of(lane: str) -> str:
-    return re.sub(r"-\d+$", "", lane or "")
-
-
 def lanes_of(kind: str, count: int, per_slot: bool) -> list:
     if per_slot:
         return [f"{kind}-{index}" for index in range(1, count + 1)]

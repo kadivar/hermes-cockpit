@@ -302,7 +302,7 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     from cockpitlib.gates import run_gates
     from cockpitlib.plan import init, require_decision, require_section, show
     from cockpitlib.setup import cron_schedule, setup
-    from cockpitlib.slots import data_ready, finish_warm, warm_slot
+    from cockpitlib.slots import _finish, data_ready, warm_slot
     from cockpitlib.slots import provider_for
 
     setup(pack)
@@ -457,7 +457,7 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     assert data_ready(pack) == "ready"
     warm_slot(1, "TASK-100", "lane:worker-1")
     provider_for("none").down(1)
-    assert finish_warm(1) == "down"
+    assert _finish(1, "ready") == "down"
 
     with pytest.raises(CockpitError, match="no decision"):
         require_decision("TASK-100")
@@ -504,7 +504,7 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
 def test_watchers_publish_demo_and_usage(env, monkeypatch):
     from cockpitlib.acts import (
         forget_ci, forget_pr, graduate_bumps, open_analyst, pr_diff_text,
-        save_demo, take_bumps, unblock_once,
+        save_demo, take_bumps,
     )
     from cockpitlib.acts import _write, bumps_path
     from cockpitlib.intents import save
@@ -576,20 +576,6 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
     open(slot_copy, "w", encoding="utf-8").write("[]")
     assert read_slot_secret(1) == {}
     save_demo("TASK-100", {"env": "lab", "account": "qa", "password": ""})
-    assert unblock_once("card-1") == "unblocked"
-    with pytest.raises(CockpitError, match="already"):
-        unblock_once("card-1")
-    from cockpitlib.kanban import board_cards, place_card
-    from cockpitlib.errors import Conflict
-    waiting = place_card(pack["board"], "TASK-100: test", "tester-1", "blocked")
-    assert unblock_once(waiting, pack) == "unblocked"
-    assert any(item["id"] == waiting and item["status"] == "ready" for item in board_cards(pack["board"]))
-    with pytest.raises(CockpitError, match="already"):
-        unblock_once(waiting, pack)
-    assert any(item["id"] == waiting and item["status"] == "ready" for item in board_cards(pack["board"]))
-    parked = place_card(pack["board"], "TASK-100: test parked", "tester-1", "ready")
-    with pytest.raises(Conflict):
-        unblock_once(parked, pack)
 
     secret = os.path.join(qa(), "TASK-100", "secret.txt")
     open(secret, "w", encoding="utf-8").write("password=hidden\n")
@@ -760,7 +746,7 @@ def test_remaining_branches(env, monkeypatch):
     open(os.path.join(watch, "admin-lends.json"), "w", encoding="utf-8").write(json.dumps([{"card": "gone", "lane": "tester-1", "at": 1}]))
     detail = run(pack)
     assert "own-session: 1" in detail
-    from cockpitlib.slots import finish_warm, state_dir, warm_slot
+    from cockpitlib.slots import _finish, state_dir, warm_slot
     from cockpitlib.kanban import open_same, place_card
     from cockpitlib.acts import answer_card
     from cockpitlib.plan import append, init
@@ -771,12 +757,12 @@ def test_remaining_branches(env, monkeypatch):
     os.makedirs(folder, exist_ok=True)
     open(os.path.join(folder, "state"), "w", encoding="utf-8").write("warming\n")
     open(os.path.join(folder, "lock"), "w", encoding="utf-8").write("1\n")
-    assert finish_warm(4) == "ready"
+    assert _finish(4, "ready") == "ready"
     held = state_dir(5)
     os.makedirs(held, exist_ok=True)
     open(os.path.join(held, "state"), "w", encoding="utf-8").write("warming\n")
     open(os.path.join(held, "down"), "w", encoding="utf-8").write("1\n")
-    assert finish_warm(5) == "down"
+    assert _finish(5, "ready") == "down"
     assert warm_slot(6, "TASK-101", "lane:worker-1") == "warming"
     assert os.path.isfile(os.path.join(state_dir(6), "bringup.log"))
 
@@ -2967,7 +2953,7 @@ def test_lifted_rule_and_two_factor_stay_out_of_the_tool(env, monkeypatch):
     from cockpitlib.acts import answer_card
     from cockpitlib.kanban import board_cards, place_card
     from cockpitlib.pack import load
-    from cockpitlib.vault import current_code, scrub_tool, store_login
+    from cockpitlib.vault import current_code, scrub_result, store_login
     from tests.test_vault import seal_ephemeral
 
     pack = load(os.environ["COCKPIT_PACK"])
@@ -2981,13 +2967,16 @@ def test_lifted_rule_and_two_factor_stay_out_of_the_tool(env, monkeypatch):
     assert any(item["id"] == card and item["status"] == "blocked" for item in board_cards(pack["board"]))
 
     seal_ephemeral(monkeypatch, str(env["home"]))
-    origin = "https://app.example.test"
+    import yaml
+    origin = yaml.safe_load(open(os.path.join(pack["_dir"], "staging.yaml"), encoding="utf-8"))["origins"]["app"]
     email = "qa@example.test"
-    store_login(origin, email, "secret", otp="JBSWY3DPEHPK3PXP")
+    store_login(origin, email, "pw-lane-77", otp="JBSWY3DPEHPK3PXP", lane="tester-1")   # a lane's login lives in its seat store
     code = current_code(origin, email, moment=1_700_000_000)
     assert code.isdigit() and len(code) == 6
     live = current_code(origin, email)
-    assert live not in scrub_tool(f"tool said {live}", origin, email)
+    from tests.hermes_contract import as_hermes_process
+    as_hermes_process(monkeypatch)   # the result hook runs inside Hermes, where the seat store's seeds are read
+    assert live not in scrub_result(f"tool said {live}") and "pw-lane-77" not in scrub_result("tool said pw-lane-77")
     assert current_code(origin, "missing@example.test") == ""
     # Hermes's own parsing: a bad key is refused; an otpauth link keeps its digits, period, and algorithm.
     with pytest.raises(CockpitError, match="vault: authenticator key must be"):
@@ -3010,7 +2999,7 @@ def test_each_lane_fills_only_its_own_origin(env, monkeypatch):
     from cockpitlib.kanban import place_card
     from cockpitlib.pack import load
     from cockpitlib.slots import state_dir
-    from cockpitlib.vault import fill_login, lane_logins, logout, scrub_tool, store_login
+    from cockpitlib.vault import fill_login, lane_logins, logout, scrub_result, store_login
     from tests.test_vault import seal_ephemeral
 
     seal_ephemeral(monkeypatch, str(env["home"]))
@@ -3048,7 +3037,7 @@ def test_each_lane_fills_only_its_own_origin(env, monkeypatch):
     filled = fill_login("tester-1", origins["acme"], "acme@example.test", 1)
     assert "acme-secret" not in json.dumps(filled) and filled["handle"].startswith("vault_")
     assert not os.path.exists(os.path.join(state_dir(1), "login.json"))
-    assert "acme-secret" not in scrub_tool("saw acme-secret", origins["acme"], "acme@example.test")
+    assert "acme-secret" not in scrub_result("saw acme-secret")
     # A plaintext copy an older cockpit left beside a slot goes at logout.
     os.makedirs(state_dir(1), exist_ok=True)
     open(os.path.join(state_dir(1), "login.json"), "w", encoding="utf-8").write("{}")
@@ -3261,6 +3250,14 @@ def test_halt_reclaims_the_slot_and_archive_removes_the_checkout(env, pack_file,
                 pass
     assert os.path.isfile(os.path.join(checkout, "README"))
     assert any(item["id"] == card and item["status"] == "done" for item in board_cards(pack["board"]))
+    import sqlite3
+    from cockpitlib.intents import load as load_held
+    from cockpitlib.kanban import db_path
+    connection = sqlite3.connect(db_path(pack["board"]))
+    kinds = [row[0] for row in connection.execute("select kind from task_events where task_id = ? order by id", (card,))]
+    connection.close()
+    assert "reclaimed" in kinds and kinds.index("reclaimed") < kinds.index("completed")   # the running worker is stopped first
+    assert load_held(intent["id"])["status"] == "held" and load_held(intent["id"])["hold"]["waits"] == "human"
     from cockpitlib.acts import finish_intake
     from cockpitlib.errors import Conflict
     with pytest.raises(Conflict, match="halted"):
@@ -5596,7 +5593,7 @@ def test_extra_plugins_and_seat_skills_land_where_the_pack_puts_them(env, pack_f
     from cockpitlib.doctor import run as doctor_run
     from cockpitlib.errors import PackError
     from cockpitlib.lanes import profile_dir, seats_from
-    from cockpitlib.pack import check_known_providers, known_providers
+    from cockpitlib.pack import _listed_providers, _plugin_providers, check_known_providers
     from cockpitlib.setup import plugin_enabled, plugin_present, setup
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -5667,7 +5664,7 @@ def test_extra_plugins_and_seat_skills_land_where_the_pack_puts_them(env, pack_f
     setup(relayed)
     lane = seats_from(relayed)["gatekeeper"][0]
     gatekeeper = profile_dir(lane)
-    assert ident in known_providers(gatekeeper)
+    assert ident in _listed_providers(gatekeeper) | _plugin_providers(gatekeeper)
     assert plugin_present(gatekeeper, ident, provider=True) and not plugin_enabled(gatekeeper, ident)
     assert any(f"--seat {lane}" in item for item in doctor_run(relayed))
     setup(relayed, rerender=True, seat=lane)
@@ -7800,11 +7797,6 @@ def test_grooming_checks_come_from_the_pack(env, pack_file, monkeypatch):
     _write(os.path.join(platform_dir(), "graduated-prs.json"), graduated)
 
     assert any("#8" in error for error in watch(pack, now=300)["errors"])
-    from cockpitlib.acts import unblock_once
-    from cockpitlib.paths import watch_dir
-    os.makedirs(watch_dir(), exist_ok=True)
-    open(os.path.join(watch_dir(), "demo-unblocked.json"), "w", encoding="utf-8").write('{"cards": {}}\n')
-    assert unblock_once("card-x") == "unblocked"
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -8368,10 +8360,10 @@ def test_up_reset_and_down_share_the_slot_lock(env, pack_file, monkeypatch):
         provider.up(1, "TASK-999")
     os.remove(lock)
     os.remove(os.path.join(folder, "down"))
-    from cockpitlib.slots import finish_warm, ready_answer
+    from cockpitlib.slots import _finish, ready_answer
     open(os.path.join(folder, "state"), "w", encoding="utf-8").write("warming\n")
     open(os.path.join(folder, "down"), "w", encoding="utf-8").write("1\n")
-    assert finish_warm(1) == "down"
+    assert _finish(1, "ready") == "down"
     assert ready_answer(1) == "down"
     assert read_owner(1) == "free"
     provider.up(1, "TASK-999")
@@ -10401,7 +10393,6 @@ def test_every_read_back_that_disagrees_stops_the_publish(env, pack_file, monkey
     odd = dict(bare, type="mystery", endorsement={"by": "gatekeeper"})
     assert "no publisher for mystery" in publish.execute(odd, pack=pack)["error"]
     assert publish._first({"payload": {"after": f"{ticket}/099-push-branch"}}, {}) == {}
-    assert publish.plan_actions({"type": "ci-rerun", "payload": {"repo": repo, "run_id": 3, "empty": ""}}) == [{"type": "ci-rerun", "repo": repo, "run_id": 3}]
     assert publish.execute(endorse(create(pack, ticket, "ci-rerun", "c", "n", {"repo": repo, "run_id": 4})["id"], "low", "", "gatekeeper",
                                    "fixture-a", "fixture-large"))["ok"]   # the bound pack, when none is given
     # A comment that updates another follows that one's fate.
@@ -11800,3 +11791,253 @@ def test_go_with_changes_keeps_every_section_and_append_stamps_one_heading(env, 
     fresh = f"{pack['jira_project']}-78"
     init(fresh, "", "go")
     assert show(fresh).startswith(f"# Plan {fresh}") and sections(fresh) == ["Decision"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_markdown_and_tracker_documents_render_to_safe_html(env, pack_file):
+    from cockpitlib.render import adf, markdown
+    pack = load(pack_file)
+    assert f"<h2>{pack['name']}</h2>" == markdown(f"## {pack['name']}")
+    shown = markdown("# Title\n\nA **bold** and *soft* `x<y` [site](https://example.test/a) [bad](javascript:alert(1))\n\n"
+                     "- one\n- two\n\n1. first\n2. second\n\n> quote\n\n---\n\n```\n<b>raw</b>\n```\n\n"
+                     "| a | b |\n|---|---|\n| 1 | <i>2</i> |\n\nsee https://example.test/z now\nnext line\n- after para")
+    assert "<h1>Title</h1>" in shown and "<strong>bold</strong>" in shown and "<em>soft</em>" in shown
+    assert "<code>x&lt;y</code>" in shown and '<a href="https://example.test/a" rel="noopener noreferrer">site</a>' in shown
+    assert "javascript" not in shown.split("bad")[0][-40:] and "href=\"javascript" not in shown
+    assert "<ul><li>one</li><li>two</li></ul>" in shown and "<ol><li>first</li><li>second</li></ol>" in shown
+    assert "<blockquote>quote</blockquote>" in shown and "<hr>" in shown and "&lt;b&gt;raw&lt;/b&gt;" in shown
+    assert "<th>a</th>" in shown and "<td>&lt;i&gt;2&lt;/i&gt;</td>" in shown and "<br>" in shown
+    assert '<a href="https://example.test/z"' in shown and "<li>after para</li>" in shown
+    assert markdown("") == "" and markdown(None) == ""
+    document = {"type": "doc", "content": [
+        {"type": "heading", "attrs": {"level": 9}, "content": [{"type": "text", "text": "H"}]},
+        {"type": "paragraph", "content": [{"type": "text", "text": "<x>", "marks": [{"type": "strong"}, {"type": "em"}, {"type": "code"}]},
+                                          {"type": "hardBreak"}, {"type": "text", "text": "l", "marks": [{"type": "link", "attrs": {"href": "https://t.test"}}]},
+                                          {"type": "text", "text": "j", "marks": [{"type": "link", "attrs": {"href": "javascript:x"}}]},
+                                          {"type": "mention", "attrs": {"text": "@who"}}, {"type": "inlineCard", "attrs": {"url": "https://c.test"}},
+                                          {"type": "inlineCard", "attrs": {"url": "file:///etc"}}]},
+        {"type": "bulletList", "content": [{"type": "listItem", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "i"}]}]}]},
+        {"type": "codeBlock", "content": [{"type": "text", "text": "<c>"}]}, {"type": "rule"},
+        {"type": "table", "content": [{"type": "tableRow", "content": [{"type": "tableHeader", "content": [{"type": "text", "text": "th"}]}]}]},
+        {"type": "unknownThing", "content": [{"type": "text", "text": "kept"}]}, "loose"]}
+    out = adf(document)
+    assert "<h6>H</h6>" in out and "<code><em><strong>&lt;x&gt;</strong></em></code>" in out and "<br>" in out
+    assert '<a href="https://t.test" rel="noopener noreferrer">l</a>' in out and ">j<" not in out and "j" in out
+    assert "@who" in out and 'href="https://c.test"' in out and "file://" not in out
+    assert "<ul><li><p>i</p></li></ul>" in out and "<pre><code>&lt;c&gt;</code></pre>" in out and "<hr>" in out
+    assert "<table><tbody><tr><th>th</th></tr></tbody></table>" in out and "kept" in out and "loose" in out
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_live_page_streams_cards_jobs_and_lane_logs(env, pack_file, monkeypatch):
+    import sqlite3
+    import time
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = _other(pack)
+    from cockpitlib.kanban import BoardWrites, db_path, place_card
+    from cockpitlib.lanefeed import logs_dir
+    from cockpitlib.outbox import create
+    ticket = f"{pack['jira_project']}-61"
+    card = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready", body=f"# Do it\n\n- **{pack['name']}** step")
+    writes = BoardWrites(pack["board"])
+    writes.comment(card, "worker-1", f"progress on `{pack['name']}`")
+    writes.flush()
+    create(pack, ticket, "jira-comment", card, "note", {"body": f"tracker {pack['name']}"})
+    client = _client()
+    shown = client.get(f"/card?id={card}").json()
+    assert shown["title"] == f"{ticket}: work" and "<h1>Do it</h1>" in shown["body_html"] and f"<strong>{pack['name']}</strong>" in shown["body_html"]
+    assert shown["comments"][0]["html"] == f"<p>progress on <code>{pack['name']}</code></p>"
+    lane = client.get(f"/lane-stream?card={card}").json()
+    assert lane["running"] is False and any(entry["kind"] == "text" and pack["name"] in entry["text"] for entry in lane["entries"])
+    assert client.get(f"/lane-stream?card={card}&since={lane['last']}").json()["entries"] == []
+    job = client.get(f"/job-stream?ticket={ticket}").json()
+    kinds = {entry["kind"] for entry in job["entries"]}
+    assert {"written", "comment"} <= kinds and all(entry["ticket"] == ticket for entry in job["entries"])
+    assert any(entry["kind"] == "comment" and "<code>" in entry["html"] for entry in job["entries"])
+    assert client.get("/job-stream?ticket=all").json()["entries"]
+    connection = sqlite3.connect(db_path(pack["board"]))
+    connection.execute("update tasks set status = 'running' where id = ?", (card,))
+    connection.commit()
+    connection.close()
+    assert client.get(f"/job-stream?ticket={ticket}").json()["running"] is True
+    os.makedirs(logs_dir(pack), exist_ok=True)
+    log = os.path.join(logs_dir(pack), f"{card}.log")
+    open(log, "w", encoding="utf-8").write(f"line one {pack['name']}\n")
+    first = client.get(f"/lane-tail?path={log}&offset=-1").json()
+    assert first["text"] == f"line one {pack['name']}\n" and first["running"] is True
+    open(log, "a", encoding="utf-8").write("line two\n")
+    assert client.get(f"/lane-tail?path={log}&offset={first['offset']}").json()["text"] == "line two\n"
+    os.utime(log, (time.time() - 120, time.time() - 120))
+    assert client.get(f"/lane-tail?path={log}&offset=0").json()["running"] is False
+    outside = os.path.join(os.environ["COCKPIT_ROOT"], f"{other['name']}.log")
+    open(outside, "w", encoding="utf-8").write("secret\n")
+    assert client.get(f"/lane-tail?path={outside}").status_code == 400
+    assert client.get("/card?id=missing").json()["title"] == ""
+    from cockpitlib.lanefeed import card as card_view
+    assert card_view(pack, "")["comments"] == [] and card_view(pack, "missing")["comments"] == []
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_ticket_shows_its_tracker_title_brief_plan_trail_and_activity(env, pack_file, monkeypatch, jira):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = _other(pack)
+    from cockpitlib.kanban import place_card
+    from cockpitlib.ops import workspace_watch
+    from cockpitlib.outbox import create, endorse, hold
+    from cockpitlib.plan import append, init
+    from cockpitlib.tracker import TITLES_FRESH, titles, tracker_for
+    ticket = f"{pack['jira_project']}-62"
+    jira.issue(ticket)["fields"]["summary"] = f"Fix the {pack['name']} export"
+    place_card(pack["board"], f"{ticket}: work", "worker-1", "ready")
+    init(ticket, f"# Plan\n\n## Brief\n\nissue in {pack['name']} · fix the writer\n\n## Steps\n\n1. write", "go")
+    append(ticket, "Delivered", "done **well**")
+    intent = create(pack, ticket, "jira-comment", "c", "note", {"body": "x"})
+    endorse(intent["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    hold(intent["id"], f"wait for {pack['name']}")
+    client = _client()
+    assert client.get("/tickets").json()["tickets"][0]["summary"] == ""          # nothing read yet: the page never waits on the tracker
+    workspace_watch(pack)
+    rows = {row["ticket"]: row for row in client.get("/tickets").json()["tickets"]}
+    assert rows[ticket]["summary"] == f"Fix the {pack['name']} export"
+    asked = len(jira.requests)
+    assert titles(pack, [ticket], refresh=True)[ticket] == f"Fix the {pack['name']} export" and len(jira.requests) == asked
+    import time
+    jira.issue(ticket)["fields"]["summary"] = "renamed"
+    assert titles(pack, [ticket], refresh=True, now=time.time() + TITLES_FRESH + 1)[ticket] == "renamed"
+    assert titles(pack, [f"{pack['jira_project']}-404"], refresh=True)[f"{pack['jira_project']}-404"] == ""   # unreadable: left out
+    shown = client.get(f"/ticket?ticket={ticket}").json()
+    assert shown["brief"] == f"<p>issue in {pack['name']} · fix the writer</p>" and shown["plan_line"] == f"issue in {pack['name']} · fix the writer"
+    assert [part["title"] for part in shown["plan_parts"]] == ["Steps", "Decision", "Delivered"]
+    assert "<strong>well</strong>" in shown["plan_parts"][2]["html"]
+    steps = [row["kind"] for row in shown["activity"] if row["src"] == "outbox"]
+    assert steps == ["written", "held"] and all(other["name"] not in row["text"] for row in shown["activity"])
+    assert any(row["src"] == "board" and row["kind"] == "created" for row in shown["activity"])
+    plain = client.get(f"/ticket?ticket={pack['jira_project']}-63").json()
+    assert plain["brief"] is None and plain["plan_parts"] == [] and plain["activity"] == []
+    from cockpitlib.tracker import CommandTracker
+    import sys
+    script = os.path.join(os.environ["COCKPIT_ROOT"], "title.py")
+    open(script, "w", encoding="utf-8").write("import json, os, sys\n"
+                                                "intent = json.load(sys.stdin)\n"
+                                                f"print(json.dumps({{'summary': os.environ['COCKPIT_TRACKER_ACTION'] + ' ' + intent['ticket'] + ' {pack['name']}'}}))\n")
+    reader = CommandTracker({"command": [sys.executable, script]})
+    assert reader.summary(ticket) == f"summary {ticket} {pack['name']}" and reader.writes == []
+    assert tracker_for(pack).summary(ticket) == "renamed"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_each_card_gets_only_its_own_resume_note(env, pack_file, monkeypatch):
+    import time
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.chat import root
+    from cockpitlib.paths import records_name
+    from cockpitlib.resume import hook_context, latest_transcript, transcript_for
+    folder = env["workspace"] / records_name() / "watch" / "transcripts"
+    folder.mkdir(parents=True, exist_ok=True)
+    crashed = json.dumps({"text": f"halfway {pack['name']}"}) + "\n"
+    mine = folder / "card-a.jsonl"
+    mine.write_text(crashed.replace("halfway", "mine"), encoding="utf-8")
+    time.sleep(0.02)
+    tagged = folder / "x.jsonl"
+    tagged.write_text(json.dumps({"session_id": "sess-9", "text": "by session"}) + "\n" + "not json\n", encoding="utf-8")
+    time.sleep(0.02)
+    sub = folder / "subagents"
+    sub.mkdir()
+    (sub / "card-a.jsonl").write_text(crashed.replace("halfway", "child"), encoding="utf-8")
+    time.sleep(0.02)
+    theirs = folder / "card-b.jsonl"
+    theirs.write_text(crashed.replace("halfway", "theirs"), encoding="utf-8")
+    assert latest_transcript() == str(theirs)
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "card-a")
+    assert transcript_for({}) == str(mine)
+    note = hook_context({"hook_event_name": "pre_llm_call", "is_first_turn": True}, pack)
+    assert f"mine {pack['name']}" in note and "theirs" not in note and "child" not in note
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "card-none")
+    assert transcript_for({}) == "" and hook_context({"is_first_turn": True}, pack) == ""
+    monkeypatch.delenv("HERMES_KANBAN_TASK")
+    assert transcript_for({"session_id": "sess-9"}) == str(tagged)
+    assert transcript_for({"extra": {"task_id": "card-b"}}) == str(theirs)
+    template = pack["providers"]["coding"]["transcript_glob"]
+    lane_runs = template.replace("{root}", root()).replace("{ticket}", "T-1").rsplit("/", 1)[0]
+    os.makedirs(lane_runs, exist_ok=True)
+    globbed = os.path.join(lane_runs, "sess-77.jsonl")
+    open(globbed, "w", encoding="utf-8").write(crashed)
+    assert transcript_for({"session_id": "sess-77"}) == os.path.realpath(globbed)
+    os.chmod(str(tagged), 0)
+    try:
+        assert transcript_for({"session_id": "sess-none"}) == ""
+    finally:
+        os.chmod(str(tagged), 0o644)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_activity_reads_every_recorded_step_and_survives_a_broken_board(env, pack_file, monkeypatch):
+    import sqlite3
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.activity import _stamp, ticket_activity
+    from cockpitlib.intents import save
+    from cockpitlib.kanban import BoardWrites, db_path, place_card
+    from cockpitlib.outbox import create
+    ticket = f"{pack['jira_project']}-64"
+    assert ticket_activity({"board": "no-such-board"}, ticket) == []
+    assert _stamp("not a time") == "" and _stamp(0) == "1970-01-01T00:00:00Z"
+    row = create(pack, ticket, "jira-comment", "c", "note", {"body": "x"})
+    row.update(returned={"time": "2026-10-23T01:00:00Z", "by": "human", "instruction": f"again {pack['name']}"},
+               human={"time": "2026-10-23T02:00:00Z", "decision": "drop", "note": "n"},
+               receipt={"ok": False, "error": "refused here", "time": "2026-10-23T03:00:00Z"},
+               history=[{"time": "2026-10-23T04:00:00Z", "event": "discarded pending review"}, "junk"])
+    save(row)
+    card = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready")
+    writes = BoardWrites(pack["board"])
+    writes.block(card, f"waiting {pack['name']}")
+    writes.comment(card, "worker-1", f"said {pack['name']}")
+    writes.flush()
+    connection = sqlite3.connect(db_path(pack["board"]))
+    connection.execute("insert into task_events (task_id, kind, payload, created_at) values (?, 'heartbeat', '{bad', 5)", (card,))
+    connection.execute("insert into task_events (task_id, kind, payload, created_at) values (?, 'sweep', null, 6)", (card,))
+    connection.execute("insert into task_events (task_id, kind, payload, created_at) values (?, 'noted', '[1]', 7)", (card,))
+    connection.commit()
+    connection.close()
+    shown = ticket_activity(pack, ticket)
+    kinds = [item["kind"] for item in shown]
+    assert {"returned", "drop", "refused", "history", "blocked", "heartbeat", "noted", "comment"} <= set(kinds) and "sweep" not in kinds
+    assert any(item["kind"] == "blocked" and item["text"] == f"waiting {pack['name']}" for item in shown)
+    assert [item["ts"] for item in shown] == sorted(item["ts"] for item in shown)
+    assert all(item["ts"] > "2026-10-23T02:30:00Z" for item in ticket_activity(pack, ticket, since="2026-10-23T02:30:00Z"))
+    import cockpitlib.activity as activity
+    real = activity.sqlite3.connect
+    monkeypatch.setattr(activity.sqlite3, "connect", lambda *a, **k: _Broken(real(*a, **k)))
+    assert all(item["src"] == "outbox" for item in ticket_activity(pack, ticket))
+
+
+class _Broken:
+    """A board connection whose queries fail, as a locked or damaged board does."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    def execute(self, *_args):
+        import sqlite3
+        raise sqlite3.Error("database is locked")
+
+    def close(self):
+        self.inner.close()
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_inbox_asks_for_a_dashboard_restart_when_cockpits_code_changed(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    import types
+    endpoint = next(route.endpoint for route in router.routes if route.path == "/needs-you")
+    api = types.SimpleNamespace(**{name: endpoint.__globals__[name] for name in ("code_row", "code_stamp")})   # the module the router serves
+    assert api.code_row() == {}
+    assert all(row["name"] != "dashboard" for row in _client().get("/needs-you").json()["watchers"])
+    monkeypatch.setitem(endpoint.__globals__, "LOADED", api.code_stamp() - 1)
+    shown = [row for row in _client().get("/needs-you").json()["watchers"] if row["name"] == "dashboard"]
+    assert len(shown) == 1 and "hermes dashboard --stop" in shown[0]["reason"]
+    monkeypatch.setattr("cockpitlib.paths.PLUGIN_ROOT", os.path.join(os.environ["COCKPIT_ROOT"], "no-tree"))
+    assert api.code_stamp() == 0.0

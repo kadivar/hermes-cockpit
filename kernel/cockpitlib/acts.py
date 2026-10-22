@@ -2230,7 +2230,6 @@ def session_handoff(pack, slot, lane) -> str:
     return f"handoff {number} {owner}"
 
 
-
 def _origin_probe(url: str) -> bool:
     """True when the origin accepts a connection. A refusal or a bad URL is down."""
     if not url:
@@ -2279,23 +2278,6 @@ def save_demo(ticket, record, slot: int = 1) -> dict:
     if secret:
         write_slot_secret((record or {}).get("slot") or slot, secret)
     return clean
-
-
-def unblock_once(card: str, pack=None) -> str:
-    """Answer a card waiting on a login, once. A second call does not answer it again."""
-    path = os.path.join(watch_dir(), "demo-unblocked.json")
-    record = _read(path)
-    done = record.get("cards") or []
-    if not isinstance(done, list):
-        done = []
-    if card in done:
-        raise CockpitError("already unblocked")
-    if pack is not None:
-        answer_card(pack, card, "login supplied")
-    done.append(card)
-    record["cards"] = done
-    _write(path, record)
-    return "unblocked"
 
 
 def _graduated_path() -> str:
