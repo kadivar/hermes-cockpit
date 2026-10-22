@@ -55,6 +55,8 @@ logins:
 notify:
   standup: ["true"]
   ci_green: ["bin/notify", "{event}", "{key}"]
+  ready_for_review: ["bin/notify", "{event}", "{ticket}"]
+  updated_after_review: ["bin/notify", "{event}", "{ticket}"]
 skills_dir: "@skills"
 slot_provider: none
 runtime: mounted

@@ -185,6 +185,15 @@ def _rules(pack, ticket: str, kind: str, payload: dict, self_id: str = "") -> No
             payload["remote_sha"] = earlier["payload"]["sha"]   # the lease: the remote's tip once the earlier push is out
 
 
+def new_comments(ticket: str, payload) -> str:
+    """Why a patch apply must wait: its PR has comments newer than the plan, which the plan has not judged."""
+    state = _pr_state(ticket, payload.get("repo"), payload.get("number"))
+    count = len(state.get("new") or [])
+    if count:
+        return f"{payload['repo']}#{payload['number']} has {count} new comment(s) since the plan: judge them, then amend the manifest"
+    return ""
+
+
 def _probe(pack, ticket: str, kind: str, payload: dict) -> list:
     """A push intent's facts from git; the reasons it waits for the human, if any."""
     if kind not in PUSHES or not pack or not payload.get("repo"):
@@ -226,6 +235,8 @@ def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str
         if kind == "open-pr":
             payload["remote_sha"] = (load(earlier).get("payload") or {}).get("sha", "")
     waits = _probe(pack, ticket, kind, payload)
+    if kind == "pr-patch-apply" and new_comments(ticket, payload):
+        waits.append(new_comments(ticket, payload))
     if kind == "pr-patch-apply":
         from .paths import outbox, workspace
         from .patchapply import body, rows
@@ -275,12 +286,8 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
 
 
 def _request_sweep(ticket: str) -> None:
-    from .paths import watch_dir
-    folder = watch_dir()
-    os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, "sweep.request")
-    with open(path, "a", encoding="utf-8") as handle:
-        handle.write(ticket + "\n")
+    from .gate import request_sweep
+    request_sweep(ticket)
 
 
 def endorse(iid, risk, notes, lane, provider, model, pack=None) -> dict:
@@ -315,18 +322,39 @@ def human_gate() -> None:
         raise CockpitError("hold and drop stay with the human")
 
 
-def hold(iid, reason, waits="human", rework="", ask="", options=None) -> dict:
+REDO_WITH_SKILL = re.compile(r"(?i)^\s*redo with skills? ([a-z0-9_:, -]+?) loaded")
+
+
+def hold(iid, reason, waits="human", rework="", ask="", options=None, chain=False, pack=None) -> dict:
+    """The gatekeeper's hold. --waits lane: the ticket's cards still deliver (re-checked when one completes). --rework with no
+    --ask: nothing to decide, so the intent goes straight back to its lane. --ask: one question only the human answers.
+    "redo with skill X loaded": back to the lane with that skill on its card."""
     intent = load(iid)
+    if waits == "lane" and not ask and pack is not None:
+        from .gate import _ticket_cards
+        from .kanban import OPEN
+        if not any(status in OPEN for _card, status, _done in _ticket_cards(pack, intent["ticket"])):
+            waits = "human"
     advance(intent, "held", "gatekeeper")
     intent["hold"] = {
         "time": iso(),
         "reason": reason,
-        "waits": waits,
+        "waits": "human" if ask else waits,
         "rework": rework,
         "ask": ask,
         "options": options or [],
     }
+    intent.pop("endorsement", None)
     save(intent)
+    skills = REDO_WITH_SKILL.match(reason or "")
+    if pack is not None and rework and not ask:
+        from .gate import return_intent
+        return return_intent(pack, iid, f"{rework}\n\n(The gatekeeper held it: {reason[:600]})", chain=chain, actor="gatekeeper (rework)")
+    if pack is not None and skills and not ask:
+        from .gate import return_intent
+        names = [name for name in re.split(r"[ ,]+(?:and )?", skills.group(1)) if name and name != "and"]
+        return return_intent(pack, iid, f"Redo this draft with {', '.join(names)} loaded (the gatekeeper held it: {reason[:300]}), then amend.",
+                             chain=False, actor="gatekeeper (redo with skill)", extra_skills=names)
     if rework and not ask:
         return amend(iid, summary=rework, created_by=intent.get("created_by") or "lane")
     return intent

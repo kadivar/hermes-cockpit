@@ -23,6 +23,7 @@ CARD_KINDS = {
     "ci": {"title": "{ticket}: diagnose CI {sha}", "flow": "ci-watch", "role": "analyst"},
     "base": {"title": "{change}: analysis", "flow": "analyst", "role": "analyst"},
     "work": {"title": "{ticket}: work", "flow": "card", "role": "worker"},
+    "sweep": {"title": "{ticket}: sweep the outbox", "flow": "sweep", "role": "gatekeeper"},
 }
 
 # Steps a kickoff runs before its card, in order:

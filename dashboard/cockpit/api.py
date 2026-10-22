@@ -75,12 +75,51 @@ def _with_chain(rows) -> list:
     return rows
 
 
+def _files(payload) -> dict:
+    """The intent's drafts and attachments, by field, as paths the page opens."""
+    from cockpitlib.intents import FIELDS
+    from cockpitlib.paths import workspace
+    found = {}
+    for field, shape in FIELDS.items():
+        if shape == "file" and payload.get(field):
+            found[field] = os.path.join(workspace(), payload[field])
+        if shape == "files":
+            for index, item in enumerate(payload.get(field) or []):
+                found[f"{field}_{index}"] = os.path.join(workspace(), item)
+    return found
+
+
+def _skills(pack, item) -> dict:
+    """What the intent's type requires of the lane that wrote it, and whether it loaded it."""
+    from cockpitlib.skilllog import loaded, missing
+    required = ((pack.get("skills") or {}).get("intent") or {}).get(item.get("type")) or []
+    names = [" or ".join(entry) if isinstance(entry, list) else entry for entry in required]
+    gaps = missing(pack, item)
+    return {"required": names, "loaded": loaded(item.get("ticket") or "", item.get("created_by") or ""), "missing": gaps, "ok": not gaps}
+
+
+def _stale_head(item) -> dict:
+    """A review whose PR head moved after it was written: publishing would mis-anchor its lines."""
+    from cockpitlib.outbox import _pr_state
+    payload = item.get("payload") or {}
+    if item.get("type") != "pr-review-submit" or item.get("status") not in ("pending", "endorsed", "held", "returned"):
+        return None
+    head = _pr_state(item.get("ticket"), payload.get("repo"), payload.get("number")).get("head_sha") or ""
+    sha = payload.get("sha") or ""
+    if not head or not sha or head.startswith(sha) or sha.startswith(head):
+        return None
+    return {"reviewed": sha[:9], "now": head[:9]}
+
+
 @router.get("/list")
 def list_intents():
+    """Every intent with the fields the Outbox and Inbox read (tests/contract/outbox-list-fields.json)."""
     pack = _guard()
+    from cockpitlib.gate import numbers
     from cockpitlib.intents import all_intents
     rows = []
     counts = {}
+    numbered = numbers()
     for item in all_intents():
         status = item.get("status") or "pending"
         counts[status] = counts.get(status, 0) + 1
@@ -97,11 +136,22 @@ def list_intents():
             "path": item.get("id"),
             "created_at": item.get("created_at"),
             "created_by": item.get("created_by"),
-            "digest_no": item.get("digest_no") or 0,
+            "digest_no": numbered.get(item.get("id")) or 0,
             "endorsed": item.get("endorsement"),
             "ci": item.get("ci"),
             "pr": _with_new_comments(item),
             "prs": item.get("prs") or [],
+            "card_id": item.get("card_id") or "",
+            "hold": item.get("hold"),
+            "receipt": item.get("receipt"),
+            "review": item.get("review"),
+            "returned": item.get("returned"),
+            "human": item.get("human"),
+            "history": item.get("history") or [],
+            "evidence": item.get("evidence") or [],
+            "files": _files(payload),
+            "skills": _skills(pack, item),
+            "stale_head": _stale_head(item),
         })
     return {"name": pack["name"], "intents": [row["id"] for row in rows], "counts": counts, "rows": _with_chain(rows)}
 

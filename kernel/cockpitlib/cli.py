@@ -43,9 +43,10 @@ EXAMPLES = {
     "digest": "cockpit digest",
     "perf": "cockpit perf",
     "helper": "cockpit helper run web start",
+    "reply": "cockpit reply 'publish 1-3'",
 }
 FLAGS = {
-    "publish": {"--dry-run", "--approve", "--id"},
+    "publish": {"--dry-run", "--approve", "--id", "--all"},
     "export": {"--keep"},
     "vault": {"--key", "--fix", "--lane", "--force"},
     "ticket": {"--force"},
@@ -82,7 +83,7 @@ def _unknown_flag(name, argv) -> str:
 
 
 def _print_help() -> None:
-    print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper>")
+    print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper|reply>")
     print("A wrong argument prints the reason, the usage, and an example, and does not run. This help is the longer explanation.")
     for example in EXAMPLES.values():
         print(f"  {example}")
@@ -215,11 +216,17 @@ def cmd_status(_argv) -> int:
 
 
 OUTBOX_USAGE = ("cockpit outbox new <ticket> <type> --card <id> --summary <text> [payload flags] | amend <id> [--summary <text>] "
-                "[--top-level] [payload flags] | list [<ticket>] | show <id> | endorse <id> <risk> [notes] | hold <id> <reason> | "
-                "drop <id> [note] | verify <id> | ack <id>")
-OUTBOX_VALUES = {"--card", "--summary", "--risk", "--evidence"}
-OUTBOX_REPEATS = {"--evidence", "--attach"}
-OUTBOX_SWITCHES = {"--top-level"}
+                "[--top-level] [payload flags] | list [<ticket>] | show <id> | endorse <id> <risk> [notes] | hold <id> --reason <text> "
+                "[--waits lane] [--rework <text> [--chain]] [--ask <question> --option <answer>...] | return <id> --instruction <text> "
+                "[--assignee <lane>] [--evidence <path>]... [--no-chain] | drop <id> [--note <text>] | verify <id> | ack <id> | digest | "
+                "reconcile [<ticket>] | sweep")
+OUTBOX_VALUES = {"--card", "--summary", "--risk", "--evidence", "--reason", "--waits", "--rework", "--ask", "--option",
+                 "--instruction", "--assignee", "--note"}
+OUTBOX_REPEATS = {"--evidence", "--attach", "--option"}
+OUTBOX_SWITCHES = {"--top-level", "--chain", "--no-chain"}
+# flags each action takes besides the payload flags of new and amend
+ACTION_FLAGS = {"hold": {"--reason", "--waits", "--rework", "--ask", "--option", "--chain"},
+                "return": {"--instruction", "--assignee", "--evidence", "--no-chain"}, "drop": {"--note"}}
 
 
 def _payload_flags():
@@ -279,18 +286,21 @@ def cmd_outbox(argv) -> int:
     except CockpitError as exc:
         _header(str(exc), OUTBOX_USAGE)
         return 2
-    bounds = {"new": (2, 2), "amend": (1, 1), "list": (0, 1), "show": (1, 1), "endorse": (2, 3), "hold": (2, 2),
-              "drop": (1, 2), "verify": (1, 1), "ack": (1, 1)}
+    bounds = {"new": (2, 2), "amend": (1, 1), "list": (0, 1), "show": (1, 1), "endorse": (2, 3), "hold": (1, 2),
+              "drop": (1, 2), "verify": (1, 1), "ack": (1, 1), "return": (1, 1), "digest": (0, 0), "reconcile": (0, 1),
+              "sweep": (0, 0)}
     if action not in bounds:
         _header("invalid value", OUTBOX_USAGE)
         return 2
     low, high = bounds[action]
-    if len(words) > high or (found and action not in ("new", "amend")):
+    allowed = ACTION_FLAGS.get(action, set())
+    if len(words) > high or (found and action not in ("new", "amend") and not set(found) <= allowed):
         _header("stray argument", OUTBOX_USAGE)
         return 2
     if len(words) < low:
         _header("missing argument", OUTBOX_USAGE)
         return 2
+    from .intents import load
     from .outbox import ack, amend, create, drop, endorse, hold, verify
     data = _pack()
     lane = os.environ.get("COCKPIT_LANE") or "human"
@@ -337,15 +347,51 @@ def cmd_outbox(argv) -> int:
         print("endorsed")
         return 0
     if action == "hold":
+        if lane not in ("human", "gatekeeper"):
+            raise CockpitError("hold is the gatekeeper's or the human's")
+        reason = found.get("--reason") or (words[1] if len(words) > 1 else "")
+        if not reason:
+            _header("hold needs --reason", OUTBOX_USAGE)
+            return 2
+        if found.get("--waits", "human") not in ("human", "lane"):
+            _header("--waits is human or lane", OUTBOX_USAGE)
+            return 2
+        held = hold(words[0], reason, waits=found.get("--waits", "human"), rework=found.get("--rework", ""), ask=found.get("--ask", ""),
+                    options=found.get("--option") or [], chain=bool(found.get("--chain")), pack=data)
+        print(f"{held['status']} {held['id']}")
+        return 0
+    if action == "return":
+        from .gate import return_intent
         from .outbox import human_gate
         human_gate()
-        hold(words[0], words[1])
-        print("held")
+        if not found.get("--instruction"):
+            _header("return needs --instruction", OUTBOX_USAGE)
+            return 2
+        returned = return_intent(data, words[0], found["--instruction"], assignee=found.get("--assignee", ""),
+                                 evidence=found.get("--evidence") or [], chain=not found.get("--no-chain"))
+        card = returned["returned"]["card"] or "no card yet: housekeeping makes it"
+        print(f"returned {returned['id']} → {returned['returned']['lane']} ({card})")
+        return 0
+    if action == "digest":
+        from .gate import digest
+        for row in digest():
+            intent = load(row["id"])
+            print(f"{row['number']:<3} {intent['ticket']:<12} {intent['type']:<17} {intent['status']:<9} {row['id']}")
+        print("Reply: cockpit reply 'publish all' | 'publish 1-3' | 'hold 4: <why>' | 'drop 5' | 'open 2'")
+        return 0
+    if action == "reconcile":
+        from .gate import reconcile
+        print("\n".join(reconcile(data, words[0] if words else "")) or "nothing to reconcile")
+        return 0
+    if action == "sweep":
+        from .gate import request_sweep
+        request_sweep(lane)
+        print("sweep requested: the next housekeeping run starts the gatekeeper")
         return 0
     if action == "drop":
         from .outbox import human_gate
         human_gate()
-        drop(words[0], words[1] if len(words) > 1 else "")
+        drop(words[0], found.get("--note") or (words[1] if len(words) > 1 else ""))
         print("dropped")
         return 0
     if action == "verify":
@@ -358,22 +404,26 @@ def cmd_outbox(argv) -> int:
 
 
 def cmd_publish(argv) -> int:
+    """cockpit publish --id <intent> [--dry-run] [--approve] | --all: every endorsed intent in digest order, stopping at
+    the first refusal."""
     from .intents import load, save
-    from .publish import execute, forge_for
+    from .publish import execute, forge_for, publish_all
     dry = False
     approve = False
+    every = False
     ident = ""
     seen = set()
     index = 0
     while index < len(argv):
         token = argv[index]
-        if token in ("--dry-run", "--approve"):
+        if token in ("--dry-run", "--approve", "--all"):
             if token in seen:
                 _header("stray argument", EXAMPLES["publish"])
                 return 2
             seen.add(token)
             dry = dry or token == "--dry-run"
             approve = approve or token == "--approve"
+            every = every or token == "--all"
             index += 1
             continue
         if token == "--id":
@@ -389,23 +439,40 @@ def cmd_publish(argv) -> int:
             continue
         _header("stray argument", EXAMPLES["publish"])
         return 2
-    if not ident:
-        _header("missing argument", EXAMPLES["publish"])
+    if bool(ident) == every:
+        _header("missing argument" if not ident else "stray argument", EXAMPLES["publish"])
         return 2
-    intent = load(ident)
     pack = _pack()
+    if every:
+        from .gate import digest
+        rows = [load(row["id"]) for row in digest()]
+        rows = [row for row in rows if row["status"] == "endorsed" and row["type"] not in ("ticket-done", "infra-note")]
+        receipts = publish_all(rows, forge_for(pack), {row["id"]: row["id"] for row in rows}, pack=pack)
+        for row, receipt in zip(rows, receipts):
+            print(f"{row['id']}: {receipt.get('url') if receipt.get('ok') else 'refused: ' + str(receipt.get('error'))}")
+        print(f"published {sum(1 for receipt in receipts if receipt.get('ok'))} of {len(rows)}")
+        return 0 if all(receipt.get("ok") for receipt in receipts) else 1
+    intent = load(ident)
     try:
-        receipt = execute(intent, forge_for(pack), dry_run=dry, explicit_approve=approve, pack=pack)
-    except Exception as exc:
-        from .errors import CockpitError
-        if not isinstance(exc, CockpitError):
-            raise
+        receipt = execute(intent, forge_for(pack, dry), dry_run=dry, explicit_approve=approve, pack=pack, confirm=ident)
+    except CockpitError as exc:
         print(str(exc))
         return 1
     if not dry:
         save(intent)
     print(json.dumps(receipt))
     return 0 if receipt.get("ok") or receipt.get("dry_run") else 1
+
+
+def cmd_reply(argv) -> int:
+    """cockpit reply "<publish all | publish 1-3,5 | hold 4: why | drop 5 | open 2>": the answer to the last digest."""
+    if len(argv) != 1:
+        _header("reply takes one quoted answer", "cockpit reply 'publish 1-3'")
+        return 2
+    from .gate import reply
+    lines = reply(_pack(), argv[0])
+    print("\n".join(lines))
+    return 1 if any("stopped here" in line for line in lines) else 0
 
 
 def cmd_plan(argv) -> int:
@@ -1088,4 +1155,5 @@ COMMANDS = {
     "digest": cmd_digest,
     "perf": cmd_perf,
     "helper": cmd_helper,
+    "reply": cmd_reply,
 }

@@ -55,6 +55,8 @@ logins:
 notify:
   standup: ["north-notify"]
   ci_green: ["bin/tell", "--to", "north:{ticket}"]
+  ready_for_review: ["bin/tell", "--to", "north:{ticket}", "--ready"]
+  updated_after_review: ["bin/tell", "--to", "north:{ticket}", "--again"]
 skills_dir: '@skills'
 slot_provider: none
 runtime: worktree

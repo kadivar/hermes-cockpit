@@ -5,6 +5,7 @@ import re
 import sqlite3
 
 from .errors import CockpitError
+from .gate import recard, resweep_held, sweep, ticket_ready
 from .kanban import BoardWrites, block_reason, db_path
 from .lend import take_back
 from .ops import _health, _health_hold
@@ -706,6 +707,10 @@ STEPS = (
     ("warm-waiting", warm_waiting),
     ("slot-assign", slot_assign),
     ("staging-audit", staging_audit),
+    ("sweep", sweep),
+    ("resweep-held", resweep_held),
+    ("recard", recard),
+    ("ticket-ready", ticket_ready),
 )
 
 

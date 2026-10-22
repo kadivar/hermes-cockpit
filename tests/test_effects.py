@@ -278,9 +278,9 @@ def test_bumps_base_watch_and_prs(env, monkeypatch):
     assert client.get("/platform-node-diff", params={"id": "place-order"}).status_code == 200
     assert client.post("/sweep").json()["out"] == "sweep"
     assert sweep_state()["requested"] is True
-    lock = env["workspace"] / "hermes" / "outbox" / "_sweep.lock"
-    lock.write_text("1", encoding="utf-8")
-    assert sweep_state()["running"] is True
+    serving = env["workspace"] / "hermes" / "outbox" / "_sweep.serving"
+    serving.write_text("t_card\n", encoding="utf-8")
+    assert sweep_state()["running"] is True and sweep_state()["since"]
 
 
 def test_settings_vault_session_standup_and_runtime(env, monkeypatch):

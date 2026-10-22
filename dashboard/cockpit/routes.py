@@ -343,11 +343,11 @@ def mount(router):
 
     @router.post("/hold")
     def hold(body: dict):
-        _guard()
+        pack = _guard()
         from cockpitlib.outbox import hold as do_hold, human_gate
         try:
             human_gate()
-            row = do_hold(body.get("id"), body.get("reason") or "held", waits=body.get("waits") or "human")
+            row = do_hold(body.get("id"), body.get("reason") or "held", waits=body.get("waits") or "human", pack=pack)
         except (CockpitError, FileNotFoundError) as exc:
             raise HTTPException(400, str(exc)) from exc
         return {"ok": True, "id": row["id"], "status": row["status"]}
@@ -365,25 +365,29 @@ def mount(router):
 
     @router.post("/return")
     def return_intent(body: dict):
+        """Send an intent back to its lane with the human's instruction: a rework card, and a tester and a reviewer
+        behind it when the change is code."""
         pack = _guard()
-        from cockpitlib.halt import refuse
-        from cockpitlib.intents import load
-        from cockpitlib.kanban import card_title, open_cards, place_card
-        from cockpitlib.lanes import free_lane
-        from cockpitlib.outbox import hold as do_hold
+        from cockpitlib.gate import return_intent as send_back
         try:
-            current = load(body.get("id"))
-            refuse(current.get("ticket") or "")
-            row = do_hold(body.get("id"), body.get("instruction") or "return", waits="lane", rework=body.get("instruction") or "")
+            row = send_back(pack, body.get("id") or "", body.get("instruction") or "", assignee=body.get("assignee") or "",
+                            evidence=body.get("evidence") or [], chain=not body.get("no_chain"))
         except (CockpitError, FileNotFoundError) as exc:
             raise HTTPException(400, str(exc)) from exc
-        ticket = row.get("ticket") or ""
-        lane = row.get("created_by") or ""
-        if not lane or lane == "human":
-            lane = free_lane("worker", pack, open_cards(pack["board"]))
-        card_id = place_card(pack["board"], card_title("rework", ticket, pack=pack), lane, "ready", kind="rework", ticket=ticket,
-                             pack=pack, repos=[(row.get("payload") or {}).get("repo") or ""])
-        return {"ok": True, "id": row.get("id"), "status": row.get("status"), "card_id": card_id}
+        returned = row["returned"]
+        return {"ok": True, "id": row["id"], "status": row["status"], "card_id": returned["card"], "lane": returned["lane"],
+                "chain": returned["chain"], "card_error": returned.get("card_error") or ""}
+
+    @router.post("/reply")
+    def reply(body: dict):
+        """The human's answer to the digest, by number: publish all | publish 1-3,5 | hold 4: why | drop 5 | open 2."""
+        pack = _guard()
+        from cockpitlib.gate import reply as answer
+        try:
+            lines = answer(pack, body.get("text") or "")
+        except (CockpitError, FileNotFoundError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": not any("stopped here" in line for line in lines), "lines": lines}
 
     @router.post("/review-discard")
     def review_discard(body: dict):
@@ -459,14 +463,11 @@ def mount(router):
 
     @router.post("/digest")
     def digest():
+        """Number the open intents for the human's reply."""
         _guard()
-        from cockpitlib.intents import all_intents, save
-        number = 1
-        for row in all_intents():
-            row["digest_no"] = number
-            save(row)
-            number += 1
-        return {"ok": True, "count": number - 1}
+        from cockpitlib.gate import digest as numbered
+        rows = numbered()
+        return {"ok": True, "count": len(rows), "rows": rows}
 
     @router.get("/diff")
     def diff(ticket: str = "", repo: str = ""):

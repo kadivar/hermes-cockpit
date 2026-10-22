@@ -472,11 +472,19 @@ def _refuse(intent, pack, explicit_approve) -> None:
         raise CockpitError(mismatch[0])
     if intent["type"] == "pr-review-submit" and payload.get("event") == "APPROVE" and not explicit_approve:
         raise CockpitError("APPROVE must be named by the human")
+    if intent["type"] == "pr-patch-apply":
+        from .outbox import new_comments
+        waiting = new_comments(intent["ticket"], payload)
+        if waiting:
+            raise CockpitError(waiting)
 
 
-def execute(intent, forge=None, dry_run=False, by_id=None, explicit_approve=False, pack=None, tracker=None):
-    """Publish one intent (its first step too, when it follows another). The receipt; a refusal raises."""
+def execute(intent, forge=None, dry_run=False, by_id=None, explicit_approve=False, pack=None, tracker=None, confirm=None):
+    """Publish one intent (its first step too, when it follows another). The receipt; a refusal raises. A caller that
+    asked the human passes what the human echoed back as confirm: it must be the intent's own id."""
     _refuse_lane()
+    if confirm is not None and confirm != intent.get("id"):
+        raise CockpitError("confirm must echo the id")
     pack = _pack(pack)
     forge = forge or forge_for(pack, dry_run)
     if tracker is None:
@@ -531,7 +539,22 @@ def execute(intent, forge=None, dry_run=False, by_id=None, explicit_approve=Fals
     intent["receipt"] = {"ok": True, "url": url, "sha": intent["payload"].get("sha", ""), "output": out[-300:], "time": iso()}
     save(intent)
     log(f"PUBLISH {intent['id']} {url} {intent['receipt']['time']}")
+    _announce(pack, intent, url)
     return intent["receipt"]
+
+
+def _announce(pack, intent, url: str) -> None:
+    """The ticket's PRs all out, or a PR updated after review: told once. A failed message never fails the publish."""
+    from .gate import PR_WORK, announce, updated
+    from .patchapply import pushes
+    try:
+        if intent["type"] == "pr-patch-apply" and pushes(intent["payload"]):
+            intent["announced"] = updated(pack, intent["ticket"], url, intent["payload"]["sha"])
+        if intent["type"] in PR_WORK:
+            intent["ready"] = announce(pack, intent["ticket"])
+    except CockpitError as exc:
+        intent["announced"] = str(exc)
+    save(intent)
 
 
 def publish_all(rows, forge, confirms=None, pack=None) -> list:

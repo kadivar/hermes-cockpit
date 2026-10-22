@@ -861,6 +861,16 @@ test('kick off: a mode a plugin registered is a tab with its own text; cockpit\'
   assert.equal((f.match(/>intake</g) || []).length, 0, 'cockpit\'s own mode is not listed twice')
 })
 
+test('outbox: the rows the page renders carry exactly the fields /list supplies (tests/contract/outbox-list-fields.json)', () => {
+  const contract = JSON.parse(readFileSync(path.join(here, '..', '..', 'tests', 'contract', 'outbox-list-fields.json'), 'utf8'))
+  const known = new Set(contract.row_fields)
+  for (const row of BASE.list.rows) {
+    const extra = Object.keys(row).filter((key) => !known.has(key))
+    const absent = contract.row_fields.filter((key) => !contract.optional.includes(key) && !(key in row))
+    assert.deepEqual([extra, absent], [[], []], `fixture row ${row.id}: not supplied by /list ${extra}; missing ${absent}`)
+  }
+})
+
 // ---------- report ----------
 for (const [mark, name, msg] of results) console.log(`${mark} ${name}${msg ? '\n       ' + msg.split('\n').join('\n       ') : ''}`)
 const n = (m) => results.filter((r) => r[0].trim() === m).length

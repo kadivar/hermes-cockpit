@@ -1,0 +1,455 @@
+"""The gate between the lanes' intents and the human's publish: the gatekeeper's sweep, holds that wait on the lanes,
+intents sent back to their lane, the digest the human answers by number, and the ready-for-review announcement.
+"""
+import json
+import os
+import re
+
+from .errors import CockpitError
+from .intents import OPEN_STATUSES, ORDER, PUSHES, advance, all_intents, load, save
+from .store import log
+from .timeutil import iso
+
+SWEEP_KIND = "sweep"
+SWEEP_BODY = """Sweep the outbox. For each pending intent below:
+
+1. `cockpit outbox show <id>` and `cockpit outbox verify <id>`.
+2. Endorse it when it is right: `cockpit outbox endorse <id> <low|medium|high> "<why>"`.
+3. Otherwise hold it: `cockpit outbox hold <id> --reason "<why>"`, with `--waits lane` when the ticket's cards still
+   have to deliver, `--rework "<what to change>"` to send it back to its lane, or `--ask "<one question>"` with
+   `--option`s when only the human can decide.
+
+Skip ticket-done intents. Then complete this card with one line per intent.
+
+Pending:
+"""
+
+
+def _outbox_file(name: str) -> str:
+    from .paths import outbox
+    return os.path.join(outbox(), name)
+
+
+def request_sweep(ticket: str = "") -> None:
+    """An intent changed: ask for a sweep. The housekeeping step starts one gatekeeper card for it."""
+    path = _outbox_file("_sweep.requested")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write((ticket or "-") + "\n")
+
+
+def _platform_ticket(pack, what: str) -> str:
+    return f"{pack.get('jira_project') or 'BATCH'}-{what}"
+
+
+def _card_status(pack, card: str) -> str:
+    from .kanban import board_cards
+    return next((row["status"] for row in board_cards(pack["board"], pack) if row["id"] == card), "")
+
+
+def sweep(pack) -> str:
+    """One gatekeeper card at a time serves the sweep requests. A request it did not serve (the card did not finish)
+    comes back for the next card."""
+    from .kanban import card_title, open_twin, place_card
+    requested, serving = _outbox_file("_sweep.requested"), _outbox_file("_sweep.serving")
+    ticket = _platform_ticket(pack, "OUTBOX")
+    if open_twin(pack["board"], SWEEP_KIND, ticket, title=card_title(SWEEP_KIND, ticket, pack=pack)):
+        return "running"
+    if os.path.exists(serving):
+        card = open(serving, encoding="utf-8").read().split("\n", 1)[0].strip()
+        if _card_status(pack, card) != "done":   # not finished (archived by hand, failed): the request is still open
+            os.replace(serving, requested)
+        else:
+            os.remove(serving)
+    if not os.path.exists(requested):
+        return "0"
+    pending = [row for row in all_intents() if row.get("status") == "pending" and row.get("type") != "ticket-done"]
+    if not pending:
+        os.remove(requested)
+        return "0"
+    os.replace(requested, serving)
+    body = SWEEP_BODY + "".join(f"- {row['id']} ({row['type']}, by {row.get('created_by')})\n" for row in pending)
+    try:
+        card = place_card(pack["board"], card_title(SWEEP_KIND, ticket, pack=pack), "gatekeeper", "ready", body=body,
+                          kind=SWEEP_KIND, ticket=ticket, pack=pack, skills=["cockpit:outbox"])
+    except CockpitError:
+        os.replace(serving, requested)
+        raise
+    with open(serving, "w", encoding="utf-8") as handle:
+        handle.write(card + "\n")
+    log(f"SWEEP {card} for {len(pending)} pending")
+    return "1"
+
+
+def _since(stamp: str) -> float:
+    import datetime
+    try:
+        return datetime.datetime.fromisoformat(str(stamp).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _ticket_cards(pack, ticket: str) -> list:
+    """(id, status, completed_at) of the ticket's cards."""
+    import sqlite3
+    from .kanban import db_path, ticket_of
+    path = db_path(pack["board"])
+    if not os.path.isfile(path):
+        return []
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        rows = connection.execute("select id, title, status, completed_at from tasks").fetchall()
+    except sqlite3.Error:
+        return []
+    finally:
+        connection.close()
+    return [(card, status, float(done or 0)) for card, title, status, done in rows if ticket_of(title or "") == ticket]
+
+
+def resweep_held(pack) -> str:
+    """A hold that waits on the lanes goes back to pending once a card of its ticket completes after it; with no card
+    left to deliver it becomes the human's."""
+    from .kanban import OPEN
+    moved = []
+    for intent in all_intents():
+        hold = intent.get("hold") or {}
+        if intent.get("status") != "held" or hold.get("waits") != "lane":
+            continue
+        since = _since(hold.get("time"))
+        cards = _ticket_cards(pack, intent["ticket"])
+        delivered = [card for card, status, done in cards if status == "done" and done >= since]   # both in whole seconds
+        if delivered:
+            intent.setdefault("history", []).append({"time": iso(), "event": "hold re-checked: a card of the ticket completed",
+                                                     "card": delivered[0], "previous_hold": hold})
+            intent.pop("hold", None)
+            advance(intent, "pending", "resweep")
+            save(intent)
+            moved.append(intent["id"])
+            continue
+        if not any(status in OPEN for _card, status, _done in cards):
+            intent["hold"]["waits"] = "human"
+            intent.setdefault("history", []).append({"time": iso(), "event": "hold handed to the human: no card left to deliver"})
+            save(intent)
+    if moved:
+        request_sweep()
+        log(f"RESWEEP {' '.join(moved)}")
+    return str(len(moved))
+
+
+RETURN_BODY = """The intent {id} ({type}) was sent back with this instruction:
+
+{instruction}
+{evidence}
+Rework it on the same checkout and branch, keeping what is already done. Then update the same intent, not a new one:
+`cockpit outbox amend {id} --summary "<what changed>"` with the changed flags or drafts. Complete this card with what
+you changed and the intent id; the gatekeeper checks the amended intent in its sweep.
+"""
+
+
+def _required_skills(pack, kind: str) -> list:
+    names = []
+    for item in ((pack.get("skills") or {}).get("intent") or {}).get(kind) or []:
+        names.append(item[0] if isinstance(item, list) else item)
+    return names
+
+
+def _rework_card(pack, intent, lane: str, body: str, extra_skills=(), stamp: str = "") -> tuple:
+    """(card, "") or ("", why): the card that carries a returned intent back to its lane."""
+    from .kanban import card_title, place_card
+    payload = intent.get("payload") or {}
+    skills = list(dict.fromkeys(["cockpit:outbox", *_required_skills(pack, intent["type"]), *extra_skills]))
+    try:
+        card = place_card(pack["board"], card_title("rework", intent["ticket"], pack=pack), lane, "ready", body=body, skills=skills,
+                          kind="rework", ticket=intent["ticket"], pack=pack, repos=[payload["repo"]] if payload.get("repo") else [],
+                          idempotency_key=f"return-{intent['id']}-{stamp}")
+    except CockpitError as exc:
+        return "", str(exc)
+    return card, ""
+
+
+def _chain(pack, intent, after: str, instruction: str) -> list:
+    """A rework that changes code is tested and reviewed like the first delivery: a tester card, then a reviewer card."""
+    from .kanban import card_title, open_cards, place_card
+    from .lanes import free_lane
+    ticket = intent["ticket"]
+    repo = (intent.get("payload") or {}).get("repo") or ""
+    made = []
+    parent = after
+    for kind, role, text in (("test", "tester", "Test what the rework card {after} changed, and what its instruction adds:"),
+                             ("review", "reviewer", "Review the change the rework card {after} made, against the plan and its instruction:")):
+        lane = free_lane(role, pack, open_cards(pack["board"]))
+        body = text.format(after=after) + f"\n\n{instruction}\n"
+        try:
+            parent = place_card(pack["board"], card_title(kind, ticket, pack=pack), lane, "ready", body=body, parents=[parent],
+                                kind=kind, ticket=ticket, pack=pack, repos=[repo] if repo else [], idempotency_key=f"chain-{after}-{kind}")
+        except CockpitError:
+            break
+        made.append([lane, parent])
+    return made
+
+
+def return_intent(pack, iid: str, instruction: str, assignee: str = "", evidence=(), chain: bool = True, actor: str = "human",
+                  extra_skills=()) -> dict:
+    """Send an intent back to the lane that wrote it: it is `returned` (the gatekeeper skips it, publish refuses it) and a
+    card carries the instruction. A push or a pull request that changes code also gets a tester and a reviewer behind it.
+    A card that could not be made now is made by the housekeeping step recard."""
+    from .halt import refuse
+    intent = load(iid)
+    refuse(intent["ticket"])
+    if intent["status"] == "posted":
+        if actor != "human":
+            raise CockpitError(f"{iid} is a pending review on the forge: only the human discards it")
+        from .publish import discard_pending, forge_for
+        discard_pending(intent, forge_for(pack))
+    if intent["status"] not in ("pending", "endorsed", "held", "returned"):
+        raise CockpitError(f"{iid} is {intent['status']}; only an open intent is sent back")
+    lane = assignee or intent.get("created_by") or ""
+    if not lane or lane == "human":
+        from .kanban import open_cards
+        from .lanes import free_lane
+        lane = free_lane("worker", pack, open_cards(pack["board"]))
+    shown = "".join(f"\nEvidence: {path}\n" for path in evidence or [])
+    body = RETURN_BODY.format(id=iid, type=intent["type"], instruction=instruction, evidence=shown)
+    seq = iid.split("/", 1)[1][:3]
+    path = _outbox_file(os.path.join(intent["ticket"], f"{seq}-return.md"))
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(body)
+    stamp = iso()
+    card, why = _rework_card(pack, intent, lane, body, extra_skills, stamp)
+    chained = _chain(pack, intent, card, instruction) if card and chain and intent["type"] in (*PUSHES, "open-pr") else []
+    from .paths import workspace
+    intent["returned"] = {"time": stamp, "instruction": instruction, "lane": lane, "card": card, "previous_status": intent["status"],
+                          "chain": chained, "body_file": os.path.relpath(path, workspace()), "extra_skills": list(extra_skills),
+                          "no_chain": not chain, "by": actor, **({"card_error": why} if why else {})}
+    advance(intent, "returned", actor)
+    intent.pop("endorsement", None)
+    save(intent)
+    log(f"RETURN {iid} → {lane} card={card or '-'}: {instruction}")
+    return intent
+
+
+def recard(pack) -> str:
+    """A returned intent whose rework card was never made gets it now, from the instruction the return kept."""
+    from .paths import workspace
+    made = 0
+    for intent in all_intents():
+        returned = intent.get("returned") or {}
+        if intent.get("status") != "returned" or returned.get("card"):
+            continue
+        path = os.path.join(workspace(), returned.get("body_file") or "")
+        if not os.path.isfile(path):
+            continue
+        card, why = _rework_card(pack, intent, returned.get("lane") or "worker-1", open(path, encoding="utf-8").read(),
+                                 returned.get("extra_skills") or [], returned.get("time") or "")
+        if not card:
+            returned["card_error"] = why
+            save(intent)
+            continue
+        if intent["type"] in (*PUSHES, "open-pr") and not returned.get("no_chain"):
+            returned["chain"] = _chain(pack, intent, card, returned.get("instruction") or "")
+        returned["card"] = card
+        returned.pop("card_error", None)
+        save(intent)
+        made += 1
+        log(f"RECARD {intent['id']} → {card}")
+    return str(made)
+
+
+# ---- the digest the human answers by number ----
+
+STATUS_ORDER = {"endorsed": 0, "posted": 0, "pending": 1, "held": 2, "returned": 3}
+RISK_ORDER = {"low": 0, "medium": 1, "high": 2}
+
+
+def digest() -> list:
+    """Number the open intents: what may leave first, then each ticket in publish order. A rebase step that a content
+    push follows publishes with it and gets no number of its own."""
+    rows = [row for row in all_intents() if row.get("status") in OPEN_STATUSES]
+    followed = {(row.get("payload") or {}).get("after") for row in rows}
+    rows = [row for row in rows if not ((row.get("payload") or {}).get("rebase_only") and row["id"] in followed)]
+    rows.sort(key=lambda row: (STATUS_ORDER.get(row["status"], 9), row["ticket"], ORDER.get(row["type"], 99),
+                               RISK_ORDER.get((row.get("endorsement") or {}).get("risk") or row.get("risk_hint"), 1), row["id"]))
+    numbered = {str(index): row["id"] for index, row in enumerate(rows, 1)}
+    path = _outbox_file("_digest.json")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump({"time": iso(), "map": numbered}, handle, indent=2)
+    return [{"number": int(number), "id": iid} for number, iid in numbered.items()]
+
+
+def numbers() -> dict:
+    """intent id -> its number in the last digest."""
+    try:
+        found = json.load(open(_outbox_file("_digest.json"), encoding="utf-8")).get("map") or {}
+    except (OSError, ValueError):
+        return {}
+    return {iid: int(number) for number, iid in found.items()}
+
+
+REPLY = re.compile(r"^(publish|hold|drop|open)\s*(.*)$", re.I | re.S)
+
+
+def _numbered(spec: str, mapping: dict) -> list:
+    """[(intent id, named)]: `all` names none of them explicitly; `1-3,5` names each number it lists."""
+    if spec.strip().lower() == "all":
+        return [(mapping[key], False) for key in sorted(mapping, key=int)]
+    found = []
+    for part in re.split(r"[,\s]+", spec.strip()):
+        if not part:
+            continue
+        if not re.fullmatch(r"\d+(-\d+)?", part):
+            raise CockpitError(f"publish takes all or digest numbers (1-3,5), not {part!r}")
+        low, _, high = part.partition("-")
+        for number in range(int(low), int(high or low) + 1):
+            if str(number) not in mapping:
+                raise CockpitError(f"no intent #{number} in the last digest")
+            found.append((mapping[str(number)], "-" not in part))
+    return found
+
+
+def reply(pack, text: str) -> list:
+    """The human's answer to the digest: publish all | publish 1-3,5 | hold 4: <why> | drop 5 | open 2."""
+    from .outbox import drop, hold
+    mapping = {str(number): iid for iid, number in numbers().items()}
+    if not mapping:
+        raise CockpitError("no digest numbering yet: run `cockpit outbox digest` first")
+    match = REPLY.match((text or "").strip())
+    if not match:
+        raise CockpitError("a reply starts with publish, hold, drop or open")
+    verb, rest = match.group(1).lower(), match.group(2).strip()
+    if verb == "publish":
+        return _publish_numbers(pack, _numbered(rest, mapping))
+    number, _, why = rest.partition(":")
+    iid = mapping.get(number.strip())
+    if not iid:
+        raise CockpitError(f"{verb} takes a digest number from the last digest, not {number.strip()!r}")
+    if verb == "hold":
+        if not why.strip():
+            raise CockpitError("hold takes the number and the reason: hold 4: <why>")
+        hold(iid, "human: " + why.strip(), waits="human")
+        return [f"held {iid}"]
+    if verb == "drop":
+        drop(iid, why.strip())
+        return [f"dropped {iid}"]
+    from .intents import path_of
+    return [path_of(iid)]
+
+
+def _publish_numbers(pack, chosen) -> list:
+    from .publish import backfill_related, execute, forge_for, submit_review
+    forge = forge_for(pack)
+    lines = []
+    tickets = []
+    for iid, named in chosen:
+        intent = load(iid)
+        try:
+            if intent["type"] == "pr-review-submit" and intent["status"] == "posted":
+                if not named:
+                    lines.append(f"{iid}: a posted review is submitted only when you name its number")
+                    continue
+                receipt = submit_review(intent, forge, explicit=True, pack=pack)
+            else:
+                receipt = execute(intent, forge, explicit_approve=named, pack=pack)
+        except CockpitError as exc:
+            receipt = {"ok": False, "error": str(exc)}
+        if not receipt.get("ok"):
+            lines.append(f"{iid}: {receipt.get('error')} (stopped here: fix or drop it, then publish again)")
+            break
+        lines.append(f"{iid}: {receipt.get('url') or 'published'}")
+        if intent["type"] == "open-pr" and intent["ticket"] not in tickets:
+            tickets.append(intent["ticket"])
+    for ticket in tickets:
+        backfill_related(forge, ticket)
+    return lines
+
+
+def reconcile(pack, ticket: str = "") -> list:
+    """Intents whose act the forge already shows (done by hand, or a publish whose answer was lost) are recorded so."""
+    from .gitpush import remote_tip, source
+    from .publish import forge_for
+    forge = forge_for(pack)
+    lines = []
+    for intent in all_intents(ticket or None):
+        payload = intent.get("payload") or {}
+        if intent.get("status") in ("pending", "endorsed") and intent.get("type") == "push-branch" and payload.get("sha"):
+            try:
+                tip = remote_tip(source(pack, payload["repo"]), payload.get("publish_as") or payload.get("branch") or "")
+            except CockpitError as exc:
+                lines.append(f"{intent['id']}: {exc}")
+                continue
+            if tip == payload["sha"]:
+                _manual(intent, "", "the remote already has this commit")
+                lines.append(f"{intent['id']}: published-manually")
+        elif intent.get("status") in ("pending", "endorsed") and intent.get("type") == "open-pr":
+            found = forge.pr_for_head(payload["repo"], payload.get("head") or "", payload.get("base") or "")
+            if found:
+                payload["number"] = found.get("number")
+                _manual(intent, found.get("html_url") or forge.url(payload["repo"], found.get("number")), "the PR is already open")
+                lines.append(f"{intent['id']}: published-manually")
+        elif intent.get("status") == "posted" and (intent.get("review") or {}).get("id"):
+            path = f"repos/{forge.repo(payload['repo'])}/pulls/{payload['number']}/reviews/{intent['review']['id']}"
+            state = (forge.get(path) or {}).get("state")
+            if state and state != "PENDING":
+                intent["review"]["state"] = state
+                _manual(intent, intent["review"].get("url") or "", f"the review was submitted on the forge ({state})")
+                lines.append(f"{intent['id']}: published-manually")
+    return lines
+
+
+def _manual(intent, url: str, why: str) -> None:
+    advance(intent, "published-manually", "reconcile")
+    intent["receipt"] = {"ok": True, "url": url, "sha": (intent.get("payload") or {}).get("sha", ""), "output": why, "time": iso()}
+    save(intent)
+    log(f"RECONCILE {intent['id']} published-manually: {why}")
+
+
+# ---- ready for review ----
+
+PR_WORK = ("open-pr", "push-branch", "pr-edit", "pr-patch-apply")
+
+
+def ready_state(pack, ticket: str) -> dict:
+    """{ready, prs, waiting}: at least one PR out, no PR work still open, and no open card of the ticket."""
+    from .kanban import OPEN
+    intents = all_intents(ticket)
+    prs = sorted({(row.get("receipt") or {}).get("url") for row in intents
+                  if row["type"] == "open-pr" and str(row["status"]).startswith("published") and "/pull/" in str((row.get("receipt") or {}).get("url"))})
+    waiting = [f"{row['id']} is {row['status']}" for row in intents if row["type"] in PR_WORK and row["status"] in OPEN_STATUSES]
+    waiting += [f"card {card} is still open" for card, status, _done in _ticket_cards(pack, ticket) if status in OPEN]
+    if not prs:
+        waiting.insert(0, "no published PR yet")
+    return {"ready": not waiting, "prs": prs, "waiting": waiting}
+
+
+def announce(pack, ticket: str) -> str:
+    """The ticket's PRs are all out: one message, once per set of PRs."""
+    from .notify import notify
+    from .tracker import browse
+    state = ready_state(pack, ticket)
+    if not state["ready"]:
+        return f"{ticket}: not ready ({'; '.join(state['waiting'][:3])})"
+    body = "The ticket's pull requests are ready for review\n" + browse(pack, ticket) + "\n\n" + "\n".join(state["prs"]) + "\n"
+    sent = notify(pack, "ready_for_review", f"{ticket} " + " ".join(state["prs"]), body, ticket=ticket)
+    if sent.get("sent"):
+        from .paths import qa
+        path = os.path.join(qa(), ticket, "ready-for-review.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"time": iso(), "prs": state["prs"]}, handle)
+    return f"{ticket}: {sent['out']}"
+
+
+def updated(pack, ticket: str, url: str, sha: str) -> str:
+    """A PR moved after review (a patch apply went out): the reviewers hear it once per PR and commit."""
+    from .notify import notify
+    from .tracker import browse
+    body = "The pull request was updated after review\n" + browse(pack, ticket) + "\n\n" + url + "\n"
+    return notify(pack, "updated_after_review", f"{url}@{sha}", body, ticket=ticket)["out"]
+
+
+def ticket_ready(pack) -> str:
+    """The housekeeping step: announce each ticket whose PRs went out, for what a publish did not see."""
+    tickets = sorted({row["ticket"] for row in all_intents() if row.get("type") == "open-pr" and str(row.get("status")).startswith("published")})
+    lines = [announce(pack, ticket) for ticket in tickets]
+    return str(sum(1 for line in lines if " sent " in line))
+

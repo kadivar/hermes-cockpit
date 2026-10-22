@@ -2180,9 +2180,8 @@ def forget_ci(ticket, sha) -> dict:
 
 
 def request_sweep() -> str:
-    folder = outbox()
-    os.makedirs(folder, exist_ok=True)
-    open(os.path.join(folder, "_sweep.requested"), "a", encoding="utf-8").close()
+    from .gate import request_sweep as ask
+    ask("human")
     log = os.path.join(watch_dir(), "sweep.log")
     os.makedirs(os.path.dirname(log), exist_ok=True)
     with open(log, "a", encoding="utf-8") as handle:
@@ -2191,10 +2190,11 @@ def request_sweep() -> str:
 
 
 def sweep_state() -> dict:
+    """A sweep is running while the gatekeeper card that serves the last request is open."""
     requested = os.path.exists(os.path.join(outbox(), "_sweep.requested"))
-    lock = os.path.join(outbox(), "_sweep.lock")
-    running = os.path.exists(lock)
-    since = os.path.getmtime(lock) if running else None
+    serving = os.path.join(outbox(), "_sweep.serving")
+    running = os.path.exists(serving)
+    since = os.path.getmtime(serving) if running else None
     return {"running": running, "requested": requested, "since": since}
 
 

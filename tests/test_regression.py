@@ -11067,3 +11067,366 @@ def test_a_push_refuses_a_branch_or_remote_it_cannot_trust(env, pack_file, monke
     assert execute(reopen, pack=pack)["ok"] and fakegh.state()["repos"][full]["pulls"]["3"]["draft"] is False
     from cockpitlib.publish import backfill_related, forge_for
     assert backfill_related(forge_for(pack), f"{ticket}0") == []
+
+
+def _notified():
+    path = os.path.join(os.environ["COCKPIT_ROOT"], "notified.log")
+    return open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_one_gatekeeper_card_sweeps_and_holds_on_the_lanes_come_back(env, pack_file, monkeypatch):
+    import sqlite3
+    from cockpitlib.gate import recard, resweep_held, sweep
+    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.kanban import BoardWrites, board_cards, db_path, place_card
+    from cockpitlib.outbox import create, hold
+    from cockpitlib.paths import outbox
+    from cockpitlib.acts import sweep_state
+    from tests import fakegh
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    repo = pack["repos"]["repos"][0]["name"]
+    ticket = f"{pack['jira_project']}-1201"
+    board = pack["board"]
+    assert sweep(pack) == "0"
+    first = create(pack, ticket, "pr-comment", "c", "note", {"repo": repo, "number": 1, "body": f"note {pack['name']}"})
+    second = create(pack, ticket, "ci-rerun", "c", "rerun", {"repo": repo, "run_id": 7})
+    assert sweep_state()["requested"] is True and sweep(pack) == "1"
+    cards = [card for card in board_cards(board, pack) if card["flow"] == "sweep"]
+    assert len(cards) == 1 and cards[0]["assignee"] == "gatekeeper" and cards[0]["ticket"] == f"{pack['jira_project']}-OUTBOX"
+    assert first["id"] in cards[0]["body"] and second["id"] in cards[0]["body"] and "cockpit:outbox" in cards[0]["skills"]
+    assert sweep(pack) == "running" and sweep_state()["running"] is True
+    create(pack, ticket, "ci-rerun", "c", "again", {"repo": repo, "run_id": 8})
+    assert sweep(pack) == "running"
+    writes = BoardWrites(board)
+    writes.complete(cards[0]["id"], result="swept")
+    writes.flush()
+    assert sweep(pack) == "1"   # the request made while the first card ran gets a card of its own
+    second_card = [card for card in board_cards(board, pack) if card["flow"] == "sweep" and card["status"] != "done"][0]
+    connection = sqlite3.connect(db_path(board))
+    connection.execute("update tasks set status = 'archived' where id = ?", (second_card["id"],))
+    connection.commit()
+    connection.close()
+    assert sweep(pack) == "1"   # an unfinished card's request is served again
+    for row in [first, second]:
+        row = load_intent(row["id"])
+        row["status"] = "endorsed"
+        save(row)
+    # A hold that waits on the lanes: back to pending once a card of the ticket completes; the human's when none is left.
+    card = place_card(board, f"{ticket}: work", "worker-1", "ready")
+    waiting = create(pack, ticket, "ci-rerun", "c", "x", {"repo": repo, "run_id": 9})
+    waiting = hold(waiting["id"], f"tests still run for {pack['name']}", waits="lane", pack=pack)
+    assert waiting["hold"]["waits"] == "lane" and resweep_held(pack) == "0"
+    writes = BoardWrites(board)
+    writes.complete(card, result="done")
+    writes.flush()
+    assert resweep_held(pack) == "1"
+    back = load_intent(waiting["id"])
+    assert back["status"] == "pending" and back["history"][-1]["card"] == card and "hold" not in back
+    alone = hold(waiting["id"], "waits for nothing", waits="lane", pack=pack)
+    assert alone["hold"]["waits"] == "human"
+    lonely = create(pack, f"{ticket}9", "ci-rerun", "c", "x", {"repo": repo, "run_id": 10})
+    lonely = hold(lonely["id"], "a lane hold", waits="lane")
+    assert resweep_held(pack) == "0" and load_intent(lonely["id"])["hold"]["waits"] == "human"
+    # A rework with no question goes straight back to the lane; a push also gets a tester and a reviewer behind it.
+    branch = f"work/{ticket}"
+    fakegh.commit(repo, branch)
+    push = create(pack, ticket, "push-branch", "c", "push", {"repo": repo, "branch": branch}, created_by="worker-1")
+    sent = hold(push["id"], f"the diff misses {pack['name']} tests", rework="add the tests", chain=True, pack=pack)
+    assert sent["status"] == "returned" and sent["returned"]["lane"] == "worker-1" and sent["returned"]["by"] == "gatekeeper (rework)"
+    made = {card["id"]: card for card in board_cards(board, pack)}
+    rework = made[sent["returned"]["card"]]
+    assert rework["flow"] == "rework" and "add the tests" in rework["body"] and f"cockpit outbox amend {push['id']}" in rework["body"]
+    assert [lane.split("-")[0] for lane, _card in sent["returned"]["chain"]] == ["tester", "reviewer"]
+    skill = ((pack.get("skills") or {}).get("intent") or {})["pr-comment"][0]
+    redo = create(pack, ticket, "pr-comment", "c", "n", {"repo": repo, "number": 1, "body": "x"}, created_by="reviewer")
+    redone = hold(redo["id"], f"redo with skill {skill} loaded", pack=pack)
+    assert redone["status"] == "returned" and redone["returned"]["extra_skills"] == [skill] and redone["returned"]["chain"] == []
+    assert skill in {card["id"]: card for card in board_cards(board, pack)}[redone["returned"]["card"]]["skills"]
+    asked = create(pack, ticket, "ci-rerun", "c", "x", {"repo": repo, "run_id": 11})
+    asked = hold(asked["id"], "which run?", rework="pick the newer", ask="the newer or the older?", options=["newer", "older"], pack=pack)
+    assert asked["status"] == "held" and asked["hold"]["options"] == ["newer", "older"] and asked["hold"]["waits"] == "human"
+    # A return whose card could not be made now gets it from the housekeeping step.
+    import cockpitlib.kanban as kanban
+    real = kanban.place_card
+
+    def refused(*_args, **_kwargs):
+        from cockpitlib.errors import CockpitError
+        raise CockpitError(f"board busy for {pack['name']}")
+
+    monkeypatch.setattr(kanban, "place_card", refused)
+    later = create(pack, ticket, "ci-rerun", "c", "x", {"repo": repo, "run_id": 12})
+    from cockpitlib.gate import return_intent
+    late = return_intent(pack, later["id"], "use the other run")
+    assert late["returned"]["card"] == "" and f"board busy for {pack['name']}" in late["returned"]["card_error"]
+    assert recard(pack) == "0" and "board busy" in load_intent(later["id"])["returned"]["card_error"]
+    monkeypatch.setattr(kanban, "place_card", real)
+    assert recard(pack) == "1" and load_intent(later["id"])["returned"]["card"]
+    from cockpitlib.errors import CockpitError
+    shipped = load_intent(first["id"])
+    shipped["status"] = "published"
+    save(shipped)
+    with pytest.raises(CockpitError, match="only an open intent is sent back"):
+        return_intent(pack, first["id"], "x")
+    assert os.path.isfile(os.path.join(outbox(), ticket, f"{later['id'].split('/')[1][:3]}-return.md"))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_human_answers_the_digest_by_number(env, pack_file, monkeypatch, capsys):
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.gate import digest, reply
+    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.outbox import create, endorse
+    from tests import fakegh
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    repo = pack["repos"]["repos"][0]["name"]
+    full = f"{pack['github_org']}/{repo}"
+    ticket = f"{pack['jira_project']}-1202"
+    with pytest.raises(CockpitError, match="no digest numbering yet"):
+        reply(pack, "publish all")
+    fakegh.setup(me=pack["forge"]["human_login"], repos=[full])
+    fakegh.pull(full, 1, "work/x", "a" * 40)
+    rows = []
+    for run in (21, 22, 23, 24):
+        rows.append(endorse(create(pack, ticket, "ci-rerun", "c", f"run {run}", {"repo": repo, "run_id": run})["id"], "low", "", "gatekeeper",
+                            "fixture-a", "fixture-large"))
+    review = endorse(create(pack, ticket, "pr-review-submit", "c", "r", {"repo": repo, "number": 1, "sha": "a" * 40, "body": "ok"})["id"],
+                     "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    pending = create(pack, ticket, "ci-rerun", "c", "later", {"repo": repo, "run_id": 25})
+    numbered = digest()
+    by_id = {row["id"]: row["number"] for row in numbered}
+    assert by_id[pending["id"]] == len(numbered) and set(by_id) == {*[row["id"] for row in rows], review["id"], pending["id"]}
+    number = lambda row: str(by_id[row["id"]])  # noqa: E731
+    lines = reply(pack, f"publish {number(rows[0])}-{number(rows[1])}")
+    assert len(lines) == 2 and all("/actions/runs/" in line for line in lines)
+    assert reply(pack, f"hold {number(rows[2])}: not yet, {pack['name']}") == [f"held {rows[2]['id']}"]
+    assert load_intent(rows[2]["id"])["hold"]["reason"] == f"human: not yet, {pack['name']}"
+    assert reply(pack, f"drop {number(rows[3])}") == [f"dropped {rows[3]['id']}"]
+    assert reply(pack, f"open {number(review)}")[0].endswith(f"{review['id'].split('/')[1]}.json")
+    assert reply(pack, f"publish {number(review)}")[0].endswith("#pullrequestreview-" + str(load_intent(review["id"])["review"]["id"]))
+    assert "submitted only when you name" in reply(pack, "publish all")[0]
+    assert "submit" in json.dumps(reply(pack, f"publish {number(review)}")) or load_intent(review["id"])["status"] == "published"
+    stop = endorse(create(pack, ticket, "ci-rerun", "c", "x", {"repo": repo, "run_id": 26})["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    stop["payload"]["run_id"] = 0
+    save(stop)
+    digest()
+    fakegh.fail("POST runs/0/", f"no run for {pack['name']}")
+    stopped = reply(pack, "publish all")
+    assert any("stopped here" in line and f"no run for {pack['name']}" in line for line in stopped)
+    for bad, message in (("merge 1", "starts with publish"), ("publish soon", "digest numbers"), ("publish 99", "no intent #99"),
+                         ("hold 1", "the number and the reason"), ("drop x", "a digest number")):
+        with pytest.raises(CockpitError, match=message):
+            reply(pack, bad)
+    assert main(["outbox", "digest"]) == 0 and "Reply: cockpit reply" in capsys.readouterr().out
+    assert main(["reply", "drop 1"]) == 0 and main(["reply"]) == 2
+    client = _client()
+    assert client.post("/digest").json()["count"] >= 1
+    assert client.post("/reply", json={"text": "merge"}).status_code == 400
+    listed = {row["id"]: row for row in client.get("/list").json()["rows"]}
+    contract = json.load(open(os.path.join(ROOT, "tests", "contract", "outbox-list-fields.json"), encoding="utf-8"))
+    for row in listed.values():
+        assert set(contract["row_fields"]) - set(contract["optional"]) <= set(row), sorted(set(contract["row_fields"]) - set(row))
+    assert listed[review["id"]]["review"]["id"] and listed[rows[2]["id"]]["hold"]["waits"] == "human"
+    assert listed[pending["id"]]["skills"]["ok"] in (True, False)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_reconcile_records_what_the_forge_already_has_and_ready_prs_are_announced_once(env, pack_file, monkeypatch, capsys):
+    from cockpitlib.gate import announce, reconcile, ticket_ready
+    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.kanban import BoardWrites, place_card
+    from cockpitlib.outbox import create, endorse
+    from cockpitlib.paths import qa
+    from cockpitlib.publish import execute
+    from tests import fakegh
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    repo = pack["repos"]["repos"][0]["name"]
+    full = f"{pack['github_org']}/{repo}"
+    ticket = f"{pack['jira_project']}-1203"
+    fakegh.setup(me=pack["forge"]["human_login"], repos=[full])
+    branch = f"work/{ticket}"
+    sha = fakegh.commit(repo, branch)
+    push = create(pack, ticket, "push-branch", "c", "p", {"repo": repo, "branch": branch})
+    import subprocess
+    subprocess.run(["git", "-C", str(env["root"] / "repos" / repo), "push", "-q", "origin", f"{branch}:{branch}"], check=True)
+    fakegh.pull(full, 3, branch, sha)
+    opened = create(pack, ticket, "open-pr", "c", "o", {"repo": repo, "branch": branch, "title": "t", "body": "b"})
+    posted = create(pack, ticket, "pr-review-submit", "c", "r", {"repo": repo, "number": 3, "sha": sha})
+    posted = endorse(posted["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    execute(posted, pack=pack)
+    data = fakegh.state()
+    next(iter(data["repos"][full]["pulls"]["3"]["reviews"].values()))["state"] = "COMMENTED"
+    fakegh.save(data)
+    card = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready")
+    lines = reconcile(pack, ticket)
+    assert lines == [f"{push['id']}: published-manually", f"{opened['id']}: published-manually", f"{posted['id']}: published-manually"]
+    assert load_intent(opened["id"])["receipt"]["url"].endswith(f"{full}/pull/3") and load_intent(opened["id"])["payload"]["number"] == 3
+    assert reconcile(pack, ticket) == [] and main(["outbox", "reconcile", ticket]) == 0 and "nothing to reconcile" in capsys.readouterr().out
+    gone = create(pack, f"{ticket}9", "push-branch", "c", "p", {"repo": repo, "branch": "work/gone"})
+    gone["payload"]["repo"] = "nowhere"
+    save(gone)
+    assert reconcile(pack, f"{ticket}9") == [f"{gone['id']}: unknown repo nowhere"]
+    # Ready: the PR is out but a card still runs; once it is done the message goes out once.
+    reopened = load_intent(opened["id"])
+    reopened["status"] = "published"
+    save(reopened)
+    assert "card " in announce(pack, ticket) and "not ready" in announce(pack, ticket)
+    writes = BoardWrites(pack["board"])
+    writes.complete(card, result="done")
+    writes.flush()
+    assert ticket_ready(pack) == "1" and ticket_ready(pack) == "0"
+    sent = _notified()
+    assert sent.count("|ready_for_review|") == 1 and f"https://github.com/{full}/pull/3" in sent and pack["name"] in sent.split("|")[0]
+    assert json.load(open(os.path.join(qa(), ticket, "ready-for-review.json"), encoding="utf-8"))["prs"] == [f"https://github.com/{full}/pull/3"]
+    assert "no published PR yet" in announce(pack, f"{ticket}7")
+    # A patch apply that pushed tells the reviewers once per commit; it waits while the PR has comments newer than the plan.
+    fakegh.thread(full, 3, 6001, "reviewer-x")
+    plan = env["workspace"] / "plan.json"
+    plan.write_text(json.dumps([{"comment_id": 6001, "thread": "PRRT_6001", "type": "Code"}]), encoding="utf-8")
+    folder = os.path.join(qa(), ticket, "pr")
+    os.makedirs(folder, exist_ok=True)
+    state = os.path.join(folder, f"{repo}-3.json")
+    open(state, "w", encoding="utf-8").write(json.dumps({"role": "author", "state": "open", "new": [{"id": 1}, {"id": 2}]}))
+    fakegh.commit(repo, branch, name="fix.txt")
+    apply = create(pack, ticket, "pr-patch-apply", "c", "a", {"repo": repo, "number": 3, "branch": branch, "threads_file": str(plan)})
+    assert apply["status"] == "held" and "2 new comment(s) since the plan" in apply["hold"]["reason"]
+    apply = endorse(apply["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    assert "2 new comment(s)" in pytest.raises(CockpitError, execute, apply, pack=pack).value.args[0]
+    open(state, "w", encoding="utf-8").write(json.dumps({"role": "author", "state": "open", "new": []}))
+    assert execute(load_intent(apply["id"]), pack=pack)["ok"]
+    assert _notified().count("|updated_after_review|") == 1
+    with pytest.raises(CockpitError, match="confirm must echo the id"):
+        execute(load_intent(apply["id"]), pack=pack, confirm="something else")
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_gate_commands_and_their_edges(env, pack_file, monkeypatch, capsys):
+    import cockpitlib.kanban as kanban
+    from cockpitlib import gate
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.outbox import create, endorse
+    from cockpitlib.paths import outbox, qa, workspace
+    from cockpitlib.publish import execute
+    from tests import fakegh
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    repo = pack["repos"]["repos"][0]["name"]
+    full = f"{pack['github_org']}/{repo}"
+    ticket = f"{pack['jira_project']}-1204"
+    fakegh.setup(me=pack["forge"]["human_login"], repos=[full])
+    row = create(pack, ticket, "ci-rerun", "c", "x", {"repo": repo, "run_id": 31})
+    assert main(["outbox", "hold", row["id"]]) == 2 and "hold needs --reason" in capsys.readouterr().err
+    assert main(["outbox", "hold", row["id"], "--reason", "x", "--waits", "never"]) == 2
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    assert main(["outbox", "hold", row["id"], "--reason", "x"]) == 1 and "the gatekeeper's or the human's" in capsys.readouterr().err
+    assert main(["outbox", "sweep"]) == 0 and "sweep requested" in capsys.readouterr().out
+    monkeypatch.setenv("COCKPIT_LANE", "gatekeeper")
+    assert main(["outbox", "hold", row["id"], "--reason", f"which run, {pack['name']}?", "--ask", "old or new?", "--option", "old",
+                 "--option", "new"]) == 0
+    assert load_intent(row["id"])["hold"]["options"] == ["old", "new"]
+    monkeypatch.delenv("COCKPIT_LANE")
+    assert main(["outbox", "return", row["id"]]) == 2 and "return needs --instruction" in capsys.readouterr().err
+    assert main(["outbox", "return", row["id"], "--instruction", "use run 32", "--no-chain", "--assignee", "analyst"]) == 0
+    assert "→ analyst" in capsys.readouterr().out and load_intent(row["id"])["returned"]["lane"] == "analyst"
+    assert main(["outbox", "drop", row["id"], "--note", "superseded"]) == 0 and load_intent(row["id"])["human"]["note"] == "superseded"
+    # publish --all: every endorsed intent in digest order, stopping at the first refusal.
+    ready = [endorse(create(pack, ticket, "ci-rerun", "c", "x", {"repo": repo, "run_id": run})["id"], "low", "", "gatekeeper",
+                     "fixture-a", "fixture-large") for run in (41, 42)]
+    assert main(["publish", "--all"]) == 0 and f"published 2 of 2" in capsys.readouterr().out
+    refused = endorse(create(pack, ticket, "ci-rerun", "c", "x", {"repo": repo, "run_id": 43})["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    fakegh.fail("POST runs/43/", "nope")
+    assert main(["publish", "--all"]) == 1 and "refused: " in capsys.readouterr().out
+    assert main(["publish", "--all", "--id", refused["id"]]) == 2 and main(["publish", "--all", "--all"]) == 2
+    assert all(load_intent(item["id"])["status"] == "published" for item in ready)
+    # A sweep whose card cannot be made keeps its request.
+    gate.request_sweep(ticket)
+    create(pack, ticket, "ci-rerun", "c", "x", {"repo": repo, "run_id": 44})
+
+    def busy(*_args, **_kwargs):
+        raise CockpitError("board busy")
+
+    real = kanban.place_card
+    monkeypatch.setattr(kanban, "place_card", busy)
+    with pytest.raises(CockpitError, match="board busy"):
+        gate.sweep(pack)
+    assert os.path.exists(os.path.join(outbox(), "_sweep.requested")) and not os.path.exists(os.path.join(outbox(), "_sweep.serving"))
+    # A return whose tester card cannot be made keeps the rework card; a posted review goes back only by the human, discarded first.
+    branch = f"work/{ticket}"
+    fakegh.commit(repo, branch)
+    push = create(pack, ticket, "push-branch", "c", "p", {"repo": repo, "branch": branch})
+    calls = {"n": 0}
+
+    def first_only(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] > 1:
+            raise CockpitError("board busy")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(kanban, "place_card", first_only)
+    returned = gate.return_intent(pack, push["id"], "rebase first")
+    assert returned["returned"]["card"] and returned["returned"]["chain"] == []
+    monkeypatch.setattr(kanban, "place_card", real)
+    fakegh.pull(full, 2, branch, "b" * 40)
+    review = endorse(create(pack, ticket, "pr-review-submit", "c", "r", {"repo": repo, "number": 2, "sha": "b" * 40})["id"],
+                     "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    execute(review, pack=pack)
+    with pytest.raises(CockpitError, match="only the human discards it"):
+        gate.return_intent(pack, review["id"], "x", actor="gatekeeper")
+    back = gate.return_intent(pack, review["id"], f"re-review for {pack['name']}")
+    assert back["status"] == "returned" and back["history"][-1]["event"] == "discarded pending review"
+    assert fakegh.state()["repos"][full]["pulls"]["2"]["reviews"] == {}
+    # recard: a return with no body file left is skipped; one with a body gets its card and, for a push, its chain.
+    lost = create(pack, ticket, "ci-rerun", "c", "x", {"repo": repo, "run_id": 45})
+    lost["status"] = "returned"
+    lost["returned"] = {"card": "", "body_file": "nowhere.md", "lane": "worker-1"}
+    save(lost)
+    fakegh.commit(repo, f"{branch}-z")
+    later = create(pack, ticket, "push-branch", "c", "p", {"repo": repo, "branch": f"{branch}-z"})
+    body = os.path.join(outbox(), ticket, "later-return.md")
+    open(body, "w", encoding="utf-8").write("rework\n")
+    later["status"] = "returned"
+    later["returned"] = {"card": "", "body_file": os.path.relpath(body, workspace()), "lane": "worker-1", "instruction": "rework"}
+    save(later)
+    assert gate.recard(pack) == "1" and len(load_intent(later["id"])["returned"]["chain"]) == 2
+    # The digest's publish backfills the sibling links of the PRs it opened.
+    fakegh.head(full, branch, fakegh.remote(repo, branch) or "c" * 40)
+    opened = endorse(create(pack, ticket, "open-pr", "c", "o", {"repo": repo, "branch": f"{branch}-z", "title": "t", "body": "b"})["id"],
+                     "low", "", "gatekeeper", "fixture-a", "fixture-large")
+    load_intent(opened["payload"]["after"])
+    first = load_intent(opened["payload"]["after"])
+    first["status"] = "endorsed"
+    first["endorsement"] = {"by": "gatekeeper"}
+    save(first)
+    numbered = {row["id"]: row["number"] for row in gate.digest()}
+    published = gate.reply(pack, f"publish {numbered[opened['id']]}")
+    assert any(re.search(r"/pull/\d+$", line) for line in published), published
+    # The rows the page reads: files by field, and a review whose PR head moved since it was written.
+    note = env["workspace"] / "n.md"
+    note.write_text("x", encoding="utf-8")
+    shot = env["workspace"] / pack["records_dir"] / "qa" / ticket / "s.png"
+    shot.parent.mkdir(parents=True, exist_ok=True)
+    shot.write_bytes(b"s")
+    filed = create(pack, ticket, "jira-comment", "c", "x", {"body_file": str(note), "attach": [str(shot)]})
+    stale = create(pack, ticket, "pr-review-submit", "c", "r", {"repo": repo, "number": 5, "sha": "d" * 40})
+    folder = os.path.join(qa(), ticket, "pr")
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, f"{repo}-5.json"), "w", encoding="utf-8").write(json.dumps({"head_sha": "e" * 40}))
+    rows = {row["id"]: row for row in _client().get("/list").json()["rows"]}
+    assert set(rows[filed["id"]]["files"]) == {"body_file", "attach_0"} and rows[filed["id"]]["files"]["attach_0"].endswith("s.png")
+    assert rows[stale["id"]]["stale_head"] == {"reviewed": "d" * 9, "now": "e" * 9}
+    assert gate._since("not a time") == 0.0
+    open(kanban.db_path(pack["board"]), "w", encoding="utf-8").write("not a database")
+    assert gate._ticket_cards(pack, ticket) == []
+    monkeypatch.setattr(gate, "announce", busy)
+    from cockpitlib import publish
+    pr_work = {"id": push["id"], "type": "push-branch", "ticket": ticket, "payload": {"sha": "a"}}
+    publish._announce(pack, pr_work, "u")
+    assert pr_work["announced"] == "board busy"
