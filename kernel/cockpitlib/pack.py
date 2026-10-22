@@ -13,7 +13,7 @@ KNOWN = {
     "seats", "budget", "shared_chrome_hours", "skills_dir", "providers", "roles",
     "slot_provider", "finding_labels", "agent",
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
-    "hours", "standup_hour", "grooming", "runtime", "slot_browser", "dev_servers",
+    "hours", "standup_hour", "grooming", "runtime", "slot_browser", "dev_servers", "records_dir",
 }
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 BUNDLED = ("outbox", "cockpit-ops", "cockpit-migrate")
@@ -83,6 +83,7 @@ def load(path: str) -> dict:
     data["skills_dir"] = _skills(data)
     _grooming(data)
     _runtime(data)
+    _records_dir(data)
     _providers(data)
     _seats(data)
     _companions(data)
@@ -117,6 +118,16 @@ def _runtime(data) -> None:
         raise PackError("runtime")
     if raw:
         data["runtime"] = raw
+
+
+def _records_dir(data) -> None:
+    """A folder inside the workspace. Absent means hermes."""
+    raw = data.get("records_dir")
+    if raw is None:
+        return
+    if not isinstance(raw, str) or not raw.strip() or os.path.isabs(raw) or ".." in raw.split("/"):
+        raise PackError("records_dir must be a folder inside the workspace")
+    data["records_dir"] = os.path.normpath(raw.strip())
 
 
 def _grooming(data) -> None:

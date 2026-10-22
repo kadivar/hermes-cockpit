@@ -5,7 +5,7 @@ import time
 
 from .errors import CockpitError
 from .kanban import board_cards
-from .paths import workspace
+from .paths import records_name, workspace
 from .timeutil import quiet
 
 RUNNING = ("in_progress", "running", "claimed")
@@ -36,7 +36,7 @@ def _busy(root) -> str:
 
 
 def _changed(root) -> list:
-    result = _git(root, ["status", "--porcelain", "--untracked-files=all", "--", "hermes"])
+    result = _git(root, ["status", "--porcelain", "--untracked-files=all", "--", records_name()])
     found = []
     for line in result.stdout.splitlines():
         path = line[3:].split(" -> ")[-1].strip().strip('"')
@@ -46,20 +46,23 @@ def _changed(root) -> list:
 
 
 def _concern(path) -> str:
-    parts = path.split("/")
-    if len(parts) < 3 or parts[0] != "hermes":
+    prefix = records_name().rstrip("/") + "/"
+    if not path.startswith(prefix):
         return ""
-    kind = parts[1]
-    if kind == "outbox" and parts[2].startswith("_"):
-        return "receipts" if parts[2] == "_published.log" else ""
+    parts = path[len(prefix):].split("/")
+    if len(parts) < 2:
+        return ""
+    kind = parts[0]
+    if kind == "outbox" and parts[1].startswith("_"):
+        return "receipts" if parts[1] == "_published.log" else ""
     if kind == "platform":
         return "platform"
     if kind in ("watch", "chat"):
         return ""
-    if kind == "qa" and len(parts) == 3:
+    if kind == "qa" and len(parts) == 2:
         return ""
-    if kind in ("qa", "outbox") and len(parts) > 3:
-        return "ticket:" + parts[2]
+    if kind in ("qa", "outbox") and len(parts) > 2:
+        return "ticket:" + parts[1]
     return ""
 
 

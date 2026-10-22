@@ -62,9 +62,33 @@ def volumes() -> str:
     return os.environ.get("COCKPIT_VOLUMES") or os.path.join(root(), "volumes")
 
 
+DEFAULT_RECORDS = "hermes"
+
+
+def records_name() -> str:
+    """The workspace folder the pack names for records (records_dir), or hermes.
+
+    Read straight from the bound pack.yaml, so a path lookup needs no loaded pack. pack.load validates the value.
+    """
+    import yaml
+    from .errors import NeedMigrate
+    try:
+        path = pack_path()
+    except NeedMigrate:
+        return DEFAULT_RECORDS
+    if not os.path.isfile(path):
+        return DEFAULT_RECORDS
+    with open(path, encoding="utf-8") as handle:
+        data = yaml.safe_load(handle) or {}
+    value = data.get("records_dir") if isinstance(data, dict) else None
+    if not isinstance(value, str) or not value.strip() or os.path.isabs(value) or ".." in value.split("/"):
+        return DEFAULT_RECORDS
+    return os.path.normpath(value.strip())
+
+
 def records() -> str:
     """Records live here. Moving an older layout in is a migration step, not something a lookup does."""
-    return os.path.join(workspace(), "hermes")
+    return os.path.join(workspace(), records_name())
 
 
 def outbox() -> str:

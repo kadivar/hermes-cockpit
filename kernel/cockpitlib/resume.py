@@ -185,9 +185,9 @@ def hook_context(data, pack=None) -> str:
 
 def latest_transcript() -> str:
     """The newest transcript under the workspace. Empty when the lane has none."""
-    from .paths import workspace
+    from .paths import records_name, workspace
     roots = (
-        os.path.join(workspace(), "hermes", "watch", "transcripts"),
+        os.path.join(workspace(), records_name(), "watch", "transcripts"),
         os.path.join(workspace(), "transcripts"),
     )
     newest = ""

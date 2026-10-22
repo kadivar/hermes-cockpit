@@ -842,3 +842,39 @@ def test_a_damaged_card_index_falls_back_to_titles(env):
     open(_index_path(), "w", encoding="utf-8").write(json.dumps({"acme": "loose"}))
     remember_card("acme", card, "intake", "TASK-100")
     assert open_twin("acme", "intake", "TASK-100") == card
+
+
+def test_records_live_where_the_pack_says(env, monkeypatch, tmp_path):
+    import shutil
+    from cockpitlib.errors import PackError
+    from cockpitlib.paths import DEFAULT_RECORDS, records, records_name
+    assert records_name() == "hermes" and records().endswith(os.path.join("ws", "hermes"))
+    copied = tmp_path / "packs" / "acme"
+    shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
+    pack_file = copied / "pack.yaml"
+    text = pack_file.read_text(encoding="utf-8")
+    monkeypatch.setenv("COCKPIT_PACK", str(pack_file))
+    for bad in ("/abs/path", "../outside", "''"):
+        pack_file.write_text(text.replace("records_dir: hermes", f"records_dir: {bad}"), encoding="utf-8")
+        with pytest.raises(PackError, match="records_dir"):
+            load(str(pack_file))
+        assert records_name() == DEFAULT_RECORDS
+    pack_file.write_text(text.replace("records_dir: hermes", "records_dir: work/records"), encoding="utf-8")
+    assert load(str(pack_file))["records_dir"] == os.path.join("work", "records")
+    assert records_name() == os.path.join("work", "records")
+    pack_file.write_text(text.replace("records_dir: hermes\n", ""), encoding="utf-8")
+    assert "records_dir" not in load(str(pack_file)) and records_name() == DEFAULT_RECORDS
+    monkeypatch.setenv("COCKPIT_PACK", str(tmp_path / "missing.yaml"))
+    assert records_name() == DEFAULT_RECORDS
+    monkeypatch.delenv("COCKPIT_PACK")
+    monkeypatch.delenv("COCKPIT_WORKSPACE")
+    monkeypatch.setattr("cockpitlib.paths.load_binding", lambda: {})
+    assert records_name() == DEFAULT_RECORDS
+
+
+def test_only_paths_under_the_records_folder_are_a_concern(env):
+    from cockpitlib.statecommit import _concern
+    assert _concern("elsewhere/qa/TASK-1/plan.md") == ""
+    assert _concern("hermes/qa") == ""
+    assert _concern("hermes/qa/TASK-1/plan.md") == "ticket:TASK-1"
+    assert _concern("hermes/outbox/_published.log") == "receipts"

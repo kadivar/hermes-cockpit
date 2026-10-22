@@ -221,7 +221,8 @@ def test_a_failed_records_commit_is_a_red_watcher(env, pack_file, monkeypatch):
     workspace = env["workspace"]
     subprocess.run(["git", "init", "-b", pack["workspace_branch"], str(workspace)], check=True, capture_output=True)
     ticket = f"{pack['jira_project']}-1043"
-    folder = workspace / "hermes" / "qa" / ticket / "notes"
+    from cockpitlib.paths import records_name
+    folder = workspace / records_name() / "qa" / ticket / "notes"
     folder.mkdir(parents=True)
     note = folder / "row.txt"
     note.write_text(pack["name"] + "\n", encoding="utf-8")
@@ -240,7 +241,7 @@ def test_a_failed_records_commit_is_a_red_watcher(env, pack_file, monkeypatch):
     status = subprocess.run(["git", "-C", str(workspace), "status", "--porcelain", "--untracked-files=all"], capture_output=True, text=True, check=True)
     assert "row.txt" in status.stdout
     note.unlink()
-    census = workspace / "hermes" / "platform" / "census.json"
+    census = workspace / records_name() / "platform" / "census.json"
     census.parent.mkdir(parents=True, exist_ok=True)
     census.write_text(pack["name"] + "\n", encoding="utf-8")
     os.utime(census, (1_000_000, 1_000_000))
@@ -1023,7 +1024,8 @@ def test_resume_reviewer_and_shared_tabs(env, monkeypatch):
 
     pack = load(os.environ["COCKPIT_PACK"])
     assert latest_transcript() == ""
-    folder = env["workspace"] / "hermes" / "watch" / "transcripts"
+    from cockpitlib.paths import records_name
+    folder = env["workspace"] / records_name() / "watch" / "transcripts"
     folder.mkdir(parents=True)
     crashed = folder / "dead.jsonl"
     crashed.write_text('{"command": "make check", "exit": 2}\n{"output": "tool dump"}\n', encoding="utf-8")
@@ -1411,7 +1413,8 @@ def test_a_stale_rate_limit_lets_the_card_run_again(env, pack_file, monkeypatch)
     stale = put_card(pack["board"], f"{ticket}: work {pack['name']}", "worker-1", "running")
     time.sleep(0.01)
     fresh = put_card(pack["board"], f"{ticket}: other", "worker-1", "running")
-    folder = env["workspace"] / "hermes" / "watch" / "transcripts"
+    from cockpitlib.paths import records_name
+    folder = env["workspace"] / records_name() / "watch" / "transcripts"
     folder.mkdir(parents=True)
     transcript = folder / "rate.jsonl"
     transcript.write_text(
@@ -2136,7 +2139,8 @@ def test_a_pre_model_call_inserts_the_dead_run_on_the_first_turn(env, pack_file,
     assert pack["name"] != other["name"]
     from cockpitlib.cli import main
     from cockpitlib.paths import watch_dir
-    folder = env["workspace"] / "hermes" / "watch" / "transcripts"
+    from cockpitlib.paths import records_name
+    folder = env["workspace"] / records_name() / "watch" / "transcripts"
     folder.mkdir(parents=True, exist_ok=True)
     name = pack["name"]
 
@@ -2251,7 +2255,8 @@ def test_rollback_restores_the_board_and_keeps_hermes_records(env, pack_file):
     live.mkdir(parents=True)
     (live / "board.json").write_text("changed\n", encoding="utf-8")
     (home / "cockpit.yaml").write_text("pack: changed\n", encoding="utf-8")
-    records = env["workspace"] / "hermes" / "qa"
+    from cockpitlib.paths import records_name
+    records = env["workspace"] / records_name() / "qa"
     records.mkdir(parents=True)
     kept = records / "stay.txt"
     kept.write_text(pack["name"] + "\n", encoding="utf-8")
@@ -2261,7 +2266,7 @@ def test_rollback_restores_the_board_and_keeps_hermes_records(env, pack_file):
     assert other["name"] not in (live / "board.json").read_text(encoding="utf-8")
     assert (home / "cockpit.yaml").read_text(encoding="utf-8") == f"pack: {pack['name']}\n"
     assert kept.read_text(encoding="utf-8") == pack["name"] + "\n"
-    assert (env["workspace"] / "hermes").is_dir()
+    assert (env["workspace"] / records_name()).is_dir()
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -5333,6 +5338,7 @@ def test_a_timeout_is_retried_once_before_it_is_recorded(env, pack_file, monkeyp
     from cockpitlib.ops import bumps_scan, export_keep, watch_base
     from cockpitlib.paths import watch_dir
 
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     calls = {"base": 0, "bumps": 0, "export": 0}
@@ -5538,9 +5544,10 @@ def test_the_page_loan_duration_is_the_browser_timer(env, pack_file, hours, seat
     assert saved["out"] == "saved"
     assert saved["seats"][seat_key] == 2
     shown = client.get("/settings").json()
-    assert shown["path"] == "hermes/watch/settings.json"
-    assert os.path.isfile(os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "watch", "settings.json"))
-    assert not os.path.isfile(os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "platform", "settings.json"))
+    from cockpitlib.paths import records_name
+    assert shown["path"] == f"{records_name()}/watch/settings.json"
+    assert os.path.isfile(os.path.join(os.environ["COCKPIT_WORKSPACE"], records_name(), "watch", "settings.json"))
+    assert not os.path.isfile(os.path.join(os.environ["COCKPIT_WORKSPACE"], records_name(), "platform", "settings.json"))
     assert shown["settings"]["shared_chrome_hours"] == hours
     assert shown["settings"]["budget"]["monthly_usd"] == 12
     assert missing in shown["missing_lanes"]
@@ -5944,6 +5951,29 @@ def test_a_twin_is_found_by_its_kind_not_its_words(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_records_land_in_the_packs_records_dir_and_are_committed_there(env, pack_file, monkeypatch):
+    import subprocess
+    from cockpitlib.ops import workspace_watch
+    from cockpitlib.plan import init
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    assert pack["records_dir"] != other["records_dir"]
+    workspace = env["workspace"]
+    subprocess.run(["git", "init", "-b", pack["workspace_branch"], str(workspace)], check=True, capture_output=True)
+    ticket = f"{pack['jira_project']}-350"
+    path = init(ticket, f"plan for {pack['name']}", "go")
+    assert path == os.path.join(str(workspace), pack["records_dir"], "qa", ticket, "plan.md")
+    assert not os.path.exists(os.path.join(str(workspace), other["records_dir"], "qa", ticket))
+    os.utime(path, (1_000_000, 1_000_000))
+    env_git = {**os.environ, "GIT_AUTHOR_NAME": "Dev", "GIT_AUTHOR_EMAIL": "dev@example.test", "GIT_COMMITTER_NAME": "Dev", "GIT_COMMITTER_EMAIL": "dev@example.test"}
+    monkeypatch.setattr(os, "environ", env_git)
+    workspace_watch(pack)
+    logged = subprocess.run(["git", "-C", str(workspace), "log", "--name-only", "--format=%s"], capture_output=True, text=True, check=True).stdout
+    assert f"{pack['records_dir']}/qa/{ticket}/plan.md" in logged
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_each_pack_refuses_its_own_infra_commands(env, pack_file, monkeypatch):
     from tests.hermes_contract import block_message, call
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -6341,7 +6371,8 @@ def test_resolved_threads_rereview_once_per_head(env, pack_file, monkeypatch):
         "baseline": ["c1"],
         "comments": [{"id": "c1", "body": "please"}],
     }
-    _write(os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "qa", ticket, "pr", f"{repo}-4.json"), previous)
+    from cockpitlib.paths import qa
+    _write(os.path.join(qa(), ticket, "pr", f"{repo}-4.json"), previous)
 
     def view(threads):
         return type("R", (), {

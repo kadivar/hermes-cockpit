@@ -8,6 +8,7 @@ branch_prefix: work
 commit_trailer: "[{ticket}]"
 base_branch: main
 workspace_branch: master
+records_dir: hermes
 human_browser_port: 9222
 seats:
   slots: 1
