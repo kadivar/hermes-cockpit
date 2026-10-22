@@ -42,6 +42,7 @@ EXAMPLES = {
     "resume-context": "cockpit resume-context",
     "digest": "cockpit digest",
     "perf": "cockpit perf",
+    "helper": "cockpit helper run web start",
 }
 FLAGS = {
     "publish": {"--dry-run", "--approve", "--id"},
@@ -52,6 +53,7 @@ FLAGS = {
     "slot": {"--json"},
     "worktree": {"--from"},
     "gate": {"--repo", "--wait", "--run-id", "--baseline", "--background"},
+    "helper": {"--choice", "--run-id", "--background", "--group", "--json"},
 }
 ZERO_ARGS = {
     "doctor", "up", "down", "status", "apply",
@@ -78,7 +80,7 @@ def _unknown_flag(name, argv) -> str:
 
 
 def _print_help() -> None:
-    print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf>")
+    print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper>")
     print("A wrong argument prints the reason, the usage, and an example, and does not run. This help is the longer explanation.")
     for example in EXAMPLES.values():
         print(f"  {example}")
@@ -856,6 +858,67 @@ def cmd_gate(argv) -> int:
     return code
 
 
+HELPER_USAGE = "cockpit helper list | status [--group G] [--json] | options NAME | run NAME VERB [--choice C] [--background]"
+
+
+def cmd_helper(argv) -> int:
+    """The pack's helpers (helpers.yaml): start, stop and see the dev stack and local services."""
+    words = list(argv)
+    options = {}
+    for flag in ("--choice", "--run-id", "--group"):
+        if flag in words:
+            at = words.index(flag)
+            if at + 1 >= len(words):
+                _header("missing argument", HELPER_USAGE)
+                return 2
+            options[flag] = words[at + 1]
+            del words[at:at + 2]
+    switches = {flag for flag in ("--background", "--json") if flag in words}
+    words = [word for word in words if word not in switches]
+    from . import helpers
+    verb = words[0] if words else ""
+    if verb == "list" and len(words) == 1:
+        for row in _helper_rows(helpers):
+            print(row)
+        return 0
+    if verb == "status" and len(words) == 1:
+        found = helpers.status(_pack(), options.get("--group", ""))
+        if "--json" in switches:
+            print(json.dumps(found))
+            return 0
+        for group in found["groups"]:
+            print(f"{group['label']}:" + (f" {group['error']}" if group["error"] else ""))
+            for row in group["rows"]:
+                print(f"  {row['name']}: {row['state']}" + (f" ({row['detail']})" if row["detail"] else ""))
+        return 0
+    if verb == "options" and len(words) == 2:
+        print("\n".join(helpers.options(_pack(), words[1])))
+        return 0
+    if verb == "run" and len(words) == 3:
+        result = helpers.run(_pack(), words[1], words[2], options.get("--choice", ""), "--background" in switches,
+                             options.get("--run-id", ""))
+        if result.get("warn"):
+            print(f"note: {result['warn']}")
+        for step in result.get("steps") or []:
+            print(f"{step['helper']}: {step['state']}" + (f" — {step['out']}" if step["out"] and step["state"] != "ok" else ""))
+        if result.get("already"):
+            print(f"{result['name']} already running ({result['run']})")
+        elif result["code"] == 2:
+            print(f"{result['name']} {result['verb']}: started ({result['run']})")
+        return result["code"]
+    _header("unknown helper command", HELPER_USAGE)
+    return 2
+
+
+def _helper_rows(helpers) -> list:
+    rows = []
+    for entry in helpers.status(_pack())["helpers"]:
+        made = f" = {' + '.join(entry['composite'])}" if entry["composite"] else ""
+        needs = f" (needs {', '.join(entry['depends_on'])})" if entry["depends_on"] else ""
+        rows.append(f"{entry['name']}: {entry['label']}{made}{needs} — {' | '.join(entry['verbs'])}")
+    return rows
+
+
 def cmd_workspace_watch(_argv) -> int:
     from .ops import workspace_watch
     return _run_watched("workspace-watch", lambda: workspace_watch(_pack()))
@@ -935,4 +998,5 @@ COMMANDS = {
     "resume-context": cmd_resume,
     "digest": cmd_digest,
     "perf": cmd_perf,
+    "helper": cmd_helper,
 }

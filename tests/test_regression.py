@@ -9853,3 +9853,228 @@ def test_the_inbox_reads_an_older_or_broken_board_without_failing(env, pack_file
     [card] = open_card_rows(pack["board"], pack)
     assert card["ticket"] == f"{pack['jira_project']}-508" and card["block_reason"] == "" and card["blocked_at"] is None
     assert db_path(pack["board"]) == path
+
+
+# Each fixture's helpers: the one with the longest chain, its start and stop verbs, the dependency that fails,
+# the composite, the helper that takes a choice (verb, choices, who), the status group and its rows.
+HELPER_CASES = {
+    "acme": {"target": "web", "up": "start", "down": "stop", "chain": ["queue", "ledger-db", "web"], "failing": "ledger-db",
+             "fail": "acme-helper-ledger-db.fail", "composite": "everything", "members": ["queue", "ledger-db", "web"],
+             "choice": ("model", "use", ["small", "large"], "both"), "group": "stack", "confirm": "everything",
+             "rows": [("queue", "running", "pid 41", "queue"), ("ledger-db", "stopped", "", "ledger-db"),
+                      ("web local", "skipped", "ledger-db is stopped", "web")]},
+    "bravo": {"target": "tunnel", "up": "up", "down": "down", "chain": ["cache", "api", "tunnel"], "failing": "api",
+              "fail": "bravo-svc-api.fail", "composite": "fleet", "members": ["cache", "api", "tunnel"],
+              "choice": ("profile", "switch", ["quarter", "full"], "lane"), "group": "services", "confirm": "tunnel",
+              "rows": [("cache", "running", "hit rate 0.9", "cache"), ("api", "failed", "port 7200 busy", "api"),
+                       ("tunnel", "skipped", "", "tunnel")]},
+}
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_helpers_start_in_dependency_order_and_a_failed_dependency_stops_its_dependents(env, pack_file, monkeypatch, capsys):
+    import time
+    from cockpitlib import api, helpers
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    case = HELPER_CASES[pack["name"]]
+    other = HELPER_CASES["bravo" if pack["name"] == "acme" else "acme"]
+    assert case["target"] not in load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])["_helpers"]["helpers"]
+    done = helpers.run(pack, case["target"], case["up"])
+    assert done["code"] == 0 and [step["helper"] for step in done["steps"]] == case["chain"]
+    assert all(step["state"] == "ok" for step in done["steps"])
+    root = os.environ["COCKPIT_ROOT"]
+    open(os.path.join(root, case["fail"]), "w").write("")
+    failed = helpers.run(pack, case["target"], case["up"])
+    states = {step["helper"]: (step["code"], step["state"]) for step in failed["steps"]}
+    assert failed["code"] == 3 and failed["state"] == "dependency down"
+    assert states[case["failing"]] == (1, "failed") and states[case["target"]] == (3, "skipped")
+    assert any(f"dependency down: {case['failing']}" in str(step["out"]) for step in failed["steps"])
+    composite = helpers.run(pack, case["composite"], case["up"])
+    assert [step["helper"] for step in composite["steps"]] == case["members"] and composite["code"] == 1
+    os.remove(os.path.join(root, case["fail"]))
+    assert helpers.run(pack, case["composite"], case["up"])["code"] == 0
+    stopped = helpers.run(pack, case["composite"], case["down"])
+    assert [step["helper"] for step in stopped["steps"]] == list(reversed(case["members"])) and stopped["code"] == 0
+    assert [step["helper"] for step in helpers.run(pack, case["target"], case["down"])["steps"]] == [case["target"]]
+
+    name, verb, choices, who = case["choice"]
+    if who == "lane":
+        with pytest.raises(CockpitError, match=f"helper {name} is a lane's"):
+            helpers.run(pack, name, verb, choices[0])
+        monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    assert helpers.options(pack, name) == choices
+    with pytest.raises(CockpitError, match=f"helper {name}: pick one of {', '.join(choices)}"):
+        helpers.run(pack, name, verb, "huge")
+    assert helpers.run(pack, name, verb, choices[1])["code"] == 0
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    with pytest.raises(CockpitError, match=f"helper {case['target']} is the human's"):
+        helpers.run(pack, case["target"], case["up"])
+    monkeypatch.delenv("COCKPIT_LANE")
+    for bad, message in (((case["target"], "explode"), f"helper {case['target']} takes"), (("absent", case["up"]), "no helper absent"),
+                         ((case["target"], case["up"], "small"), f"helper {case['target']} takes no choice"),
+                         ((other["target"], other["up"]), f"no helper {other['target']}")):
+        with pytest.raises(CockpitError, match=message):
+            helpers.run(pack, *bad)
+
+    from cockpitlib.helpers import _record_path, _write
+    _write(_record_path(case["target"]), {"id": "busy", "pid": os.getpid(), "status": "running"})
+    again = helpers.run(pack, case["target"], case["up"])
+    assert again["already"] and again["run"] == "busy" and again["code"] == 2
+    _write(_record_path(case["target"]), {"id": "gone", "pid": 2 ** 22 + 7, "status": "running"})
+    stale = {row["name"]: row for row in helpers.status(pack)["helpers"]}[case["target"]]["last"]
+    assert stale["status"] == "ended" and stale["code"] == 1
+    started = api.helper_run(case["target"], case["up"], pack=pack)
+    assert started["code"] == 2 and started["state"] == "working"
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        last = {row["name"]: row for row in api.helper_status(pack=pack)["helpers"]}[case["target"]]["last"]
+        if last and last["id"] == started["run"] and last["status"] == "done":
+            break
+        time.sleep(0.1)
+    assert last["status"] == "done" and last["code"] == 0 and last["tail"]
+
+    found = helpers.status(pack, case["group"])
+    [group] = found["groups"]
+    assert [(row["name"], row["state"], row["detail"], row["helper"]) for row in group["rows"]] == case["rows"]
+    assert {row["name"] for row in found["helpers"]} >= set(case["chain"]) and group["error"] == ""
+    with pytest.raises(CockpitError, match="no helper group nope"):
+        helpers.status(pack, "nope")
+
+    assert main(["helper", "list"]) == 0
+    listed = capsys.readouterr().out
+    assert f"{case['composite']}: " in listed and " = " in listed and "(needs " in listed
+    assert main(["helper", "status"]) == 0 and f"{case['rows'][0][0]}: {case['rows'][0][1]}" in capsys.readouterr().out
+    assert main(["helper", "status", "--group", case["group"], "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["groups"][0]["name"] == case["group"]
+    if who == "lane":
+        monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    assert main(["helper", "options", name]) == 0 and capsys.readouterr().out.split() == choices
+    assert main(["helper", "run", name, verb, "--choice", choices[0]]) == 0
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    open(os.path.join(root, case["fail"]), "w").write("")
+    assert main(["helper", "run", case["target"], case["up"]]) == 3
+    assert f"{case['target']}: skipped" in capsys.readouterr().out
+    os.remove(os.path.join(root, case["fail"]))
+    assert main(["helper", "run", case["composite"], case["up"], "--background"]) == 2
+    assert "started" in capsys.readouterr().out
+    assert main(["helper", "run", case["composite"]]) == 2 and main(["helper", "run", "--choice"]) == 2
+    assert main(["helper", "status", "--group"]) == 2
+
+    client = _client()
+    page = client.get("/helpers").json()
+    assert {row["name"]: row["options"] for row in page["helpers"]}[name] == choices
+    assert client.get("/helpers", params={"group": "nope"}).status_code == 404
+    refused = client.post("/helper", json={"name": case["confirm"], "verb": case["up"]})
+    assert refused.status_code == 400 and f"confirm={case['confirm']} required" in refused.json()["detail"]
+    assert client.post("/helper", json={"name": case["confirm"], "verb": case["up"], "confirm": case["confirm"]}).json()["code"] == 2
+    assert client.post("/helper", json={"name": "absent", "verb": "x"}).status_code == 409
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_helpers_file_that_cannot_run_is_refused_at_load(env, pack_file, tmp_path):
+    import shutil
+    import yaml
+    from cockpitlib.errors import PackError
+    name = os.path.basename(os.path.dirname(pack_file))
+    copied = tmp_path / "packs" / name
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    raw = yaml.safe_load((copied / "helpers.yaml").read_text(encoding="utf-8"))
+    case = HELPER_CASES[name]
+    first, second = case["chain"][0], case["chain"][1]
+
+    def broken(change, message, file_key="helpers.yaml"):
+        data = json.loads(json.dumps(raw))
+        change(data)
+        (copied / "helpers.yaml").write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))
+
+    broken(lambda d: d["helpers"][first].update(depends_on=[case["target"]]), "is a cycle")
+    broken(lambda d: d["helpers"][first].update(depends_on=["ghost"]), f"helpers.{first}: no helper ghost")
+    broken(lambda d: d["helpers"][first].update(composite=[second]), "an argv or a composite, not both")
+    broken(lambda d: d["helpers"][first].update(argv=["run", "{choice}"]), "an argv with {choice} needs options")
+    broken(lambda d: d["helpers"][first].update(argv=["run", "{slot}"]), "unknown field {slot}")
+    broken(lambda d: d["helpers"][first].update(who="anyone"), ".who is one of human, lane, both")
+    broken(lambda d: d["helpers"][first].update(group="ghost"), "no group ghost")
+    broken(lambda d: d["helpers"][first].update(verbs=[]), "names at least one verb")
+    broken(lambda d: d["helpers"][first].update(depends_on="queue"), ".depends_on is a list of names")
+    broken(lambda d: d["helpers"][first].update(color="red"), f"helpers.{first} takes")
+    broken(lambda d: d["helpers"][first].update(argv={"argv": []}), f"helpers.{first}.argv is a list of words")
+    broken(lambda d: d["helpers"][first].update(options={"argv": ["x"], "parse": "xml"}), ".parse is lines or json")
+    broken(lambda d: d["helpers"][first].update(options={"argv": ["x"], "sort": True}), ": {argv, parse}")
+    broken(lambda d: d["groups"][case["group"]].update(icon="x"), "takes label and status")
+    broken(lambda d: d.update(extra={}), "helpers.yaml takes groups and helpers")
+    pack_raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    for value, message in (("/abs/helpers.yaml", "helpers is a file beside pack.yaml"), ("absent.yaml", "helpers: missing absent.yaml")):
+        (copied / "pack.yaml").write_text(yaml.safe_dump({**pack_raw, "helpers": value}, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))
+    from cockpitlib.helpers import problems
+    assert problems(load(pack_file)) == []
+    (copied / "pack.yaml").write_text(yaml.safe_dump(pack_raw, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    data = json.loads(json.dumps(raw))
+    data["helpers"][first]["argv"] = ["{pack}/bin/absent", "{verb}"]
+    data["helpers"][second]["argv"] = ["no-such-program-anywhere", "{verb}"]
+    data["groups"][case["group"]]["status"] = {"argv": ["{pack}/helpers.yaml"]}
+    (copied / "helpers.yaml").write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    found = problems(load(str(copied / "pack.yaml")))
+    assert f"helper {first}: {copied}/bin/absent is not an executable file" in found
+    assert f"helper {second}: no-such-program-anywhere is not on PATH" in found
+    assert f"helper group {case['group']}: {copied}/helpers.yaml is not an executable file" in found
+    del pack_raw["helpers"]
+    (copied / "pack.yaml").write_text(yaml.safe_dump(pack_raw, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    assert load(str(copied / "pack.yaml"))["_helpers"] == {"groups": {}, "helpers": {}}
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_helper_command_that_misbehaves_reads_as_failed_not_as_a_crash(env, pack_file, monkeypatch, tmp_path, capsys):
+    import time
+    from cockpitlib import helpers
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    script = tmp_path / f"odd-{pack['name']}"
+    script.write_text("#!/bin/sh\ncase \"$1\" in\n  seven) exit 7;;\n  brace) echo '{not json'; exit 0;;\n"
+                      "  slow) sleep 2;;\n  nonzero) exit 1;;\n  badjson) echo '[oops';;\n  list) printf 'one\\n\\ntwo\\n';;\n"
+                      "  report) echo 'nope: running'; echo 'wrong' >&2; exit 1;;\nesac\n", encoding="utf-8")
+    script.chmod(0o755)
+    odd = str(script)
+
+    def helper(name, argv, **extra):
+        return {"name": name, "label": name, "group": extra.get("group", ""), "who": "human", "warn": "", "self": False,
+                "verbs": ["go"], "depends_on": [], "composite": [], "status_names": [name], "argv": argv,
+                "options": extra.get("options")}
+
+    pack["_helpers"] = {
+        "groups": {"first": {"name": "first", "label": "First", "status": {"argv": [odd, "report"], "parse": "lines"}},
+                   "second": {"name": "second", "label": "Second", "status": {"argv": [odd, "badjson"], "parse": "json"}},
+                   "third": {"name": "third", "label": "Third", "status": {"argv": [str(tmp_path / "absent")], "parse": "lines"}}},
+        "helpers": {"seven": helper("seven", [odd, "seven"]), "brace": helper("brace", [odd, "brace"]),
+                    "missing": helper("missing", [str(tmp_path / "absent")]),
+                    "plain": helper("plain", [odd, "{verb}"], options=None),
+                    "listed": helper("listed", [odd, "slow", "{choice}"], options={"argv": [odd, "list"], "parse": "lines"}),
+                    "refusing": helper("refusing", [odd, "{choice}"], options={"argv": [odd, "nonzero"], "parse": "lines"}),
+                    "garbled": helper("garbled", [odd, "{choice}"], options={"argv": [odd, "badjson"], "parse": "json"}),
+                    "gone": helper("gone", [odd, "{choice}"], options={"argv": [str(tmp_path / "absent")], "parse": "lines"})},
+    }
+    assert helpers.run(pack, "seven", "go")["code"] == 1
+    assert helpers.run(pack, "brace", "go")["steps"][0]["out"] == "{not json"
+    assert helpers.run(pack, "missing", "go")["state"] == "failed"
+    assert helpers.options(pack, "plain") == [] and helpers.options(pack, "listed") == ["one", "two"]
+    assert helpers.options(pack, "refusing") == helpers.options(pack, "garbled") == helpers.options(pack, "gone") == []
+    started = helpers.run(pack, "listed", "go", "two", background=True)
+    assert started["code"] == 2
+    deadline = time.time() + 5
+    while not helpers._live("listed") and time.time() < deadline:
+        time.sleep(0.05)
+    assert helpers.run(pack, "listed", "go", "two")["already"]
+    target = HELPER_CASES[load(pack_file)["name"]]
+    helpers._write(helpers._record_path(target["target"]), {"id": "busy", "pid": os.getpid(), "status": "running"})
+    assert main(["helper", "run", target["target"], target["up"]]) == 2
+    assert f"{target['target']} already running (busy)" in capsys.readouterr().out
+    found = {group["name"]: group for group in helpers.status(pack)["groups"]}
+    assert found["first"]["rows"] == [{"name": "nope", "state": "running", "detail": "", "helper": ""}]
+    assert found["first"]["error"] == "wrong" and found["second"]["rows"] == [] and found["third"]["error"]
+    assert [group["name"] for group in helpers.status(pack, "second")["groups"]] == ["second"]

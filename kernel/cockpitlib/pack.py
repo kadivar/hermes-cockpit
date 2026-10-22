@@ -14,7 +14,7 @@ KNOWN = {
     "slot_provider", "finding_labels", "agent",
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
     "hours", "standup_hour", "grooming", "runtime", "slot_browser", "dev_servers", "records_dir", "seat_config",
-    "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff",
+    "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
 }
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 # cockpit's own skills (skills/<name>). Hermes names a plugin's skill <plugin>:<name>, so a pack lists them as cockpit:<name>.
@@ -105,8 +105,10 @@ def load(path: str) -> dict:
     _companions(data)
     _policy(data)
     from .accounts import manifest
+    from .helpers import check as check_helpers
     from .registry import card_kinds, check_kickoff, kickoff_modes
     manifest(data)
+    check_helpers(data)
     card_kinds(data)
     check_kickoff(data)
     kickoff_modes(data)

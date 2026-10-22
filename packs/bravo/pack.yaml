@@ -146,3 +146,4 @@ seat_config:
         path: seat-skills/bench-notes
   root:
     soul: souls/root.md
+helpers: helpers.yaml

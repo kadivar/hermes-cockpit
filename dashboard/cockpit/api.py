@@ -214,6 +214,37 @@ def kickoff_modes_route():
                        "owner": entry["owner"]} for name, entry in kickoff_modes(pack).items()]}
 
 
+@router.get("/helpers")
+def helpers_route(group: str = ""):
+    """The pack's helpers with their status rows and last runs, and the choices of each helper that takes one."""
+    pack = _guard()
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.helpers import options, status
+    try:
+        found = status(pack, group)
+    except CockpitError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    for entry in found["helpers"]:
+        entry["options"] = options(pack, entry["name"]) if entry["takes_choice"] else []
+    return found
+
+
+@router.post("/helper")
+def helper_route(body: dict):
+    """Start a helper's verb in the background. A helper with a warning runs only when confirm names it."""
+    pack = _guard()
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.helpers import _entry, run
+    name = body.get("name") or ""
+    try:
+        entry = _entry(pack, name)
+        if (entry["warn"] or entry["self"]) and body.get("confirm") != name:
+            raise HTTPException(400, f"confirm={name} required: {entry['warn'] or 'this stops the page you are on'}")
+        return run(pack, name, body.get("verb") or "", body.get("choice") or "", background=True)
+    except CockpitError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @router.post("/intake-finish")
 def intake_finish(body: dict):
     pack = _guard()

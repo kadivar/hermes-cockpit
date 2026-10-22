@@ -145,3 +145,4 @@ seat_config:
         enabled: true
   root:
     soul: souls/root.md
+helpers: helpers.yaml

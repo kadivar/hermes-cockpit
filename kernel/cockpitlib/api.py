@@ -115,6 +115,18 @@ def wake_marker(plugin: str) -> str:
     return wake_path(plugin)
 
 
+def helper_run(name: str, verb: str, choice: str = "", background: bool = True, pack=None) -> dict:
+    """Run one of the pack's helpers (helpers.yaml): its dependencies first, exit 3 when one is down."""
+    from .helpers import run
+    return run(_pack(pack), name, verb, choice, background)
+
+
+def helper_status(group: str = "", pack=None) -> dict:
+    """The helper groups' status rows and each helper's last run."""
+    from .helpers import status
+    return status(_pack(pack), group)
+
+
 def outbox_create(ticket: str, kind: str, card: str, summary: str, payload: dict, created_by: str = "human", pack=None) -> dict:
     """An intent in the outbox, with the outbox's own checks (ticket pattern, local references, skills)."""
     from .outbox import create

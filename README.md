@@ -121,3 +121,13 @@ Another Hermes plugin can start and follow cards through cockpit's own rules. It
 - **Its calls.** `cockpitlib.api` (`API_VERSION`, signatures pinned in `tests/contract/cockpit-api.json`). `start_card` runs the Kick off page's checks: halt, twin, capacity, the lane, a slot, the browser loan. `policy="release"` records the go on the plan instead of asking for it, and says so on the card. An `idempotency_key` gives one card however often it is sent. `board_cards`, `runs` (with each run's metadata), `comment`, `answer`, `block`, `unblock`, `outbox_create`, and `halt.write` and `halt.clear` act through Hermes's board functions and the outbox.
 - **Its cards.** Housekeeping does not settle, return or unstrand a card of a plugin's kind. It touches `<records>/wake/<plugin>` with the card id instead.
 - **Its Inbox rows.** A file at `<records>/inbox/<plugin>/<id>.json`, `{id, icon, what, action_label, href, tone}`, is a row on the human's Inbox that links to the plugin's page. `api.inbox_row` writes one. The Inbox also lists every blocked card and every card Hermes moved to triage, with its block reason, and an answer releases either.
+
+## Helpers
+
+`helpers: helpers.yaml` in `pack.yaml` names the dev stack, tunnels and local services the human starts and stops from one place. Each helper is an argv template (`{pack}`, `{workspace}`, `{root}`, `{records}`, `{verb}`, `{choice}`, `{helper}`) with its verbs. `depends_on` starts what it needs first, and `composite` names a helper made of others. `options` lists the choices a `{choice}` takes, or names a command that prints them. `who` is `human` (the default), `lane` or `both`, and `warn` and `self` make the page ask for confirmation first. Each group has a status command whose output is read as `name: state (detail)` lines or as JSON rows. A `skipped` row stays on the page. Every command answers like a slot command: exit 0 ok, 1 failed, 2 still working, 3 a dependency is down. When a dependency fails, the helpers that need it are skipped with exit 3. A run still going is not started twice. Records and logs are under `<records>/helpers/`.
+
+```sh
+cockpit helper list
+cockpit helper run web start
+cockpit helper status --json
+```

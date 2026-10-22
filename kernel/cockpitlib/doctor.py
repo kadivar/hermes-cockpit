@@ -155,6 +155,8 @@ def run(pack) -> list:
     if (pack.get("skills") or {}).get("router") and not os.path.isfile(launch["router"]):
         problems.append("skill router missing")
     problems.extend(_env_file_problems(pack))
+    from .helpers import problems as helper_problems
+    problems.extend(helper_problems(pack))
     problems.extend(f"plugins.{name}: the plugin is not installed, so its block is not checked" for name in pack.get("_plugins_unchecked") or [])
     from .scrub import locked
     if locked():

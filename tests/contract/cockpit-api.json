@@ -6,6 +6,8 @@
     "board_cards": "(ticket: str = '', pack=None) -> list",
     "comment": "(card: str, text: str, author: str = 'cockpit', pack=None) -> None",
     "drop_inbox_row": "(plugin: str, row_id: str) -> bool",
+    "helper_run": "(name: str, verb: str, choice: str = '', background: bool = True, pack=None) -> dict",
+    "helper_status": "(group: str = '', pack=None) -> dict",
     "inbox_row": "(plugin: str, row: dict) -> str",
     "outbox_create": "(ticket: str, kind: str, card: str, summary: str, payload: dict, created_by: str = 'human', pack=None) -> dict",
     "plugin_block": "(name: str, pack=None) -> dict",
