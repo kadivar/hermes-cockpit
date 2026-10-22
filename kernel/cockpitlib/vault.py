@@ -366,6 +366,8 @@ def store_login(origin: str, email: str, password: str = "", org: str = "", otp=
 
     Encryption uses the public key. A missing otp keeps the seed already stored.
     """
+    from .fence import refuse_outside
+    refuse_outside()
     fingerprint = sealed_to()
     if not fingerprint:
         raise CockpitError("vault is not sealed. cockpit vault init --key <fingerprint>")
@@ -434,6 +436,8 @@ def totp(seed: str, moment=None) -> str:
 
 def current_code(origin: str, email: str, moment=None) -> str:
     """The current authenticator code of a login in cockpit's vault. It is for the login submit only."""
+    from .fence import refuse_outside
+    refuse_outside()
     item = _previous(origin, email)
     seed = str((item or {}).get("otp") or "")
     if not seed:
@@ -461,6 +465,8 @@ def scrub_result(text: str) -> str:
 
 def lane_logins(lane: str, origin: str, pack=None) -> list:
     """The logins in this lane's own Hermes store for this origin. Another lane's logins are not there."""
+    from .fence import refuse_outside
+    refuse_outside()
     from .lanevault import MARK, _origin_of, items
     rows = []
     for item in items(lane):
@@ -476,6 +482,8 @@ def lane_logins(lane: str, origin: str, pack=None) -> list:
 def fill_login(lane: str, origin: str, email: str, slot: int, pack=None, card: str = "") -> dict:
     """The lane typed the identifier. It fills the password with Hermes's browser_vault and this handle; nothing is
     written beside the slot and no secret is returned."""
+    from .fence import refuse_outside
+    refuse_outside()
     rows = lane_logins(lane, origin, pack)
     match = next((row for row in rows if row.get("email") == email), None)
     if match is None:
@@ -521,6 +529,8 @@ def logout(slot: int) -> str:
 
 def human_secret(origin: str, email: str) -> str:
     """The secret for the human page. Callers must not write it into a demo file or a tool result."""
+    from .fence import refuse_outside
+    refuse_outside()
     item = _previous(origin, email)
     if not item:
         return ""
@@ -529,6 +539,8 @@ def human_secret(origin: str, email: str) -> str:
 
 def login_metadata(lane: str = "") -> list:
     """With a lane: what that lane's own store holds. Without: every login cockpit keeps for the human."""
+    from .fence import refuse_outside
+    refuse_outside()
     if lane:
         from .lanevault import MARK, items
         rows = []

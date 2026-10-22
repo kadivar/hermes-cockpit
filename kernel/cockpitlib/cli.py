@@ -19,6 +19,7 @@ EXAMPLES = {
     "down": "cockpit down",
     "status": "cockpit status",
     "outbox": "cockpit outbox list",
+    "guard": "cockpit guard < hook-input.json",
     "publish": "cockpit publish --id TASK-100/001-push-branch --dry-run",
     "plan": "cockpit plan show TASK-100",
     "migrate": "cockpit migrate discover",
@@ -656,6 +657,39 @@ def cmd_vault(argv) -> int:
     return 0
 
 
+def cmd_guard(argv) -> int:
+    """An editor agent's pre-tool hook: its JSON on stdin. Outside the lanes, a slot, vault, or publishing command, a
+    vault or slot path, or a lane's account is refused (exit 2, the reason on stderr and in the block JSON both
+    common editor hook formats read)."""
+    if argv:
+        _header("stray argument", EXAMPLES["guard"])
+        return 2
+    from .fence import guard_reason, outside
+    try:
+        payload = json.loads(sys.stdin.read() or "{}")
+    except ValueError:
+        payload = None
+    if not isinstance(payload, dict):
+        print("cockpit guard: unreadable hook input", file=sys.stderr)
+        return 2
+    tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    texts = [str(payload.get("command") or ""), str(tool_input.get("command") or "")]
+    texts += [str(tool_input.get(key) or "") for key in ("file_path", "path", "notebook_path")]
+    if not outside(cwd=payload.get("cwd") or None):
+        return 0
+    from .errors import PackError
+    try:
+        pack = _pack()
+    except (PackError, NeedMigrate, FileNotFoundError):
+        pack = {}
+    reason = next((found for found in (guard_reason(text, pack) for text in texts) if found), "")
+    if not reason:
+        return 0
+    print(json.dumps({"decision": "block", "reason": reason, "permission": "deny", "userMessage": reason, "agentMessage": reason}))
+    print(reason, file=sys.stderr)
+    return 2
+
+
 def cmd_session(argv) -> int:
     from .acts import session_close, session_handoff, session_open
     if not argv:
@@ -803,6 +837,7 @@ COMMANDS = {
     "down": cmd_down,
     "status": cmd_status,
     "outbox": cmd_outbox,
+    "guard": cmd_guard,
     "publish": cmd_publish,
     "plan": cmd_plan,
     "migrate": cmd_migrate,

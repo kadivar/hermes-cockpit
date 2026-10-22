@@ -6522,6 +6522,50 @@ def test_a_failed_account_command_stores_nothing_and_shows_no_secret(env, pack_f
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_an_editor_agent_outside_the_lanes_meets_closed_slots_and_vaults(env, pack_file, monkeypatch, capsys):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    from cockpitlib.accounts import manifest
+    from cockpitlib.cli import main
+    from cockpitlib.paths import volumes, wt
+    from cockpitlib.vault import login_metadata
+    account = manifest(pack)["accounts"][0]["identifier"]
+    foreign = manifest(other)["accounts"][0]["identifier"]
+    monkeypatch.delenv("COCKPIT_HUMAN")
+    monkeypatch.setenv("CLAUDECODE", "1")
+    outside = str(env["workspace"])
+
+    def guard(payload):
+        monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(payload)))
+        code = main(["guard"])
+        return code, capsys.readouterr()
+
+    for payload in ({"tool_name": "Bash", "tool_input": {"command": "cockpit vault list"}, "cwd": outside},
+                    {"command": "hermes --profile tester-1 vault list", "cwd": outside},
+                    {"tool_name": "Read", "tool_input": {"file_path": f"{env['home']}/profiles/tester-1/vault/vault.key"}, "cwd": outside},
+                    {"tool_name": "Bash", "tool_input": {"command": f"ls {volumes()}"}, "cwd": outside},
+                    {"tool_name": "Bash", "tool_input": {"command": f"open https://app.test/login?u={account}"}, "cwd": outside},
+                    {"tool_name": "Bash", "tool_input": {"command": "cockpit slot up 1"}, "cwd": outside}):
+        code, shown = guard(payload)
+        assert code == 2 and shown.err.startswith("outside the lanes"), payload
+        answer = json.loads(shown.out)
+        assert answer["decision"] == "block" and answer["permission"] == "deny" and answer["reason"] == shown.err.strip()
+    assert guard({"tool_name": "Bash", "tool_input": {"command": "git status"}, "cwd": outside})[0] == 0
+    assert guard({"tool_name": "Bash", "tool_input": {"command": f"echo {foreign}"}, "cwd": outside})[0] == 0
+    os.makedirs(os.path.join(wt(), "TASK-1", "api"), exist_ok=True)
+    assert guard({"tool_name": "Bash", "tool_input": {"command": "cockpit vault list"}, "cwd": os.path.join(wt(), "TASK-1", "api")})[0] == 0
+    monkeypatch.setattr(sys, "stdin", io.StringIO("not json"))
+    assert main(["guard"]) == 2 and "unreadable" in capsys.readouterr().err
+    assert main(["guard", "extra"]) == 2
+    monkeypatch.chdir(outside)
+    with pytest.raises(CockpitError, match="outside the lanes: the vaults stay closed"):
+        login_metadata()
+    monkeypatch.setenv("COCKPIT_HUMAN", "1")
+    assert guard({"tool_name": "Bash", "tool_input": {"command": "cockpit vault list"}, "cwd": outside})[0] == 0
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_seat_souls_carry_the_lane_procedures_and_no_adopter_name(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
