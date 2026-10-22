@@ -21,7 +21,7 @@ MIGRATED = (
     ("body", "text"), ("assignee", "text"), ("priority", "integer default 0"), ("created_by", "text"),
     ("created_at", "integer"), ("completed_at", "integer"), ("workspace_kind", "text default 'scratch'"),
     ("workspace_path", "text"), ("result", "text"), ("idempotency_key", "text"), ("worker_pid", "integer"),
-    ("skills", "text"), ("block_kind", "text"),
+    ("skills", "text"), ("block_kind", "text"), ("block_recurrences", "integer not null default 0"),
 )
 
 

@@ -165,12 +165,15 @@ def open_same(slug: str, title: str) -> str:
 
 
 def block_reason(connection, card_id: str) -> str:
-    """Why the card's latest block happened; ask it of a blocked card. Hermes keeps it on the latest blocked event,
-    an older board kept it in result."""
+    """Why the card's latest block happened; ask it of a blocked card (or one Hermes sent to triage as a block loop).
+
+    Hermes keeps it on the latest blocked or block_loop_detected event; an older board kept it in result.
+    """
     tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
     if "task_events" in tables:
         row = connection.execute(
-            "select payload from task_events where task_id = ? and kind = 'blocked' order by id desc limit 1", (card_id,)
+            "select payload from task_events where task_id = ? and kind in ('blocked', 'block_loop_detected') "
+            "order by id desc limit 1", (card_id,)
         ).fetchone()
         try:
             payload = json.loads(row[0]) if row and row[0] else {}
@@ -186,6 +189,22 @@ def block_reason(connection, card_id: str) -> str:
     return ""
 
 
+def block_kind(reason: str):
+    """The Hermes block kind for one of cockpit's block reasons.
+
+    Hermes treats a second block of the same kind after an unblock as a loop and sends the card to triage, so
+    different causes carry different kinds, and a real repeat of one cause still reaches a human.
+    """
+    text = (reason or "").strip().lower()
+    if text.startswith("waiting"):
+        return "needs_input"
+    if text.startswith(("credentials needed", "privileged login needed")):
+        return "capability"
+    if "rate-limited" in text:
+        return "transient"
+    return None
+
+
 class BoardWrites:
     """Card writes queued while the board is read, then sent to Hermes in one helper call."""
 
@@ -197,7 +216,7 @@ class BoardWrites:
         self.ops.append({"op": op, **{key: value for key, value in fields.items() if value is not None}})
 
     def block(self, card: str, reason: str, kind=None) -> None:
-        self._add("block", id=card, reason=reason, kind=kind)
+        self._add("block", id=card, reason=reason, kind=kind or block_kind(reason))
 
     def unblock(self, card: str) -> None:
         self._add("unblock", id=card)
@@ -240,13 +259,18 @@ class BoardWrites:
         return run_helper("board", {"board": self.slug, "ops": ops})["results"]
 
 
-def place_card(slug: str, title: str, lane: str, status: str = "ready", body=None, skills=None, parents=()) -> str:
-    """Create one card with Hermes's own create_task. A new card is ready (todo under an open parent) or blocked."""
+def place_card(slug: str, title: str, lane: str, status: str = "ready", body=None, skills=None, parents=(), reason="") -> str:
+    """Create one card with Hermes's own create_task. A new card is ready (todo under an open parent) or blocked.
+
+    A blocked card with a reason is created and then blocked with that reason and its kind, so the reason is readable.
+    """
     from .hermesrt import run_helper
     if status not in ("ready", "blocked"):
         raise ValueError(f"a new card is ready or blocked, not {status}")
     op = {"op": "create", "title": title, "assignee": lane, "created_by": "cockpit"}
-    if status == "blocked":
+    if status == "blocked" and reason:
+        op["block"] = {"reason": reason, "kind": block_kind(reason)}
+    if status == "blocked" and not reason:
         op["initial_status"] = "blocked"
     if body:
         op["body"] = body

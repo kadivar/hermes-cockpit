@@ -1567,6 +1567,62 @@ def test_a_ticket_that_has_a_slot_is_not_warmed_again(env, pack_file, monkeypatc
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_hermes_login_block_is_answered_once_per_block(env, pack_file):
+    """Each block is answered once. A second block of the same kind is Hermes's loop guard: triage, for a human."""
+    from cockpitlib.housekeeping import unblock_logins
+    from cockpitlib.kanban import BoardWrites, block_reason, board_cards, place_card
+    from cockpitlib.paths import watch_dir
+    from tests.boards import raw
+
+    pack = load(pack_file)
+    board = pack["board"]
+    reason = f"CREDENTIALS NEEDED · {pack['privileged']['environment']}"
+
+    def block(card, why, kind=None):
+        writes = BoardWrites(board)
+        writes.block(card, why, kind)
+        assert writes.flush() == [True]
+
+    def status(card):
+        return {item["id"]: item["status"] for item in board_cards(board)}[card]
+
+    def put(card, value):
+        connection = raw(board)
+        connection.execute("update tasks set status = ? where id = ?", (value, card))
+        connection.commit()
+        connection.close()
+
+    card = place_card(board, f"{pack['jira_project']}-330: test", "tester-1")
+    block(card, reason)
+    assert unblock_logins(pack) == "1" and status(card) == "ready"
+    put(card, "blocked")
+    assert unblock_logins(pack) == "0" and status(card) == "blocked"
+    put(card, "ready")
+    block(card, f"{reason} · 2FA: no authenticator key stored")
+    assert status(card) == "triage"
+    assert unblock_logins(pack) == "0"
+    reader = raw(board)
+    assert block_reason(reader, card).endswith("2FA: no authenticator key stored")
+    reader.close()
+
+    other = place_card(board, f"{pack['jira_project']}-332: test", "tester-1")
+    block(other, f"waiting for {pack['name']}")
+    put(other, "ready")
+    block(other, reason)
+    assert status(other) == "blocked"
+    assert unblock_logins(pack) == "1" and status(other) == "ready"
+
+    earlier = place_card(board, f"{pack['jira_project']}-331: test", "tester-1")
+    block(earlier, reason)
+    path = os.path.join(watch_dir(), "login-unblocked.json")
+    kept = json.load(open(path, encoding="utf-8"))
+    open(path, "w", encoding="utf-8").write(json.dumps(kept + [f"{earlier}#0"]))
+    assert unblock_logins(pack) == "0" and status(earlier) == "blocked"
+    rewritten = json.load(open(path, encoding="utf-8"))
+    assert f"{earlier}#0" not in rewritten and any(key.startswith(f"{earlier}#0#e") for key in rewritten)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_login_block_is_answered_once_per_block(env, pack_file):
     import time
     from cockpitlib.acts import _comment, _open, fail_login

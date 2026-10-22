@@ -17,7 +17,12 @@ CREATE_KEYS = (
 
 
 def _create(conn, op):
-    return kanban_db.create_task(conn, **{key: op[key] for key in CREATE_KEYS if key in op})
+    """Create, then block with a reason when one is given, so the block carries that reason and kind."""
+    task_id = kanban_db.create_task(conn, **{key: op[key] for key in CREATE_KEYS if key in op})
+    block = op.get("block")
+    if block:
+        kanban_db.block_task(conn, task_id, reason=block.get("reason"), kind=block.get("kind"))
+    return task_id
 
 
 def _block(conn, op):

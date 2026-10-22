@@ -94,7 +94,10 @@ def _status(connection, card_id, status, result=""):
         return
     if status in ("blocked", "failed"):
         if current == "blocked":
-            writes.unblock(card_id)
+            # Already blocked: unblocking and blocking again would read to Hermes as a loop. The new reason is a comment.
+            if result:
+                writes.comment(card_id, "cockpit", result)
+            return
         writes.block(card_id, result or status)
         return
     if status == "done":
@@ -539,7 +542,7 @@ def post_test_plan(pack, ticket: str, body: str) -> dict:
     if any(row.get("human") for row in rows):
         handover_human_rows(ticket, rows)
     lane = free_lane("tester", pack, open_cards(pack["board"]))
-    card = place_card(pack["board"], f"{ticket}: test kickoff", lane, "blocked", body=body or None)
+    card = place_card(pack["board"], f"{ticket}: test kickoff", lane, "blocked", body=body or None, reason="waiting for go on the test plan")
     intent = create(pack, ticket, "jira-comment", card, "tracker", {"body": "test kickoff started"})
     return {"card": card, "intent": intent["id"], "blocked": True}
 
@@ -2150,15 +2153,7 @@ def _mark_real(pack, ticket: str) -> dict:
                 connection.close()
         return {"ok": True, "verdict": "real", "card_id": existing, "waiting": "go", "created": False}
     lane = free_lane("intake", pack, open_cards(pack["board"]))
-    card_id = place_card(pack["board"], title, lane, "blocked")
-    connection = _open(pack["board"])
-    if connection is not None:
-        try:
-            _status(connection, card_id, "blocked", "waiting for go")
-            _comment(connection, card_id, "analyst", "waiting for go")
-            connection.commit()
-        finally:
-            connection.close()
+    card_id = place_card(pack["board"], title, lane, "blocked", reason="waiting for go")
     return {"ok": True, "verdict": "real", "card_id": card_id, "waiting": "go", "created": True}
 
 

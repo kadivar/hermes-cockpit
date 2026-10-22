@@ -504,12 +504,20 @@ def _credential_cards(connection, columns) -> list:
 
 
 def _block_key(connection, card: str) -> str:
-    """One block of one card: the card and its latest comment. A new block writes a comment, so it is a new key."""
+    """One block of one card: its latest comment and its latest Hermes block event.
+
+    A block made through a comment changes the first; a lane that blocks itself through Hermes changes the second.
+    """
     tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
-    latest = None
+    comment = None
     if "task_comments" in tables:
-        latest = connection.execute("select max(id) from task_comments where task_id = ?", (card,)).fetchone()[0]
-    return f"{card}#{latest or 0}"
+        comment = connection.execute("select max(id) from task_comments where task_id = ?", (card,)).fetchone()[0]
+    event = None
+    if "task_events" in tables:
+        event = connection.execute(
+            "select max(id) from task_events where task_id = ? and kind in ('blocked', 'block_loop_detected')", (card,)
+        ).fetchone()[0]
+    return f"{card}#{comment or 0}#e{event or 0}"
 
 
 def unblock_logins(pack) -> str:
@@ -525,6 +533,12 @@ def unblock_logins(pack) -> str:
         for card_id in _credential_cards(connection, columns):
             key = _block_key(connection, card_id)
             if key in seen:
+                continue
+            earlier = key.rsplit("#e", 1)[0]
+            if earlier in seen:
+                # Answered before the key named Hermes's block event: the same block, now under its full key.
+                seen.discard(earlier)
+                seen.add(key)
                 continue
             writes.unblock(card_id)
             seen.add(key)

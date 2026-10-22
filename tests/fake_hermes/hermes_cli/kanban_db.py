@@ -81,12 +81,44 @@ def create_task(conn, *, title, body=None, assignee=None, created_by=None, works
     return task_id
 
 
+BLOCK_RECURRENCE_LIMIT = 2
+
+
+def _block_state(conn, task_id):
+    columns = _columns(conn, "tasks")
+    kind = conn.execute("select block_kind from tasks where id = ?", (task_id,)).fetchone()[0] if "block_kind" in columns else None
+    count = conn.execute("select block_recurrences from tasks where id = ?", (task_id,)).fetchone()[0] if "block_recurrences" in columns else 0
+    return kind, int(count or 0)
+
+
 def block_task(conn, task_id, *, reason=None, kind=None, expected_run_id=None):
-    if _status(conn, task_id) not in ("running", "ready"):
+    """Hermes's rules: a re-block for the same kind after an unblock is a loop, and a loop goes to triage."""
+    status = _status(conn, task_id)
+    prev_kind, prev_count = _block_state(conn, task_id)
+    if status == "blocked":
+        if kind is None or expected_run_id is not None or prev_kind is not None:
+            return False
+        _set(conn, task_id, block_kind=kind, block_recurrences=1)
+        _event(conn, task_id, "blocked", {"kind": kind, "reason": reason, "classified_in_place": True})
+        conn.commit()
+        return True
+    if status not in ("running", "ready"):
         return False
-    status = "todo" if kind == "dependency" else "blocked"
-    _set(conn, task_id, status=status, block_kind=kind, worker_pid=None)
-    _event(conn, task_id, "blocked", {"reason": reason, "kind": kind})
+    if kind == "dependency":
+        _set(conn, task_id, status="todo", block_kind=kind, worker_pid=None)
+        _event(conn, task_id, "dependency_wait", {"reason": reason, "kind": kind, "source_status": status})
+        conn.commit()
+        return True
+    count = prev_count + 1 if prev_kind == kind else 1
+    payload = {"reason": reason, "kind": kind, "recurrences": count, "source_status": status}
+    if count >= BLOCK_RECURRENCE_LIMIT:
+        payload["limit"] = BLOCK_RECURRENCE_LIMIT
+        _set(conn, task_id, status="triage", block_kind=kind, block_recurrences=count, worker_pid=None)
+        _event(conn, task_id, "block_loop_detected", payload)
+        conn.commit()
+        return True
+    _set(conn, task_id, status="blocked", block_kind=kind, block_recurrences=count, worker_pid=None)
+    _event(conn, task_id, "blocked", payload)
     conn.commit()
     return True
 
@@ -105,7 +137,7 @@ def complete_task(conn, task_id, *, result=None, summary=None, metadata=None, cr
                   fire_lifecycle_hook=True, force=False):
     if _status(conn, task_id) not in ("running", "ready", "blocked", "review") and not force:
         return False
-    _set(conn, task_id, status="done", result=result, completed_at=int(time.time()), worker_pid=None)
+    _set(conn, task_id, status="done", result=result, completed_at=int(time.time()), worker_pid=None, block_recurrences=0)
     _event(conn, task_id, "completed", {"summary": summary})
     conn.commit()
     return True

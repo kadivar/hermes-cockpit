@@ -305,7 +305,10 @@ def kickoff(body: dict):
     with open(os.path.join(folder, f"{mode}.md"), "w", encoding="utf-8") as handle:
         handle.write(body_text)
     skills = ((pack.get("skills") or {}).get("kickoff") or {}).get(mode) or []
-    card_id = place_card(pack["board"], title, lane, "blocked" if waiting_for_tester else "ready", body=body_text, skills=skills)
+    card_id = place_card(
+        pack["board"], title, lane, "blocked" if waiting_for_tester else "ready", body=body_text, skills=skills,
+        reason="waiting for the tester" if waiting_for_tester else "",
+    )
     if mode == "bumps":
         take_bumps(pack, body.get("repo") or "", card_id, body.get("prs") or [])
     return {"ok": True, "title": title, "card_id": card_id, "lane": lane, "display_name": pack["providers"]["coding"].get("display_name") or "Chat"}
