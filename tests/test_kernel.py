@@ -981,7 +981,7 @@ def test_card_skills_and_titles_must_be_shaped_and_start_with_the_ticket(env, tm
         ("cards:\n  titles:\n    rework: [x]\n", "skills.yaml cards.titles.rework must be a str"),
         ("cards:\n  titles:\n    rework: \"{ticket}: {mood}\"\n", "skills.yaml cards.titles.rework: 'mood'"),
         ("cards:\n  titles:\n    rework: \"rework {ticket}\"\n", "skills.yaml cards.titles.rework must start with {ticket}"),
-        ("cards:\n  titles:\n    base: \"{ticket}\"\n", "skills.yaml cards.titles.base must start with {change}"),
+        ("cards:\n  titles:\n    base: \"{change}: analysis\"\n", "skills.yaml cards.titles.base must start with {ticket}"),
     ):
         (copied / "skills.yaml").write_text(skills.replace(cards, new), encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):

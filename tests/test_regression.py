@@ -1632,7 +1632,8 @@ def test_a_copy_only_merge_is_skipped(env, pack_file, monkeypatch):
     open(os.path.join(changes_dir(), f"{repo}-2.json"), "w", encoding="utf-8").write(
         json.dumps({"repo": repo, "number": 2, "verdict": f"kept {pack['name']}", "seen": False})
     )
-    assert scan_base(pack, runner=runner).startswith("base-watch")
+    import datetime
+    assert scan_base(pack, runner=runner, now=datetime.datetime(2026, 10, 5, tzinfo=datetime.timezone.utc).timestamp()).startswith("base-watch")
     skipped = json.load(open(os.path.join(changes_dir(), f"{repo}-1.json"), encoding="utf-8"))
     product = json.load(open(os.path.join(changes_dir(), f"{repo}-2.json"), encoding="utf-8"))
     assert skipped["status"] == "skipped"
@@ -1667,10 +1668,11 @@ def test_a_copy_only_merge_is_skipped(env, pack_file, monkeypatch):
     connection = sqlite3.connect(db_path(pack["board"]))
     titles = [row[0] for row in connection.execute("select title from tasks")]
     connection.close()
-    assert f"{repo}#1: analysis" not in titles
-    assert f"{repo}#2: analysis" in titles
-    assert f"{repo}#3: analysis" not in titles
-    assert f"{repo}#4: analysis" not in titles
+    platform = f"{pack['jira_project']}-PLATFORM: base change"
+    assert titles == [f"{platform} {repo}#2"]   # one card, on the platform ticket, only for the change that matters
+    from cockpitlib.kanban import board_cards
+    assert [card["flow"] for card in board_cards(pack["board"], pack)] == ["platform"]
+    assert scan_base(pack, runner=runner, now=datetime.datetime(2026, 10, 6, tzinfo=datetime.timezone.utc).timestamp()) == "base-watch 0"
     assert other_repo not in " ".join(titles)
 
 
@@ -2205,7 +2207,8 @@ def test_a_bump_kickoff_opens_one_card_per_repo(env, pack_file, monkeypatch):
     assert all(row["already"] is False for row in cards)
     titles = [item["title"] for item in board_cards(pack["board"])]
     for name in names:
-        assert f"{pack['jira_project']}-BUMPS: bumps on {name}" in titles
+        from cockpitlib.kickoff import batch_key
+        assert f"{batch_key(pack)}: bumps on {name}" in titles
     assert all(other["jira_project"] not in title for title in titles)
     second = client.post("/kickoff", json={"mode": "bumps", "repos": names})
     assert second.status_code == 200, second.text
@@ -11356,3 +11359,100 @@ def test_the_pr_watch_counts_what_others_wrote_and_rereviews_once_per_head(env, 
 def all_open(ticket):
     from cockpitlib.intents import OPEN_STATUSES, all_intents
     return [row for row in all_intents(ticket) if row.get("status") in OPEN_STATUSES]
+
+
+# Files only the pack's own noise globs (watchers.base.noise) make noise, and look-alikes a segment-bound glob leaves alone.
+BASE_NOISE = {"acme": (["yarn.lock"], ["src/yarn.lock"]), "bravo": (["CHANGELOG.json", "fixtures/a/b.json"], ["src/CHANGELOG.json"])}
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_base_watch_reads_since_its_cursor_skips_the_packs_noise_and_cards_a_change_once(env, pack_file, monkeypatch):
+    import datetime
+    from cockpitlib.acts import _anchor_hit, _noise_only, changes_dir, scan_base, segment_glob
+    from cockpitlib.kanban import BoardWrites, board_cards
+    from cockpitlib.paths import platform_dir
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    noise, signal = BASE_NOISE[pack["name"]]
+    assert _noise_only(noise, pack) and not _noise_only(signal, pack)
+    assert not _noise_only([noise[-1]], _other(pack))   # the other fixture's noise is its own
+    assert segment_glob("src/*.ts").match("src/a.ts") and not segment_glob("src/*.ts").match("src/x/a.ts")
+    assert segment_glob("src/**/*.ts").match("src/x/y/a.ts") and segment_glob("src/**/*.ts").match("src/a.ts")
+    assert _anchor_hit("src/orders/", "src/orders/a.py") and _anchor_hit("src/*/api/**", "src/orders/api/x.py")
+    assert not _anchor_hit("src/*/api/**", "src/orders/deep/api/x.py") and _anchor_hit("src/o?ders", "src/orders/x")
+    repo = pack["repos"]["repos"][0]["name"]
+    merged = [{"number": 11, "title": "a", "files": [f"src/{pack['name']}.py"], "author": {"login": "dev"}, "mergedAt": "2026-10-20T10:00:00Z"},
+              {"number": 12, "title": "b", "files": noise, "author": {"login": "dev"}, "mergedAt": "2026-10-20T11:00:00Z"},
+              {"number": 13, "title": "c", "files": ["src/x.py"], "author": {"login": pack["forge"]["bots"][0]}, "mergedAt": "2026-10-20T12:00:00Z"}]
+
+    class Reply:
+        def __init__(self, body):
+            self.returncode, self.stderr, self.stdout = 0, "", json.dumps(body)
+
+    runner = lambda argv: Reply(merged if argv[argv.index("--repo") + 1].endswith("/" + repo) else [])  # noqa: E731
+    now = datetime.datetime(2026, 10, 22, tzinfo=datetime.timezone.utc).timestamp()
+    assert scan_base(pack, runner=runner, now=now) == "base-watch 3"
+    statuses = {number: json.load(open(os.path.join(changes_dir(), f"{repo}-{number}.json"), encoding="utf-8"))["status"] for number in (11, 12, 13)}
+    assert statuses == {11: "unmapped", 12: "skipped", 13: "skipped"}
+    assert json.load(open(os.path.join(platform_dir(), "base-cursor.json"), encoding="utf-8"))[repo] == "2026-10-20T12:00:00Z"
+    assert scan_base(pack, runner=runner, now=now) == "base-watch 0"
+    cards = [card for card in board_cards(pack["board"], pack) if card["flow"] == "platform"]
+    assert len(cards) == 1 and cards[0]["ticket"] == f"{pack['jira_project']}-PLATFORM"
+    writes = BoardWrites(pack["board"])
+    writes.complete(cards[0]["id"], result="explained")
+    writes.flush()
+    os.remove(os.path.join(platform_dir(), "base-cursor.json"))   # read everything again: the change still has its card
+    assert scan_base(pack, runner=runner, now=now) == "base-watch 3"
+    assert len([card for card in board_cards(pack["board"], pack) if card["flow"] == "platform"]) == 1
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_bump_grooming_follows_the_published_intents_and_the_batch_has_the_packs_key(env, pack_file, monkeypatch, tmp_path):
+    import shutil
+    import yaml
+    from cockpitlib.acts import _write, audit_bumps, bumps_path, derive_grooming, graduate_bumps, record_grooming, take_bumps
+    from cockpitlib.errors import PackError
+    from cockpitlib.intents import save
+    from cockpitlib.kickoff import batch_key
+    from cockpitlib.outbox import create
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    repo = pack["repos"]["repos"][0]["name"]
+    key = batch_key(pack, now=1_792_000_000)
+    assert key != batch_key(_other(pack), now=1_792_000_000) and key.startswith(pack["jira_project"] + "-")
+    _write(bumps_path(), {"repos": {repo: [{"number": 4, "sha": "a" * 40, "head": "dependabot/parser"}]}, "started": {}})
+    take_bumps(pack, repo, "t_card", [4])
+
+    def published(kind, payload):
+        row = create(pack, key, kind, "t_card", "x", payload)
+        row["status"] = "published"
+        save(row)
+        return row
+
+    published("push-branch", {"repo": repo, "branch": "dependabot/parser"})
+    for rule in pack["grooming_rules"][1:]:
+        payload = {"repo": repo, "number": 4, "sha": "a" * 40}
+        if rule["field"]:
+            payload[rule["field"]] = ["x"] if rule["field"].endswith("labels") else f"[{key}]"
+        if rule["event"]:
+            payload["event"] = rule["event"]
+        published(rule["intent"], payload)
+    proved = derive_grooming(pack)
+    assert sorted(act for _pr, act in proved) == sorted(rule["name"] for rule in pack["grooming_rules"])
+    assert derive_grooming(pack) == []
+    manual = [name for name in pack["grooming"] if name not in {rule["name"] for rule in pack["grooming_rules"]}]
+    assert audit_bumps(pack)["missing"] == [{"pr": f"{repo}#4", "missing": manual}]
+    assert graduate_bumps(pack) == []
+    done = [record_grooming(pack, repo, 4, name) for name in manual]
+    assert [row["graduated"] for row in done] == [False] * (len(manual) - 1) + [True]   # the last tick completes the set
+    name = os.path.basename(os.path.dirname(pack_file))
+    copied = tmp_path / "packs" / name
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    for change, message in ((("grooming", [{"name": "push", "intent": "deploy"}]), "an intent type and a payload field"),
+                            (("grooming", "push"), "grooming"),
+                            (("forge", {**raw["forge"], "bump_batch": "{project}-{season}"}), "forge.bump_batch: 'season'"),
+                            (("forge", {**raw["forge"], "bump_batch": "bumps of {week}"}), "is not a ticket key")):
+        (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, change[0]: change[1]}, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))

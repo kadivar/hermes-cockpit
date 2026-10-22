@@ -17,14 +17,23 @@ def _decide_for_release(ticket: str, mode: str) -> None:
         init(ticket, f"{mode} card started in release scope", RELEASE_GO)
 
 
+def batch_key(pack, now=None) -> str:
+    """The ticket a batch of dependency bumps is under: the pack's forge.bump_batch template ({project}, {week},
+    {month}, {date}), else <project>-BUMPS."""
+    import time
+    stamp = time.gmtime(time.time() if now is None else now)
+    template = ((pack.get("forge") or {}).get("bump_batch")) or "{project}-BUMPS"
+    return template.format(project=str(pack.get("jira_project") or "BATCH"), week=time.strftime("%GW%V", stamp),
+                           month=time.strftime("%Y%m", stamp), date=time.strftime("%Y%m%d", stamp)).upper()
+
+
 def _bumps_batch(pack, mode, named, body, prompt) -> dict:
     """Bumps on several repos at once: one card per repo, each with its own twin check."""
     from .acts import kickoff_text
     from .kanban import card_title, open_cards, open_twin, place_card
     from .lanes import free_lane
     from .paths import qa
-    project = str(pack.get("jira_project") or "BATCH")
-    batch = f"{project}-BUMPS"
+    batch = batch_key(pack)
     made = []
     for repo_name in named:
         repo_title = card_title("bumps", batch, pack=pack, repo=repo_name)
@@ -91,9 +100,8 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
     if why and not batch:
         raise Conflict(why)
     if why and batch:
-        project = str(pack.get("jira_project") or "BATCH")
-        pending = [name for name in named if not open_twin(pack["board"], "bumps", f"{project}-BUMPS", name,
-                                                            card_title("bumps", f"{project}-BUMPS", pack=pack, repo=name))]
+        pending = [name for name in named if not open_twin(pack["board"], "bumps", batch_key(pack), name,
+                                                            card_title("bumps", batch_key(pack), pack=pack, repo=name))]
         if pending:
             raise Conflict(why)
     waiting_for_tester = False

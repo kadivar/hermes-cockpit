@@ -19,7 +19,13 @@ budget:
   monthly_usd: 0
   plan_window_max_pct: 90
 shared_chrome_hours: 4
-grooming: [push, retarget, rename, labels, approval, ticket]
+grooming:
+  - {name: push, intent: push-branch}
+  - retarget
+  - rename
+  - {name: labels, intent: pr-edit, field: add_labels}
+  - {name: approval, intent: pr-review-submit, event: APPROVE}
+  - ticket
 standup_hour: 11
 working_days: [0, 1, 2, 3, 4]
 hours:
@@ -159,6 +165,7 @@ forge:
   human_login: acme-dev
   bots: [acme-ci-bot]
   mention_tags: ["@acme-dev"]
+  bump_batch: "{project}-DEPS-{week}"
   review_labels:
     REQUEST_CHANGES: {add: [needs work], remove: [needs review]}
 watchers:

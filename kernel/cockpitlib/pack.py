@@ -515,10 +515,25 @@ def _records_dir(data) -> None:
 
 
 def _grooming(data) -> None:
+    """grooming: the acts a dependency bump needs before it leaves the bump flow. A name the human ticks, or
+    {name, intent, field, event}: done once an intent of that type for the PR is published (with that payload field,
+    with that review event)."""
+    from .intents import FIELDS, TYPES
     raw = data.get("grooming") or []
-    if not isinstance(raw, list) or not all(isinstance(item, str) and item.strip() for item in raw):
+    if not isinstance(raw, list):
         raise PackError("grooming")
-    data["grooming"] = [item.strip() for item in raw]
+    names, rules = [], []
+    for item in raw:
+        if isinstance(item, str) and item.strip():
+            names.append(item.strip())
+            continue
+        if not isinstance(item, dict) or set(item) - {"name", "intent", "field", "event"} or not str(item.get("name") or "").strip() \
+                or item.get("intent") not in TYPES or (item.get("field") and item["field"] not in FIELDS):
+            raise PackError("grooming lists act names, or {name, intent, field, event} with an intent type and a payload field")
+        names.append(item["name"].strip())
+        rules.append({"name": item["name"].strip(), "intent": item["intent"], "field": item.get("field") or "", "event": item.get("event") or ""})
+    data["grooming"] = names
+    data["grooming_rules"] = rules
 
 
 def _fixture(data) -> bool:
@@ -805,6 +820,13 @@ def _forge(data) -> None:
         value = raw.get(field)
         if value is not None and (not isinstance(value, list) or not all(isinstance(item, str) and item for item in value)):
             raise PackError(f"forge.{field} is a list of names")
+    if raw.get("bump_batch") is not None:
+        try:
+            sample = str(raw["bump_batch"]).format(project=data.get("jira_project") or "BATCH", week="2026W01", month="202601", date="20260101")
+        except (KeyError, IndexError, ValueError) as exc:
+            raise PackError(f"forge.bump_batch: {exc} (fields: project, week, month, date)") from exc
+        if not re.fullmatch(r"[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+", sample.upper()):
+            raise PackError(f"forge.bump_batch makes {sample.upper()}, which is not a ticket key")
     labels = raw.get("review_labels")
     if labels is not None:
         if not isinstance(labels, dict) or set(labels) - {"REQUEST_CHANGES", "COMMENT", "APPROVE"}:
@@ -894,13 +916,11 @@ def _cards(data) -> None:
                 raise PackError(f"skills.yaml cards.{field}.{kind} must be a {shape.__name__}")
     for kind, template in (cards.get("titles") or {}).items():
         try:
-            # A base card has no ticket: it is named by the change it explains.
-            key = {"ticket": "", "change": "TASK-1"} if kind == "base" else {"ticket": "TASK-1", "change": ""}
-            sample = template.format(repo="repo", sha="abc", **key)
+            sample = template.format(repo="repo", sha="abc", ticket="TASK-1", change="repo#1")
         except (KeyError, IndexError, ValueError) as exc:
             raise PackError(f"skills.yaml cards.titles.{kind}: {exc}") from exc
         if ticket_of(sample) != "TASK-1":
-            raise PackError(f"skills.yaml cards.titles.{kind} must start with {{{'change' if kind == 'base' else 'ticket'}}}")
+            raise PackError(f"skills.yaml cards.titles.{kind} must start with {{ticket}}")
 
 
 def _skill_names(data) -> list:

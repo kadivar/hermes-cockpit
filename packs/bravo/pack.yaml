@@ -19,7 +19,10 @@ budget:
   monthly_usd: 0
   plan_window_max_pct: 90
 shared_chrome_hours: 2
-grooming: [push, rebase, ticket]
+grooming:
+  - {name: push, intent: push-branch}
+  - rebase
+  - {name: ticket, intent: pr-edit, field: title_append}
 standup_hour: 8
 working_days: [0, 1, 2, 3]
 hours:
@@ -159,6 +162,7 @@ forge:
   human_login: north-dev
   bots: [north-builder]
   mention_tags: ["@north-dev", "#north-human"]
+  bump_batch: "{project}-BUMP-{month}"
   review_labels:
     APPROVE: {add: [approved], remove: [changes wanted]}
 watchers:

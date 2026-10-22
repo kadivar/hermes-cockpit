@@ -1384,8 +1384,45 @@ def record_grooming(pack, repo: str, number, act: str) -> dict:
     return {"ok": True, "repo": name, "number": parsed, "acts": acts, "graduated": key in left}
 
 
+def derive_grooming(pack) -> list:
+    """The grooming acts the published intents prove, per the pack's rules; a human's tick stays. [(pr, act)]."""
+    from .intents import all_intents
+    rules = (pack or {}).get("grooming_rules") or []
+    data = _read(bumps_path())
+    started = data.get("started") if isinstance(data.get("started"), dict) else {}
+    if not rules or not started:
+        return []
+    published = [row for row in all_intents() if str(row.get("status")).startswith("published")]
+    found = []
+    for key, row in started.items():
+        repo, _, number = key.partition("#")
+        acts = list(row.get("acts") or [])
+        for rule in rules:
+            if rule["name"] in acts:
+                continue
+            for intent in published:
+                payload = intent.get("payload") or {}
+                same = payload.get("repo") == repo and (str(payload.get("number") or "") == number
+                                                        or (row.get("head") and (payload.get("publish_as") or payload.get("head")) == row.get("head")))
+                if not same or intent["type"] != rule["intent"]:
+                    continue
+                if rule["field"] and payload.get(rule["field"]) in (None, "", [], False):
+                    continue
+                if rule["event"] and payload.get("event") != rule["event"]:
+                    continue
+                acts.append(rule["name"])
+                row.setdefault("proved_by", {})[rule["name"]] = intent["id"]
+                found.append((key, rule["name"]))
+                break
+        row["acts"] = acts
+    if found:
+        _write(bumps_path(), data)
+    return found
+
+
 def audit_bumps(pack) -> dict:
     """Report grooming acts that are missing. The names come from the pack. This does not open a card."""
+    derive_grooming(pack)
     required = list((pack or {}).get("grooming") or [])
     data = _read(bumps_path())
     missing = []
@@ -1436,16 +1473,39 @@ def take_bumps(pack, repo, card_id, numbers) -> None:
         previous = (data.get("started") or {}).get(key) or {}
         if previous.get("card") and previous.get("card") != card_id and previous.get("sha") == (row.get("sha") or ""):
             raise CockpitError(f"already started on {previous.get('card')}")
-        data["started"][key] = {"sha": row.get("sha") or "", "card": card_id}
+        data["started"][key] = {"sha": row.get("sha") or "", "card": card_id, "head": row.get("head") or "", "acts": previous.get("acts") or []}
     _write(bumps_path(), data)
 
 
+def segment_glob(pattern: str):
+    """A path glob in which * and ? stay inside one path segment and ** crosses segments."""
+    parts = []
+    index = 0
+    while index < len(pattern):
+        if pattern.startswith("**/", index):
+            parts.append("(?:.*/)?")
+            index += 3
+        elif pattern.startswith("**", index):
+            parts.append(".*")
+            index += 2
+        elif pattern[index] in "*?":
+            parts.append("[^/]*" if pattern[index] == "*" else "[^/]")
+            index += 1
+        else:
+            parts.append(re.escape(pattern[index]))
+            index += 1
+    return re.compile("^" + "".join(parts) + "$")
+
+
 def _anchor_hit(pattern, filename) -> bool:
+    """An anchor names a folder (everything under it) or a glob matched segment by segment."""
     stem = pattern.rstrip("/")
-    if stem.endswith("/**"):
-        stem = stem[:-3]
-    if stem.endswith("/*"):
-        stem = stem[:-2]
+    for tail in ("/**", "/*"):
+        if stem.endswith(tail):
+            stem = stem[:-len(tail)]
+            break
+    if any(mark in stem for mark in "*?"):
+        return bool(segment_glob(pattern.rstrip("/")).match(filename) or segment_glob(stem + "/**").match(filename))
     return filename == stem or filename.startswith(stem + "/")
 
 
@@ -1501,10 +1561,20 @@ def changes_dir() -> str:
     return os.path.join(platform_dir(), "changes")
 
 
-def scan_base(pack, runner=None, days=7) -> str:
-    """Merged pull requests onto the pack base branch, attributed to map anchors. Bumps are skipped."""
+def _cursor_path() -> str:
+    return os.path.join(platform_dir(), "base-cursor.json")
+
+
+def scan_base(pack, runner=None, days=7, now=None) -> str:
+    """PRs merged onto the base branch since the last scan of each repo, attributed to map anchors. Bumps, bots and
+    noise-only changes are skipped. Each change gets one analyst card, on the platform ticket, so it is on the board."""
+    import datetime
     org = pack["github_org"]
     base = pack.get("base_branch") or "main"
+    bots = tuple((pack.get("forge") or {}).get("bots") or ())
+    moment = datetime.datetime.fromtimestamp(time.time() if now is None else now, datetime.timezone.utc)
+    first_since = (moment - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    cursors = _read(_cursor_path())
     changes = []
     errors = []
     for repo in pack["repos"]["repos"]:
@@ -1516,42 +1586,39 @@ def scan_base(pack, runner=None, days=7) -> str:
         except ForgeError as exc:
             errors.append(f"{name}: {exc}")
             continue
+        since = cursors.get(name) or first_since
+        newest = since
         for pr in listed:
+            merged_at = str(pr.get("mergedAt") or pr.get("createdAt") or "")
+            if merged_at and merged_at <= since:
+                continue
+            newest = max(newest, merged_at)
             number = pr.get("number")
             path = os.path.join(changes_dir(), f"{name}-{number}.json")
             previous = _read(path)
             files = _files(pr)
             nodes = attribute(pack, name, files)
             login = _login(pr)
-            if is_bump(pr) or login.endswith("[bot]"):
+            if is_bump(pr) or login.endswith("[bot]") or login in bots:
                 status = "skipped"
-            elif _noise_only(files):
+            elif _noise_only(files, pack):
                 status = "skipped"
             elif nodes:
                 status = "relevant"
             else:
                 status = "unmapped"
-            record = {
-                "repo": name,
-                "number": number,
-                "title": pr.get("title") or "",
-                "author": _login(pr),
-                "url": str(pr.get("url") or ""),
-                "body": str(pr.get("body") or ""),
-                "merged_at": pr.get("mergedAt") or pr.get("createdAt") or "",
-                "files": files,
-                "nodes": nodes,
-                "status": status,
-                "seen": bool(previous.get("seen")),
-                "base": base,
-                "days": days,
-            }
+            record = {"repo": name, "number": number, "title": pr.get("title") or "", "author": login, "url": str(pr.get("url") or ""),
+                      "body": str(pr.get("body") or ""), "merged_at": merged_at, "files": files, "nodes": nodes, "status": status,
+                      "seen": bool(previous.get("seen")), "base": base, "days": days, "card": previous.get("card") or ""}
             if previous.get("verdict") not in (None, "", {}, []):
                 record["verdict"] = previous["verdict"]
+            if status != "skipped" and not record["seen"] and not record["card"]:
+                record["card"] = open_analyst(pack, "base", f"{pack.get('jira_project') or 'BATCH'}-PLATFORM", repos=[name],
+                                              change=f"{name}#{number}")
             _write(path, record)
             changes.append(record)
-            if status != "skipped" and not record["seen"]:
-                open_analyst(pack, "base", repos=[name], change=f"{name}#{number}")
+        cursors[name] = newest
+    _write(_cursor_path(), cursors)
     summary = {"repos": [repo.get("name") for repo in pack["repos"]["repos"] if repo.get("name")], "changes": changes, "errors": errors}
     _write(os.path.join(platform_dir(), "base-watch.json"), summary)
     if errors:
@@ -1570,16 +1637,17 @@ def _copy_only(name: str) -> bool:
     return low.startswith(("copy/", "i18n/", "locales/"))
 
 
-def _noise_only(files) -> bool:
+NOISE = ("**/test/**", "**/tests/**", "test/**", "tests/**", "docs/**", "**/docs/**", "*.md", "**/*.md", "*.txt", "**/*.txt",
+         "*.rst", "**/*.rst")
+
+
+def _noise_only(files, pack=None) -> bool:
+    """Every file is noise: tests, docs, prose, copy, or a glob the pack adds (watchers.base.noise)."""
     if not files:
         return False
+    globs = [segment_glob(glob) for glob in (*NOISE, *((((pack or {}).get("watchers") or {}).get("base") or {}).get("noise") or []))]
     for name in files:
-        low = name.lower()
-        if "/test" in low or low.startswith("test/") or low.startswith("tests/") or "/docs/" in low or low.startswith("docs/"):
-            continue
-        if low.endswith((".md", ".txt", ".rst")):
-            continue
-        if _copy_only(low):
+        if _copy_only(name.lower()) or any(glob.match(name) for glob in globs):
             continue
         return False
     return True
