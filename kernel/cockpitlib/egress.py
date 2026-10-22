@@ -186,7 +186,7 @@ def _staging_write(texts, pack) -> str:
     from .errors import CockpitError
     from .skilllog import current_ticket
     try:
-        run_listed(current_ticket(), line)
+        run_listed(current_ticket(), line, pack)
     except CockpitError as exc:
         return f"{exc}: {line}"
     return ""

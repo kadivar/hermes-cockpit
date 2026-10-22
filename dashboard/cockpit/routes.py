@@ -1108,12 +1108,12 @@ def mount(router):
     @router.post("/scripted")
     def scripted_write(body: dict):
         """A scripted write runs only when the accepted plan lists that one line."""
-        _guard()
+        pack = _guard()
         ticket = str((body or {}).get("ticket") or "").strip()
         if not ticket:
             raise HTTPException(400, "missing ticket")
         from cockpitlib.acts import run_listed
-        line = _act(lambda: run_listed(ticket, (body or {}).get("request") or ""))
+        line = _act(lambda: run_listed(ticket, (body or {}).get("request") or "", pack))
         return {"ok": True, "ticket": ticket, "request": line}
 
     @router.post("/demo-login")

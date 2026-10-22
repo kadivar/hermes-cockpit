@@ -471,8 +471,10 @@ def _testflow(data) -> None:
     raw = data.get("testflow")
     if raw is None:
         return
-    if not isinstance(raw, dict) or set(raw) - {"never_write"}:
-        raise PackError("testflow takes never_write")
+    if not isinstance(raw, dict) or set(raw) - {"never_write", "run_dir"}:
+        raise PackError("testflow takes never_write and run_dir")
+    if "run_dir" in raw and (not isinstance(raw["run_dir"], str) or not re.fullmatch(r"[\w.-]*\{n(:0\d+d)?\}[\w.-]*", raw["run_dir"])):
+        raise PackError("testflow.run_dir is a folder name with {n} (or {n:03d})")
     never = raw.get("never_write") or []
     if not isinstance(never, list) or not all(isinstance(item, str) and item for item in never):
         raise PackError("testflow.never_write must be a list of patterns")
@@ -701,6 +703,7 @@ def _repo_setup(data, repo) -> None:
         if not isinstance(item, dict) or set(item) != {"source", "target"} or os.path.isabs(str(item.get("target"))):
             raise PackError(f"{label}: worktree_files lists {{source, target}}")
         item["source"] = _pack_file(data, item["source"], f"{label} worktree_files")
+    _patterns_list([] if repo.get("failures") is None else repo["failures"], f"{label} failures")
     after = [] if repo.get("after_add") is None else repo["after_add"]
     if not isinstance(after, list):
         raise PackError(f"{label}: after_add lists commands")

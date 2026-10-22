@@ -1,8 +1,18 @@
-"""Run the test commands a pack lists on each repo. The kernel does not invent them."""
-import os
-import subprocess
+"""Run the test commands a pack lists on each repo. The kernel does not invent them.
 
-from .paths import watch_dir, workspace
+Each run has an id, a log, and a record under <records>/qa/<ticket>/gates/. The repo's failures pattern names the
+failing tests; `--baseline` records the names already failing on this ticket's slot, and later runs list only new
+ones. The exit code is the gate's own. One run per ticket at a time; a gate command already running in one of the
+ticket's checkouts (even one started outside cockpit) counts.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+from .paths import qa, workspace
 
 
 def _alive(pid: int) -> bool:
@@ -15,8 +25,28 @@ def _alive(pid: int) -> bool:
     return True
 
 
-def _lock_path() -> str:
-    return os.path.join(watch_dir(), "gate.lock")
+def gates_dir(ticket: str) -> str:
+    return os.path.join(qa(), ticket or "workspace", "gates")
+
+
+def _record_path(ticket: str, run_id: str) -> str:
+    return os.path.join(gates_dir(ticket), f"{run_id}.json")
+
+
+def _read(path: str) -> dict:
+    try:
+        data = json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write(path: str, data: dict) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump(data, handle)
+    os.replace(tmp, path)
 
 
 def _is_gate(argv, command: str) -> bool:
@@ -36,136 +66,64 @@ def _is_gate(argv, command: str) -> bool:
     return False
 
 
-def _outside(command: str) -> bool:
-    """A gate command already running, including one that did not go through this runner."""
+def _outside(command: str, roots) -> bool:
+    """That gate command already running with its working folder inside one of these checkouts. A process
+    elsewhere on the machine that happens to run the same command does not count."""
     if not command or not os.path.isdir("/proc"):
         return False
+    real_roots = [os.path.realpath(root) for root in roots if root]
     me = os.getpid()
     for name in os.listdir("/proc"):
         if not name.isdigit() or int(name) == me:
             continue
         try:
             raw = open(os.path.join("/proc", name, "cmdline"), "rb").read()
+            cwd = os.path.realpath(os.readlink(os.path.join("/proc", name, "cwd")))
         except OSError:
             continue
         argv = [part.decode("utf-8", "replace") for part in raw.split(b"\0") if part]
+        if not any(cwd == root or cwd.startswith(root + os.sep) for root in real_roots):
+            continue
         if _is_gate(argv, command):
             return True
     return False
 
 
-def _read_lock() -> int:
-    path = _lock_path()
-    if not os.path.isfile(path):
-        return 0
-    try:
-        return int(open(path, encoding="utf-8").read().strip() or "0")
-    except ValueError:
-        return 0
-
-
-def _note(pid: int) -> None:
-    path = _lock_path()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(str(pid))
-
-
-def _ticket_path() -> str:
-    return os.path.join(watch_dir(), "gate.ticket")
-
-
-def _folder_ticket(folder: str) -> str:
-    """The ticket that owns this checkout. A mounted source uses the lane's ticket."""
-    from .paths import wt
-    base = os.path.realpath(wt())
-    real = os.path.realpath(folder or "")
-    prefix = base + os.sep
-    if real.startswith(prefix):
-        return real[len(prefix):].split(os.sep, 1)[0]
-    return os.environ.get("COCKPIT_TICKET") or ""
-
-
-def _remember_ticket(ticket: str) -> None:
-    path = _ticket_path()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(ticket or "")
-
-
-def _gate_ticket() -> str:
-    path = _ticket_path()
-    if not os.path.isfile(path):
-        return ""
-    return open(path, encoding="utf-8").read().strip()
+def _running(ticket: str) -> dict:
+    """This ticket's live run, if any."""
+    folder = gates_dir(ticket)
+    if not os.path.isdir(folder):
+        return {}
+    for name in sorted(os.listdir(folder)):
+        if not name.endswith(".json") or name == "baseline.json":
+            continue
+        record = _read(os.path.join(folder, name))
+        if record.get("status") == "running" and _alive(int(record.get("pid") or 0)):
+            return record
+    return {}
 
 
 def stop_gate(ticket: str) -> str:
-    """Stop the gate recorded for this ticket. Another ticket's gate stays running."""
-    if _gate_ticket() != ticket:
-        return ""
-    pid = _read_lock()
-    if pid <= 0:
+    """Stop this ticket's running gate. Another ticket's gate stays running."""
+    record = _running(ticket)
+    if not record:
         return ""
     from .slots import _stop_pid
-    _stop_pid(pid)
-    _release_gate()
-    path = _ticket_path()
-    if os.path.isfile(path):
-        os.remove(path)
-    return str(pid)
+    for pid in (record.get("child"), record.get("pid")):
+        if pid and int(pid) != os.getpid():
+            _stop_pid(int(pid))
+    record.update({"status": "stopped", "code": 143})
+    _write(_record_path(ticket, record["id"]), record)
+    return str(record.get("pid"))
 
 
-def _spawn(command: str, folder: str) -> subprocess.Popen:
-    """Start the gate in its own session and return the process the runner waits on."""
-    return subprocess.Popen(
-        ["bash", "-o", "pipefail", "-c", command],
-        cwd=folder,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        start_new_session=True,
-    )
-
-
-def _release_gate() -> None:
-    path = _lock_path()
-    if os.path.isfile(path):
-        os.remove(path)
-
-
-def _baseline() -> set:
-    path = os.path.join(watch_dir(), "gate-baseline.txt")
-    if not os.path.isfile(path):
-        return set()
-    return {line.strip() for line in open(path, encoding="utf-8") if line.strip()}
-
-
-def _gate_folder(pack, repo) -> str:
-    """The lane's ticket checkout when that slot has one. Otherwise another ticket checkout, then the workspace."""
+def _gate_folder(pack, repo, ticket: str) -> str:
+    """The ticket's checkout of this repo; else a mounted source on a ticket branch; else the workspace."""
     name = str((repo or {}).get("name") or "")
     from .paths import wt
-    from .slots import read_owner, read_ticket
-    count = int(((pack or {}).get("seats") or {}).get("slots") or 0)
-    lane = os.environ.get("COCKPIT_LANE") or ""
-    wanted = os.environ.get("COCKPIT_TICKET") or ""
-    found = []
-    for slot in range(1, count + 1):
-        ticket = read_ticket(slot)
-        if not ticket:
-            continue
-        folder = os.path.join(wt(), ticket, name)
-        if not (name and os.path.isdir(folder)):
-            continue
-        owner = read_owner(slot)
-        if wanted and ticket == wanted:
-            return folder
-        if lane and owner in (lane, f"lane:{lane}"):
-            return folder
-        if folder not in found:
-            found.append(folder)
-    if found:
-        return found[0]
+    folder = os.path.join(wt(), ticket, name) if ticket and name else ""
+    if folder and os.path.isdir(folder):
+        return folder
     source = str((repo or {}).get("path") or "")
     base = os.environ.get("COCKPIT_ROOT") or ""
     if source and not os.path.isabs(source) and base:
@@ -181,64 +139,146 @@ def _gate_folder(pack, repo) -> str:
     return workspace()
 
 
-def run_gates(pack, repo_name: str = "") -> tuple:
+def _slot_key(ticket: str) -> str:
+    from .slots import slot_of
+    number = slot_of(ticket)
+    return f"slot-{number}" if number else "no-slot"
+
+
+def _baseline_path(ticket: str) -> str:
+    return os.path.join(gates_dir(ticket), "baseline.json")
+
+
+def baseline(ticket: str) -> list:
+    return list((_read(_baseline_path(ticket)).get(_slot_key(ticket))) or [])
+
+
+def _failures(repo, text: str) -> list:
+    """The failing test names the repo's failures pattern finds (its first group, else the whole match)."""
+    found = []
+    for pattern in (repo or {}).get("failures") or []:
+        for match in re.finditer(pattern, text, re.MULTILINE):
+            name = (match.group(1) if match.groups() else match.group(0)).strip()
+            if name and name not in found:
+                found.append(name)
+    return found
+
+
+def _repos(pack, repo_name: str) -> list:
     repos = (pack.get("repos") or {}).get("repos") or []
     if repo_name:
         repos = [repo for repo in repos if repo.get("name") == repo_name]
-    if repo_name and not repos:
-        return 2, [f"unknown repo {repo_name}"]
-    for repo in repos:
-        for command in repo.get("gates") or []:
-            if _outside(command):
-                return 1, ["gate already running"]
-    held = _read_lock()
-    if _alive(held) and held != os.getpid():
-        return 1, ["gate already running"]
+    return repos
+
+
+def run_gates(pack, repo_name: str = "", record_baseline: bool = False, run_id: str = "") -> tuple:
+    """Run every gate of the ticket's repos (or the one named). (exit code, lines)."""
     from .skilllog import current_ticket
     from .slots import touch_ticket
-    touch_ticket(current_ticket())
+    ticket = current_ticket()
+    repos = _repos(pack, repo_name)
+    if repo_name and not repos:
+        return 2, [f"unknown repo {repo_name}"]
+    live = _running(ticket)
+    if live and live.get("id") != run_id:
+        return 1, [f"gate already running ({live['id']})"]
+    roots = [_gate_folder(pack, repo, ticket) for repo in repos]
+    for repo, root in zip(repos, roots):
+        for command in repo.get("gates") or []:
+            if _outside(command, [root]):
+                return 1, ["gate already running"]
+    touch_ticket(ticket)
+    run_id = run_id or time.strftime("%Y%m%dT%H%M%S") + f"-{os.getpid()}"
+    record = {"id": run_id, "ticket": ticket, "pid": os.getpid(), "status": "running", "started": int(time.time())}
+    _write(_record_path(ticket, run_id), record)
+    log_path = os.path.join(gates_dir(ticket), f"{run_id}.log")
     try:
-        return _run(pack, repos, _baseline())
-    finally:
-        _release_gate()
+        code, lines, failing = _run(pack, repos, roots, log_path, record, ticket)
+    except BaseException:
+        record.update({"status": "done", "code": 1})
+        _write(_record_path(ticket, run_id), record)
+        raise
+    known = baseline(ticket)
+    if record_baseline:
+        saved = _read(_baseline_path(ticket))
+        saved[_slot_key(ticket)] = failing
+        _write(_baseline_path(ticket), saved)
+        known = failing
+        lines.append(f"baseline: {len(failing)} known failures")
+    new = [name for name in failing if name not in known]
+    lines += [f"new failure: {name}" for name in new]
+    if failing and not new and not record_baseline:
+        lines.append(f"only known failures ({len(failing)})")
+    record.update({"status": "done", "code": code, "failures": failing, "new": new, "log": log_path, "lines": lines})
+    _write(_record_path(ticket, run_id), record)
+    return code, lines + [f"log: {log_path}"]
 
 
-def _run(pack, repos, known) -> tuple:
+def _run(pack, repos, roots, log_path, record, ticket) -> tuple:
     lines = []
-    failed = False
+    failing = []
+    code = 0
     ran = False
-    fresh = []
-    status_code = 0
-    for repo in repos:
-        gates = repo.get("gates") or []
-        if not gates:
-            continue
-        folder = _gate_folder(pack, repo)
-        for command in gates:
-            ran = True
-            proc = _spawn(command, folder)
-            _note(proc.pid)
-            _remember_ticket(_folder_ticket(folder))
-            stdout, stderr = proc.communicate()
-            detail = (stdout or stderr or "").strip().splitlines()
-            code = proc.returncode if proc.returncode is not None else 1
-            tail = detail[-1] if detail else ""
-            fresh.append(tail)
-            if code != 0 and tail in known:
-                continue
-            status = "ok" if code == 0 else "failed"
-            if code != 0:
-                failed = True
-                if not status_code:
-                    status_code = code
-            lines.append(f"{repo.get('name')}: {status} {command}" + (f" — {tail}" if tail else ""))
+    with open(log_path, "a", encoding="utf-8") as log:
+        for repo, folder in zip(repos, roots):
+            for command in repo.get("gates") or []:
+                ran = True
+                log.write(f"$ ({repo.get('name')}) {command}\n")
+                log.flush()
+                proc = subprocess.Popen(["bash", "-o", "pipefail", "-c", command], cwd=folder, stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, text=True, start_new_session=True)
+                record["child"] = proc.pid
+                _write(_record_path(ticket, record["id"]), record)
+                output, _ = proc.communicate()
+                log.write(output or "")
+                log.flush()
+                status = proc.returncode if proc.returncode is not None else 1
+                tail = (output or "").strip().splitlines()[-1:] or [""]
+                lines.append(f"{repo.get('name')}: {'ok' if status == 0 else 'failed'} {command}" + (f" — {tail[0]}" if tail[0] else ""))
+                failing += [name for name in _failures(repo, output or "") if name not in failing]
+                if status != 0 and not code:
+                    code = status
     if not ran:
-        return 1, ["no repo gates"]
-    if not failed:
-        path = os.path.join(watch_dir(), "gate-baseline.txt")
-        if not os.path.isfile(path):
-            with open(path, "w", encoding="utf-8") as handle:
-                handle.write("\n".join(line for line in fresh if line) + ("\n" if any(fresh) else ""))
-    if failed:
-        return status_code, lines
-    return 0, lines
+        return 1, ["no repo gates"], []
+    return code, lines, failing
+
+
+def start_background(pack, repo_name: str = "", record_baseline: bool = False) -> str:
+    """Start the run in its own session and answer its id at once. `cockpit gate --wait ID` collects it."""
+    from .paths import PLUGIN_ROOT
+    from .skilllog import current_ticket
+    ticket = current_ticket()
+    live = _running(ticket)
+    if live:
+        return ""
+    run_id = time.strftime("%Y%m%dT%H%M%S") + f"-{os.getpid()}-bg"
+    argv = [sys.executable, os.path.join(PLUGIN_ROOT, "bin", "cockpit"), "gate", "--run-id", run_id]
+    if repo_name:
+        argv += ["--repo", repo_name]
+    if record_baseline:
+        argv.append("--baseline")
+    os.makedirs(gates_dir(ticket), exist_ok=True)
+    env = {**os.environ, "COCKPIT_TICKET": ticket}
+    child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True, env=env)
+    _write(_record_path(ticket, run_id), {"id": run_id, "ticket": ticket, "pid": child.pid, "status": "running",
+                                          "started": int(time.time())})
+    return run_id
+
+
+def wait(run_id: str, timeout: float = 3600.0) -> tuple:
+    """Block until that run of this ticket ends. Its exit code and lines."""
+    from .skilllog import current_ticket
+    path = _record_path(current_ticket(), run_id)
+    deadline = time.time() + timeout
+    while True:
+        record = _read(path)
+        if not record:
+            return 2, [f"no gate run {run_id}"]
+        if record.get("status") != "running":
+            return int(record.get("code") or 0), list(record.get("lines") or []) + [f"log: {record.get('log', '')}"]
+        if not _alive(int(record.get("pid") or 0)):
+            return 1, [f"gate run {run_id} ended without a result"]
+        if time.time() > deadline:
+            return 2, [f"gate run {run_id} still running"]
+        time.sleep(0.2)

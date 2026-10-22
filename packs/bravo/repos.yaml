@@ -8,6 +8,7 @@ repos:
   worktree_files: [{source: files/ledger.ini, target: conf/local.ini}]
   after_add: [[sh, -c, "touch .north-ready"]]
   branch_suffix_when_held: .alt
+  failures: ["^not ok \\d+ - (.+)$"]
   base: main
   gates:
   - 'printf north-gate'

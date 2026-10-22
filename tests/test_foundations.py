@@ -76,31 +76,24 @@ def test_slot_warm_holds_the_lock_and_stores_must_be_present(env):
 
 
 def test_gate_refuses_a_second_run_and_hides_known_failures(env, monkeypatch):
-    from cockpitlib.gates import run_gates
-    from cockpitlib.paths import watch_dir
-    pack = {"repos": {"repos": [{"name": "api", "gates": ["printf 'Tests.Unit.Known\\n'; exit 1"]}]}}
-    os.makedirs(watch_dir(), exist_ok=True)
-    open(os.path.join(watch_dir(), "gate-baseline.txt"), "w", encoding="utf-8").write("Tests.Unit.Known\n")
-    code, lines = run_gates(pack, "api")
-    assert code == 0
-    assert lines == []
     import subprocess
+    from cockpitlib import gates as gate_mod
+    from cockpitlib.gates import gates_dir, run_gates
+    monkeypatch.setenv("COCKPIT_TICKET", "TASK-80")
+    pack = {"repos": {"repos": [{"name": "api", "gates": ["printf 'FAIL Known.one\\n'; exit 1"], "failures": ["^FAIL (\\S+)"]}]}}
+    code, lines = run_gates(pack, "api", record_baseline=True)
+    assert code == 1 and "baseline: 1 known failures" in lines
+    code, lines = run_gates(pack, "api")
+    assert code == 1 and "only known failures (1)" in lines and not any(line.startswith("new failure") for line in lines)
     holder = subprocess.Popen(["sleep", "30"])
-    lock = os.path.join(watch_dir(), "gate.lock")
-    open(lock, "w", encoding="utf-8").write(f"{holder.pid}\n")
-    assert run_gates(pack, "api")[0] == 1
+    os.makedirs(gates_dir("TASK-80"), exist_ok=True)
+    open(os.path.join(gates_dir("TASK-80"), "live.json"), "w", encoding="utf-8").write(json.dumps({"id": "live", "status": "running", "pid": holder.pid}))
+    assert run_gates(pack, "api") == (1, ["gate already running (live)"])
     holder.kill()
     holder.wait()
-    open(lock, "w", encoding="utf-8").write("nope\n")
-    assert run_gates(pack, "api")[0] == 0
-    open(lock, "w", encoding="utf-8").write("0\n")
-    assert run_gates(pack, "api")[0] == 0
-    from cockpitlib import gates as gate_mod
+    assert run_gates(pack, "api")[0] == 1
     monkeypatch.setattr(gate_mod.os, "kill", lambda *_a, **_k: (_ for _ in ()).throw(OSError("gone")))
     assert gate_mod._alive(5) is False
-    monkeypatch.setattr("cockpitlib.gates.os.kill", lambda *_a, **_k: (_ for _ in ()).throw(OSError("gone")))
-    open(lock, "w", encoding="utf-8").write(f"{os.getpid()}\n")
-    assert run_gates(pack, "missing")[0] == 2
 
 
 def test_privileged_lend_and_authenticator_seed(env, monkeypatch):

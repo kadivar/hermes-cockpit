@@ -7,6 +7,7 @@ repos:
     worktree_files: [{source: files/api.env, target: .env.worktree}]
     after_add: [[sh, -c, "echo acme > .after-add"]]
     branch_suffix_when_held: -lane
+    failures: ["^FAIL (\\S+)"]
     base: main
     gates: ["true"]
   - name: web

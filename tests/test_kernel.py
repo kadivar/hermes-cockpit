@@ -1111,9 +1111,11 @@ def test_staging_write_parsing_and_testflow_shape(env, tmp_path, monkeypatch):
     copied = tmp_path / "packs" / "acme"
     shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
     text = (copied / "pack.yaml").read_text(encoding="utf-8")
-    line = 'testflow:\n  never_write: ["/billing/"]\n'
-    for new, message in (("testflow: []\n", "testflow takes never_write"),
-                         ("testflow:\n  run_dir: x\n", "testflow takes never_write"),
+    line = 'testflow:\n  never_write: ["/billing/"]\n  run_dir: "pass-{n:02d}"\n'
+    assert line in text
+    for new, message in (("testflow: []\n", "testflow takes never_write and run_dir"),
+                         ("testflow:\n  mood: x\n", "testflow takes never_write and run_dir"),
+                         ("testflow:\n  run_dir: runs\n", "testflow.run_dir is a folder name with {n}"),
                          ("testflow:\n  never_write: x\n", "testflow.never_write must be a list of patterns"),
                          ('testflow:\n  never_write: ["("]\n', "testflow.never_write:")):
         (copied / "pack.yaml").write_text(text.replace(line, new), encoding="utf-8")
@@ -1334,3 +1336,36 @@ def test_worktree_add_takes_a_start_ref_from_the_command_line(env, monkeypatch):
     monkeypatch.setattr(ops, "worktree_add", lambda pack, ticket, repo, branch_from="": seen.update(ticket=ticket, repo=repo, start=branch_from) or ["/x"])
     assert main(["worktree", "add", "TASK-1", "api", "--from", "abc123"]) == 0 and seen == {"ticket": "TASK-1", "repo": "api", "start": "abc123"}
     assert main(["worktree", "add", "TASK-1", "--from"]) == 2
+
+
+def test_gate_runner_edges(env, monkeypatch):
+    import subprocess
+    from cockpitlib import gates
+    assert gates._alive(0) is False
+    assert gates._is_gate([], "x") is False and gates._is_gate(["make", "check"], "make check") is True
+    assert gates._is_gate(["make"], "make") is True and gates._is_gate(["sh", "-c", "other"], "make") is False
+    assert gates._outside("", ["/tmp"]) is False
+    pack = load(os.environ["COCKPIT_PACK"])
+    source = env["root"] / "repos" / "api"
+    subprocess.run(["git", "-C", str(source), "checkout", "-qb", f"{pack['branch_prefix']}/TASK-90"], check=True)
+    assert gates._gate_folder(pack, {"name": "api", "path": "repos/api"}, "TASK-90") == str(source)
+    monkeypatch.setattr(gates.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("no git")))
+    assert gates._gate_folder(pack, {"name": "api", "path": "repos/api"}, "TASK-90") == gates.workspace()
+    monkeypatch.undo()
+    monkeypatch.setenv("COCKPIT_PACK", pack["_path"])
+    monkeypatch.setenv("COCKPIT_TICKET", "TASK-91")
+    monkeypatch.setattr(gates, "_run", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt()))
+    with pytest.raises(KeyboardInterrupt):
+        gates.run_gates({"repos": {"repos": [{"name": "api", "gates": ["true"]}]}})
+    assert all(gates._read(os.path.join(gates.gates_dir("TASK-91"), name)).get("status") == "done"
+               for name in os.listdir(gates.gates_dir("TASK-91")) if name.endswith(".json"))
+    monkeypatch.undo()
+    monkeypatch.setenv("COCKPIT_PACK", pack["_path"])
+    monkeypatch.setenv("COCKPIT_TICKET", "TASK-92")
+    started = []
+    monkeypatch.setattr(gates.subprocess, "Popen", lambda argv, **k: started.append(argv) or type("P", (), {"pid": 999999})())
+    run_id = gates.start_background(pack, "api", True)
+    assert started[0][-3:] == ["--repo", "api", "--baseline"]
+    assert gates.wait(run_id) == (1, [f"gate run {run_id} ended without a result"])
+    gates._write(gates._record_path("TASK-92", "slow"), {"id": "slow", "status": "running", "pid": os.getpid()})
+    assert gates.wait("slow", timeout=0) == (2, ["gate run slow still running"])

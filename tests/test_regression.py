@@ -2970,82 +2970,6 @@ def test_session_open_stays_unmarked_when_the_copy_is_empty(env, pack_file, monk
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_the_gate_runs_in_the_ticket_checkout(env, pack_file, monkeypatch):
-    import subprocess
-    monkeypatch.setenv("COCKPIT_PACK", pack_file)
-    pack = load(pack_file)
-    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
-    repo = dict(pack["repos"]["repos"][0])
-    name = repo["name"]
-    assert name != other["repos"]["repos"][0]["name"]
-    from cockpitlib.gates import _gate_folder, run_gates
-    from cockpitlib.paths import workspace
-    from cockpitlib.slots import write_owner, write_ticket
-    ticket = "TASK-885"
-    if pack.get("runtime") == "worktree":
-        checkout = env["root"] / "wt" / ticket / name
-        checkout.mkdir(parents=True)
-    else:
-        checkout = env["root"] / "repos" / name
-        subprocess.run(["git", "-C", str(checkout), "checkout", "-B", f"{pack['branch_prefix']}/{ticket}"], check=True, capture_output=True)
-    shaped = dict(pack)
-    shaped["seats"] = dict(pack["seats"])
-    shaped["seats"]["slots"] = 2
-    shaped["repos"] = {"repos": [dict(repo, gates=["pwd"])]}
-    write_ticket(1, ticket)
-    write_ticket(2, ticket)
-    code, lines = run_gates(shaped, name)
-    assert code == 0
-    tail = lines[0].split("—", 1)[-1].strip()
-    assert os.path.realpath(tail) == os.path.realpath(checkout)
-    assert os.path.realpath(tail) != os.path.realpath(workspace())
-    other_ticket = "TASK-886"
-    other_checkout = env["root"] / "wt" / other_ticket / name
-    other_checkout.mkdir(parents=True)
-    (env["root"] / "wt" / ticket / name).mkdir(parents=True, exist_ok=True)
-    write_ticket(1, ticket)
-    write_owner(1, "worker-1")
-    write_ticket(2, other_ticket)
-    write_owner(2, "worker-2")
-    monkeypatch.setenv("COCKPIT_LANE", "worker-2")
-    assert os.path.realpath(_gate_folder(shaped, repo)) == os.path.realpath(other_checkout)
-    monkeypatch.delenv("COCKPIT_LANE", raising=False)
-    write_ticket(1, "")
-    write_ticket(2, "")
-    monkeypatch.setattr("cockpitlib.gates.subprocess.run", lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("down")))
-    assert _gate_folder(shaped, repo) == workspace()
-
-
-@pytest.mark.parametrize("pack_file", PACKS)
-def test_later_gate_runs_list_only_new_failures(env, pack_file, monkeypatch):
-    monkeypatch.setenv("COCKPIT_PACK", pack_file)
-    pack = load(pack_file)
-    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
-    command = pack["repos"]["repos"][0]["gates"][0]
-    assert command != other["repos"]["repos"][0]["gates"][0]
-    from cockpitlib.gates import run_gates
-    from cockpitlib.paths import watch_dir
-    assert run_gates(pack)[0] == 0
-    path = os.path.join(watch_dir(), "gate-baseline.txt")
-    recorded = open(path, encoding="utf-8").read()
-    if "printf" in command:
-        assert "north-gate" in recorded
-    open(path, "a", encoding="utf-8").write("Tests.Unit.Known\n")
-    shaped = {
-        "repos": {"repos": [{
-            "name": pack["repos"]["repos"][0]["name"],
-            "gates": ["printf 'Tests.Unit.Known\\n'; exit 1", f"printf 'New.{pack['name']}\\n'; exit 1"],
-        }]},
-    }
-    code, lines = run_gates(shaped)
-    assert code == 1
-    assert len(lines) == 1
-    assert f"New.{pack['name']}" in lines[0]
-    assert "Tests.Unit.Known" not in lines[0]
-    assert "known" not in lines[0]
-
-
-@pytest.mark.parametrize("pack_file", PACKS)
 def test_the_analyst_writes_a_verdict_without_a_new_card(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -4711,50 +4635,6 @@ def test_halt_reclaims_the_ticket_chat(env, pack_file, monkeypatch):
                 os.waitpid(pid, os.WNOHANG)
             except OSError:
                 pass
-
-
-@pytest.mark.parametrize("pack_file", PACKS)
-def test_halt_reclaims_the_gate_for_that_ticket(env, pack_file, monkeypatch):
-    import subprocess
-    monkeypatch.setenv("COCKPIT_PACK", pack_file)
-    pack = load(pack_file)
-    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
-    assert pack["repos"]["repos"][0]["gates"] != other["repos"]["repos"][0]["gates"]
-    from cockpitlib.acts import halt_ticket
-    from cockpitlib.gates import _folder_ticket
-    from cockpitlib.paths import watch_dir, wt
-    ticket = "TASK-1020"
-    repo = pack["repos"]["repos"][0]["name"]
-    checkout = os.path.join(wt(), ticket, repo)
-    os.makedirs(checkout, exist_ok=True)
-    assert _folder_ticket(checkout) == ticket
-    assert _folder_ticket(os.environ["COCKPIT_WORKSPACE"]) == ""
-    lock = os.path.join(watch_dir(), "gate.lock")
-    noted = os.path.join(watch_dir(), "gate.ticket")
-    os.makedirs(watch_dir(), exist_ok=True)
-    open(lock, "w", encoding="utf-8").write("0\n")
-    open(noted, "w", encoding="utf-8").write(ticket + "\n")
-    assert not any(line.startswith("reclaimed gate") for line in halt_ticket(pack, ticket, pack["name"]))
-    own = subprocess.Popen(["sleep", "30"])
-    foreign = subprocess.Popen(["sleep", "30"])
-    try:
-        open(lock, "w", encoding="utf-8").write(f"{own.pid}\n")
-        open(noted, "w", encoding="utf-8").write(ticket + "\n")
-        lines = halt_ticket(pack, ticket, pack["name"])
-        assert f"reclaimed gate {own.pid}" in lines
-        assert other["name"] not in " ".join(lines)
-        own.wait(timeout=2)
-        assert not os.path.isfile(noted)
-        assert not any(line.startswith("reclaimed gate") for line in halt_ticket(pack, ticket))
-        open(lock, "w", encoding="utf-8").write(f"{foreign.pid}\n")
-        open(noted, "w", encoding="utf-8").write("TASK-1021\n")
-        assert not any(line.startswith("reclaimed gate") for line in halt_ticket(pack, ticket))
-        os.kill(foreign.pid, 0)
-    finally:
-        for proc in (own, foreign):
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait(timeout=2)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -6981,6 +6861,90 @@ def test_a_worktree_branches_from_the_fresh_base_and_carries_the_repos_setup(env
         add(f"{pack['jira_project']}-176", repo["name"], pack["branch_prefix"], str(source), base="main", setup={"after_add": [["sh", "-c", "exit 3"]]})
 
 
+# How each fixture's test output names a failing test, matching its repos.yaml failures pattern.
+FAILURE_LINES = {"acme": "FAIL {name}", "bravo": "not ok 1 - {name}"}
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_gate_logs_each_run_names_new_failures_and_runs_once_per_ticket(env, pack_file, monkeypatch, capsys):
+    import shlex
+    import subprocess
+    import time
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    say = FAILURE_LINES[pack["name"]]
+    other = FAILURE_LINES["bravo" if pack["name"] == "acme" else "acme"]
+    from cockpitlib.acts import halt_ticket
+    from cockpitlib.cli import main
+    from cockpitlib.gates import _gate_folder, _outside, gates_dir, run_gates, start_background, wait
+    from cockpitlib.paths import workspace, wt
+    repo = dict(pack["repos"]["repos"][0])
+    ticket = f"{pack['jira_project']}-180"
+    monkeypatch.setenv("COCKPIT_TICKET", ticket)
+    checkout = os.path.join(wt(), ticket, repo["name"])
+    os.makedirs(checkout)
+
+    def shaped(*commands):
+        return {**pack, "repos": {"repos": [dict(repo, gates=list(commands))]}}
+
+    # It runs in the ticket's checkout and keeps a log per run.
+    code, lines = run_gates(shaped("pwd"), repo["name"])
+    assert code == 0 and os.path.realpath(lines[0].split("—", 1)[1].strip()) == os.path.realpath(checkout)
+    assert lines[-1].startswith(f"log: {gates_dir(ticket)}") and os.path.isfile(lines[-1][5:])
+    assert _gate_folder(pack, repo, "") == workspace()
+
+    # The baseline hides what already fails on this slot; a new failure is listed; the exit code is the gate's own.
+    known = say.format(name="Known.one")
+    assert run_gates(shaped(f"printf '%s\\n' {shlex.quote(known)}; exit 4"), record_baseline=True)[1][1] == "baseline: 1 known failures"
+    fresh = say.format(name=f"New.{pack['name']}")
+    code, lines = run_gates(shaped(f"printf '%s\\n%s\\n' {shlex.quote(known)} {shlex.quote(fresh)}; exit 5"))
+    assert code == 5 and f"new failure: New.{pack['name']}" in lines and "new failure: Known.one" not in lines
+    code, lines = run_gates(shaped(f"printf '%s\\n' {shlex.quote(other.format(name='Other.style'))}; exit 1"))
+    assert code == 1 and not any(line.startswith("new failure") for line in lines)
+    assert run_gates(shaped("false | true"))[0] == 1
+
+    # A gate command already running in this ticket's checkout blocks the next run; the same command elsewhere does not.
+    slow = f"sleep 30; echo {pack['name']}"
+    held = subprocess.Popen(["bash", "-c", slow], cwd=checkout)
+    stray = subprocess.Popen(["bash", "-c", "true; sleep 30"], cwd=str(env["root"]))
+    try:
+        deadline = time.time() + 3
+        while time.time() < deadline and not _outside(slow, [checkout]):
+            time.sleep(0.05)
+        assert run_gates(shaped(slow)) == (1, ["gate already running"])
+        assert _outside("true; sleep 30", [checkout]) is False
+    finally:
+        for proc in (held, stray):
+            proc.kill()
+            proc.wait(timeout=5)
+
+    # In the background (a process that loads the pack from disk): an id at once, --wait collects it, a second start
+    # is refused, and halt reclaims it.
+    import shutil
+    import yaml
+    copied = env["root"] / "packs" / pack["name"]
+    shutil.copytree(os.path.dirname(pack_file), copied)
+
+    def on_disk(command):
+        data = yaml.safe_load((copied / "repos.yaml").read_text(encoding="utf-8"))
+        data["repos"][0]["gates"] = [command]
+        (copied / "repos.yaml").write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+        monkeypatch.setenv("COCKPIT_PACK", str(copied / "pack.yaml"))
+        return load(str(copied / "pack.yaml"))
+
+    run_id = start_background(on_disk(f"sleep 0.3; printf '%s\\n' {shlex.quote(fresh)}; exit 6"))
+    assert run_id and start_background(shaped("true")) == ""
+    code, lines = wait(run_id)
+    assert code == 6 and f"new failure: New.{pack['name']}" in lines
+    assert main(["gate", "--wait", run_id]) == 6 and f"New.{pack['name']}" in capsys.readouterr().out
+    long_run = start_background(on_disk("sleep 30; true"))
+    assert main(["gate", "--background"]) == 1 and "gate already running" in capsys.readouterr().out
+    reclaimed = [line for line in halt_ticket(pack, ticket, pack["name"]) if line.startswith("reclaimed gate")]
+    assert reclaimed and wait(long_run)[0] == 143
+    assert wait("nope") == (2, ["no gate run nope"])
+    assert main(["gate", "--repo"]) == 2 and main(["gate", "a", "b"]) == 2
+
+
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_seat_souls_carry_the_lane_procedures_and_no_adopter_name(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -6994,7 +6958,8 @@ def test_seat_souls_carry_the_lane_procedures_and_no_adopter_name(env, pack_file
         return open(os.path.join(profile_dir(lane), "SOUL.md"), encoding="utf-8").read()
 
     worker = soul("worker-1")
-    for phrase in ("`cockpit gate`", "`background=true`", "`process_manage`", "never start a second run", "Never pipe it through `tail`"):
+    for phrase in ("`cockpit gate --background`", "`cockpit gate --wait <id>`", "`cockpit gate --baseline`", "Never start a second run",
+                   "Never pipe it through `tail`"):
         assert phrase in worker
     reviewer = soul("reviewer")
     for phrase in ("`delegate_task`", "up to three subagents", "never for a verdict", "read its cited lines yourself with `read_file`"):
@@ -7827,105 +7792,6 @@ def test_evidence_refuses_a_secret_past_the_old_window(env, pack_file, monkeypat
         handle.seek(40 * 1024 * 1024)
         handle.write(b"x")
     assert client.get("/qa-file", params={"path": huge}).status_code == 400
-
-
-@pytest.mark.parametrize("pack_file", PACKS)
-def test_a_gate_started_outside_the_runner_blocks_the_next_run(env, pack_file, monkeypatch):
-    import shlex
-    import subprocess
-    import time
-    monkeypatch.setenv("COCKPIT_PACK", pack_file)
-    pack = load(pack_file)
-    from cockpitlib.gates import _outside, run_gates
-    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
-    command = pack["repos"]["repos"][0]["gates"][0]
-    other_command = other["repos"]["repos"][0]["gates"][0]
-    assert command != other_command
-    assert _outside("") is False
-    shell = subprocess.Popen(["bash", "-c", "sleep 30"])
-    held = subprocess.Popen(["bash", "-c", "exec -a " + shlex.quote(command) + " sleep 30"])
-    try:
-        assert _outside("sleep 30") is True
-        deadline = time.time() + 2
-        while time.time() < deadline and not _outside(command):
-            time.sleep(0.05)
-        code, lines = run_gates(pack)
-        assert code == 1 and lines == ["gate already running"]
-    finally:
-        held.kill()
-        shell.kill()
-        held.wait(timeout=5)
-        shell.wait(timeout=5)
-    code, lines = run_gates(pack)
-    assert code == 0
-    assert any(command in line for line in lines)
-    assert all(other_command not in line for line in lines)
-
-
-@pytest.mark.parametrize("pack_file", PACKS)
-def test_a_gate_runs_in_the_background_and_the_next_start_is_refused(env, pack_file, monkeypatch):
-    import shlex
-    import signal
-    import threading
-    import time
-    monkeypatch.setenv("COCKPIT_PACK", pack_file)
-    pack = load(pack_file)
-    from cockpitlib.gates import _alive, _outside, run_gates
-    from cockpitlib.paths import watch_dir
-    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
-    repo = pack["repos"]["repos"][0]
-    command = repo["gates"][0]
-    other_command = other["repos"]["repos"][0]["gates"][0]
-    assert command != other_command
-    code, lines = run_gates(pack, repo["name"])
-    assert code == 0 and command in lines[0]
-    assert all(other_command not in line for line in lines)
-    piped = run_gates({"repos": {"repos": [{"name": repo["name"], "gates": ["false | true"]}]}})
-    assert piped[0] == 1 and "failed" in piped[1][0]
-    precise = run_gates({"repos": {"repos": [{"name": repo["name"], "gates": ["exit 3 | true"]}]}})
-    assert precise[0] == 3
-    assert repo["name"] in precise[1][0]
-    assert other["repos"]["repos"][0]["name"] not in precise[1][0]
-    slow = f"printf %s {shlex.quote(pack['name'])}; sleep 30"
-    box = {}
-
-    def worker():
-        box["result"] = run_gates({"repos": {"repos": [{"name": repo["name"], "gates": [slow]}]}}, repo["name"])
-
-    thread = threading.Thread(target=worker)
-    thread.start()
-    lock = os.path.join(watch_dir(), "gate.lock")
-    pid = 0
-    try:
-        deadline = time.time() + 3
-        while time.time() < deadline:
-            if os.path.isfile(lock):
-                try:
-                    pid = int(open(lock, encoding="utf-8").read().strip() or "0")
-                except ValueError:
-                    pid = 0
-            if pid and pid != os.getpid() and _alive(pid) and _outside(command) is False:
-                raw = open(os.path.join("/proc", str(pid), "cmdline"), "rb").read().replace(b"\0", b" ")
-                if slow.encode() in raw:
-                    break
-            time.sleep(0.02)
-        assert pid and pid != os.getpid() and _alive(pid)
-        assert _outside(command) is False
-        assert run_gates(pack, repo["name"]) == (1, ["gate already running"])
-    finally:
-        if pid:
-            try:
-                os.killpg(pid, signal.SIGKILL)
-            except OSError:
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except OSError:
-                    pass
-        thread.join(timeout=5)
-    assert not thread.is_alive()
-    assert box["result"][0] == -signal.SIGKILL
-    again, again_lines = run_gates(pack, repo["name"])
-    assert again == 0 and command in again_lines[0]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

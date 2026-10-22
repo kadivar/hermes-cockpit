@@ -710,7 +710,7 @@ def handover_human_rows(ticket: str, rows, slot: int = 1) -> dict:
     return {"logged_out": True, "path": path, "rows": ordered}
 
 
-def run_listed(ticket: str, request: str) -> str:
+def run_listed(ticket: str, request: str, pack=None) -> str:
     """A scripted write runs only when the accepted plan lists that one line."""
     from .paths import qa
     from .testflow import scripted_line
@@ -718,7 +718,7 @@ def run_listed(ticket: str, request: str) -> str:
         raise CockpitError("the plan is not accepted")
     path = os.path.join(qa(), ticket, "test-kickoff.md")
     plan = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
-    return scripted_line(plan, request)
+    return scripted_line(plan, request, pack)
 
 
 def open_test_rows(ticket: str) -> None:
@@ -1100,9 +1100,8 @@ def describe_ticket(pack, ticket) -> dict:
     plan = os.path.join(folder, "plan.md")
     sections = []
     if os.path.isdir(folder):
-        for name in os.listdir(folder):
-            if name.startswith("test_run_"):
-                runs.append(name)
+        from .testflow import run_folders
+        runs = run_folders(pack, folder)
         for dirpath, _dirs, files in os.walk(folder):
             for name in files:
                 try:

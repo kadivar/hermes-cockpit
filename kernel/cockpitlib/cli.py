@@ -51,6 +51,7 @@ FLAGS = {
     "setup": {"--rerender", "--seat"},
     "slot": {"--json"},
     "worktree": {"--from"},
+    "gate": {"--repo", "--wait", "--run-id", "--baseline", "--background"},
 }
 ZERO_ARGS = {
     "doctor", "up", "down", "status", "apply",
@@ -819,11 +820,38 @@ def cmd_map(argv) -> int:
     return 0
 
 
+GATE_USAGE = "cockpit gate [REPO | --repo REPO] [--baseline] [--background] | cockpit gate --wait ID"
+
+
 def cmd_gate(argv) -> int:
-    if _fits(argv, 0, 1, EXAMPLES["gate"]):
+    words = list(argv)
+    options = {}
+    for flag in ("--repo", "--wait", "--run-id"):
+        if flag in words:
+            at = words.index(flag)
+            if at + 1 >= len(words):
+                _header("missing argument", GATE_USAGE)
+                return 2
+            options[flag] = words[at + 1]
+            del words[at:at + 2]
+    switches = {flag for flag in ("--baseline", "--background") if flag in words}
+    words = [word for word in words if word not in switches]
+    if len(words) > 1 or (words and "--repo" in options):
+        _header("stray argument", GATE_USAGE)
         return 2
-    from .gates import run_gates
-    code, lines = run_gates(_pack(), argv[0] if argv else "")
+    repo = options.get("--repo") or (words[0] if words else "")
+    from . import gates
+    if "--wait" in options:
+        code, lines = gates.wait(options["--wait"])
+    elif "--background" in switches:
+        started = gates.start_background(_pack(), repo, "--baseline" in switches)
+        if not started:
+            print("gate already running")
+            return 1
+        print(started)
+        return 0
+    else:
+        code, lines = gates.run_gates(_pack(), repo, "--baseline" in switches, options.get("--run-id", ""))
     print("\n".join(lines))
     return code
 

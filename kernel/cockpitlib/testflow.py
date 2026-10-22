@@ -63,12 +63,45 @@ def banner(rows) -> str:
     return "Tested and Ok"
 
 
-def scripted_line(plan: str, request: str) -> str:
-    """A scripted write runs only when the accepted plan lists that one line. A delete or a bulk reset is refused."""
+DEFAULT_RUN_DIR = "run-{n}"
+
+
+def run_pattern(pack) -> str:
+    return str(((pack or {}).get("testflow") or {}).get("run_dir") or DEFAULT_RUN_DIR)
+
+
+def _numbered(pack, folder: str) -> list:
+    pattern = run_pattern(pack)
+    regex = re.compile("^" + re.sub(r"\\\{n(:0\d+d)?\\\}", r"(\\d+)", re.escape(pattern)) + "$")
+    found = []
+    if os.path.isdir(folder):
+        for name in os.listdir(folder):
+            match = regex.match(name)
+            if match and os.path.isdir(os.path.join(folder, name)):
+                found.append((int(match.group(1)), name))
+    return sorted(found)
+
+
+def run_folders(pack, folder: str) -> list:
+    """A ticket's test-run folders by the pack's testflow.run_dir pattern, oldest first."""
+    return [name for _number, name in _numbered(pack, folder)]
+
+
+def next_run_dir(pack, folder: str) -> str:
+    """The next test-run folder for this ticket, by the pack's pattern."""
+    numbers = [number for number, _name in _numbered(pack, folder)]
+    return os.path.join(folder, run_pattern(pack).format(n=max(numbers, default=0) + 1))
+
+
+def scripted_line(plan: str, request: str, pack=None) -> str:
+    """A scripted write runs only when the accepted plan lists that one line. The kernel's never-write list (a
+    delete, a drop or truncate path, a bulk write, a reset) and the pack's testflow.never_write are refused."""
+    from .egress import KERNEL_NEVER_WRITE
     from .errors import CockpitError
     text = (request or "").strip()
     lowered = text.lower()
-    if "delete" in lowered or lowered.startswith("reset") or "bulk reset" in lowered:
+    never = [*KERNEL_NEVER_WRITE, *(((pack or {}).get("testflow") or {}).get("never_write") or [])]
+    if "delete" in lowered or lowered.startswith("reset") or "bulk reset" in lowered or any(re.search(item, text) for item in never):
         raise CockpitError("delete or bulk reset is refused")
     listed = [line.strip() for line in (plan or "").splitlines() if line.strip()]
     if text not in listed:

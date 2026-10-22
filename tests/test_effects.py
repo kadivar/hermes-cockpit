@@ -189,7 +189,8 @@ def test_branches_fetch_and_worktrees(env):
     qa = env["workspace"] / "hermes" / "qa" / "TASK-100"
     qa.mkdir(parents=True)
     (qa / "plan.md").write_text("## Issue\n", encoding="utf-8")
-    (qa / "test_run_1").write_text("ok", encoding="utf-8")
+    (qa / "pass-01").mkdir()
+    (qa / "test_run_2").write_text("an old single file", encoding="utf-8")
     (qa / "pr").mkdir()
     (qa / "pr" / "bad.json").write_text("{", encoding="utf-8")
     (qa / "pr" / "api-1.json").write_text(json.dumps({"number": 1, "repo": "api"}), encoding="utf-8")

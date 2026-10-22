@@ -89,6 +89,7 @@ roles:
 board_workdir: "{root}/repos/ledger"
 testflow:
   never_write: ["/fleet/"]
+  run_dir: "round{n}"
 slots:
   provider: command
   ports: {web: 7200, cdp: 9400}
