@@ -194,6 +194,9 @@ def run_gates(pack, repo_name: str = "") -> tuple:
     held = _read_lock()
     if _alive(held) and held != os.getpid():
         return 1, ["gate already running"]
+    from .skilllog import current_ticket
+    from .slots import touch_ticket
+    touch_ticket(current_ticket())
     try:
         return _run(pack, repos, _baseline())
     finally:

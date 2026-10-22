@@ -606,7 +606,7 @@ def warm_waiting(pack) -> str:
         owner = str(assignee or kind)
         if not owner.startswith("lane:"):
             owner = f"lane:{owner}"
-        warm_slot(slot, ticket, owner)
+        warm_slot(slot, ticket, owner, pack)
         claim(slot)
         warmed += 1
     return str(warmed)

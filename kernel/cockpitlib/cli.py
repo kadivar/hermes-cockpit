@@ -368,7 +368,8 @@ def cmd_slot(argv) -> int:
         _header("missing argument", EXAMPLES["slot"])
         return 2
     words, passed = (argv[:argv.index("--")], argv[argv.index("--") + 1:]) if "--" in argv else (argv, [])
-    shapes = {"gc": 1, "free": 1, "status": (1, 2), "up": 3, "down": 2, "reset": 2, "ready": 2, "exec": 2, "run": 3, "toggle": 4}
+    shapes = {"gc": 1, "free": 1, "status": (1, 2), "up": 3, "down": 2, "reset": 2, "ready": 2, "exec": 2, "run": 3, "toggle": 4,
+              "bringup": 2}
     verb = words[0]
     if verb not in shapes:
         _header("invalid value", SLOT_USAGE)
@@ -377,7 +378,7 @@ def cmd_slot(argv) -> int:
     if not low <= len(words) <= high or (verb == "status" and words[1:] not in ([], ["--json"])) or (passed and verb not in ("exec", "run")):
         _header("missing argument" if len(words) < low else "stray argument", SLOT_USAGE)
         return 2
-    number = words[-1] if verb in ("down", "reset", "ready", "exec", "run", "toggle") else (words[1] if verb == "up" else "")
+    number = words[-1] if verb in ("down", "reset", "ready", "exec", "run", "toggle", "bringup") else (words[1] if verb == "up" else "")
     if number and not str(number).isdigit():
         _header("invalid value", SLOT_USAGE)
         return 2
@@ -394,6 +395,11 @@ def cmd_slot(argv) -> int:
         print(json.dumps(provider.status(count=max(1, data["seats"]["slots"]))))
         return 0
     slot = int(number)
+    if verb == "bringup":
+        from .slots import bringup
+        state = bringup(slot, data)
+        print(state)
+        return 0 if state == "ready" else 1
     if verb == "up":
         provider.up(slot, words[2])
         print("up")

@@ -604,6 +604,17 @@ def _refused_host(texts, pack) -> str:
     return ""
 
 
+def _touch_slot(pack) -> None:
+    """A lane's tool call on its ticket keeps that ticket's slot from being collected as idle."""
+    if not os.environ.get("COCKPIT_LANE") or not pack:
+        return
+    from .skilllog import current_ticket
+    from .slots import touch_ticket
+    ticket = current_ticket()
+    if ticket:
+        touch_ticket(ticket)
+
+
 def _bound_pack() -> dict:
     try:
         from .pack import load
@@ -641,6 +652,7 @@ def check_tool(name: str, tool_input) -> str:
         if reason:
             return reason
     pack = _bound_pack()
+    _touch_slot(pack)
     reason = _staging_write(runs, pack) or _shared_browser_leaves(name, tool_input, pack)
     if reason:
         return reason

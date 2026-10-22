@@ -799,7 +799,7 @@ def begin_change(pack, ticket: str, text: str, lane: str) -> dict:
     if not free:
         raise CockpitError(data_ready(pack, open_slots[0]))
     slot = free[0]
-    warm = warm_slot(slot, ticket, lane)
+    warm = warm_slot(slot, ticket, lane, pack)
     trace = os.path.join(folder, "trace.md")
     open(trace, "w", encoding="utf-8").write(f"trace after slot {slot}\n")
     return {"read": read, "slot": slot, "warm": warm, "trace": trace}
@@ -2256,15 +2256,14 @@ def session_open(pack, slot, ticket) -> str:
     if ready != "ready":
         raise CockpitError(ready)
     who = caller()
-    warm_slot(number, ticket, who)
-    provider = _provider(pack)
-    provider.up(number, ticket)
+    # The bring-up (a detached `cockpit slot bringup N`) runs the pack's up, the slot browser, and the dev servers.
+    warm_slot(number, ticket, who, pack)
     if (pack.get("slot_provider") or "none") in ("none", "", "pack"):
         worktree_add(pack, ticket)
         _set_push_mode(pack, ticket, who == "human")
-    from .slots import capture_baseline, start_slot_runtime
-    start_slot_runtime(pack, number)
+    from .slots import capture_baseline, touch
     capture_baseline(pack, number)
+    touch(number)
     record = {"slot": number, "ticket": ticket, "org": pack["github_org"], "action": "open"}
     _write(os.path.join(qa(), ticket, "session.json"), record)
     return f"session {ticket}"

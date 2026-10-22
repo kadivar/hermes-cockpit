@@ -197,52 +197,88 @@ def read_ticket(slot: int) -> str:
     return open(path, encoding="utf-8").read().strip()
 
 
-def warm_slot(slot: int, ticket: str, owner: str) -> str:
-    """Claim the slot and hold its lock before bring-up returns."""
+def slot_of(ticket: str, count: int = 8, but: int = 0) -> int:
+    """The slot this ticket is bound to, or 0. One ticket holds one slot."""
+    for number in range(1, max(count, 1) + 1):
+        if number != but and ticket and read_ticket(number) == ticket and read_owner(number) not in ("free", ""):
+            return number
+    return 0
+
+
+def _lock_wait(pack) -> float:
+    return float(((pack or {}).get("slots") or {}).get("lock_wait_seconds") or 0)
+
+
+def warm_slot(slot: int, ticket: str, owner: str, pack=None) -> str:
+    """Claim the slot and take its lock, then hand the lock to a detached bring-up (`cockpit slot bringup N`), which
+    outlives the process that asked. A slot already warming answers warming."""
+    other = slot_of(ticket, but=slot)
+    if other:
+        raise CockpitError(f"{ticket} is already on slot {other}")
     folder = state_dir(slot)
     os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, "lock")
-    if os.path.isfile(path):
-        age = time.time() - os.path.getmtime(path)
-        if age < 3600:
-            return "warming"
-        os.remove(path)
-    open(path, "w", encoding="utf-8").write(_lock_token())
+    if lock_busy(slot):
+        return "warming"
+    _acquire(slot)
     write_owner(slot, owner)
     write_ticket(slot, ticket)
     open(os.path.join(folder, "state"), "w", encoding="utf-8").write("warming\n")
     open(os.path.join(folder, "bringup.log"), "w", encoding="utf-8").write("started\n")
-    delay = 30 if os.environ.get("PYTEST_CURRENT_TEST") else 0.05
-    threading.Thread(target=_bringup_later, args=(folder, delay), daemon=True).start()
+    touch(slot)
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return "warming"
+    import sys
+    from .paths import PLUGIN_ROOT
+    with open(os.path.join(folder, "bringup.log"), "a", encoding="utf-8") as log:
+        child = subprocess.Popen([sys.executable, os.path.join(PLUGIN_ROOT, "bin", "cockpit"), "slot", "bringup", str(slot)],
+                                 stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
+    _hand_lock(slot, child.pid)
     return "warming"
 
 
-def _bringup_later(folder: str, delay: float) -> None:
-    """Bring-up ends in the background. A down that landed while the lock was held stays down."""
-    time.sleep(delay)
-    _bringup_if_warming(folder)
+READY_POLL_SECONDS = 2.0
+READY_LIMIT_SECONDS = 1800
 
 
-def _bringup_if_warming(folder: str) -> str:
+def bringup(slot: int, pack) -> str:
+    """The slot's bring-up: the pack's warm command (it may background itself) or its up, then the slot browser and
+    dev servers, then the ready command until it answers. The state and the log tail land in the slot folder; a down
+    that arrived meanwhile wins."""
+    provider = provider_for((pack or {}).get("slot_provider"), pack)
+    log = os.path.join(state_dir(slot), "bringup.log")
+    state = "failed"
     try:
-        state_path = os.path.join(folder, "state")
-        if not os.path.isfile(state_path):
-            return ""
-        if open(state_path, encoding="utf-8").read().strip() != "warming":
-            return ""
-        down = os.path.join(folder, "down")
-        state = "down" if os.path.isfile(down) else "ready"
-        if state == "down":
-            open(os.path.join(folder, "owner"), "w", encoding="utf-8").write("free\n")
-            open(os.path.join(folder, "ticket"), "w", encoding="utf-8").write("\n")
-            os.remove(down)
-        open(state_path, "w", encoding="utf-8").write(state + "\n")
-        lock = os.path.join(folder, "lock")
-        if os.path.isfile(lock):
-            os.remove(lock)
-        return state
-    except OSError:
-        return ""
+        has = getattr(provider, "has", lambda _verb: False)
+        if has("warm") or has("up"):
+            first = provider.run("warm" if has("warm") else "up", slot, read_ticket(slot))
+            _log_line(log, f"{first['verb']}: {first['state']} {first['tail']}".strip())
+            if first["state"] not in ("ok", "working"):
+                return _finish(slot, "failed")
+        if (pack or {}).get("slot_browser") or (pack or {}).get("dev_servers"):
+            start_slot_runtime(pack, slot)
+        deadline = time.time() + READY_LIMIT_SECONDS
+        while has("ready"):
+            answer = provider.run("ready", slot)
+            if answer["state"] == "ok":
+                break
+            if answer["state"] in ("failed", "dependency down") or time.time() > deadline:
+                _log_line(log, f"ready: {answer['state']} {answer['tail']}".strip())
+                return _finish(slot, "failed")
+            time.sleep(READY_POLL_SECONDS)
+        state = "ready"
+    except CockpitError as exc:
+        _log_line(log, str(exc))
+    return _finish(slot, state)
+
+
+def _log_line(path: str, line: str) -> None:
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(line + "\n")
+
+
+def _finish(slot: int, state: str) -> str:
+    mark_ready(slot, state)
+    return open(os.path.join(state_dir(slot), "state"), encoding="utf-8").read().strip()
 
 
 def _lock_path(slot: int) -> str:
@@ -263,46 +299,105 @@ def _lock_token() -> str:
     return f"{os.getpid()}:{threading.get_ident()}"
 
 
-def lock_busy(slot: int) -> bool:
-    """Another thread holds the slot lock. The thread that warmed it may still up, reset, or down."""
+def _holder(slot: int):
+    """(pid, thread) of a live holder, or None. A dead holder's lock is cleared."""
     path = _lock_path(slot)
-    if not os.path.isfile(path):
-        return False
-    text = open(path, encoding="utf-8").read().strip()
-    thread = ""
-    if ":" in text:
-        pid_text, thread = text.split(":", 1)
-    else:
-        pid_text = text
+    try:
+        text = open(path, encoding="utf-8").read().strip()
+    except OSError:
+        return None
+    pid_text, _sep, thread = text.partition(":")
     try:
         pid = int(pid_text or "0")
     except ValueError:
-        return False
+        pid = 0
     if not _pid_alive(pid):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        return None
+    return pid, thread
+
+
+def lock_busy(slot: int) -> bool:
+    """Another process or thread holds the slot lock. The holder itself may still up, reset, or down."""
+    holder = _holder(slot)
+    if holder is None:
         return False
-    if pid == os.getpid() and thread == str(threading.get_ident()):
-        return False
-    return True
+    return holder != (os.getpid(), str(threading.get_ident()))
+
+
+def _acquire(slot: int, wait: float = 0.0) -> bool:
+    """Take the lock atomically. True when taken now; False when this thread already holds it. A live holder is
+    waited for up to wait seconds."""
+    path = _lock_path(slot)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    deadline = time.time() + max(0.0, wait)
+    while True:
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            holder = _holder(slot)
+            if holder == (os.getpid(), str(threading.get_ident())):
+                return False
+            if holder is None:
+                continue
+            if time.time() >= deadline:
+                raise CockpitError(f"slot {slot} lock is held")
+            time.sleep(0.05)
+            continue
+        try:
+            os.write(fd, _lock_token().encode())
+        finally:
+            os.close(fd)
+        return True
+
+
+def _hand_lock(slot: int, pid: int) -> None:
+    """The bring-up process holds the lock from here on."""
+    open(_lock_path(slot), "w", encoding="utf-8").write(f"{pid}:0")
 
 
 class _held:
-    """Hold the slot lock for one up, reset, or down. A lock this process already holds stays."""
+    """Hold the slot lock for one up, reset, or down; wait for another holder up to the pack's lock_wait_seconds."""
 
-    def __init__(self, slot: int):
-        self.path = _lock_path(slot)
+    def __init__(self, slot: int, wait: float = 0.0):
+        self.slot = slot
+        self.wait = wait
         self.took = False
 
     def __enter__(self):
-        os.makedirs(os.path.dirname(self.path), exist_ok=True)
-        if not os.path.isfile(self.path):
-            open(self.path, "w", encoding="utf-8").write(_lock_token())
-            self.took = True
+        self.took = _acquire(self.slot, self.wait)
         return self
 
     def __exit__(self, *_exc):
-        if self.took and os.path.isfile(self.path):
-            os.remove(self.path)
+        path = _lock_path(self.slot)
+        if self.took and os.path.isfile(path):
+            os.remove(path)
         return False
+
+
+def touch(slot: int) -> None:
+    """The slot was used now: a tool call on its ticket, a session, a gate, or a warm."""
+    os.makedirs(state_dir(slot), exist_ok=True)
+    open(os.path.join(state_dir(slot), "last_activity"), "w", encoding="utf-8").write(str(time.time()))
+
+
+def last_active(slot: int) -> float:
+    stamps = []
+    for name in ("last_activity", "claim"):
+        try:
+            stamps.append(float(open(os.path.join(state_dir(slot), name), encoding="utf-8").read().strip()))
+        except (OSError, ValueError):
+            continue
+    return max(stamps, default=0.0)
+
+
+def touch_ticket(ticket: str, count: int = 8) -> None:
+    number = slot_of(ticket, count)
+    if number:
+        touch(number)
 
 
 def apply_capacity(pack, slot: int) -> list:
@@ -339,9 +434,10 @@ def apply_capacity(pack, slot: int) -> list:
 def slot_up(slot: int, ticket: str, pack=None) -> None:
     from .halt import refuse
     refuse(ticket)
-    if lock_busy(slot):
-        raise CockpitError(f"slot {slot} lock is held")
-    with _held(slot):
+    other = slot_of(ticket, but=slot)
+    if other:
+        raise CockpitError(f"{ticket} is already on slot {other}")
+    with _held(slot, _lock_wait(pack)):
         check_access(slot, ticket)
         write_owner(slot, caller())
         write_ticket(slot, ticket)
@@ -364,10 +460,8 @@ def slot_down(slot: int):
         return None
 
 
-def slot_reset(slot: int):
-    if lock_busy(slot):
-        raise CockpitError(f"slot {slot} lock is held")
-    with _held(slot):
+def slot_reset(slot: int, pack=None):
+    with _held(slot, _lock_wait(pack)):
         restore_baseline(slot)
         _record_reset(slot)
         return None
@@ -380,6 +474,7 @@ def note_down(slot: int) -> None:
 
 
 def mark_ready(slot: int, state: str) -> None:
+    """The bring-up's last word: ready or failed, and the lock is released. A down that landed meanwhile wins."""
     os.makedirs(state_dir(slot), exist_ok=True)
     down = os.path.join(state_dir(slot), "down")
     if state == "ready" and os.path.isfile(down):
@@ -622,7 +717,7 @@ class NoneProvider:
         return slot_down(slot)
 
     def reset(self, slot):
-        return slot_reset(slot)
+        return slot_reset(slot, self.pack)
 
     def status(self, slot=None, count=1):
         slots = [slot] if slot else list(range(1, count + 1))
@@ -634,14 +729,16 @@ class NoneProvider:
         return {"argv": argv, "slot": slot}
 
     def gc(self, idle_minutes, count):
-        """Free lane slots that have been idle. A human session and a fresh claim stay."""
+        """Free lane slots that have been idle. A human session, recent activity, and a ticket that still has an
+        open card keep their slot."""
         collected = []
         window = max(0, int(idle_minutes)) * 60
+        open_tickets = self._open_tickets()
         for slot in range(1, count + 1):
             owner = read_owner(slot)
             if owner in ("human", "free"):
                 continue
-            if claimed_recently(slot, window):
+            if time.time() - last_active(slot) < window or read_ticket(slot) in open_tickets:
                 continue
             stop_slot_runtime(slot)
             self.down(slot)
@@ -652,6 +749,11 @@ class NoneProvider:
 
     def login(self, ticket, user):
         return {"ticket": ticket, "user": user, "password": "slot-local"}
+
+    def _open_tickets(self) -> set:
+        from .kanban import OPEN_STATUSES, board_cards
+        board = str((self.pack or {}).get("board") or "")
+        return {card["ticket"] for card in board_cards(board) if card.get("status") in OPEN_STATUSES} if board else set()
 
 
 # A pack command's exit code: 0 ok, 1 failed (its last lines are kept), 2 still working, 3 a dependency is down.
@@ -754,7 +856,7 @@ class CommandProvider(NoneProvider):
         return self._checked("down", slot)
 
     def reset(self, slot):
-        slot_reset(slot)
+        slot_reset(slot, self.pack)
         if self.has("reset"):
             return self._checked("reset", slot)
         return None

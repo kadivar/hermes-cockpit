@@ -364,6 +364,8 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     pack["dev_servers"] = [["true"], [], ["sleep", seconds]]
     monkeypatch.setattr("cockpitlib.ops.worktree_add", lambda *_args, **_kwargs: [])
     session_open(pack, 1, "TASK-993")
+    from cockpitlib.slots import bringup
+    assert bringup(1, pack) == "ready"
     runtime_path = os.path.join(state_dir(1), "runtime.json")
     runtime = json.load(open(runtime_path, encoding="utf-8"))
     assert runtime["browser_command"] == ["sleep", seconds]
@@ -795,7 +797,7 @@ def test_remaining_branches(env, monkeypatch):
     open(os.path.join(watch, "admin-lends.json"), "w", encoding="utf-8").write(json.dumps([{"card": "gone", "lane": "tester-1", "at": 1}]))
     detail = run(pack)
     assert "own-session: 1" in detail
-    from cockpitlib.slots import _bringup_if_warming, state_dir, warm_slot
+    from cockpitlib.slots import finish_warm, state_dir, warm_slot
     from cockpitlib.kanban import open_same, place_card
     from cockpitlib.acts import answer_card
     from cockpitlib.plan import append
@@ -806,14 +808,13 @@ def test_remaining_branches(env, monkeypatch):
     os.makedirs(folder, exist_ok=True)
     open(os.path.join(folder, "state"), "w", encoding="utf-8").write("warming\n")
     open(os.path.join(folder, "lock"), "w", encoding="utf-8").write("1\n")
-    assert _bringup_if_warming(folder) == "ready"
-    assert _bringup_if_warming(folder) == ""
+    assert finish_warm(4) == "ready"
     held = state_dir(5)
     os.makedirs(held, exist_ok=True)
     open(os.path.join(held, "state"), "w", encoding="utf-8").write("warming\n")
     open(os.path.join(held, "down"), "w", encoding="utf-8").write("1\n")
-    assert _bringup_if_warming(held) == "down"
-    assert warm_slot(6, "TASK-100", "lane:worker-1") == "warming"
+    assert finish_warm(5) == "down"
+    assert warm_slot(6, "TASK-101", "lane:worker-1") == "warming"
     assert os.path.isfile(os.path.join(state_dir(6), "bringup.log"))
 
     open(os.path.join(watch, "frozen-seats.json"), "w", encoding="utf-8").write("[]")
@@ -894,15 +895,6 @@ def test_remaining_branches(env, monkeypatch):
     blank = env["workspace"] / "blank.jsonl"
     blank.write_text('\nnot-json\n1\n{"note": "kept"}\n', encoding="utf-8")
     assert events_from_transcript(str(blank)) == [{"text": "kept"}]
-    missing = state_dir(7)
-    assert _bringup_if_warming(missing) == ""
-    blocked = state_dir(8)
-    os.makedirs(blocked, exist_ok=True)
-    secret = os.path.join(blocked, "state")
-    open(secret, "w", encoding="utf-8").write("warming\n")
-    os.chmod(secret, 0)
-    assert _bringup_if_warming(blocked) == ""
-    os.chmod(secret, 0o644)
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"transcript": str(transcript)})))
     assert main(["resume-context"]) == 0
 
@@ -4411,6 +4403,8 @@ def test_open_starts_the_pack_browser(env, pack_file):
     pids = []
     try:
         assert session_open(pack, 1, "TASK-9964").startswith("session")
+        from cockpitlib.slots import bringup
+        assert bringup(1, pack) == "ready"
         record = _read_runtime(1)
         assert record["browser_command"] == [str(part) for part in pack["slot_browser"]]
         assert record["server_commands"] == [[str(part) for part in command] for command in pack["dev_servers"]]
@@ -5175,12 +5169,12 @@ def test_change_kickoff_warms_after_the_read_and_before_the_trace(env, pack_file
     ticket = "TASK-991"
     seen = []
 
-    def spy(slot, bound, owner):
+    def spy(slot, bound, owner, pack=None):
         folder = os.path.join(qa(), bound)
         assert os.path.isfile(os.path.join(folder, "ticket.md"))
         assert not os.path.isfile(os.path.join(folder, "trace.md"))
         seen.append(slot)
-        return warm_slot(slot, bound, owner)
+        return warm_slot(slot, bound, owner, pack)
 
     monkeypatch.setattr("cockpitlib.slots.warm_slot", spy)
     blank = _client().post("/kickoff", json={"mode": "intake"})
@@ -6750,6 +6744,114 @@ def test_the_packs_commands_run_each_slot_verb_with_its_ports_and_variables(env,
     assert open(CommandProvider(pack).values(2)["state_dir"] + ".browser", encoding="utf-8").read().strip() == f"2:{base + 2}"
     stop_slot_runtime(2)
     assert started["browser"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_slot_comes_up_detached_under_one_lock_for_one_ticket_and_stays_while_used(env, pack_file, monkeypatch):
+    import threading
+    import time
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    own = RUNTIMES[pack["name"]]
+    from cockpitlib import slots
+    from cockpitlib.egress import check_tool
+    from cockpitlib.kanban import place_card
+    from cockpitlib.slots import (_acquire, bringup, lock_busy, provider_for, read_owner, ready_answer, slot_up, state_dir,
+                                  warm_slot, write_owner)
+    project = pack["jira_project"]
+    marker = lambda slot, kind: env["root"] / f"{own['marker']}-{slot}.{kind}"
+
+    # A real detached bring-up outlives the process that asked, and lands ready.
+    monkeypatch.delenv("PYTEST_CURRENT_TEST")
+    assert warm_slot(1, f"{project}-130", "lane:worker-1", pack) == "warming"
+    for _ in range(200):
+        if ready_answer(1) != "still warming":
+            break
+        time.sleep(0.05)
+    assert ready_answer(1) == "ready" and not lock_busy(1)
+    assert own["up"].split()[0] in open(env["root"] / own["log"], encoding="utf-8").read()
+    monkeypatch.setenv("PYTEST_CURRENT_TEST", "1")
+
+    # A slow ready stays warming until it answers; a failed up is failed with the runtime's words.
+    monkeypatch.setattr(slots, "READY_POLL_SECONDS", 0.01)
+    monkeypatch.setattr(slots, "READY_LIMIT_SECONDS", 0.1)
+    marker(2, "warming").write_text("", encoding="utf-8")
+    warm_slot(2, f"{project}-131", "lane:worker-1", pack)
+    assert ready_answer(2) == "still warming"
+    assert bringup(2, pack) == "failed" and "ready: working" in ready_answer(2)
+    marker(2, "warming").unlink()
+    marker(3, "fail").write_text("", encoding="utf-8")
+    warm_slot(3, f"{project}-132", "lane:worker-1", pack)
+    assert bringup(3, pack) == "failed" and "would not start" in ready_answer(3)
+    # A down during bring-up wins.
+    warm_slot(4, f"{project}-133", "lane:worker-1", pack)
+    open(os.path.join(state_dir(4), "lock"), "w", encoding="utf-8").write(f"{os.getpid()}:0")
+    assert provider_for("command", pack).down(4) == "down held"
+    assert bringup(4, pack) == "down" and read_owner(4) == "free"
+
+    # One ticket, one slot.
+    with pytest.raises(CockpitError, match=f"{project}-130 is already on slot 1"):
+        warm_slot(5, f"{project}-130", "lane:worker-2", pack)
+    with pytest.raises(CockpitError, match=f"{project}-130 is already on slot 1"):
+        slot_up(5, f"{project}-130", pack)
+
+    # Two ups on one slot take turns; a dead holder's lock is cleared.
+    released = threading.Event()
+
+    def hold():
+        _acquire(6)
+        released.wait(5)
+        os.remove(os.path.join(state_dir(6), "lock"))
+
+    holder = threading.Thread(target=hold)
+    holder.start()
+    for _ in range(100):
+        if lock_busy(6):
+            break
+        time.sleep(0.01)
+    threading.Timer(0.2, released.set).start()
+    started = time.time()
+    slot_up(6, f"{project}-134", pack)
+    assert 0.15 < time.time() - started < pack["slots"]["lock_wait_seconds"]
+    holder.join()
+    open(os.path.join(state_dir(6), "lock"), "w", encoding="utf-8").write("999999:0")
+    assert lock_busy(6) is False and not os.path.exists(os.path.join(state_dir(6), "lock"))
+    monkeypatch.setitem(pack["slots"], "lock_wait_seconds", 0)
+    _acquire(6)
+    for_other = threading.Thread(target=lambda: results.append(_try_up(6)))
+    results = []
+
+    def _try_up(slot):
+        try:
+            slot_up(slot, f"{project}-135", pack)
+            return "up"
+        except CockpitError as exc:
+            return str(exc)
+
+    for_other.start()
+    for_other.join()
+    assert results == ["slot 6 lock is held"]
+    os.remove(os.path.join(state_dir(6), "lock"))
+
+    # An idle lane slot is collected; one whose ticket still has an open card, or that a tool call just used, stays.
+    for slot, ticket in ((1, f"{project}-130"), (6, f"{project}-134"), (7, f"{project}-136")):
+        write_owner(slot, "lane:worker-1")
+        open(os.path.join(state_dir(slot), "ticket"), "w", encoding="utf-8").write(ticket + "\n")
+        open(os.path.join(state_dir(slot), "last_activity"), "w", encoding="utf-8").write(str(time.time() - 7200))
+    place_card(pack["board"], f"{project}-130: work", "worker-1", "ready")
+    card = place_card(pack["board"], f"{project}-136: test", "tester-1", "ready")
+    from tests.boards import raw
+    connection = raw(pack["board"])
+    connection.execute("update tasks set status = 'done' where id = ?", (card,))
+    connection.commit()
+    connection.close()
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    monkeypatch.setenv("COCKPIT_TICKET", f"{project}-134")
+    assert check_tool("terminal", {"command": "git status"}) == ""
+    monkeypatch.delenv("COCKPIT_LANE")
+    collected = provider_for("command", pack).gc(pack["slots"]["idle_minutes"], 7)
+    assert collected == [7]
+    assert read_owner(1) == "lane:worker-1" and read_owner(6) == "lane:worker-1" and read_owner(7) == "free"
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -8515,10 +8617,10 @@ def test_up_reset_and_down_share_the_slot_lock(env, pack_file, monkeypatch):
         provider.up(1, "TASK-999")
     os.remove(lock)
     os.remove(os.path.join(folder, "down"))
-    from cockpitlib.slots import _bringup_if_warming, ready_answer
+    from cockpitlib.slots import finish_warm, ready_answer
     open(os.path.join(folder, "state"), "w", encoding="utf-8").write("warming\n")
     open(os.path.join(folder, "down"), "w", encoding="utf-8").write("1\n")
-    assert _bringup_if_warming(folder) == "down"
+    assert finish_warm(1) == "down"
     assert ready_answer(1) == "down"
     assert read_owner(1) == "free"
     provider.up(1, "TASK-999")
