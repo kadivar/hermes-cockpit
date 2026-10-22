@@ -7,6 +7,12 @@ kickoff:
   bumps: [organize-bumps, jira-tickets, cockpit:outbox]
   worker: [cockpit:outbox]
   tester: [test, cockpit:outbox]
+cards:
+  skills:
+    rework: [local-review]
+    ci: [analyze-ticket]
+  titles:
+    analyst: "{ticket}: analysis"
 intent:
   pr-review-submit: [pr-review]
   pr-comment: [pr-review]

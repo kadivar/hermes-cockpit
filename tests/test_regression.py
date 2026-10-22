@@ -1257,7 +1257,9 @@ def test_a_reviewed_pull_request_is_rereviewed_once_per_head(env, pack_file, mon
             })
 
     def open_reviews():
-        return [card for card in board_cards(pack["board"]) if card["title"].endswith("review the PR") and card["status"] != "done"]
+        from cockpitlib.kanban import card_title
+        wording = card_title("pr-treat", "", pack=pack).strip()
+        return [card for card in board_cards(pack["board"]) if card["title"].endswith(wording) and card["status"] != "done"]
 
     start = 1_000_000
     scan_prs(pack, runner=lambda _argv: Reply("aaa"), now=start)
@@ -6750,7 +6752,7 @@ def test_resolved_threads_rereview_once_per_head(env, pack_file, monkeypatch):
     repo = pack["repos"]["repos"][0]["name"]
     assert repo != other["repos"]["repos"][0]["name"]
     from cockpitlib.acts import _write, pr_state, scan_prs
-    from cockpitlib.kanban import board_cards
+    from cockpitlib.kanban import board_cards, card_title
     from cockpitlib.outbox import create
     monkeypatch.setattr("cockpitlib.ops.worktree_add", lambda *_args, **_kwargs: [])
     ticket = "TASK-882"
@@ -6786,15 +6788,15 @@ def test_resolved_threads_rereview_once_per_head(env, pack_file, monkeypatch):
 
     assert scan_prs(pack, runner=lambda _argv: view([{"isResolved": False}]), now=100000).endswith("0")
     assert pr_state(ticket, repo, 4)["threads_resolved"] is False
-    assert not any(card["title"] == f"{ticket}: review the PR" for card in board_cards(pack["board"]))
+    assert not any(card["title"] == card_title("pr-treat", ticket, pack=pack) for card in board_cards(pack["board"]))
     scan_prs(pack, runner=lambda _argv: view([{"isResolved": True}]), now=100000)
     assert pr_state(ticket, repo, 4)["threads_resolved"] is True
-    opened = [card for card in board_cards(pack["board"]) if card["title"] == f"{ticket}: review the PR"]
+    opened = [card for card in board_cards(pack["board"]) if card["title"] == card_title("pr-treat", ticket, pack=pack)]
     assert len(opened) == 1
     assert other["name"] not in (opened[0].get("body") or "")
     assert pr_state(ticket, repo, 4)["rereviewed_sha"] == "eee"
     scan_prs(pack, runner=lambda _argv: view([{"isResolved": True}]), now=200000)
-    assert len([card for card in board_cards(pack["board"]) if card["title"] == f"{ticket}: review the PR"]) == 1
+    assert len([card for card in board_cards(pack["board"]) if card["title"] == card_title("pr-treat", ticket, pack=pack)]) == 1
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -8564,6 +8566,70 @@ def test_a_forge_read_error_turns_ci_watch_red(env, pack_file, monkeypatch):
     assert watch_ci(pack).startswith("ci-watch")
     cleared = json.load(open(os.path.join(watch_dir(), "ci-watch.json"), encoding="utf-8"))
     assert cleared["ok"] is True
+
+
+# What each fixture attaches to cards: kind skills, repo skills, and its own wording for one kind.
+CARD_SKILLS = {
+    "acme": {"rework": ["local-review"], "ci": ["analyze-ticket"], "repo": ("api", ["pr-review"]), "title": ("analyst", "{ticket}: analysis")},
+    "bravo": {"pr-treat": ["finding-moderation"], "test-kickoff": ["jira-tickets"], "repo": ("ledger", ["open-prs"]),
+              "title": ("pr-treat", "{ticket}: treat the PR")},
+}
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_every_card_carries_its_kind_and_repo_skills_and_the_packs_wording(env, pack_file, monkeypatch):
+    import subprocess
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    expected = CARD_SKILLS[pack["name"]]
+    other = CARD_SKILLS["bravo" if pack["name"] == "acme" else "acme"]
+    from cockpitlib.acts import open_analyst, post_test_plan, treat_pr
+    from cockpitlib.kanban import TITLES, board_cards, card_skills, card_title, open_twin
+    from cockpitlib.outbox import extra_skills
+    repo, repo_skills = expected["repo"]
+    assert repo_skills != other["repo"][1]
+    source = env["root"] / "repos" / repo
+    if not (source / ".git").exists():
+        source.mkdir(parents=True)
+        subprocess.run(["git", "init", str(source)], check=True, capture_output=True)
+        (source / "README").write_text("hello\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(source), "add", "README"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(source), "-c", "user.name=Dev", "-c", "user.email=dev@example.test", "commit", "-m", "init"],
+                       check=True, capture_output=True)
+    project = pack["jira_project"]
+
+    def skills_of(card):
+        return next(row["skills"] for row in board_cards(pack["board"]) if row["id"] == card)
+
+    made = {
+        "rework": _client().post("/refusal-send-back", json={"ticket": f"{project}-61"}).json()["card_id"],
+        "ci": open_analyst(pack, "ci", f"{project}-62", repos=[repo], sha="abc"),
+        "pr-treat": treat_pr(pack, f"{project}-63", repo, 5)["card_id"],
+        "test-kickoff": post_test_plan(pack, f"{project}-64", f"lane checks {pack['name']}\n")["card"],
+    }
+    repos = {"ci": [repo], "pr-treat": [repo]}
+    for kind, card in made.items():
+        assert skills_of(card) == [*expected.get(kind, []), *(repo_skills if kind in repos else [])], kind
+        assert skills_of(card) == card_skills(pack, kind, repos.get(kind, ()))
+    assert any(expected.get(kind) for kind in made) and any(other.get(kind) for kind in made)
+
+    kind, wording = expected["title"]
+    assert TITLES[kind] != wording and card_title(kind, f"{project}-65", pack=pack) == wording.format(ticket=f"{project}-65")
+    assert card_title(other["title"][0], f"{project}-65", pack=pack) == TITLES[other["title"][0]].format(ticket=f"{project}-65")
+    titles = {row["id"]: row for row in board_cards(pack["board"])}
+    if kind == "pr-treat":
+        assert titles[made["pr-treat"]]["title"] == wording.format(ticket=f"{project}-63")
+        assert titles[made["pr-treat"]]["flow"] == "review"
+    if kind == "analyst":
+        card = open_analyst(pack, "analyst", f"{project}-65")
+        assert titles.get(card) is None and board_cards(pack["board"])[-1]["title"] == wording.format(ticket=f"{project}-65")
+        assert open_analyst(pack, "analyst", f"{project}-65") == card
+        assert open_twin(pack["board"], "analyst", f"{project}-65") == card
+
+    # The router's one extra skill is counted beyond what the card already carries.
+    carried = skills_of(made["pr-treat"])
+    assert extra_skills(pack, "worker", [*carried, "test"], carried) == ["test"]
+    assert len(extra_skills(pack, "worker", [*carried, "test"])) == 1 + len(carried)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

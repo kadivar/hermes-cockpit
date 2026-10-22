@@ -1,6 +1,8 @@
 repos:
 - name: ledger
   path: repos/ledger
+  skills:
+  - open-prs
   base: main
   gates:
   - 'printf north-gate'

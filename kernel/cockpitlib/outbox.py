@@ -219,10 +219,10 @@ def refuse_skill_gap(pack, intent) -> None:
         raise CockpitError("deferred while the lane runs: missing skill " + ", ".join(checked["skills_deferred"]))
 
 
-def extra_skills(pack, mode: str, names) -> list:
-    """Skills beyond the mode's kickoff list. The router may add one of these."""
+def extra_skills(pack, mode: str, names, carried=()) -> list:
+    """Skills beyond the mode's kickoff list and the ones the card carries. The router may add one of these."""
     kickoff = ((pack.get("skills") or {}).get("kickoff") or {}).get(mode) or []
-    base = {str(item) for item in kickoff}
+    base = {str(item) for item in [*kickoff, *carried]}
     extras = []
     for name in names or []:
         label = str(name or "").strip()

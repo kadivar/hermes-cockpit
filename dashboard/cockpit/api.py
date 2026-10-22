@@ -203,7 +203,7 @@ def kickoff(body: dict):
     marker = halted(ticket) if ticket else None
     if marker:
         raise HTTPException(409, describe(ticket, marker))
-    title = card_title(mode, ticket) if mode != "bumps" else f"{ticket}: {mode}"
+    title = card_title(mode, ticket, pack=pack) if mode != "bumps" else f"{ticket}: {mode}"
     twin = open_twin(pack["board"], mode, ticket, title=title)
     if twin:
         raise HTTPException(409, f"already open: card {twin}")
@@ -233,7 +233,7 @@ def kickoff(body: dict):
     if why and mode == "bumps" and named_repos and not body.get("repo"):
         project = str(pack.get("jira_project") or "BATCH")
         batch = f"{project}-BUMPS"
-        pending = [name for name in named_repos if not open_twin(pack["board"], "bumps", batch, name, card_title("bumps", batch, repo=name))]
+        pending = [name for name in named_repos if not open_twin(pack["board"], "bumps", batch, name, card_title("bumps", batch, pack=pack, repo=name))]
         if pending:
             raise HTTPException(409, why)
     from cockpitlib.kanban import place_card
@@ -279,7 +279,7 @@ def kickoff(body: dict):
         made = []
         for repo_name in named:
             batch = f"{project}-BUMPS"
-            repo_title = card_title("bumps", batch, repo=repo_name)
+            repo_title = card_title("bumps", batch, pack=pack, repo=repo_name)
             twin_card = open_twin(pack["board"], "bumps", batch, repo_name, repo_title)
             if twin_card:
                 made.append({"repo": repo_name, "card_id": twin_card, "already": True})
@@ -292,9 +292,9 @@ def kickoff(body: dict):
                 handle.write(text)
             skills = ((pack.get("skills") or {}).get("kickoff") or {}).get("bumps") or []
             repo_card = place_card(pack["board"], repo_title, repo_lane, "ready", body=text, skills=skills,
-                                   kind="bumps", ticket=batch, key=repo_name)
+                                   kind="bumps", ticket=batch, key=repo_name, pack=pack, repos=[repo_name])
             made.append({"repo": repo_name, "card_id": repo_card, "lane": repo_lane, "already": False})
-        return {"ok": True, "cards": made, "card_id": made[-1]["card_id"], "title": card_title("bumps", f"{project}-BUMPS", repo=named[-1]), "lane": made[-1].get("lane") or ""}
+        return {"ok": True, "cards": made, "card_id": made[-1]["card_id"], "title": card_title("bumps", f"{project}-BUMPS", pack=pack, repo=named[-1]), "lane": made[-1].get("lane") or ""}
     from cockpitlib.acts import kickoff_text, take_bumps
     import os
     from cockpitlib.paths import platform_dir, qa
@@ -311,6 +311,7 @@ def kickoff(body: dict):
     card_id = place_card(
         pack["board"], title, lane, "blocked" if waiting_for_tester else "ready", body=body_text, skills=skills,
         reason="waiting for the tester" if waiting_for_tester else "", kind=mode if mode != "bumps" else "", ticket=ticket,
+        pack=pack, repos=named if mode != "bumps" else [body.get("repo") or ""],
     )
     if mode == "bumps":
         take_bumps(pack, body.get("repo") or "", card_id, body.get("prs") or [])

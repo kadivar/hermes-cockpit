@@ -1,6 +1,7 @@
 repos:
   - name: api
     path: repos/api
+    skills: [pr-review]
     base: main
     gates: ["true"]
     copy: []

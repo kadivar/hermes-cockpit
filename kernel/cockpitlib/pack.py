@@ -351,6 +351,7 @@ def _companions(data) -> None:
     _router(data)
     if not isinstance(data["repos"].get("repos"), list):
         raise PackError("repos.yaml: repos list required")
+    _cards(data)
     for skill in _skill_names(data):
         if find_skill(data, skill) is None and skill in BUNDLED:
             raise PackError(f"skill {skill} not found (cockpit's own is {NAMESPACE}{skill})")
@@ -412,8 +413,44 @@ def agent_launch(pack) -> dict:
     return {"home": home, "add_dirs": add_dirs, "args": args, "router": router_path}
 
 
+def _cards(data) -> None:
+    """skills.yaml cards: {skills: {kind: [names]}, titles: {kind: template}}. A title must still start with the
+    ticket, which is how the board is read."""
+    from .kanban import TITLES, ticket_of
+    cards = data["skills"].get("cards")
+    if cards is None:
+        return
+    if not isinstance(cards, dict) or set(cards) - {"skills", "titles"}:
+        raise PackError("skills.yaml cards takes skills and titles")
+    for field, shape in (("skills", list), ("titles", str)):
+        block = {} if cards.get(field) is None else cards[field]
+        if not isinstance(block, dict):
+            raise PackError(f"skills.yaml cards.{field} must be a mapping")
+        for kind, value in block.items():
+            if kind not in TITLES:
+                raise PackError(f"skills.yaml cards.{field}: {kind} is not a card kind")
+            if not isinstance(value, shape) or (shape is list and not all(isinstance(item, str) for item in value)):
+                raise PackError(f"skills.yaml cards.{field}.{kind} must be a {shape.__name__}")
+    for kind, template in (cards.get("titles") or {}).items():
+        try:
+            # A base card has no ticket: it is named by the change it explains.
+            key = {"ticket": "", "change": "TASK-1"} if kind == "base" else {"ticket": "TASK-1", "change": ""}
+            sample = template.format(repo="repo", sha="abc", **key)
+        except (KeyError, IndexError, ValueError) as exc:
+            raise PackError(f"skills.yaml cards.titles.{kind}: {exc}") from exc
+        if ticket_of(sample) != "TASK-1":
+            raise PackError(f"skills.yaml cards.titles.{kind} must start with {{{'change' if kind == 'base' else 'ticket'}}}")
+
+
 def _skill_names(data) -> list:
     names = []
+    for values in ((data["skills"].get("cards") or {}).get("skills") or {}).values():
+        names.extend(values)
+    for repo in data["repos"]["repos"]:
+        listed = repo.get("skills") if isinstance(repo, dict) else None
+        if listed is not None and (not isinstance(listed, list) or not all(isinstance(item, str) for item in listed)):
+            raise PackError(f"repos.yaml {repo.get('name')}: skills must be a list of names")
+        names.extend(listed or [])
     skills = data["skills"]
     for group in ("kickoff", "intent"):
         block = skills.get(group)

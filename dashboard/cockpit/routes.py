@@ -379,7 +379,8 @@ def mount(router):
         lane = row.get("created_by") or ""
         if not lane or lane == "human":
             lane = free_lane("worker", pack, open_cards(pack["board"]))
-        card_id = place_card(pack["board"], card_title("rework", ticket), lane, "ready", kind="rework", ticket=ticket)
+        card_id = place_card(pack["board"], card_title("rework", ticket, pack=pack), lane, "ready", kind="rework", ticket=ticket,
+                             pack=pack, repos=[(row.get("payload") or {}).get("repo") or ""])
         return {"ok": True, "id": row.get("id"), "status": row.get("status"), "card_id": card_id}
 
     @router.post("/review-discard")
@@ -927,7 +928,7 @@ def mount(router):
             status = exc.exit_code if exc.exit_code >= 400 else 400
             raise HTTPException(status, str(exc)) from exc
         lane = free_lane("worker", pack, open_cards(pack["board"]))
-        card_id = place_card(pack["board"], card_title("rework", ticket), lane, "ready", kind="rework", ticket=ticket)
+        card_id = place_card(pack["board"], card_title("rework", ticket, pack=pack), lane, "ready", kind="rework", ticket=ticket, pack=pack)
         return {"ok": True, "card_id": card_id}
 
     @router.post("/watcher-run")

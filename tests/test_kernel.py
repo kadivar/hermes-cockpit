@@ -958,9 +958,9 @@ def test_an_extra_plugin_and_a_seat_skill_must_name_a_real_folder(env, tmp_path)
 def test_a_skill_list_holds_names_and_a_card_skill_column_may_be_junk(env, tmp_path, monkeypatch):
     import shutil
     from cockpitlib.errors import PackError
-    from cockpitlib.kanban import _skills_of
+    from cockpitlib.kanban import skills_of
     from cockpitlib.skilllog import current_ticket
-    assert _skills_of("not json") == [] and _skills_of('{"a": 1}') == [] and _skills_of('["a", 2]') == ["a", "2"]
+    assert skills_of("not json") == [] and skills_of('{"a": 1}') == [] and skills_of('["a", 2]') == ["a", "2"]
     assert current_ticket({"COCKPIT_TICKET": "TASK-7"}) == "TASK-7"
     assert current_ticket({}) == ""
     copied = tmp_path / "packs" / "acme"
@@ -970,3 +970,43 @@ def test_a_skill_list_holds_names_and_a_card_skill_column_may_be_junk(env, tmp_p
         (copied / "skills.yaml").write_text(text.replace("  worker: [cockpit:outbox]\n", bad), encoding="utf-8")
         with pytest.raises(PackError, match="skills.yaml kickoff: .* is not a skill name"):
             load(str(copied / "pack.yaml"))
+
+
+def test_card_skills_and_titles_must_be_shaped_and_start_with_the_ticket(env, tmp_path):
+    import re
+    import shutil
+    from cockpitlib.errors import PackError
+    copied = tmp_path / "packs" / "acme"
+    shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
+    skills = (copied / "skills.yaml").read_text(encoding="utf-8")
+    cards = 'cards:\n  skills:\n    rework: [local-review]\n    ci: [analyze-ticket]\n  titles:\n    analyst: "{ticket}: analysis"\n'
+    assert cards in skills
+    for new, message in (
+        ("cards: []\n", "skills.yaml cards takes skills and titles"),
+        ("cards:\n  body: x\n", "skills.yaml cards takes skills and titles"),
+        ("cards:\n  skills: []\n", "skills.yaml cards.skills must be a mapping"),
+        ("cards:\n  skills:\n    planning: [test]\n", "skills.yaml cards.skills: planning is not a card kind"),
+        ("cards:\n  skills:\n    rework: test\n", "skills.yaml cards.skills.rework must be a list"),
+        ("cards:\n  skills:\n    rework: [3]\n", "skills.yaml cards.skills.rework must be a list"),
+        ("cards:\n  skills:\n    rework: [missing-skill]\n", "skill missing-skill not found"),
+        ("cards:\n  titles:\n    rework: [x]\n", "skills.yaml cards.titles.rework must be a str"),
+        ("cards:\n  titles:\n    rework: \"{ticket}: {mood}\"\n", "skills.yaml cards.titles.rework: 'mood'"),
+        ("cards:\n  titles:\n    rework: \"rework {ticket}\"\n", "skills.yaml cards.titles.rework must start with {ticket}"),
+        ("cards:\n  titles:\n    base: \"{ticket}\"\n", "skills.yaml cards.titles.base must start with {change}"),
+    ):
+        (copied / "skills.yaml").write_text(skills.replace(cards, new), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))
+    (copied / "skills.yaml").write_text(skills, encoding="utf-8")
+    repos = (copied / "repos.yaml").read_text(encoding="utf-8")
+    for new, message in (("    skills: pr-review\n", "repos.yaml api: skills must be a list of names"),
+                         ("    skills: [missing-skill]\n", "skill missing-skill not found")):
+        (copied / "repos.yaml").write_text(repos.replace("    skills: [pr-review]\n", new), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))
+    (copied / "repos.yaml").write_text(repos.replace("    skills: [pr-review]\n", ""), encoding="utf-8")
+    (copied / "skills.yaml").write_text(skills.replace(cards, ""), encoding="utf-8")
+    from cockpitlib.kanban import card_skills, card_title
+    bare = load(str(copied / "pack.yaml"))
+    assert card_skills(bare, "rework", ["api", "nope"], base=["test", "test"]) == ["test"]
+    assert card_title("analyst", "TASK-1", pack=bare) == "TASK-1: analyst"

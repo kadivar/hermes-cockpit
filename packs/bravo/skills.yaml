@@ -7,6 +7,12 @@ kickoff:
   bumps: [organize-bumps, jira-tickets, cockpit:outbox]
   worker: [cockpit:outbox]
   tester: [test, outbox, cockpit:outbox]
+cards:
+  skills:
+    pr-treat: [finding-moderation]
+    test-kickoff: [jira-tickets]
+  titles:
+    pr-treat: "{ticket}: treat the PR"
 intent:
   pr-review-submit: [pr-review]
   pr-comment: [pr-review]

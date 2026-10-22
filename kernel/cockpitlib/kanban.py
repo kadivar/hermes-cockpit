@@ -70,9 +70,26 @@ KIND_FLOWS = {
 OPEN_STATUSES = ("ready", "todo", "triage", "running", "review", "blocked", "scheduled")
 
 
-def card_title(kind: str, ticket: str = "", **fields) -> str:
-    """A card kind the kernel has no wording for is named by its kind."""
-    return TITLES.get(kind, "{ticket}: " + kind).format(ticket=ticket, **fields)
+def _cards(pack) -> dict:
+    return ((pack or {}).get("skills") or {}).get("cards") or {}
+
+
+def card_title(kind: str, ticket: str = "", pack=None, **fields) -> str:
+    """The pack's wording for a card kind (skills.yaml cards.titles), else the kernel's. A kind with neither is named
+    by its kind."""
+    template = (_cards(pack).get("titles") or {}).get(kind) or TITLES.get(kind, "{ticket}: " + kind)
+    return template.format(ticket=ticket, **fields)
+
+
+def card_skills(pack, kind: str, repos=(), base=()) -> list:
+    """The skills a card of this kind carries: base (a kickoff list), the pack's skills for the kind, then each of
+    the card's repos' own skills. Each once, in that order."""
+    wanted = list(base or ())
+    wanted += (_cards(pack).get("skills") or {}).get(kind) or []
+    named = {repo.get("name"): repo for repo in ((pack or {}).get("repos") or {}).get("repos") or []}
+    for repo in repos or ():
+        wanted += (named.get(repo) or {}).get("skills") or []
+    return list(dict.fromkeys(str(name) for name in wanted if name))
 
 
 def _index_path() -> str:
@@ -146,12 +163,12 @@ def board_cards(slug: str) -> list:
             "flow": KIND_FLOWS.get(kind or "") or card_flow(title),
             "created_at": row["created_at"] if "created_at" in columns else "",
             "body": row["body"] if "body" in columns else "",
-            "skills": _skills_of(row["skills"]) if "skills" in columns else [],
+            "skills": skills_of(row["skills"]) if "skills" in columns else [],
         })
     return found
 
 
-def _skills_of(raw) -> list:
+def skills_of(raw) -> list:
     """Hermes stores a card's skills as a JSON list."""
     try:
         value = json.loads(raw) if raw else []
@@ -340,14 +357,17 @@ class BoardWrites:
 
 
 def place_card(slug: str, title: str, lane: str, status: str = "ready", body=None, skills=None, parents=(), reason="",
-               kind: str = "", ticket: str = "", key: str = "") -> str:
+               kind: str = "", ticket: str = "", key: str = "", pack=None, repos=()) -> str:
     """Create one card with Hermes's own create_task. A new card is ready (todo under an open parent) or blocked.
 
     A blocked card with a reason is created and then blocked with that reason and its kind, so the reason is readable.
+    Given the pack, a card of a kind also carries the pack's skills for that kind and for its repos.
     """
     from .hermesrt import run_helper
     if status not in ("ready", "blocked"):
         raise ValueError(f"a new card is ready or blocked, not {status}")
+    if pack is not None and kind:
+        skills = card_skills(pack, kind, repos, base=skills or ())
     op = {"op": "create", "title": title, "assignee": lane, "created_by": "cockpit"}
     if status == "blocked" and reason:
         op["block"] = {"reason": reason, "kind": block_kind(reason)}
