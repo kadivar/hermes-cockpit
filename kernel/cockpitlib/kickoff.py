@@ -93,7 +93,9 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
         if intake_waiting(pack, ticket):
             raise Conflict("intake is waiting for go")
     seats = seats or load_settings(pack)["seats"]
-    caps = compute(len(free_slots(seats["slots"])), open_cards(pack["board"]), seats)
+    from .settings import budget_state
+    budget = budget_state(pack)
+    caps = compute(len(free_slots(seats["slots"])), open_cards(pack["board"]), seats, budget["over"], budget["why"])
     why = refusal_for(entry["capacity_bucket"], caps)
     named = [str(item).strip() for item in repos or () if str(item).strip()]
     batch = mode == "bumps" and named and not repo

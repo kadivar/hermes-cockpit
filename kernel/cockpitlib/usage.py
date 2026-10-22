@@ -145,3 +145,70 @@ def _provider_rows(pack, databases) -> list:
             item["plan_window"] = window
         rows.append(item)
     return rows
+
+
+WINDOWS_FRESH = 300
+
+
+def providers_in_use(pack) -> set:
+    """The Hermes providers the lanes run on."""
+    return {label for label, info in _configured(pack).items() if info["used"]}
+
+
+def spent_this_month(now=None) -> float:
+    """Cost of every seat session since the first of this calendar month (local time)."""
+    import datetime
+    moment = datetime.datetime.fromtimestamp(time.time() if now is None else now)
+    start = moment.replace(day=1, hour=0, minute=0, second=0, microsecond=0).timestamp()
+    return sum(float(row.get("actual_cost_usd") or row.get("estimated_cost_usd") or 0)
+               for path in _databases() for row in _rows(path) if float(row.get("started_at") or 0) >= start)
+
+
+def _resets_in(stamp, moment: float) -> str:
+    import datetime
+    try:
+        left = datetime.datetime.fromisoformat(str(stamp)).timestamp() - moment
+    except (TypeError, ValueError):
+        return ""
+    if left <= 0:
+        return "now"
+    if left < 3600:
+        return f"{int(left // 60)}m"
+    if left < 2 * 86400:
+        return f"{int(left // 3600)}h"
+    return f"{int(left // 86400)}d"
+
+
+def plan_windows(pack, now=None) -> dict:
+    """{windows: [{provider, name, used, resets_at, resets_in, scope}], error}: each provider's plan windows from
+    Hermes's read-only usage readers, kept for five minutes. A reader that cannot answer is an error, not a zero."""
+    import json
+    from .errors import CockpitError
+    from .paths import watch_dir
+    moment = time.time() if now is None else now
+    wanted = sorted(providers_in_use(pack))
+    path = os.path.join(watch_dir(), "plan-windows.json")
+    try:
+        kept = json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError):
+        kept = {}
+    if isinstance(kept, dict) and kept.get("providers") == wanted and 0 <= moment - float(kept.get("at") or 0) < WINDOWS_FRESH:
+        return {"windows": kept.get("windows") or [], "error": kept.get("error") or ""}
+    windows, errors = [], []
+    if wanted:
+        from .hermesrt import run_helper
+        try:
+            results = run_helper("usage", {"providers": wanted}).get("results") or []
+        except CockpitError as exc:
+            results, errors = [], [str(exc)]
+        for result in results:
+            if result.get("unavailable") and not result.get("windows"):
+                errors.append(f"{result.get('provider')}: {result['unavailable']}")
+            for window in result.get("windows") or []:
+                windows.append({"provider": result.get("provider"), "name": window.get("label"), "used": round(float(window["used_percent"])),
+                                "resets_at": window.get("resets_at"), "resets_in": _resets_in(window.get("resets_at"), moment),
+                                "scope": window.get("scope") or "account"})
+    record = {"at": moment, "providers": wanted, "windows": windows, "error": "; ".join(errors)}
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    json.dump(record, open(path, "w", encoding="utf-8"))
+    return {"windows": windows, "error": record["error"]}

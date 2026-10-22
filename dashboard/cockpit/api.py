@@ -198,8 +198,10 @@ def capacity():
     from cockpitlib.kanban import open_cards
     from cockpitlib.slots import free_slots
     from cockpitlib.settings import load as load_settings
+    from cockpitlib.settings import budget_state
     seats = load_settings(pack)["seats"]
-    caps = compute(len(free_slots(seats["slots"])), open_cards(pack["board"]), seats)
+    budget = budget_state(pack)
+    caps = compute(len(free_slots(seats["slots"])), open_cards(pack["board"]), seats, budget["over"], budget["why"])
     spec = (
         ("dev", "Dev", caps["dev"], max(seats["intake"], 1)),
         ("test", "Test", caps["test"], max(seats["slots"], seats["intake"])),
@@ -228,15 +230,17 @@ def settings():
     from cockpitlib.paths import watch_dir, workspace
     data["path"] = os.path.relpath(os.path.join(watch_dir(), "settings.json"), workspace())
     data["display_name"] = pack["providers"]["coding"].get("display_name") or "Chat"
+    from cockpitlib.settings import budget_state
     data["settings"] = {
         "seats": data["seats"],
-        "budget": data["budget"],
+        "budget": dict(data["budget"]),
         "shared_chrome_hours": data["shared_chrome_hours"],
     }
     data["limits"] = {"slots": [0, 8], "intake": [1, 8], "reviewer": [1, 8], "analyst": [1, 8]}
     from cockpitlib.settings import missing_lanes
     data["missing_lanes"] = missing_lanes(pack)
     data["apply"] = {"running": False}
+    data["budget"] = {**data["budget"], **budget_state(pack)}
     return data
 
 
@@ -323,10 +327,10 @@ def run_setup():
 @router.get("/needs-you")
 def needs_you():
     pack = _guard()
-    from cockpitlib.health import failing_records
+    from cockpitlib.health import watcher_rows
     from cockpitlib.paths import watch_dir
     rows = []
-    for item in failing_records(watch_dir()):
+    for item in watcher_rows(pack, watch_dir()):
         record = item["record"]
         text = item["reason"]
         rows.append({

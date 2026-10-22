@@ -30,7 +30,7 @@ def build(pack, capacity) -> dict:
     hidden = _chain_hidden(raw)
     intents = [_public(row) for row in raw]
     counts = _card_counts(pack["board"])
-    inbox = _inbox([row for row in intents if row["id"] not in hidden]) + _watcher_rows() + _comment_rows()
+    inbox = _inbox([row for row in intents if row["id"] not in hidden]) + _watcher_rows(pack) + _comment_rows()
     return {
         "name": pack["name"],
         "display_name": pack["providers"]["coding"].get("display_name") or "Chat",
@@ -111,10 +111,10 @@ def _comment_rows() -> list:
     return rows
 
 
-def _watcher_rows() -> list:
-    from cockpitlib.health import failing_records
+def _watcher_rows(pack) -> list:
+    from cockpitlib.health import watcher_rows
     rows = []
-    for item in failing_records(watch_dir()):
+    for item in watcher_rows(pack, watch_dir()):
         record = item["record"]
         rows.append({
             "kind": "fix watcher",

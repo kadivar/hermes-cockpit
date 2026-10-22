@@ -17,7 +17,7 @@ seats:
   analyst: 1
 budget:
   monthly_usd: 0
-  plan_window_max_pct: 90
+  plan_window_max_pct: 85
 shared_chrome_hours: 4
 grooming:
   - {name: push, intent: push-branch}
@@ -169,6 +169,13 @@ forge:
   bump_batch: "{project}-DEPS-{week}"
   review_labels:
     REQUEST_CHANGES: {add: [needs work], remove: [needs review]}
+perf:
+  command: ["bin/perf", "{record}"]
+export:
+  keep: 3
+  commands:
+    - ["bin/archive", "notes", "{records}"]
+    - ["bin/archive", "plans", "{records}"]
 watchers:
   limits:
     perf-sync: {stale_minutes: 1500}

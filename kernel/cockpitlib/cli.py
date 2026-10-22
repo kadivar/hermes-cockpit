@@ -1100,7 +1100,7 @@ def cmd_workspace_watch(_argv) -> int:
 
 def cmd_export(argv) -> int:
     from .ops import export_keep
-    keep = 4
+    keep = None
     seen_keep = False
     index = 0
     while index < len(argv):

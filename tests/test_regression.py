@@ -763,7 +763,7 @@ def test_remaining_branches(env, monkeypatch):
     from cockpitlib.slots import finish_warm, state_dir, warm_slot
     from cockpitlib.kanban import open_same, place_card
     from cockpitlib.acts import answer_card
-    from cockpitlib.plan import append
+    from cockpitlib.plan import append, init
     from cockpitlib.resume import note_from_transcript
     from cockpitlib.usage import collect
     from cockpitlib.vault import human_secret
@@ -863,6 +863,7 @@ def test_remaining_branches(env, monkeypatch):
     card = place_card(pack["board"], "TASK-800: work", "worker-1", "blocked")
     with pytest.raises(CockpitError, match="missing section"):
         answer_card(pack, card, "complete")
+    init("TASK-800", "plan", "go")
     append("TASK-800", "Delivered", "shipped")
     assert answer_card(pack, card, "complete")["ok"]
     vague = place_card(pack["board"], "TASK-800: test", "tester-1", "blocked")
@@ -1478,6 +1479,7 @@ def test_a_refused_complete_keeps_the_lane_login(env, pack_file):
     os.makedirs(shot, exist_ok=True)
     open(os.path.join(shot, "row.png"), "wb").write(b"png")
     open(os.path.join(qa(), ticket, "test-results.md"), "w", encoding="utf-8").write("1 ✅ evidences/row.png\n")
+    open(os.path.join(qa(), ticket, "plan.md"), "w", encoding="utf-8").write("1\n")
     assert answer_card(pack, card, f"complete: proved {pack['name']}")["out"] == "completed"
     assert not os.path.isfile(own)
     assert open(theirs, encoding="utf-8").read() == f"other {other['name']}\n"
@@ -2444,6 +2446,8 @@ def test_the_router_adds_one_skill(env, pack_file):
     for name in ("pr-review", "test"):
         load_skill(ticket, "worker-1", name)
     load_skill(ticket, "worker-2", "jira-tickets")
+    from cockpitlib.plan import init as init_plan
+    init_plan(ticket, "plan", "go")
     append(ticket, "Delivered", f"shipped {pack['name']}")
     card = place_card(pack["board"], f"{ticket}: work", "worker-1", "blocked")
     with pytest.raises(CockpitError, match="one skill"):
@@ -2464,6 +2468,10 @@ def test_a_worker_finish_appends_its_delivered_section(env, pack_file):
     card = place_card(pack["board"], f"{ticket}: work", "worker-1", "blocked")
     with pytest.raises(CockpitError, match="missing section"):
         answer_card(pack, card, "complete")
+    with pytest.raises(CockpitError, match="no plan for TASK-1029"):
+        answer_card(pack, card, f"complete: shipped {pack['name']}")
+    from cockpitlib.plan import init
+    init(ticket, f"# Plan {pack['name']}", "go")
     done = answer_card(pack, card, f"complete: shipped {pack['name']}")
     assert done["ok"]
     text = show(ticket)
@@ -2481,6 +2489,8 @@ def test_a_lane_finish_appends_its_own_section(env, pack_file):
     from cockpitlib.paths import qa
     from cockpitlib.plan import append, show
     reviewer = place_card(pack["board"], "TASK-1030: review", "reviewer-1", "blocked")
+    from cockpitlib.plan import init
+    init("TASK-1030", f"# Plan {pack['name']}", "go")
     with pytest.raises(CockpitError, match="missing section Reviewed"):
         answer_card(pack, reviewer, "complete")
     with pytest.raises(CockpitError, match="missing section Reviewed"):
@@ -2507,6 +2517,9 @@ def test_a_lane_finish_appends_its_own_section(env, pack_file):
     other_card = place_card(pack["board"], "TASK-1032: analyst", "analyst-1", "blocked")
     with pytest.raises(CockpitError, match="missing section Delivered"):
         answer_card(pack, other_card, "complete")
+    with pytest.raises(CockpitError, match="no plan for TASK-1032"):
+        append("TASK-1032", "Delivered", "kept")
+    init("TASK-1032", "", "go")
     append("TASK-1032", "Delivered", "kept")
     assert answer_card(pack, other_card, "complete")["ok"]
     assert "Reviewed" not in show("TASK-1032") and "Tested" not in show("TASK-1032")
@@ -3341,8 +3354,11 @@ def test_continue_opens_a_new_card_and_leaves_closed_cards_closed(env, pack_file
     prompt = f"continue {pack['name']}"
     opened = continue_ticket(pack, ticket, prompt, [f"qa/{ticket}/{pack['name']}.png"])
     assert opened["title"] == f"{ticket}: reopened"
-    assert opened["status"] == "blocked"
+    assert opened["status"] == "ready"
     assert opened["closed"] == [done]
+    bodies = {item["id"]: item["body"] for item in board_cards(pack["board"])}
+    body = bodies[opened["card_id"]]
+    assert prompt in body and f"- qa/{ticket}/{pack['name']}.png" in body and "block for go" in body
     text = open(opened["path"], encoding="utf-8").read()
     assert prompt in text and f"qa/{ticket}/{pack['name']}.png" in text
     assert other["name"] not in text
@@ -3351,7 +3367,8 @@ def test_continue_opens_a_new_card_and_leaves_closed_cards_closed(env, pack_file
     assert done in rework["closed"]
     cards = {item["id"]: item["status"] for item in board_cards(pack["board"])}
     assert cards[done] == "done"
-    assert cards[opened["card_id"]] == "blocked"
+    assert cards[opened["card_id"]] == "ready"
+    assert "## Instruction" in {item["id"]: item["body"] for item in board_cards(pack["board"])}[rework["card_id"]]
     halt_ticket(pack, ticket, "pause")
     with pytest.raises(Conflict, match="halted"):
         continue_ticket(pack, ticket, prompt)
@@ -7567,20 +7584,26 @@ def test_flaky_reruns_and_real_reopens_intake(env, pack_file, monkeypatch):
     assert saved["type"] == "ci-rerun" and saved["payload"]["repo"] == repo
     assert intake_waiting(pack, "TASK-980") == ""
     client = _client()
-    marked = client.post("/ci-mark", json={"ticket": "TASK-981", "sha": "def", "verdict": "real"}).json()
-    assert marked["waiting"] == "go" and marked["created"] is True
+    marked = client.post("/ci-mark", json={"ticket": "TASK-981", "sha": "def", "verdict": "real", "repo": repo}).json()
+    assert marked["waiting"] == "proposal" and marked["created"] is True
     card = intake_waiting(pack, "TASK-981")
     assert card == marked["card_id"]
-    assert any(item["id"] == card and item["status"] == "blocked" for item in board_cards(pack["board"]))
+    shown = next(item for item in board_cards(pack["board"]) if item["id"] == card)
+    assert shown["status"] == "ready" and f"at def in {repo}" in shown["body"] and "block for go" in shown["body"]   # intake proposes first
     refused = client.post("/kickoff", json={"ticket": "TASK-981", "mode": "worker"})
     assert refused.status_code == 409 and "waiting for go" in refused.text
     assert client.post("/ci-mark", json={"ticket": "TASK-981", "sha": "def", "verdict": "real"}).json()["created"] is False
+    from cockpitlib.kanban import BoardWrites
+    writes = BoardWrites(pack["board"])
+    writes.block(card, "waiting for go")
+    writes.flush()
+    assert intake_waiting(pack, "TASK-981") == card
     assert answer_card(pack, card, "go")["ok"] is True
     assert intake_waiting(pack, "TASK-981") == ""
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_real_failure_blocks_an_open_intake_card(env, pack_file, monkeypatch):
+def test_a_real_failure_is_a_comment_on_an_open_intake_card(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
@@ -7592,11 +7615,17 @@ def test_a_real_failure_blocks_an_open_intake_card(env, pack_file, monkeypatch):
     marked = mark_ci(pack, ticket, "abc", "real", pack["repos"]["repos"][0]["name"])
     assert marked["created"] is False
     assert marked["card_id"] == ready
-    assert marked["waiting"] == "go"
+    assert marked["waiting"] == "proposal"
     cards = [item for item in board_cards(pack["board"]) if item["title"] == f"{ticket}: intake"]
     assert len(cards) == 1
-    assert cards[0]["status"] == "blocked"
+    assert cards[0]["status"] == "ready"
     assert other["name"] not in cards[0]["title"]
+    import sqlite3
+    from cockpitlib.kanban import db_path
+    connection = sqlite3.connect(db_path(pack["board"]))
+    said = [row[0] for row in connection.execute("select body from task_comments where task_id = ? and author = 'analyst'", (ready,))]
+    connection.close()
+    assert len(said) == 1 and f"at abc in {pack['repos']['repos'][0]['name']}" in said[0]
     again = mark_ci(pack, ticket, "abc", "real", pack["repos"]["repos"][0]["name"])
     assert again["created"] is False and again["card_id"] == ready
     refused = _client().post("/kickoff", json={"ticket": ticket, "mode": "worker"})
@@ -11482,3 +11511,292 @@ def test_an_hh_mm_time_gives_the_cron_its_minute_and_a_bad_time_is_refused(env, 
         (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "hours": {**raw["hours"], **value}}, sort_keys=False, allow_unicode=True), encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_digest_lists_review_requests_and_replies_in_the_humans_threads(env, pack_file, monkeypatch):
+    from tests import fakegh
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = _other(pack)
+    from cockpitlib.ops import morning_digest
+    from cockpitlib.paths import platform_dir, qa
+    repo = pack["repos"]["repos"][0]["name"]
+    full = f"{pack['github_org']}/{repo}"
+    me = pack["forge"]["human_login"]
+    fakegh.setup(me=me, repos=[full, f"{other['github_org']}/{repo}"])
+    fakegh.pull(full, 31, "work/a", "a" * 40, title=f"asks {pack['name']}", author="someone")
+    fakegh.pull(full, 32, "work/b", "b" * 40, title="not asked", author="someone")
+    fakegh.pull(f"{other['github_org']}/{repo}", 33, "work/c", "c" * 40, title="other org", author="someone")
+    data = fakegh.state()
+    for full_name, number in ((full, "31"), (f"{other['github_org']}/{repo}", "33")):
+        data["repos"][full_name]["pulls"][number]["requested_reviewers"] = [{"login": me}]
+    fakegh.save(data)
+    ticket = "TASK-8870"
+    folder = os.path.join(qa(), ticket, "pr")
+    os.makedirs(folder, exist_ok=True)
+    json.dump({"repo": repo, "number": 9, "replies": [{"author": f"peer-{pack['name']}", "body": "answered your thread"}]},
+              open(os.path.join(folder, f"{repo}-9.json"), "w", encoding="utf-8"))
+    assert morning_digest(pack) == "digest"
+    text = open(os.path.join(platform_dir(), "digest.md"), encoding="utf-8").read()
+    assert "Review requested: 1" in text and f"{repo}#31 asks {pack['name']}" in text and "#33" not in text and "#32" not in text
+    assert "Replies in your threads: 1" in text and f"{repo}#9 by peer-{pack['name']}: answered your thread" in text
+    query = next(call["path"] for call in fakegh.calls() if call["path"].startswith("search/issues"))
+    assert me in query and other["forge"]["human_login"] not in query
+    fakegh.fail("GET search/issues", "HTTP 502")
+    assert morning_digest(pack) == "digest"
+    text = open(os.path.join(platform_dir(), "digest.md"), encoding="utf-8").read()
+    assert "Review requested" not in text and "Replies in your threads: 1" in text
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_perf_sync_runs_the_pack_command_and_a_failure_turns_the_watcher_red(env, pack_file, monkeypatch, tmp_path):
+    import shutil
+    import yaml
+    from cockpitlib.errors import PackError
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = _other(pack)
+    assert pack["perf"]["command"] != other["perf"]["command"]
+    from cockpitlib.ops import perf_sync
+    from cockpitlib.paths import platform_dir, watch_dir
+    assert perf_sync(pack) == "perf"
+    logged = open(os.path.join(os.environ["COCKPIT_ROOT"], "perf.log"), encoding="utf-8").read()
+    assert os.path.join(platform_dir(), "perf.json") in logged and other["name"] not in logged
+    assert json.load(open(os.path.join(watch_dir(), "perf-sync.json"), encoding="utf-8"))["ok"] is True
+    monkeypatch.setenv("ACME_PERF_FAIL", "1")
+    monkeypatch.setenv("NORTH_METRICS_DOWN", "1")
+    assert perf_sync(pack) == "perf"
+    health = json.load(open(os.path.join(watch_dir(), "perf-sync.json"), encoding="utf-8"))
+    assert health["ok"] is False and health["summary"].startswith("perf command failed: ")
+    assert ("acme perf board unreachable" if pack["name"] == "acme" else "north metrics sink closed") in health["summary"]
+    from cockpitlib.ops import _pack_command
+    assert "No such file" in _pack_command(pack, ["bin/missing-perf"]) or "Errno" in _pack_command(pack, ["bin/missing-perf"])
+    name = os.path.basename(os.path.dirname(pack_file))
+    copied = tmp_path / "packs" / name
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    for change, message in ((("perf", {"command": "bin/perf"}), "perf.command must be a command"),
+                            (("perf", {"cmd": ["x"]}), "perf takes command"),
+                            (("export", {"keep": 0}), "export.keep is a whole number"),
+                            (("export", {"keep": True}), "export.keep is a whole number"),
+                            (("export", {"commands": "x"}), "export.commands is a list"),
+                            (("export", {"commands": [[]]}), "export.commands[0] must be a command"),
+                            (("export", {"when": 1}), "export takes commands and keep")):
+        (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, change[0]: change[1]}, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_export_runs_every_pack_command_keeps_the_packs_count_and_one_failure_is_red(env, pack_file, monkeypatch):
+    import yaml
+    from tests.test_vault import seal_ephemeral
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = _other(pack)
+    assert pack["export"]["keep"] != other["export"]["keep"]
+    from cockpitlib.ops import export_keep
+    from cockpitlib.paths import platform_dir, records, watch_dir
+    from cockpitlib.vault import store_login
+    seal_ephemeral(monkeypatch, str(env["home"]))
+    staging = yaml.safe_load(open(os.path.join(os.path.dirname(pack_file), "staging.yaml"), encoding="utf-8"))
+    store_login(staging["origins"]["app"], f"qa@{pack['name']}.test", "pw-export-1", lane="tester-1")
+    assert export_keep(pack) == "export"
+    assert json.load(open(os.path.join(platform_dir(), "export.json"), encoding="utf-8"))["keep"] == pack["export"]["keep"]
+    log = os.path.join(os.environ["COCKPIT_ROOT"], "export.log")
+    lines = open(log, encoding="utf-8").read().splitlines()
+    assert len(lines) == len(pack["export"]["commands"]) and all(records() in line for line in lines)
+    assert json.load(open(os.path.join(watch_dir(), "export.json"), encoding="utf-8"))["ok"] is True
+    first = pack["export"]["commands"][0]
+    failing = first[1] if pack["name"] == "acme" else first[2]
+    monkeypatch.setenv("ACME_ARCHIVE_FAIL" if pack["name"] == "acme" else "NORTH_SNAPSHOT_DOWN", failing)
+    os.remove(log)
+    assert export_keep(pack) == "export"
+    assert len(open(log, encoding="utf-8").read().splitlines()) == len(pack["export"]["commands"]) - 1   # the rest still ran
+    health = json.load(open(os.path.join(watch_dir(), "export.json"), encoding="utf-8"))
+    assert health["ok"] is False and f"{os.path.basename(first[0])}: " in health["summary"] and failing in health["summary"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_registered_job_with_an_old_success_or_no_run_is_a_watcher_row(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = _other(pack)
+    from cockpitlib.health import stale_minutes, stale_records, watcher_rows
+    from cockpitlib.ops import _health, _health_hold
+    from cockpitlib.paths import hermes_home, watch_dir
+    from cockpitlib.setup import CRON_JOBS, cron_schedule
+    from dashboard.cockpit.screen import _watcher_rows
+    schedules = {name: cron_schedule(pack, name, default) for name, default, _script in CRON_JOBS}
+    limited = next(iter(pack["watchers"]["limits"]))
+    assert stale_minutes(pack, limited, schedules[limited]) == pack["watchers"]["limits"][limited]["stale_minutes"]
+    assert stale_minutes(other, limited, schedules[limited]) != stale_minutes(pack, limited, schedules[limited])
+    assert stale_minutes(pack, "ci-watch", "1m") == 15 and stale_minutes(pack, "base-watch", "2h") in (360, 900)
+    assert stale_minutes({}, "standup", "0 7 * * *") == 2880 and stale_minutes({}, "export", "0 7 * * 5") == 8 * 1440
+    assert stale_minutes({}, "bumps", "0 7 * * 1,2,3") == 4 * 1440
+    assert stale_records(pack, watch_dir()) == []                         # nothing registered yet
+    jobs = os.path.join(hermes_home(), "cron", "jobs.json")
+    os.makedirs(os.path.dirname(jobs), exist_ok=True)
+    json.dump({"jobs": [{"name": "ci-watch"}, {"name": limited}, {"name": "pr-watch"}]}, open(jobs, "w", encoding="utf-8"))
+    registered = os.path.getmtime(jobs)
+    assert stale_records(pack, watch_dir(), now=registered + 60) == []
+    later = registered + 3 * 86400
+    rows = {row["name"]: row for row in stale_records(pack, watch_dir(), now=later)}
+    assert rows["ci-watch"]["reason"] == "never ran in the 3 days since it was registered" and rows["ci-watch"]["record"]["never_ran"]
+    assert (limited in rows) == (pack["watchers"]["limits"][limited]["stale_minutes"] < 3 * 1440)
+    _health("ci-watch", "fine")
+    recent = json.load(open(os.path.join(watch_dir(), "ci-watch.json"), encoding="utf-8"))["last_ok"]
+    assert "ci-watch" not in {row["name"] for row in stale_records(pack, watch_dir(), now=recent + 60)}
+    old = {row["name"]: row for row in stale_records(pack, watch_dir(), now=recent + 7100)}
+    assert old["ci-watch"]["reason"] == "no successful run in 118 minutes"
+    assert {row["name"]: row for row in stale_records(pack, watch_dir(), now=recent + 3 * 3600)}["ci-watch"]["reason"] == "no successful run in 3 hours"
+    _health_hold("pr-watch", f"watch stopped {pack['name']}")
+    both = watcher_rows(pack, watch_dir(), now=later)
+    assert [row["name"] for row in both].count("pr-watch") == 1 and both[0]["reason"] == f"watch stopped {pack['name']}"
+    shown = {row["id"]: row for row in _watcher_rows(pack)}
+    assert "pr-watch" in shown and shown["pr-watch"]["kind"] == "fix watcher"
+    assert any(row["name"] == "pr-watch" for row in _client().get("/needs-you").json()["watchers"])
+    open(os.path.join(watch_dir(), "ci-watch.json"), "w", encoding="utf-8").write("{bad")
+    assert "ci-watch" in {row["name"] for row in stale_records(pack, watch_dir(), now=later)}
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_settle_reviews_ignores_an_old_review_file_and_unstrand_frees_a_ready_card_held_by_a_stale_rate_limit(env, pack_file, monkeypatch):
+    import sqlite3
+    import time
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    assert pack["board"] != _other(pack)["board"]
+    from cockpitlib.housekeeping import SETTLED_RUN, settle_reviews, unstrand
+    from cockpitlib.kanban import board_cards, db_path, place_card
+    from cockpitlib.paths import qa
+    ticket = "TASK-8880"
+    folder = os.path.join(qa(), ticket)
+    os.makedirs(folder, exist_ok=True)
+    review = os.path.join(folder, "review.md")
+    open(review, "w", encoding="utf-8").write(f"old findings {pack['name']}\n")
+    card = put_card(pack["board"], f"{ticket}: review {pack['name']}", "reviewer", "review")
+    made = time.time()
+    os.utime(review, (made - 600, made - 600))
+    assert settle_reviews(pack) == "0"                                   # written for an earlier card
+    os.utime(review, (made + 5, made + 5))
+    assert settle_reviews(pack) == "1"
+    assert {row["id"]: row["status"] for row in board_cards(pack["board"])}[card] == "done"
+    now = int(time.time())
+    cards = {}
+    for name, error, outcome, ended, claim in (("stale", f"429 rate limit from {pack['name']}", "completed", now - SETTLED_RUN - 60, None),
+                                               ("quota", "Quota exceeded for the day", None, None, None),
+                                               ("fresh", "rate-limited", "completed", now - 30, None),
+                                               ("crashed", "rate limit", "crashed", now - 4000, None),
+                                               ("running", "rate limit", None, 0, None),
+                                               ("claimed", "rate limit", "completed", now - 4000, "lock-1"),
+                                               ("other", "disk full", "completed", now - 4000, None)):
+        cards[name] = place_card(pack["board"], f"{ticket}: {name} {pack['name']}", "worker-1", "ready")
+        connection = sqlite3.connect(db_path(pack["board"]))
+        connection.execute("update tasks set last_failure_error = ?, claim_lock = ? where id = ?", (error, claim, cards[name]))
+        if ended is not None:
+            connection.execute("insert into task_runs (task_id, status, started_at, ended_at, outcome) values (?, 'done', ?, ?, ?)",
+                               (cards[name], now - 5000, ended or None, outcome))
+        connection.commit()
+        connection.close()
+    assert unstrand(pack, now=now) == "2"
+    connection = sqlite3.connect(db_path(pack["board"]))
+    state = {row[0]: row[1:] for row in connection.execute("select id, status, last_failure_error, block_kind from tasks")}
+    connection.close()
+    assert state[cards["stale"]] == ("ready", None, "transient") and state[cards["quota"]] == ("ready", None, "transient")
+    for name in ("fresh", "crashed", "running", "claimed", "other"):
+        assert state[cards[name]][0] == "ready" and state[cards[name]][1] is not None and state[cards[name]][2] is None
+    assert unstrand(pack, now=now) == "0"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_over_budget_refuses_kickoff_and_names_the_window_or_the_spend(env, pack_file, monkeypatch):
+    import sqlite3
+    import time
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = _other(pack)
+    assert pack["budget"] != other["budget"]
+    from cockpitlib.paths import hermes_home, watch_dir
+    from cockpitlib.settings import budget_state
+    from cockpitlib.usage import WINDOWS_FRESH, plan_windows, providers_in_use
+    used = sorted(providers_in_use(pack))
+    assert used
+    ceiling = pack["budget"]["plan_window_max_pct"]
+    client = _client()
+    fresh = budget_state(pack, now=1_000)
+    assert fresh["over"] is False and "no usage reader" in fresh["error"] and fresh["window"] is None
+    usage = os.path.join(os.environ["COCKPIT_ROOT"], "fake-usage.json")
+    soon = "2099-01-01T00:00:00+00:00"
+    json.dump({used[0]: {"windows": [{"label": f"session {pack['name']}", "used_percent": ceiling + 1, "resets_at": soon},
+                                     {"label": "one model", "used_percent": 100, "scope": "model"}]},
+               "not-a-lane-provider": {"windows": [{"label": "elsewhere", "used_percent": 100}]}}, open(usage, "w", encoding="utf-8"))
+    assert budget_state(pack, now=1_000 + WINDOWS_FRESH - 1)["over"] is False      # still the kept read
+    state = budget_state(pack, now=1_000 + WINDOWS_FRESH)
+    assert state["over"] is True and state["why"] == f"window session {pack['name']} is {ceiling + 1}%"
+    assert state["window"]["name"] == f"session {pack['name']}" and state["window"]["resets_in"].endswith("d")
+    assert {window["name"] for window in state["windows"]} == {f"session {pack['name']}", "one model"}
+    os.remove(os.path.join(watch_dir(), "plan-windows.json"))
+    refused = client.post("/kickoff", json={"mode": "intake", "ticket": f"{pack['jira_project']}-41", "prompt": "go"})
+    assert refused.status_code == 409 and f"session {pack['name']}" in refused.json()["detail"]
+    caps = client.get("/capacity").json()
+    assert caps["dev"] == 0 and caps["review"] == 0 and f"session {pack['name']}" in caps["why"]
+    shown = client.get("/settings").json()["budget"]
+    assert shown["over"] is True and shown["window"]["used"] == ceiling + 1 and shown["families"] == used
+    assert client.get("/usage").json()["windows"][0]["provider"] == used[0]
+    json.dump({used[0]: {"windows": [{"label": "session", "used_percent": ceiling - 1}]}}, open(usage, "w", encoding="utf-8"))
+    os.remove(os.path.join(watch_dir(), "plan-windows.json"))
+    assert budget_state(pack)["over"] is False
+    database = os.path.join(hermes_home(), "profiles", "worker-1", "state.db")
+    os.makedirs(os.path.dirname(database), exist_ok=True)
+    connection = sqlite3.connect(database)
+    connection.execute("create table sessions (title text, model text, started_at real, estimated_cost_usd real, actual_cost_usd real)")
+    connection.execute("insert into sessions values ('old', 'm', 1000, null, 999)")
+    connection.execute("insert into sessions values ('now', 'm', ?, 41.5, null)", (time.time(),))
+    connection.commit()
+    connection.close()
+    spent = budget_state(pack)
+    assert spent["month_usd"] == 41.5
+    assert spent["over"] is bool(pack["budget"]["monthly_usd"]) and (spent["why"] == f"spent 41.50 of {pack['budget']['monthly_usd']:.2f}") is spent["over"]
+    json.dump({used[0]: {"raise": "reader exploded"}}, open(usage, "w", encoding="utf-8"))
+    assert "reader exploded" in plan_windows(pack, now=10 ** 9)["error"]
+    monkeypatch.setattr("cockpitlib.hermesrt.run_helper", lambda name, request: (_ for _ in ()).throw(CockpitError("no hermes")))
+    assert plan_windows(pack, now=2 * 10 ** 9)["error"] == "no hermes"
+    from cockpitlib.usage import _resets_in
+    assert _resets_in("bad", 0) == "" and _resets_in("1970-01-01T00:00:00+00:00", 10) == "now"
+    assert _resets_in("1970-01-01T00:30:00+00:00", 0) == "30m" and _resets_in("1970-01-01T05:00:00+00:00", 0) == "5h"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_go_with_changes_keeps_every_section_and_append_stamps_one_heading(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = _other(pack)
+    from cockpitlib.plan import CHANGES, append, decided, init, plan_path, sections, show
+    ticket = f"{pack['jira_project']}-77"
+    with pytest.raises(CockpitError, match=f"no plan for {ticket}"):
+        append(ticket, "Delivered", "x")
+    init(ticket, f"# Plan {pack['name']}\n\nscope {pack['name']}\n\n## Steps\n\n1. build", "go")
+    assert decided(ticket) and sections(ticket) == ["Steps", "Decision"]
+    append(ticket, "Delivered", f"shipped {pack['name']}")
+    append(ticket, "Tested", "row 1 passed")
+    append(ticket, "Delivered", "second part")
+    text = show(ticket)
+    assert text.count("## Delivered") == 1 and "second part" in text and re.search(r"_\d{4}-\d\d-\d\dT", text)
+    assert init(ticket, "ignored", "go") == plan_path(ticket) and show(ticket) == text      # a later plain go keeps it
+    init(ticket, "ignored", f"go with changes: also cover {pack['name']} exports")
+    changed = show(ticket)
+    assert sections(changed and ticket) == ["Steps", "Decision", "Delivered", "Tested", CHANGES]
+    assert f"shipped {pack['name']}" in changed and "row 1 passed" in changed and f"scope {pack['name']}" in changed
+    assert f"also cover {pack['name']} exports" in changed and "ignored" not in changed and other["name"] not in changed
+    assert changed.count("## Decision") == 1 and f"go with changes: also cover {pack['name']} exports (" in changed
+    init(ticket, "", "go with changes: one more")
+    assert show(ticket).count(f"## {CHANGES}") == 1 and "one more" in show(ticket) and "also cover" in show(ticket)
+    open(plan_path(ticket), "w", encoding="utf-8").write("## Tested\n\na\n\n## Notes\n\nn\n\n## Tested\n\nb\n")
+    assert sections(ticket) == ["Tested", "Notes"]
+    append(ticket, "Notes", "c")
+    assert show(ticket).count("## Tested") == 1 and "a\n\nb" in show(ticket)
+    fresh = f"{pack['jira_project']}-78"
+    init(fresh, "", "go")
+    assert show(fresh).startswith(f"# Plan {fresh}") and sections(fresh) == ["Decision"]

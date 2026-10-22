@@ -62,6 +62,20 @@ def rest(state, method, path, body):
     query = dict(part.split("=", 1) for part in path.split("?", 1)[1].split("&")) if "?" in path else {}
     if path == "user":
         return {"login": me}
+    if path.startswith("search/issues"):
+        import urllib.parse
+        words = urllib.parse.unquote(query.get("q", "")).split()
+        wanted = next((word.split(":", 1)[1] for word in words if word.startswith("review-requested:")), "")
+        org = next((word.split(":", 1)[1] for word in words if word.startswith("org:")), "")
+        items = []
+        for full, held in sorted((state.get("repos") or {}).items()):
+            if org and not full.startswith(f"{org}/"):
+                continue
+            for number, pull in sorted(held["pulls"].items()):
+                reviewers = [who.get("login") if isinstance(who, dict) else who for who in pull.get("requested_reviewers") or []]
+                if pull.get("state") == "open" and wanted in reviewers:
+                    items.append({"number": int(number), "title": pull.get("title"), "repository_url": f"https://api.github.com/repos/{full}"})
+        return {"items": items}
     if not match:
         fail(f"HTTP 404: {path}")
     owner, name, rest_path = match.group(1), match.group(2), match.group(3) or ""

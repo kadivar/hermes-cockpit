@@ -16,8 +16,8 @@ seats:
   reviewer: 1
   analyst: 1
 budget:
-  monthly_usd: 0
-  plan_window_max_pct: 90
+  monthly_usd: 40
+  plan_window_max_pct: 70
 shared_chrome_hours: 2
 grooming:
   - {name: push, intent: push-branch}
@@ -166,6 +166,14 @@ forge:
   bump_batch: "{project}-BUMP-{month}"
   review_labels:
     APPROVE: {add: [approved], remove: [changes wanted]}
+perf:
+  command: ["bin/metrics", "{record}", "--weekly"]
+export:
+  keep: 6
+  commands:
+    - ["bin/snapshot", "{records}", "ledger"]
+    - ["bin/snapshot", "{records}", "boards"]
+    - ["bin/snapshot", "{records}", "vault"]
 watchers:
   limits:
     base-watch: {stale_minutes: 900}

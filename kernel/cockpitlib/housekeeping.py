@@ -20,7 +20,8 @@ def _db(pack):
 
 
 def _report(connection, columns, card_id, title: str) -> str:
-    """The result column, or the lane's review file when the board has no result column."""
+    """The lane's report: the result column, else the ticket's review file when the lane wrote it after the card was
+    made. An older review file belongs to an earlier card and settles nothing."""
     if "result" in columns:
         got = connection.execute("select result from tasks where id = ?", (card_id,)).fetchone()
         text = (got[0] or "") if got else ""
@@ -31,6 +32,10 @@ def _report(connection, columns, card_id, title: str) -> str:
     path = os.path.join(qa(), ticket, "review.md")
     if not ticket or not os.path.isfile(path):
         return ""
+    if "created_at" in columns:
+        made = connection.execute("select created_at from tasks where id = ?", (card_id,)).fetchone()
+        if made and made[0] and os.path.getmtime(path) < float(made[0]):
+            return ""
     return open(path, encoding="utf-8").read()
 
 
@@ -324,6 +329,9 @@ def clear_own_session(pack) -> str:
 
 STALE_RATE_LIMIT = 900
 RATE_LIMITED = "rate-limited"
+# Hermes keeps a ready card's last failure. A rate-limit failure that is no longer fresh still holds the card back.
+FAILURE_STAMP = re.compile(r"rate[- ]limit|quota", re.I)
+SETTLED_RUN = 300
 
 
 def _rate_path() -> str:
@@ -437,12 +445,40 @@ def unstrand(pack, now=None) -> str:
                 cleared.add(str(card))
             if record != kept:
                 _save_rates(kept)
+            for card in _stale_failures(connection, columns, moment):
+                if card in cleared or _hand_over(owned, card):
+                    continue
+                writes.block(card, RATE_LIMITED, kind="transient")
+                writes.unblock(card)
+                cleared.add(card)
         except sqlite3.Error as exc:
             raise RuntimeError(str(exc)) from exc
         finally:
             connection.close()
         writes.flush()
     return str(len(cleared))
+
+
+def _stale_failures(connection, columns, moment: int) -> list:
+    """Ready, unclaimed cards whose last failure is a rate limit, when the card's latest run was not itself rate
+    limited or crashed and ended more than five minutes ago."""
+    if not {"id", "status", "last_failure_error"} <= columns:
+        return []
+    claim = " and claim_lock is null" if "claim_lock" in columns else ""
+    rows = connection.execute(f"select id, last_failure_error from tasks where status = 'ready'{claim} "
+                              "and coalesce(last_failure_error, '') != ''").fetchall()
+    tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
+    found = []
+    for card, error in rows:
+        if not FAILURE_STAMP.search(str(error)):
+            continue
+        if "task_runs" in tables:
+            run = connection.execute("select outcome, ended_at from task_runs where task_id = ? order by id desc limit 1",
+                                     (card,)).fetchone()
+            if run and (str(run[0] or "") in ("rate_limited", "crashed") or not run[1] or moment - int(run[1]) < SETTLED_RUN):
+                continue
+        found.append(str(card))
+    return found
 
 
 def _blocked_at(connection, card: str) -> int:

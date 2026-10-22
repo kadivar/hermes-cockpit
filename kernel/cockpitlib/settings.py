@@ -180,3 +180,20 @@ def over_budget(spent: float, cap: float, windows: list, max_pct: int, providers
         if window.get("used", 0) >= max_pct:
             reasons.append(f"window {window.get('name')} is {window.get('used')}%")
     return "; ".join(reasons)
+
+
+def budget_state(pack, now=None) -> dict:
+    """What stops new kickoffs: this month's spend against the cap, and the fullest account plan window against the
+    ceiling. A model-scoped window caps one model family, not the lanes, so it is shown and not counted."""
+    from .usage import plan_windows, providers_in_use, spent_this_month
+    budget = load(pack)["budget"]
+    used = providers_in_use(pack)
+    read = plan_windows(pack, now)
+    counted = [window for window in read["windows"] if window.get("scope") == "account" and window.get("provider") in used]
+    spent = spent_this_month(now)
+    why = over_budget(spent, budget["monthly_usd"], counted, budget["plan_window_max_pct"], used)
+    fullest = max(counted, key=lambda window: window.get("used") or 0, default=None)
+    return {"month_usd": round(spent, 2), "cap_usd": budget["monthly_usd"], "max_pct": budget["plan_window_max_pct"],
+            "window": fullest, "windows": read["windows"], "error": read["error"], "over": bool(why), "why": why,
+            "families": sorted(used), "ignored": sorted({str(window.get("provider")) for window in read["windows"]
+                                                          if window not in counted})}

@@ -340,9 +340,39 @@ def morning_digest(pack) -> str:
         lines.append(f"- review {card.get('ticket') or ''} {card.get('title') or ''}".rstrip())
     for row in pending[:8]:
         lines.append(f"- outbox {row.get('ticket') or ''} {row.get('type') or ''} {row.get('status') or ''}".rstrip())
+    requested, replies = _review_news(pack)
+    if requested:
+        lines += ["", f"Review requested: {len(requested)}", *requested[:8]]
+    if replies:
+        lines += ["", f"Replies in your threads: {len(replies)}", *replies[:8]]
     path = os.path.join(platform_dir(), "digest.md")
     _write(path, "\n".join(lines).rstrip() + "\n")
     return require_record("morning-digest", path, "digest")
+
+
+def _review_news(pack) -> tuple:
+    """(PRs that ask the human for a review, replies others wrote in the human's threads). A forge that does not answer
+    leaves the first list empty; the digest still goes out."""
+    import urllib.parse
+    from .errors import CockpitError
+    from .publish import forge_for
+    forge = forge_for(pack)
+    requested = []
+    try:
+        query = urllib.parse.quote(f"is:pr is:open review-requested:{forge.me()} org:{forge.org}")
+        for item in (forge.get(f"search/issues?q={query}&per_page=20") or {}).get("items") or []:
+            repo = str(item.get("repository_url") or "").rsplit("/", 1)[-1]
+            requested.append(f"- review {repo}#{item.get('number')} {item.get('title') or ''}".rstrip())
+    except CockpitError:
+        requested = []
+    replies = []
+    from .paths import qa
+    from .prwatch import prs_of
+    for ticket in sorted(os.listdir(qa())) if os.path.isdir(qa()) else []:
+        for pr in prs_of(ticket):
+            for reply in pr.get("replies") or []:
+                replies.append(f"- reply {pr['repo']}#{pr['number']} by {reply.get('author')}: {str(reply.get('body') or '')[:80]}")
+    return requested, replies
 
 
 def _approvals() -> list:
@@ -393,11 +423,35 @@ def perf_sync(pack) -> str:
         "pull_requests": pull_requests[:20],
         "approvals": _approvals()[:20],
     })
+    command = ((pack.get("perf") or {}).get("command")) or []
+    if command:
+        failed = _pack_command(pack, command, path)
+        if failed:
+            _health_hold("perf-sync", f"perf command failed: {failed}")
+            return "perf"
     return require_record("perf-sync", path, "perf")
 
 
-def export_keep(pack, keep=4):
+def _pack_command(pack, argv, record_path="") -> str:
+    """Run one of the pack's commands ({records} and {record} filled; a relative program is beside pack.yaml). The
+    reason it failed, or empty."""
+    import subprocess
+    from .paths import records
+    words = [str(word).replace("{records}", records()).replace("{record}", record_path) for word in argv]
+    if "/" in words[0] and not os.path.isabs(words[0]):
+        words[0] = os.path.join(pack["_dir"], words[0])
+    try:
+        done = subprocess.run(words, capture_output=True, text=True, check=False, timeout=600)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return str(exc)
+    if done.returncode != 0:
+        return ((done.stderr or done.stdout).strip().splitlines()[-1:] or [f"exit {done.returncode}"])[0]
+    return ""
+
+
+def export_keep(pack, keep=None):
     from .vault import backup_vault, needs_seal
+    keep = keep if keep is not None else int(((pack.get("export") or {}).get("keep")) or 4)
 
     def go():
         record = {"keep": keep, "name": pack["name"], "org": pack["github_org"]}
@@ -420,6 +474,14 @@ def export_keep(pack, keep=4):
     if str(copied).strip() == "vault backup 0":
         _health_hold("export", "exit 0 with no record")
         return "failed"
+    failures = []
+    for argv in ((pack.get("export") or {}).get("commands")) or []:
+        failed = _pack_command(pack, argv)
+        if failed:
+            failures.append(f"{os.path.basename(argv[0])}: {failed}")
+    if failures:
+        _health_hold("export", "export commands failed: " + "; ".join(failures))
+        return "export"
     _health("export", f"keep {keep}")
     return "export"
 

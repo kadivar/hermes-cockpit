@@ -7,7 +7,12 @@ TABLES = (
     "status text not null, priority integer default 0, created_by text, created_at integer not null, started_at integer, "
     "completed_at integer, workspace_kind text not null default 'scratch', workspace_path text, branch_name text, "
     "result text, idempotency_key text, worker_pid integer, skills text, model_override text, provider_override text, "
-    "reasoning_effort text, block_kind text, block_recurrences integer not null default 0)",
+    "reasoning_effort text, block_kind text, block_recurrences integer not null default 0, claim_lock text, "
+    "last_failure_error text)",
+    "create table if not exists task_runs (id integer primary key autoincrement, task_id text not null, profile text, "
+    "step_key text, status text not null, claim_lock text, claim_expires integer, worker_pid integer, worker_started_at integer, "
+    "max_runtime_seconds integer, last_heartbeat_at integer, started_at integer not null, ended_at integer, outcome text, "
+    "summary text, metadata text, error text)",
     "create table if not exists task_links (parent_id text not null, child_id text not null)",
     "create table if not exists task_comments (id integer primary key autoincrement, task_id text not null, "
     "author text not null, body text not null, created_at integer not null)",
@@ -22,6 +27,7 @@ MIGRATED = (
     ("created_at", "integer"), ("completed_at", "integer"), ("workspace_kind", "text default 'scratch'"),
     ("workspace_path", "text"), ("result", "text"), ("idempotency_key", "text"), ("worker_pid", "integer"),
     ("skills", "text"), ("block_kind", "text"), ("block_recurrences", "integer not null default 0"),
+    ("claim_lock", "text"), ("last_failure_error", "text"),
 )
 
 

@@ -1,8 +1,11 @@
-"""The one plan file per ticket."""
+"""The one plan file per ticket: a head, then `## ` sections in any order."""
 import os
+import re
 
 from .paths import qa
 from .timeutil import iso
+
+CHANGES = "Changes (go)"
 
 
 def plan_path(ticket: str) -> str:
@@ -10,29 +13,55 @@ def plan_path(ticket: str) -> str:
 
 
 def decided(ticket: str) -> bool:
-    return "## Decision" in show(ticket)
+    return "Decision" in sections(ticket)
+
+
+def _parse(text: str) -> tuple:
+    """(head, [[name, body], ...]). A repeated heading is folded into its first section."""
+    head, found, current = [], [], None
+    for line in (text or "").splitlines():
+        if line.startswith("## "):
+            name = line[3:].strip()
+            current = next((section for section in found if section[0] == name), None)
+            if current is None:
+                current = [name, []]
+                found.append(current)
+            continue
+        (current[1] if current is not None else head).append(line)
+    return "\n".join(head).strip(), [[name, re.sub(r"\n{3,}", "\n\n", "\n".join(lines).strip())] for name, lines in found]
+
+
+def _render(head: str, found: list) -> str:
+    parts = [head.strip()] if head.strip() else []
+    parts += [f"## {name}\n\n{body}".rstrip() for name, body in found]
+    return "\n\n".join(parts).rstrip() + "\n"
+
+
+def _put(found: list, name: str, body: str, add: bool = False) -> None:
+    """Set a section's body, or add to it under the same heading."""
+    for section in found:
+        if section[0] == name:
+            section[1] = f"{section[1]}\n\n{body}".strip() if add else body
+            return
+    found.append([name, body])
 
 
 def init(ticket: str, body: str, decision: str) -> str:
-    """Write the plan once. A later go keeps it. A go with changes is applied to that text."""
+    """Write the plan once. A later go keeps it. A go with changes keeps every section (Delivered, Tested, ...),
+    records the changes under their own heading and replaces the decision."""
     path = plan_path(ticket)
     changes = str(decision).startswith("go with changes")
     if decided(ticket) and not changes:
         return path
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    base = (body or "").rstrip()
-    if changes and os.path.isfile(path):
-        current = open(path, encoding="utf-8").read()
-        if current.startswith("## Decision"):
-            current = ""
-        elif "\n## Decision" in current:
-            current = current.split("\n## Decision", 1)[0]
-        base = current.rstrip() or base
-    extra = ""
+    head, found = _parse(show(ticket)) if os.path.isfile(path) else ("", [])
+    if not head and [name for name, _body in found] in ([], ["Decision"]):   # a bare decision is no plan yet
+        head, found = _parse(body or f"# Plan {ticket}")
+    stamp = iso()
     if changes:
-        extra = "\n" + decision.split(":", 1)[-1].strip() + "\n"
-    text = (base + extra).rstrip() + f"\n\n## Decision\n{decision} ({iso()})\n"
-    open(path, "w", encoding="utf-8").write(text)
+        _put(found, CHANGES, f"{decision.split(':', 1)[-1].strip()} ({stamp})", add=True)
+    _put(found, "Decision", f"{decision} ({stamp})")
+    open(path, "w", encoding="utf-8").write(_render(head, found))
     return path
 
 
@@ -49,12 +78,14 @@ def require_section(ticket: str, section: str) -> None:
 
 
 def append(ticket: str, section: str, body: str) -> str:
+    """Add a stamped entry to a section of an existing plan. A second entry goes under the same heading."""
+    from .errors import CockpitError
     path = plan_path(ticket)
     if not os.path.isfile(path):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        open(path, "w", encoding="utf-8").write(f"# Plan {ticket}\n")
-    with open(path, "a", encoding="utf-8") as handle:
-        handle.write(f"\n## {section}\n\n{body.rstrip()}\n")
+        raise CockpitError(f"no plan for {ticket}: intake writes it at go")
+    head, found = _parse(show(ticket))
+    _put(found, section.strip(), f"{body.rstrip()}\n\n_{iso()}_", add=True)
+    open(path, "w", encoding="utf-8").write(_render(head, found))
     return path
 
 
@@ -66,4 +97,4 @@ def show(ticket: str) -> str:
 
 
 def sections(ticket: str) -> list:
-    return [line[3:].strip() for line in show(ticket).splitlines() if line.startswith("## ")]
+    return [name for name, _body in _parse(show(ticket))[1]]

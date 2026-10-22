@@ -912,8 +912,7 @@ def continue_ticket(pack, ticket: str, prompt: str, evidence=None, kind: str = "
     else:
         title = card_title("reopened", ticket, pack=pack)
         lane = free_lane("intake", pack, open_cards(pack["board"]))
-        status = "blocked"
-    card_id = place_card(pack["board"], title, lane, status, kind="rework" if mode == "rework" else "reopened", ticket=ticket, pack=pack)
+        status = "ready"   # intake proposes first, then blocks for go
     folder = os.path.join(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"{mode}.md")
@@ -921,6 +920,10 @@ def continue_ticket(pack, ticket: str, prompt: str, evidence=None, kind: str = "
     if paths:
         body += "\n".join(f"evidence: {item}" for item in paths) + "\n"
     open(path, "w", encoding="utf-8").write(body)
+    card_body = REOPEN_BODY[mode].format(ticket=ticket, text=text, path=path,
+                                         evidence="\n".join(f"- {item}" for item in paths) or "- none attached")
+    card_id = place_card(pack["board"], title, lane, status, body=card_body, kind="rework" if mode == "rework" else "reopened",
+                         ticket=ticket, pack=pack)
     stayed = [card["id"] for card in board_cards(pack["board"]) if card["id"] in closed and card.get("status") in ("done", "archived")]
     return {
         "ok": True,
@@ -932,6 +935,17 @@ def continue_ticket(pack, ticket: str, prompt: str, evidence=None, kind: str = "
         "closed": stayed,
         "out": f"{mode} {ticket}",
     }
+
+
+REOPEN_BODY = {
+    "rework": "Rework {ticket}.\n\n## Instruction\n{text}\n\n## Evidence\n{evidence}\n\nThe same text is in {path}.\n",
+    "reopen": "{ticket} is reopened.\n\n## What changed\n{text}\n\n## Evidence\n{evidence}\n\nThe same text is in {path}. Read the "
+              "plan, propose what changes, then block for go.\n",
+}
+CI_REAL_BODY = """CI failed for a real reason on {ticket}{where}.
+
+Read the analyst's card and the failed run, propose the fix as a plan change, then block for go.
+"""
 
 
 def _provider(pack):
@@ -1935,16 +1949,34 @@ def open_analyst(pack, kind, ticket="", repos=(), body="", **fields) -> str:
 
 
 def intake_waiting(pack, ticket: str) -> str:
-    """A blocked intake card is the wait for go. Work does not start past it."""
+    """The wait for go: a blocked intake card, or an open intake or reopened card that is still proposing (no go
+    answered on it yet). Work does not start past it."""
     from .kanban import board_cards
     for card in board_cards((pack or {}).get("board") or ""):
         if card.get("ticket") != ticket:
             continue
-        if ": intake" not in str(card.get("title") or ""):
+        title = str(card.get("title") or "")
+        if ": intake" not in title and ": reopened" not in title:
             continue
         if card.get("status") == "blocked":
             return card["id"]
+        if card.get("status") in ("ready", "running", "todo", "triage") and not _went(pack, card["id"]):
+            return card["id"]
     return ""
+
+
+def _went(pack, card_id: str) -> bool:
+    """The human answered go on this card."""
+    connection = _open(pack["board"])
+    if connection is None:
+        return False
+    try:
+        rows = connection.execute("select body from task_comments where task_id = ?", (card_id,)).fetchall()
+    except sqlite3.Error:
+        rows = []
+    finally:
+        connection.close()
+    return any(re.match(r"human: go\b", str(row[0] or ""), re.I) for row in rows)
 
 
 def mark_ci(pack, ticket: str, sha: str, verdict: str, repo: str = "", run_id: str = "") -> dict:
@@ -1958,7 +1990,7 @@ def mark_ci(pack, ticket: str, sha: str, verdict: str, repo: str = "", run_id: s
         raise CockpitError("ticket and sha")
     if verdict == "flaky":
         return _mark_flaky(pack, ticket, sha, repo, str(run_id or "").strip())
-    return _mark_real(pack, ticket)
+    return _mark_real(pack, ticket, sha, repo)
 
 
 def _mark_flaky(pack, ticket: str, sha: str, repo: str, run_id: str) -> dict:
@@ -1982,26 +2014,25 @@ def _mark_flaky(pack, ticket: str, sha: str, repo: str, run_id: str) -> dict:
     return {"ok": True, "verdict": "flaky", "intent": row["id"], "created": True}
 
 
-def _mark_real(pack, ticket: str) -> dict:
+def _mark_real(pack, ticket: str, sha: str = "", repo: str = "") -> dict:
+    """Intake gets the failure as a ready card: it proposes the fix, then blocks for go. An intake card already open
+    hears about it in a comment and keeps its state."""
     from .halt import refuse
     refuse(ticket)
-    from .kanban import open_cards, open_twin, place_card
+    from .kanban import BoardWrites, open_cards, open_twin, place_card
     from .lanes import free_lane
+    where = f" at {sha[:9]}" + (f" in {repo}" if repo else "") if sha else ""
+    body = CI_REAL_BODY.format(ticket=ticket, where=where)
     title = card_title("intake", ticket, pack=pack)
     existing = open_twin(pack["board"], "intake", ticket, title=title)
     if existing:
-        connection = _open(pack["board"])
-        if connection is not None:
-            try:
-                _status(connection, existing, "blocked", "waiting for go")
-                _comment(connection, existing, "analyst", "waiting for go")
-                connection.commit()
-            finally:
-                connection.close()
-        return {"ok": True, "verdict": "real", "card_id": existing, "waiting": "go", "created": False}
+        writes = BoardWrites(pack["board"])
+        writes.comment(existing, "analyst", body.strip())
+        writes.flush()
+        return {"ok": True, "verdict": "real", "card_id": existing, "waiting": "proposal", "created": False}
     lane = free_lane("intake", pack, open_cards(pack["board"]))
-    card_id = place_card(pack["board"], title, lane, "blocked", reason="waiting for go", kind="intake", ticket=ticket, pack=pack)
-    return {"ok": True, "verdict": "real", "card_id": card_id, "waiting": "go", "created": True}
+    card_id = place_card(pack["board"], title, lane, "ready", body=body, kind="intake", ticket=ticket, pack=pack)
+    return {"ok": True, "verdict": "real", "card_id": card_id, "waiting": "proposal", "created": True}
 
 
 def forget_ci(ticket, sha) -> dict:

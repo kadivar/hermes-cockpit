@@ -115,6 +115,7 @@ def test_cli_and_api(env):
     assert main(["outbox", "drop", ident, "no"]) == 0
     assert main(["outbox", "nope"]) == 2
     assert main(["plan", "show", "TASK-100"]) == 0
+    assert main(["plan", "init", "TASK-100", "plan", "go"]) == 0
     assert main(["plan", "append", "TASK-100", "Reviewed", "clean"]) == 0
     assert main(["plan", "nope"]) == 2
     assert main(["slot", "free"]) == 0

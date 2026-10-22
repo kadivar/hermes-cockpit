@@ -127,7 +127,7 @@ def unblock_task(conn, task_id):
     if _status(conn, task_id) not in ("blocked", "scheduled"):
         return False
     status = "todo" if _open_parent(conn, task_id) else "ready"
-    _set(conn, task_id, status=status)
+    _set(conn, task_id, status=status, last_failure_error=None)
     _event(conn, task_id, "unblocked", {"status": status})
     conn.commit()
     return True

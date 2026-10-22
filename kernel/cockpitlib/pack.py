@@ -15,7 +15,7 @@ KNOWN = {
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
     "hours", "standup_hour", "grooming", "runtime", "slot_browser", "dev_servers", "records_dir", "seat_config",
     "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
-    "tracker", "forge", "outbox", "watchers",
+    "tracker", "forge", "outbox", "watchers", "perf", "export",
 }
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 # cockpit's own skills (skills/<name>). Hermes names a plugin's skill <plugin>:<name>, so a pack lists them as cockpit:<name>.
@@ -108,6 +108,7 @@ def load(path: str) -> dict:
     _forge(data)
     _outbox_policy(data)
     _watchers(data)
+    _perf_export(data)
     _companions(data)
     _policy(data)
     from .accounts import manifest
@@ -822,6 +823,27 @@ def _watchers(data) -> None:
         value = block.get(key, [])
         if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
             raise PackError(f"watchers.{field}.{key} is a list")
+
+
+def _perf_export(data) -> None:
+    """perf: {command: argv}; export: {commands: [argv], keep: whole weeks}."""
+    perf = data.get("perf")
+    if perf is not None:
+        if not isinstance(perf, dict) or set(perf) - {"command"}:
+            raise PackError("perf takes command")
+        _argv(perf.get("command"), "perf.command")
+    export = data.get("export")
+    if export is None:
+        return
+    if not isinstance(export, dict) or set(export) - {"commands", "keep"}:
+        raise PackError("export takes commands and keep")
+    if export.get("keep") is not None and (not isinstance(export["keep"], int) or isinstance(export["keep"], bool) or export["keep"] < 1):
+        raise PackError("export.keep is a whole number of backups to keep")
+    commands = export.get("commands", [])
+    if not isinstance(commands, list):
+        raise PackError("export.commands is a list of argv")
+    for index, argv in enumerate(commands):
+        _argv(argv, f"export.commands[{index}]")
 
 
 def _forge(data) -> None:

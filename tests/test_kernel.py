@@ -587,7 +587,7 @@ def test_screen_panes(env):
     from cockpitlib.plan import init
     from dashboard.cockpit.screen import _chat_sessions, _platform, _qa_files, _watcher_rows
     assert _platform()["hidden"] is True
-    assert _watcher_rows() == []
+    assert _watcher_rows(pack) == []
     assert _qa_files() == []
     assert _chat_sessions() == []
     intent = create(pack, "TASK-100", "push-branch", "card", "ship it", {"repo": "api", "branch": "main"})

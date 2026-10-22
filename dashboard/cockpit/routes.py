@@ -1156,13 +1156,14 @@ def mount(router):
         pack = _guard()
         from cockpitlib.settings import load
         from cockpitlib.usage import collect
-        budget = load(pack)["budget"]
+        from cockpitlib.settings import budget_state
+        budget = {**load(pack)["budget"], **budget_state(pack)}
         gathered = collect(pack)
         sessions = gathered["totals"]["all"]["sessions"]
         return {
             "totals": gathered["totals"],
             "split": {"hermes": sessions, "outside": 0, "hermes_pct": 100 if sessions else 0, "total": sessions, "hermes_sessions": sessions, "outside_sessions": 0},
-            "windows": [],
+            "windows": budget["windows"],
             "groups": [],
             "recent": gathered["recent"],
             "providers": gathered.get("providers") or [],
