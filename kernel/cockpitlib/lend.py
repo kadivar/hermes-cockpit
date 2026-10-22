@@ -82,58 +82,42 @@ def inbox_rows() -> list:
     return rows
 
 
+def _lent_items(card: str = "") -> list:
+    """(lane, item id, card) for every login cockpit lent into a seat's store; one card's when named."""
+    from .lanevault import MARK, items, seats
+    from .pack import load
+    from .paths import pack_path
+    found = []
+    for lane in seats(load(pack_path())):
+        for item in items(lane):
+            tag = str(item.get("label") or "")
+            if not tag.startswith(MARK + "lent "):
+                continue
+            owner = tag[len(MARK + "lent "):].split(" ", 1)[0]
+            if not card or owner == card:
+                found.append((lane, item.get("id") or "", owner))
+    return found
+
+
 def _drop_previous_lend(card: str) -> None:
-    """One lend per card. The previous vault copy is removed before the next approval."""
+    """One lend per card. The previous copy is removed before the next approval."""
+    from .lanevault import remove
     from .vault import entry_records
+    for lane, item, _owner in _lent_items(card):
+        remove(lane, item)
+        _log(f"RETURN {card} ← {lane}: replaced")
     for item, path in entry_records():
         if item.get("lent") == card and os.path.isfile(path):
             os.remove(path)
-            _log(f"RETURN {card} ← {item.get('lane') or ''}: replaced")
-
-
-def _slot_login_path(slot: int) -> str:
-    from .slots import state_dir
-    return os.path.join(state_dir(int(slot or 1)), "login.json")
-
-
-def _read_slot_login(slot: int) -> dict:
-    path = _slot_login_path(slot)
-    if not os.path.isfile(path):
-        return {}
-    try:
-        loaded = json.loads(open(path, encoding="utf-8").read() or "{}")
-    except json.JSONDecodeError:
-        return {}
-    if not isinstance(loaded, dict):
-        return {}
-    return loaded
-
-
-def _write_slot_login(slot: int, record: dict) -> None:
-    path = _slot_login_path(slot)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        os.write(fd, json.dumps(record).encode())
-    finally:
-        os.close(fd)
 
 
 def _restore_own_login(row) -> None:
-    """The privileged step is over. The slot goes back to the lane's own login."""
-    slot = int(row.get("slot") or 1)
-    previous = row.get("previous") if isinstance(row.get("previous"), dict) else {}
-    origin = previous.get("origin") or ""
-    email = previous.get("email") or ""
-    if origin and email:
-        from .vault import fill_login
-        try:
-            fill_login(row.get("lane") or "", origin, email, slot)
-            return
-        except CockpitError:
-            pass
+    """The privileged step is over. The lent login leaves the lane's store; the lane's own logins stay."""
+    from .lanevault import remove
+    if row.get("lane") and row.get("item"):
+        remove(row["lane"], row["item"])
     from .vault import logout
-    logout(slot)
+    logout(int(row.get("slot") or 1))
 
 
 def _labelled_login(items) -> dict:
@@ -175,28 +159,16 @@ def approve(card: str, lane: str, slot: int = 1, pack=None) -> str:
     source = _labelled_login(_items())
     if not source:
         raise CockpitError("no privileged login stored")
+    if not str(lane or "").strip():
+        raise CockpitError("no lane holds this card")
     _drop_previous_lend(card)
-    store_login(
-        source.get("origin") or "",
-        source.get("email") or "",
-        source.get("secret") or "",
-        source.get("org") or "",
-        otp=source.get("otp") or "",
-        lane=lane,
-        lent=card,
-    )
+    from .lanevault import place
+    from .scrub import rebuild
+    item = place(lane, source.get("origin") or "", source.get("email") or "", source.get("secret") or "",
+                 source.get("otp") or "", kind="lent", card=card)
+    rebuild()
     number = int(slot or 1)
-    current = _read_slot_login(number)
-    previous = {"origin": current.get("origin") or "", "email": current.get("email") or ""}
     step = _step_for(card)
-    _write_slot_login(number, {
-        "origin": source.get("origin") or "",
-        "email": source.get("email") or "",
-        "secret": source.get("secret") or "",
-        "privileged": True,
-        "step": step,
-        "card": card,
-    })
     rows = [row for row in _read("admin-lends.json") if row.get("card") != card]
     rows.append({
         "card": card,
@@ -204,7 +176,7 @@ def approve(card: str, lane: str, slot: int = 1, pack=None) -> str:
         "email": source.get("email") or "",
         "at": int(time.time()),
         "slot": number,
-        "previous": previous,
+        "item": item,
         "step": step,
     })
     _write("admin-lends.json", rows)
@@ -291,9 +263,13 @@ def take_back(now=None, status_of=None) -> list:
     if returned:
         _write("admin-lends.json", keep)
     held = {row.get("card") for row in keep}
+    from .lanevault import remove
+    for lane, item, card in _lent_items():
+        if card not in held:
+            remove(lane, item)
+            returned.append((card, lane, "no lend record"))
+            _log(f"RETURN {card} ← {lane}: no lend record")
     for item, path in entry_records():
         if item.get("lent") and item.get("lent") not in held and os.path.isfile(path):
             os.remove(path)
-            returned.append((item.get("lent"), item.get("lane"), "no lend record"))
-            _log(f"RETURN {item.get('lent')} ← {item.get('lane')}: no lend record")
     return returned

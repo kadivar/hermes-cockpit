@@ -129,17 +129,19 @@ def test_privileged_lend_and_authenticator_seed(env, monkeypatch):
     monkeypatch.setattr(vault_mod, "_items", lambda: (_ for _ in ()).throw(CockpitError("unreadable")))
     assert vault_mod._previous("https://app.acme.test", "admin@acme.test") is None
     monkeypatch.setattr(vault_mod, "_items", real_items)
-    assert store_login("https://app.acme.test", "admin@acme.test", "") == "vault stored"
+    assert store_login("https://app.acme.test", "admin@acme.test", "") == "vault stored for the human: no lane owns this login"
     vault_put(pack, "https://app.acme.test", "admin@acme.test", "next")
     assert _items()[-1]["otp"] == "SEED" or any(item.get("otp") == "SEED" for item in _items())
     assert approve("card-1", "tester-1") == "lent"
     assert inbox_rows() == []
-    assert any(item.get("lent") == "card-1" for item in _items())
+    from cockpitlib.lanevault import items
+    assert [item["label"] for item in items("tester-1")] == ["cockpit lent card-1 root@acme.test"]
     returned = take_back(status_of=lambda _card: ("ready", 0))
     assert returned == []
     assert take_back(now=10**12, status_of=lambda _card: ("ready", 0))
     assert approve("card-1", "tester-1") == "lent"
     assert take_back(status_of=lambda _card: ("blocked", 10**12))
+    assert items("tester-1") == []
     open(os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "watch", "blocks.json"), "w", encoding="utf-8").write("{")
     assert inbox_rows() == []
     open(os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "watch", "blocks.json"), "w", encoding="utf-8").write("{}")

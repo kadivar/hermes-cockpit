@@ -312,9 +312,10 @@ def standup_draft(pack):
     return "standup draft"
 
 
-def vault_put(pack, origin, email, password="", otp=None):
+def vault_put(pack, origin, email, password="", otp=None, lane=""):
+    """The credentials form: a login for its owning lane, or for the seats a shared login names."""
     from .vault import store_login
-    return store_login(origin, email, password, pack.get("github_org") or "", otp=otp)
+    return store_login(origin, email, password, pack.get("github_org") or "", otp=otp, lane=lane, pack=pack)
 
 
 def session_open(pack, slot, ticket):

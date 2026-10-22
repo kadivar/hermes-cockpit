@@ -813,8 +813,16 @@ def mount(router):
         origin = (staging.get("origins") or {}).get("app") or body.get("origin") or ""
         from cockpitlib.ops import vault_put
         def go():
-            vault_put(pack, origin, body.get("email") or "", body.get("password") or "", otp=body.get("otp") or None)
-            return {"ok": True, "out": f"stored for {origin}", "origin": origin}
+            from cockpitlib.lanevault import readers
+            lane = str(body.get("lane") or "").strip()
+            if not lane and body.get("id"):
+                from cockpitlib.lend import _card_lane
+                lane = _card_lane(pack, str(body["id"]))
+            email = body.get("email") or ""
+            if not lane and not readers(pack, origin, email):
+                raise CockpitError("name the lane that owns this login, or list it in the pack's shared logins")
+            out = vault_put(pack, origin, email, body.get("password") or "", otp=body.get("otp") or None, lane=lane)
+            return {"ok": True, "out": f"{out} for {origin}", "origin": origin}
         return _act(go)
 
     @router.get("/standup")

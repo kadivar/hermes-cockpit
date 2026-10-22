@@ -50,6 +50,7 @@ logins:
   shared:
     - origin: https://app.acme.test
       email: shared@acme.test
+      readers: [tester]
 notify:
   standup: ["true"]
   ci_green: ["bin/notify", "{event}", "{key}"]

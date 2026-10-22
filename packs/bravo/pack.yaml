@@ -50,6 +50,7 @@ logins:
   shared:
     - origin: https://app.north.test
       email: shared@north.test
+      readers: [tester-1, reviewer]
 notify:
   standup: ["north-notify"]
   ci_green: ["bin/tell", "--to", "north:{ticket}"]

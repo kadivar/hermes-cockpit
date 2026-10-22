@@ -4,6 +4,7 @@ import os
 import re
 import sqlite3
 
+from .errors import CockpitError
 from .kanban import BoardWrites, block_reason, db_path
 from .lend import take_back
 from .ops import _health, _health_hold
@@ -611,6 +612,26 @@ def warm_waiting(pack) -> str:
     return str(warmed)
 
 
+def staging_audit(pack) -> str:
+    """The seat stores hold what cockpit placed and nothing else. A finding turns housekeeping red until fixed."""
+    from .lanevault import audit, store_stamps
+    from .paths import watch_dir
+    stamps = store_stamps(pack)
+    path = os.path.join(watch_dir(), "staging-audit.json")
+    try:
+        last = json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError):
+        last = {}
+    if not stamps or last.get("stamps") == stamps:
+        return "0"
+    findings = audit(pack)
+    if findings:
+        raise CockpitError(f"vault audit: {len(findings)} findings ({findings[0]}); cockpit vault audit --fix")
+    os.makedirs(watch_dir(), exist_ok=True)
+    json.dump({"stamps": stamps}, open(path, "w", encoding="utf-8"))
+    return "0"
+
+
 STEPS = (
     ("settle-reviews", settle_reviews),
     ("unfinished-runs", return_unfinished),
@@ -619,6 +640,7 @@ STEPS = (
     ("return-lends", return_lends),
     ("unblock-logins", unblock_logins),
     ("warm-waiting", warm_waiting),
+    ("staging-audit", staging_audit),
 )
 
 

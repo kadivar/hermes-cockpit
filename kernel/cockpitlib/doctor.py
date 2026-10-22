@@ -129,6 +129,9 @@ def run(pack) -> list:
         problems.append("agent home missing")
     if (pack.get("skills") or {}).get("router") and not os.path.isfile(launch["router"]):
         problems.append("skill router missing")
+    from .scrub import locked
+    if locked():
+        problems.append("vault locked: the scrub index lacks logins added since (cockpit vault index)")
     from .vault import needs_seal
     if needs_seal():
         problems.append("vault key not sealed")

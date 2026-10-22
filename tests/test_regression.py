@@ -2882,6 +2882,8 @@ def test_a_tool_result_does_not_contain_the_code(env, pack_file, monkeypatch):
     seed = "JBSWY3DPEHPK3PXP"
     assert pack["privileged"]["label"] != other["privileged"]["label"]
     assert store_login(origin, email, secret, otp=seed, lane="tester-1") == "vault stored"
+    from tests.hermes_contract import as_hermes_process
+    as_hermes_process(monkeypatch)
     monkeypatch.setattr("time.time", lambda: 1_700_000_000)
     code = current_code(origin, email)
     assert code
@@ -2915,8 +2917,8 @@ def test_a_tool_result_does_not_contain_the_code(env, pack_file, monkeypatch):
     from cockpitlib import vault
     monkeypatch.setattr(vault, "_items", lambda: (_ for _ in ()).throw(CockpitError("vault is unreadable")))
     assert scrub_result("kept") == "kept"
-    monkeypatch.setattr(vault, "_items", lambda: ["nope", {"secret": "loose-secret"}])
-    assert "loose-secret" not in scrub_result("saw loose-secret")
+    # Locked: the index still masks what it knows, without the key.
+    assert secret not in scrub_result(f"log {secret}") and seed not in scrub_result(f"seed {seed}")
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -3103,11 +3105,15 @@ def test_automatic_two_factor_submits_without_showing_the_code(env, pack_file, m
     code = current_code(origin, email, moment=1_700_000_000)
     filled = fill_login("tester-1", origin, email, 1)
     visible = json.dumps(filled)
-    assert filled["submitted"] is True
+    # Hermes's browser_vault fills the password and enters the code; the lane gets the handle, never either.
+    assert filled["fill"] == f"browser_vault action=fill handle={filled['handle']}"
+    assert filled["code"] == f"browser_vault action=enter_code handle={filled['handle']}"
     assert code not in visible
     assert f"secret-{pack['name']}" not in visible
     plain = fill_login("tester-1", origin, f"plain@{pack['name']}.test", 1)
-    assert "submitted" not in plain
+    assert "code" not in plain and plain["handle"] != filled["handle"]
+    from cockpitlib.slots import state_dir
+    assert not os.path.exists(os.path.join(state_dir(1), "login.json"))
     assert other["name"] != pack["name"]
 
 
@@ -3278,7 +3284,7 @@ def test_lifted_rule_and_two_factor_stay_out_of_the_tool(env, monkeypatch):
     from cockpitlib.acts import answer_card
     from cockpitlib.kanban import board_cards, place_card
     from cockpitlib.pack import load
-    from cockpitlib.vault import current_code, scrub_tool, store_login, submit_code
+    from cockpitlib.vault import current_code, scrub_tool, store_login
     from tests.test_vault import seal_ephemeral
 
     pack = load(os.environ["COCKPIT_PACK"])
@@ -3298,15 +3304,21 @@ def test_lifted_rule_and_two_factor_stay_out_of_the_tool(env, monkeypatch):
     code = current_code(origin, email, moment=1_700_000_000)
     assert code.isdigit() and len(code) == 6
     live = current_code(origin, email)
-    submitted = submit_code(origin, email)
-    visible = json.dumps(submitted)
-    assert live not in visible
-    assert "submitted" in visible
     assert live not in scrub_tool(f"tool said {live}", origin, email)
-    with pytest.raises(CockpitError, match="2FA:"):
-        submit_code(origin, "missing@example.test")
-    store_login(origin, "bad@example.test", "secret", otp="!!!!")
-    assert current_code(origin, "bad@example.test") == ""
+    assert current_code(origin, "missing@example.test") == ""
+    # Hermes's own parsing: a bad key is refused; an otpauth link keeps its digits, period, and algorithm.
+    with pytest.raises(CockpitError, match="vault: authenticator key must be"):
+        store_login(origin, "bad@example.test", "secret", otp="!!!!")
+    link = "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&digits=8&period=60&algorithm=SHA256"
+    store_login(origin, "long@example.test", "secret", otp=link)
+    import base64
+    import hashlib
+    import hmac
+    import struct
+    digest = hmac.new(base64.b32decode("JBSWY3DPEHPK3PXP"), struct.pack(">Q", 1_700_000_000 // 60), hashlib.sha256).digest()
+    offset = digest[-1] & 0x0F
+    expected = str((struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7FFFFFFF) % 10**8).zfill(8)
+    assert current_code(origin, "long@example.test", moment=1_700_000_000) == expected
 
 
 def test_each_lane_fills_only_its_own_origin(env, monkeypatch):
@@ -3325,40 +3337,38 @@ def test_each_lane_fills_only_its_own_origin(env, monkeypatch):
         staging = yaml.safe_load(open(os.path.join(data["_dir"], "staging.yaml"), encoding="utf-8"))
         origins[data["name"]] = staging["origins"]["app"]
     assert origins["acme"] != origins["bravo"]
-    store_login(origins["acme"], "acme@example.test", "acme-secret", lane="tester-1")
-    store_login(origins["bravo"], "bravo@example.test", "bravo-secret", lane="reviewer")
-    from cockpitlib.vault import _pack_shared
     acme = load(PACKS[0])
     bravo = load(PACKS[1])
-    seen = lane_logins("tester-1", origins["acme"], pack=acme)
-    assert [row["email"] for row in seen] == ["acme@example.test", "shared@acme.test"]
-    assert lane_logins("tester-1", origins["bravo"], pack=load(PACKS[1])) == [{"origin": origins["bravo"], "email": "shared@north.test", "two_factor": False, "lane": "shared"}]
-    assert "bravo@example.test" not in [row["email"] for row in lane_logins("tester-1", origins["bravo"], pack=load(PACKS[1]))]
-    assert _pack_shared(origins["acme"], {"logins": {"shared": "no"}}) == []
-    assert _pack_shared(origins["acme"], {"logins": {"shared": ["skip", {"origin": origins["acme"], "email": ""}, {"origin": "https://other.test", "email": "x@x.test"}]}}) == []
-    marked = _pack_shared(origins["acme"], {"logins": {"shared": [{"origin": origins["acme"], "email": "shared@acme.test", "two_factor": True}]}})
-    assert marked[0]["two_factor"] is True
-    store_login(origins["acme"], "shared@acme.test", "shared-secret", lane="tester-1")
-    assert [row["email"] for row in lane_logins("tester-1", origins["acme"], pack=acme)].count("shared@acme.test") == 1
-    store_login(origins["acme"], "vault-shared@acme.test", "x", lane="shared")
-    assert "vault-shared@acme.test" not in [row["email"] for row in lane_logins("tester-1", origins["acme"], pack=acme)]
-    monkeypatch.setattr("cockpitlib.pack.load", lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("no pack")))
-    assert "shared@acme.test" in [row["email"] for row in lane_logins("tester-1", origins["acme"])]
+    assert store_login(origins["acme"], "acme@example.test", "acme-secret", lane="tester-1", pack=acme) == "vault stored"
+    assert store_login(origins["bravo"], "bravo@example.test", "bravo-secret", lane="reviewer", pack=bravo) == "vault stored"
+    emails = lambda lane, origin, pack: [row["email"] for row in lane_logins(lane, origin, pack=pack)]
+    assert emails("tester-1", origins["acme"], acme) == ["acme@example.test"]
+    assert emails("tester-1", origins["bravo"], bravo) == [] and emails("reviewer", origins["bravo"], bravo) == ["bravo@example.test"]
+    # A shared login reaches only the seats the pack names as its readers.
+    assert store_login(origins["acme"], "shared@acme.test", "shared-secret", pack=acme) == "vault stored"
+    assert store_login(origins["bravo"], "shared@north.test", "north-shared", pack=bravo) == "vault stored"
+    assert lane_logins("tester-1", origins["acme"], pack=acme)[1]["lane"] == "shared"
+    assert emails("reviewer", origins["acme"], acme) == []
+    assert "shared@north.test" in emails("tester-1", origins["bravo"], bravo) and "shared@north.test" in emails("reviewer", origins["bravo"], bravo)
+    store_login(origins["acme"], "shared@acme.test", "shared-secret-2", pack=acme)
+    assert emails("tester-1", origins["acme"], acme).count("shared@acme.test") == 1
+    # A login no seat owns stays the human's; a foreign origin is not placed at all.
+    assert store_login(origins["acme"], "nobody@acme.test", "x-secret", pack=acme) == "vault stored for the human: no lane owns this login"
+    assert "nobody@acme.test" not in emails("tester-1", origins["acme"], acme)
+    with pytest.raises(CockpitError, match="https://elsewhere.test is not a staging or slot origin"):
+        store_login("https://elsewhere.test", "x@acme.test", "x", lane="tester-1", pack=acme)
+    assert store_login("http://127.0.0.1:8101", "slot@acme.test", "slot-secret", lane="tester-1", pack=acme) == "vault stored"
     with pytest.raises(CockpitError, match="no login"):
         fill_login("tester-1", origins["bravo"], "bravo@example.test", 1)
-    with pytest.raises(CockpitError, match="no login"):
-        fill_login("tester-1", origins["bravo"], "shared@north.test", 2)
     shared = fill_login("tester-1", origins["bravo"], "shared@north.test", 2, pack=bravo)
-    assert shared["filled"] is True and shared["email"] == "shared@north.test"
-    assert shared["origin"] == origins["bravo"] and "secret" not in shared
-    acme_shared = fill_login("tester-1", origins["acme"], "shared@acme.test", 1, pack=acme)
-    assert acme_shared["origin"] == origins["acme"] and acme_shared["email"] == "shared@acme.test"
+    assert shared["email"] == "shared@north.test" and shared["origin"] == origins["bravo"] and "secret" not in json.dumps(shared)
     filled = fill_login("tester-1", origins["acme"], "acme@example.test", 1)
-    visible = json.dumps(filled)
-    assert "acme-secret" not in visible
-    slot_copy = open(os.path.join(state_dir(1), "login.json"), encoding="utf-8").read()
-    assert "acme-secret" in slot_copy
+    assert "acme-secret" not in json.dumps(filled) and filled["handle"].startswith("vault_")
+    assert not os.path.exists(os.path.join(state_dir(1), "login.json"))
     assert "acme-secret" not in scrub_tool("saw acme-secret", origins["acme"], "acme@example.test")
+    # A plaintext copy an older cockpit left beside a slot goes at logout.
+    os.makedirs(state_dir(1), exist_ok=True)
+    open(os.path.join(state_dir(1), "login.json"), "w", encoding="utf-8").write("{}")
     assert logout(1) == "logged out"
     assert not os.path.isfile(os.path.join(state_dir(1), "login.json"))
     pack = load(PACKS[0])
@@ -3431,7 +3441,7 @@ def test_another_session_on_the_lanes_account_is_cleared_once(env, pack_file, mo
     own = f"lane@{pack['name']}.test"
     foreign = f"lane@{other['name']}.test"
     assert own != foreign
-    store_login(origin, own, "secret", lane="tester-1")
+    store_login(origin, own, "secret", lane="tester-1", pack=pack)
     assert clear_own_session({"board": "missing-board"}) == "0"
     watch = watch_dir()
     os.makedirs(watch, exist_ok=True)
@@ -3928,12 +3938,14 @@ def test_approve_lends_the_pack_label_not_another_privileged_login(env, pack_fil
     store_login(origin, other["privileged"]["label"], "other-secret", otp="OTHERSEED2", privileged=True)
     store_login(origin, pack["privileged"]["label"], f"secret-{pack['name']}", otp="JBSWY3DPEHPK3PXP", privileged=True)
     assert approve("card-label", "tester-1") == "lent"
-    lent = [item for item, _path in entry_records() if item.get("lent") == "card-label"]
-    assert len(lent) == 1
-    assert lent[0]["email"] == pack["privileged"]["label"]
-    assert lent[0]["otp"] == "JBSWY3DPEHPK3PXP"
-    assert lent[0]["email"] != other["privileged"]["label"]
-    assert "other-secret" not in lent[0].get("secret", "")
+    from cockpitlib.lanes import profile_dir
+    from cockpitlib.lanevault import items
+    from tests.hermes_contract import seat_secret
+    assert [item["label"] for item in items("tester-1")] == [f"cockpit lent card-label {pack['privileged']['label']}"]
+    lent = seat_secret(profile_dir("tester-1"), f"cockpit lent card-label {pack['privileged']['label']}")
+    assert lent["otp_secret"] == "JBSWY3DPEHPK3PXP" and lent["password"] == f"secret-{pack['name']}"
+    assert lent["identifier"] != other["privileged"]["label"]
+    assert not [item for item, _path in entry_records() if item.get("lent")]
     from cockpitlib.kanban import place_card
     from cockpitlib.lend import _card_lane
     card_id = place_card(pack["board"], f"{pack['jira_project']}-1047: test", "tester-1", "blocked")
@@ -3942,11 +3954,9 @@ def test_approve_lends_the_pack_label_not_another_privileged_login(env, pack_fil
     assert _card_lane(pack, card_id) == "tester-1"
     posted = _client().post("/privileged-approve", json={"card": card_id})
     assert posted.status_code == 200
-    copied = [item for item, _path in entry_records() if item.get("lent") == card_id]
+    copied = [item for item in items("tester-1") if item["label"].startswith(f"cockpit lent {card_id} ")]
     assert len(copied) == 1
-    assert copied[0]["lane"] == "tester-1"
-    assert copied[0]["email"] == pack["privileged"]["label"]
-    assert copied[0]["email"] != other["privileged"]["label"]
+    assert copied[0]["identifier"] == pack["privileged"]["label"] != other["privileged"]["label"]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -3973,23 +3983,23 @@ def test_a_second_approval_removes_the_previous_lend(env, pack_file, monkeypatch
     note = os.path.join(_entry_dir(scope), "000.gpg")
     _encrypt(sealed_to(), b"[]", note)
     card = "card-lend"
+    from cockpitlib.lanevault import items
+    lent_here = lambda lane: [item for item in items(lane) if item["label"].startswith(f"cockpit lent {card} ")]
     assert approve(card, "tester-1") == "lent"
-    assert sum(1 for item in _items() if item.get("lent") == card) == 1
+    assert len(lent_here("tester-1")) == 1
     assert approve(card, "worker-1") == "lent"
+    assert lent_here("tester-1") == [] and len(lent_here("worker-1")) == 1
     from cockpitlib.paths import watch_dir
     returned_log = open(os.path.join(watch_dir(), "admin-lends.log"), encoding="utf-8").read()
     assert "RETURN card-lend ← tester-1: replaced" in returned_log
     assert "LEND card-lend → worker-1" in returned_log
     assert other_origin not in returned_log
     assert os.path.isfile(note)
-    lent = [(item, path) for item, path in entry_records() if item.get("lent") == card]
-    assert len(lent) == 1
-    assert lent[0][0]["lane"] == "worker-1"
-    assert lent[0][0]["origin"] == origin
+    assert lent_here("worker-1")[0]["origin"] == origin
     assert any(item.get("privileged") and item.get("email") == email for item, _path in entry_records())
     returned = take_back(now=time.time(), status_of=lambda _card: (None, 0))
     assert any(row[2] == "the card is gone" for row in returned)
-    assert not any(item.get("lent") == card for item, _path in entry_records())
+    assert lent_here("worker-1") == []
     assert any(item.get("privileged") and item.get("email") == email for item, _path in entry_records())
     assert os.path.isfile(note)
     assert all(row.get("email") != email for row in login_metadata("worker-1"))
@@ -4208,22 +4218,19 @@ def test_the_lane_types_the_identifier_and_the_vault_fills_the_secret(env, pack_
     email = f"lane@{pack['name']}.test"
     other_email = f"lane@{other['name']}.test"
     assert store_login(origin, email, secret, lane="tester-1")
-    assert store_login(other_origin, other_email, other_secret, lane="reviewer-1")
+    assert store_login(other_origin, other_email, other_secret, lane="reviewer", pack=other)
     assert _client().post("/login-fill", json={"origin": origin, "email": email}).status_code == 400
     monkeypatch.setenv("COCKPIT_LANE", "tester-1")
     assert _client().post("/login-fill", json={"email": email}).status_code == 400
     posted = _client().post("/login-fill", json={"origin": origin, "email": email, "slot": 1})
     assert posted.status_code == 200
-    assert posted.json()["filled"] is True
+    assert posted.json()["fill"] == f"browser_vault action=fill handle={posted.json()['handle']}"
     assert secret not in posted.text
     assert other_secret not in posted.text
-    copied = open(os.path.join(state_dir(1), "login.json"), encoding="utf-8").read()
-    assert secret in copied
-    assert other_secret not in copied
+    assert not os.path.exists(os.path.join(state_dir(1), "login.json"))
     foreign = _client().post("/login-fill", json={"origin": origin, "email": other_email, "slot": 1})
     assert foreign.status_code == 400
     assert other_secret not in foreign.text
-    assert secret in open(os.path.join(state_dir(1), "login.json"), encoding="utf-8").read()
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -4324,27 +4331,21 @@ def test_the_lane_returns_to_its_own_login_after_the_privileged_step(env, pack_f
     admin = f"admin@{pack['name']}.test"
     assert store_login(origin, own, f"own-{pack['privileged']['label']}", lane="tester-1") == "vault stored"
     assert store_login(origin, admin, f"secret-{pack['privileged']['label']}", privileged=True) == "vault stored"
-    from cockpitlib.lend import _read_slot_login, _slot_login_path
+    from cockpitlib.lanevault import items
     from cockpitlib.vault import fill_login
-    slot_path = _slot_login_path(1)
-    os.makedirs(os.path.dirname(slot_path), exist_ok=True)
-    open(slot_path, "w", encoding="utf-8").write("{")
-    assert _read_slot_login(1) == {}
-    open(slot_path, "w", encoding="utf-8").write("[]")
-    assert _read_slot_login(1) == {}
-    assert fill_login("tester-1", origin, own, 1)["filled"] is True
+    assert fill_login("tester-1", origin, own, 1)["handle"]
     card = "card-step"
     assert approve(card, "tester-1", 1) == "lent"
-    from cockpitlib.lend import _read_slot_login
-    during = _read_slot_login(1)
-    assert during["email"] == admin and during.get("privileged") is True
-    assert other["name"] not in during["email"]
-    assert all(row.get("email") != admin for row in login_metadata("tester-1"))
+    # During the step the lane's store holds its own login and the lent one, side by side.
+    during = sorted(item["identifier"] for item in items("tester-1"))
+    assert during == sorted([own, admin]) and other["name"] not in "".join(during)
+    lent = fill_login("tester-1", origin, admin, 1)
+    assert lent["handle"] and all(row["email"] != admin for row in login_metadata("tester-1") if row["lane"] == "shared")
     returned = take_back(now=time.time(), status_of=lambda _card: ("done", 0))
     assert any(row[0] == card for row in returned)
-    restored = _read_slot_login(1)
-    assert restored["email"] == own
-    assert restored.get("privileged") is not True
+    assert [item["identifier"] for item in items("tester-1")] == [own]
+    with pytest.raises(CockpitError, match="no login for this lane"):
+        fill_login("tester-1", origin, admin, 1)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -4571,14 +4572,16 @@ def test_a_missing_seed_blocks_once(env, pack_file, monkeypatch):
     assert origin != other_staging["origins"]["app"]
     email = f"qa@{pack['name']}.test"
     secret = f"secret-{pack['name']}"
-    assert store_login(origin, email, secret, otp="!!!!", lane="tester-1") == "vault stored"
+    # Hermes's own parsing refuses a bad authenticator key when it is stored, so nothing is placed.
+    with pytest.raises(CockpitError, match="vault: authenticator key must be"):
+        store_login(origin, email, secret, otp="!!!!", lane="tester-1")
     card = place_card(pack["board"], "TASK-9960: test", "tester-1", "ready")
-    with pytest.raises(CockpitError, match="2FA:"):
+    with pytest.raises(CockpitError, match="no login for this lane"):
         fill_login("tester-1", origin, email, 1)
     blocked = fill_login("tester-1", origin, email, 1, pack=pack, card=card)
     visible = json.dumps(blocked)
     assert blocked["blocked"] is True
-    assert blocked["reason"].startswith("2FA:")
+    assert blocked["reason"] == "no login for this lane"
     assert secret not in visible
     assert any(item["id"] == card and item["status"] == "blocked" for item in board_cards(pack["board"]))
     assert not os.path.isfile(os.path.join(state_dir(1), "login.json"))
@@ -4607,34 +4610,30 @@ def test_the_lane_is_allowed_that_step_only(env, pack_file, monkeypatch):
     secret = f"secret-{pack['privileged']['label']}"
     assert store_login(origin, own, f"own-{pack['privileged']['label']}", lane="tester-1") == "vault stored"
     assert store_login(origin, admin, secret, privileged=True) == "vault stored"
-    assert fill_login("tester-1", origin, own, 1)["filled"] is True
+    assert fill_login("tester-1", origin, own, 1)["handle"]
     step = f"open the {pack['privileged']['environment']} row"
     other_step = f"open the {other['privileged']['environment']} row"
     assert step != other_step
     card = "card-one-step"
     assert note_block(request_line(pack, step, "the value is not on a lane path"), card) == "asked"
     assert approve(card, "tester-1", 1) == "lent"
-    from cockpitlib.lend import _read_slot_login
+    from cockpitlib.lanevault import items
     from cockpitlib.paths import watch_dir
-    during = _read_slot_login(1)
-    assert during["email"] == admin and during["step"] == step
+    held = lambda: sorted(item["identifier"] for item in items("tester-1"))
+    assert held() == sorted([own, admin])
     recorded = json.load(open(os.path.join(watch_dir(), "admin-lends.json"), encoding="utf-8"))
     assert recorded[-1]["step"] == step
     assert other["privileged"]["environment"] not in recorded[-1]["step"]
     with pytest.raises(CockpitError, match="not allowed"):
         use_step(card, other_step)
-    still = _read_slot_login(1)
-    assert still["email"] == admin and still.get("privileged") is True
+    assert held() == sorted([own, admin])
     refused = _client().post("/privileged-step", json={"card": card, "step": other_step})
     assert refused.status_code == 400
     assert secret not in refused.text
     done = _client().post("/privileged-step", json={"card": card, "step": step})
     assert done.status_code == 200 and done.json()["out"] == "done"
     assert secret not in done.text
-    restored = _read_slot_login(1)
-    assert restored["email"] == own
-    assert restored.get("privileged") is not True
-    assert secret not in json.dumps(restored)
+    assert held() == [own]
     with pytest.raises(CockpitError, match="already done"):
         use_step(card, step)
     with pytest.raises(CockpitError, match="no privileged lend"):
@@ -6315,6 +6314,103 @@ def test_staging_writes_the_lent_browser_and_local_references(env, pack_file, mo
     fine = create(pack, ticket, "jira-comment", "c", "x", {"body": f"built on {other['domain']}"})
     fine["payload"]["body"] = f"built on {own['domain']}"
     assert "local reference: a local domain" in verify(intent=fine)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_seat_login_lives_in_its_hermes_store_and_never_leaves_in_a_tool_call(env, pack_file, monkeypatch):
+    import yaml
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib import vault
+    from cockpitlib.egress import check_tool
+    from cockpitlib.lanes import profile_dir
+    from cockpitlib.scrub import index_path, scrub
+    from cockpitlib.vault import lane_logins, scrub_result, store_login
+    from tests.hermes_contract import as_hermes_process
+    from tests.test_vault import seal_ephemeral
+    seal_ephemeral(monkeypatch, str(env["home"]))
+    origin = yaml.safe_load(open(os.path.join(pack["_dir"], "staging.yaml"), encoding="utf-8"))["origins"]["app"]
+    secret = f"pw-{pack['name']}-{pack['privileged']['label']}"
+    seed = "JBSWY3DPEHPK3PXP"
+    store_login(origin, f"qa@{pack['name']}.test", secret, otp=seed, lane="tester-1", pack=pack)
+
+    # The seat's own Hermes store holds it; no plaintext copy anywhere; another seat cannot list it.
+    store = os.path.join(profile_dir("tester-1"), "vault", "vault.json.enc")
+    assert os.path.isfile(store) and secret.encode() not in open(store, "rb").read()
+    for dirpath, _dirs, files in os.walk(str(env["root"])):
+        for name in files:
+            assert secret.encode() not in open(os.path.join(dirpath, name), "rb").read()
+    assert lane_logins("reviewer", origin, pack) == []
+    index = open(index_path(), encoding="utf-8").read()
+    assert secret not in index and seed not in index and oct(os.stat(index_path()).st_mode & 0o777) == "0o600"
+
+    # A tool call that carries it is refused; Hermes's browser_vault, which takes the handle, is not.
+    monkeypatch.setenv("COCKPIT_LANE", "tester-1")
+    assert check_tool("terminal", {"command": f"curl -u qa:{secret} {origin}"}) == "a secret may not leave in a tool call"
+    assert check_tool("browser_type", {"ref": "e3", "text": secret}) == "a secret may not leave in a tool call"
+    assert check_tool("browser_vault", {"action": "fill", "handle": lane_logins("tester-1", origin, pack)[0]["handle"]}) == ""
+    assert check_tool("terminal", {"command": f"echo {secret[:-1]}"}) == ""
+
+    # A result is masked while cockpit's key is locked; the index needs no key.
+    monkeypatch.setattr(vault, "_items", lambda: (_ for _ in ()).throw(CockpitError("locked")))
+    assert scrub_result(f"page shows {secret} and {seed}") == "page shows [secret] and [secret]"
+
+    # A login a lane saves itself through Hermes's save_login is masked from the next call on.
+    as_hermes_process(monkeypatch)
+    from agent.vault_store import VaultStore
+    saved = f"own-{pack['name']}-pass"
+    VaultStore(base_dir=os.path.join(profile_dir("tester-1"), "vault")).add_item(
+        "login", "saved by the lane", {"identifier_type": "email", "identifier": "me@x.test", "password": saved}, origin=origin)
+    assert scrub(f"typed {saved}") == "typed [secret]"
+    assert check_tool("terminal", {"command": f"echo {saved}"}) == "a secret may not leave in a tool call"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_vault_audit_finds_and_fixes_what_cockpit_did_not_place(env, pack_file, monkeypatch, capsys):
+    import yaml
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.cli import main
+    from cockpitlib.housekeeping import staging_audit
+    from cockpitlib.lanes import profile_dir
+    from cockpitlib.lanevault import audit, items, label
+    from cockpitlib.vault import store_login
+    from tests.hermes_contract import as_hermes_process
+    from tests.test_vault import seal_ephemeral
+    seal_ephemeral(monkeypatch, str(env["home"]))
+    origin = yaml.safe_load(open(os.path.join(pack["_dir"], "staging.yaml"), encoding="utf-8"))["origins"]["app"]
+    shared = next(row for row in pack["logins"]["shared"])
+    store_login(origin, f"qa@{pack['name']}.test", "own-secret-1", lane="tester-1", pack=pack)
+    store_login(shared["origin"], shared["email"], "shared-secret-1", pack=pack)
+    assert audit(pack) == [] and staging_audit(pack) == "0"
+
+    # Plant what cockpit would not: a duplicate, a login it never placed, and one for a foreign origin.
+    as_hermes_process(monkeypatch)
+    from agent.vault_store import VaultStore
+    store = VaultStore(base_dir=os.path.join(profile_dir("tester-1"), "vault"))
+    secret = lambda word: {"identifier_type": "email", "identifier": f"{word}@{pack['name']}.test", "password": f"{word}-secret"}
+    store.add_item("login", label("lane", f"qa@{pack['name']}.test"), {**secret("qa"), "identifier": f"qa@{pack['name']}.test"}, origin=origin)
+    store.add_item("login", label("lane", f"ghost@{pack['name']}.test"), secret("ghost"), origin=origin)
+    store.add_item("login", "saved by the lane", secret("away"), origin="https://elsewhere.test")
+    found = audit(pack)
+    assert f"duplicate: tester-1 {origin} qa@{pack['name']}.test" in found
+    assert f"not placed by cockpit: tester-1 {origin} ghost@{pack['name']}.test" in found
+    assert "foreign origin: tester-1 https://elsewhere.test away@" + pack["name"] + ".test" in found
+    with pytest.raises(CockpitError, match="vault audit: 3 findings"):
+        staging_audit(pack)
+    assert main(["vault", "audit"]) == 1
+    assert main(["vault", "audit", "--fix"]) == 0
+    assert "vault audit: clean" in capsys.readouterr().out
+    assert sorted(item["identifier"] for item in items("tester-1")) == sorted([f"qa@{pack['name']}.test", shared["email"]])
+    assert staging_audit(pack) == "0"
+
+    # The credentials form names its lane, or the card's.
+    from cockpitlib.kanban import place_card
+    refused = _client().post("/staging-credentials", json={"email": "new@x.test", "password": "pw-123456"})
+    assert refused.status_code == 400 and "name the lane that owns this login" in refused.text
+    card = place_card(pack["board"], f"{pack['jira_project']}-95: test", "tester-1", "blocked")
+    stored = _client().post("/staging-credentials", json={"id": card, "email": "new@x.test", "password": "pw-123456"})
+    assert stored.status_code == 200 and "new@x.test" in [item["identifier"] for item in items("tester-1")]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

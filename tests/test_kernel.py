@@ -1120,3 +1120,77 @@ def test_staging_write_parsing_and_testflow_shape(env, tmp_path, monkeypatch):
         (copied / "pack.yaml").write_text(text.replace(line, new), encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
+
+
+def test_seat_vault_edges(env, monkeypatch, capsys, tmp_path):
+    from cockpitlib import lanevault, lend, scrub, vault
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.cli import main
+    from cockpitlib.lanes import profile_dir
+    from tests.test_vault import seal_ephemeral
+    pack = load(os.environ["COCKPIT_PACK"])
+    # Unsealed and empty: nothing to index.
+    assert scrub.current() == {}
+    assert scrub.rebuild()["sources"][-1] == {"source": "gpg", "mtime": 0.0, "entries": [], "locked": False}
+    assert scrub.spans("anything", {"salt": "s", "sources": []}) == [] and scrub._codes() == []
+    assert vault.normalize_otp("") == "" and vault.totp("!!!!") == ""
+    monkeypatch.setenv("COCKPIT_PACK", str(tmp_path / "none" / "pack.yaml"))
+    assert vault._bound_pack() == {}
+    monkeypatch.setenv("COCKPIT_PACK", pack["_path"])
+    seal_ephemeral(monkeypatch, str(env["home"]))
+    with pytest.raises(CockpitError, match="vault: "):
+        lanevault.place("tester-1", "nope", "a@b.test", "pw-123456")
+    with pytest.raises(CockpitError, match="needs its password"):
+        lanevault.place("tester-1", "https://app.acme.test", "a@b.test", "")
+    assert lanevault.identifier_type("+1 555 0100") == "phone" and lanevault.identifier_type("qa") == "username"
+    assert "https://env.acme.test" in lanevault.accepted_origins({**pack, "environments": [{"name": "e", "origins": {"x": "https://env.acme.test"}}]})
+    assert lanevault._origin_of("not a url") == "" and lanevault.origin_accepted(pack, "not a url") is False
+    # The command line.
+    assert main(["vault", "audit", "--nope"]) == 2 and main(["vault", "audit", "extra"]) == 2 and main(["vault", "index", "x"]) == 2
+    assert main(["vault", "put", "https://app.acme.test", "x@acme.test", "--lane"]) == 2
+    assert main(["vault", "put", "https://app.acme.test"]) == 2
+    from cockpitlib import ops
+    called = {}
+    real_put = ops.vault_put
+    monkeypatch.setattr(ops, "vault_put", lambda pack_, origin, email, lane="": called.update(lane=lane) or "vault stored")
+    assert main(["vault", "put", "https://app.acme.test", "x@acme.test", "--lane", "tester-1"]) == 0 and called["lane"] == "tester-1"
+    monkeypatch.setattr(ops, "vault_put", real_put)
+    vault.store_login("https://app.acme.test", "qa@acme.test", "pw-qa-123", lane="tester-1", pack=pack)
+    assert main(["vault", "index"]) == 0 and "scrub index: " in capsys.readouterr().out
+    # A lend cockpit no longer records, and a placed login that went missing: the audit names and fixes both.
+    lanevault.place("tester-1", "https://app.acme.test", "root@acme.test", "pw-root-1", kind="lent", card="gone-card")
+    placed = next(item for item in lanevault.items("tester-1") if item["identifier"] == "qa@acme.test")
+    lanevault.remove("tester-1", placed["id"])
+    found = lanevault.audit(pack)
+    assert "lend with no record: tester-1 https://app.acme.test root@acme.test" in found
+    assert "missing: tester-1 https://app.acme.test qa@acme.test" in found
+    assert lanevault.audit(pack, fix=True) == []
+    assert [item["identifier"] for item in lanevault.items("tester-1")] == ["qa@acme.test"]
+    # Legacy lent copies in cockpit's own vault go with their lend.
+    vault.store_login("https://app.acme.test", "root@acme.test", "pw-root-1", lane="tester-1", lent="old-card", pack=pack)
+    lanevault.place("tester-1", "https://app.acme.test", "root@acme.test", "pw-root-1", kind="lent", card="old-card")
+    lend._drop_previous_lend("old-card")
+    assert not any(item.get("lent") == "old-card" for item, _path in vault.entry_records())
+    vault.store_login("https://app.acme.test", "root@acme.test", "pw-root-1", lane="tester-1", lent="old-card", pack=pack)
+    lanevault.place("tester-1", "https://app.acme.test", "root@acme.test", "pw-root-1", kind="lent", card="stray-card")
+    returned = lend.take_back(status_of=lambda _card: ("ready", 0))
+    assert ("stray-card", "tester-1", "no lend record") in returned
+    assert not any(item.get("lent") for item, _path in vault.entry_records())
+    with pytest.raises(CockpitError, match="no lane holds this card"):
+        vault.store_login("https://app.acme.test", "boss@acme.test", "pw-boss-1", privileged=True, pack=pack) and lend.approve("nobody-card", "", pack=pack)
+    # The scrub index notices a store that went away, and a lock that hid a change.
+    os.remove(os.path.join(profile_dir("tester-1"), "vault", "vault.json.enc"))
+    assert scrub._stale(scrub.load()) is True
+    index = scrub.load()
+    index["sources"] = [{"source": "gpg", "locked": True, "mtime": 1, "mtime_now": 2, "entries": []}]
+    open(scrub.index_path(), "w", encoding="utf-8").write(json.dumps(index))
+    assert scrub.locked() is True
+    # A seat backed up without its key restores as ciphertext only; one whose key cannot unwrap says so.
+    vault.store_login("https://app.acme.test", "qa@acme.test", "pw-qa-123", lane="tester-1", pack=pack)
+    os.remove(os.path.join(profile_dir("tester-1"), "vault", "vault.key"))
+    vault.backup_vault(1)
+    assert vault.restore_vault().startswith("vault restore")
+    vault.store_login("https://app.acme.test", "qa@acme.test", "pw-qa-124", lane="tester-1", pack=pack)
+    vault.backup_vault(1)
+    monkeypatch.setattr(vault, "_decrypt", lambda path="": (_ for _ in ()).throw(CockpitError("no private key")))
+    assert "private key required" in vault.restore_vault()

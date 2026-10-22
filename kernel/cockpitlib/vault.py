@@ -337,14 +337,46 @@ def _previous(origin: str, email: str, scope: str = ""):
         return None
 
 
-def store_login(origin: str, email: str, password: str = "", org: str = "", otp=None, privileged: bool = False, lane: str = "", lent: str = "") -> str:
-    """Append one login. Encryption uses the public key. A missing otp keeps the seed already stored."""
+def _bound_pack():
+    from .errors import NeedMigrate, PackError
+    from .pack import load
+    from .paths import pack_path
+    try:
+        return load(pack_path())
+    except (PackError, NeedMigrate, FileNotFoundError):
+        return {}
+
+
+def normalize_otp(value) -> str:
+    """Hermes's own parsing: a base32 seed or an otpauth://totp URI, kept as seed|digits|period|algo when not 6/30/SHA1."""
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    from .hermesrt import run_helper
+    result = run_helper("vault", {"ops": [{"op": "normalize_otp", "value": text}]})["results"][0]
+    if isinstance(result, dict):
+        raise CockpitError(f"vault: {result.get('error')}")
+    return result
+
+
+def store_login(origin: str, email: str, password: str = "", org: str = "", otp=None, privileged: bool = False, lane: str = "",
+                lent: str = "", pack=None) -> str:
+    """Keep one login in cockpit's encrypted vault (the backup and the human's copy), and place it in the Hermes store
+    of its owning lane and of the seats a shared login names. A login no seat owns stays the human's.
+
+    Encryption uses the public key. A missing otp keeps the seed already stored.
+    """
     fingerprint = sealed_to()
     if not fingerprint:
         raise CockpitError("vault is not sealed. cockpit vault init --key <fingerprint>")
+    pack = _bound_pack() if pack is None else pack
+    from .lanevault import check_origin, place, readers
+    owners = [] if privileged or lent else [*([lane] if lane else []), *[seat for seat in readers(pack, origin, email) if seat != lane]]
+    if owners:
+        check_origin(pack, origin)
     scope = _scope_for(bool(privileged) and not lent)
     previous = _previous(origin, email, scope)
-    seed = otp
+    seed = normalize_otp(otp) if otp else otp
     if seed is None and previous:
         seed = previous.get("otp") or ""
     if seed is None:
@@ -367,38 +399,46 @@ def store_login(origin: str, email: str, password: str = "", org: str = "", otp=
         _remember(origin, email, bool(seed), lane)
     if not os.path.isfile(_blob_path()):
         _encrypt(fingerprint, b"[]")
+    for owner in owners:
+        place(owner, origin, email, item.get("secret") or "", seed, kind="lane" if owner == lane else "shared")
+    from .scrub import rebuild
+    rebuild()
+    if not owners and not privileged and not lent:
+        return "vault stored for the human: no lane owns this login"
     return "vault stored"
 
 
-def current_code(origin: str, email: str, moment=None) -> str:
-    """The current authenticator code. It is for the login submit only."""
+def totp(seed: str, moment=None) -> str:
+    """RFC 6238 for a stored seed in Hermes's form (seed, or seed|digits|period|algo)."""
     import base64
     import hashlib
     import hmac
     import struct
     import time
-    item = _previous(origin, email)
-    seed = str((item or {}).get("otp") or "")
-    if not seed:
-        return ""
+    digits, period, algo = 6, 30, "sha1"
+    if "|" in seed:
+        seed, raw_digits, raw_period, raw_algo = seed.split("|", 3)
+        digits, period = int(raw_digits), int(raw_period)
+        algo = {"SHA1": "sha1", "SHA256": "sha256", "SHA512": "sha512"}.get(raw_algo.upper(), "sha1")
     padded = seed.upper() + "=" * ((8 - len(seed) % 8) % 8)
     try:
         key = base64.b32decode(padded, casefold=True)
     except Exception:
         return ""
-    counter = int((moment if moment is not None else time.time()) // 30)
-    digest = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
+    counter = int((moment if moment is not None else time.time()) // period)
+    digest = hmac.new(key, struct.pack(">Q", counter), getattr(hashlib, algo)).digest()
     offset = digest[-1] & 0x0F
     binary = struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7FFFFFFF
-    return str(binary % 1_000_000).zfill(6)
+    return str(binary % (10 ** digits)).zfill(digits)
 
 
-def submit_code(origin: str, email: str) -> dict:
-    """Submit the current code. The result the model can see does not contain it."""
-    code = current_code(origin, email)
-    if not code:
-        raise CockpitError("2FA: no seed")
-    return {"ok": True, "origin": origin, "email": email, "submitted": True}
+def current_code(origin: str, email: str, moment=None) -> str:
+    """The current authenticator code of a login in cockpit's vault. It is for the login submit only."""
+    item = _previous(origin, email)
+    seed = str((item or {}).get("otp") or "")
+    if not seed:
+        return ""
+    return totp(seed, moment)
 
 
 def scrub_tool(text: str, origin: str, email: str) -> str:
@@ -414,77 +454,28 @@ def scrub_tool(text: str, origin: str, email: str) -> str:
 
 
 def scrub_result(text: str) -> str:
-    """Remove every stored secret, seed, and current code from a tool result."""
-    cleaned = text or ""
-    if not cleaned:
-        return cleaned
-    try:
-        items = _items()
-    except CockpitError:
-        return cleaned
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        secret = str(item.get("secret") or "")
-        if secret:
-            cleaned = cleaned.replace(secret, "")
-        seed = str(item.get("otp") or "")
-        if seed:
-            cleaned = cleaned.replace(seed, "")
-        origin = str(item.get("origin") or "")
-        email = str(item.get("email") or "")
-        if not origin or not email:
-            continue
-        code = current_code(origin, email)
-        if code:
-            cleaned = cleaned.replace(code, "")
-    return cleaned
-
-
-def _pack_shared(origin: str, pack=None) -> list:
-    """Shared logins named by the pack. A lane label in the vault is not enough."""
-    if pack is None:
-        try:
-            from .pack import load
-            from .paths import pack_path
-            pack = load(pack_path())
-        except Exception:
-            pack = {}
-    shared = ((pack or {}).get("logins") or {}).get("shared") or []
-    rows = []
-    if not isinstance(shared, list):
-        return rows
-    for item in shared:
-        if not isinstance(item, dict):
-            continue
-        if str(item.get("origin") or "") != origin:
-            continue
-        email = str(item.get("email") or "")
-        if not email:
-            continue
-        rows.append({
-            "origin": origin,
-            "email": email,
-            "two_factor": bool(item.get("two_factor")),
-            "lane": "shared",
-        })
-    return rows
+    """Remove every stored secret, seed, and current code from a tool result. The index needs no key."""
+    from .scrub import scrub
+    return scrub(text or "")
 
 
 def lane_logins(lane: str, origin: str, pack=None) -> list:
-    """The logins this lane may use on this origin. Another lane's logins are absent."""
-    rows = [row for row in login_metadata(lane) if row.get("origin") == origin and row.get("lane") != "shared"]
-    seen = {row.get("email") for row in rows}
-    for item in _pack_shared(origin, pack):
-        if item["email"] in seen:
+    """The logins in this lane's own Hermes store for this origin. Another lane's logins are not there."""
+    from .lanevault import MARK, _origin_of, items
+    rows = []
+    for item in items(lane):
+        if _origin_of(item.get("origin")) != _origin_of(origin):
             continue
-        rows.append(item)
-        seen.add(item["email"])
+        tag = str(item.get("label") or "")
+        kind = tag[len(MARK):].split(" ", 1)[0] if tag.startswith(MARK) else "own"
+        rows.append({"origin": origin, "email": item.get("identifier") or "", "two_factor": bool(item.get("has_otp")),
+                     "lane": "shared" if kind == "shared" else lane, "handle": item.get("id") or "", "kind": kind})
     return rows
 
 
 def fill_login(lane: str, origin: str, email: str, slot: int, pack=None, card: str = "") -> dict:
-    """The lane typed the identifier. The secret is written on the slot, not returned."""
+    """The lane typed the identifier. It fills the password with Hermes's browser_vault and this handle; nothing is
+    written beside the slot and no secret is returned."""
     rows = lane_logins(lane, origin, pack)
     match = next((row for row in rows if row.get("email") == email), None)
     if match is None:
@@ -492,26 +483,10 @@ def fill_login(lane: str, origin: str, email: str, slot: int, pack=None, card: s
             from .acts import fail_login
             return fail_login(pack, card, "no login for this lane")
         raise CockpitError("no login for this lane")
-    from .slots import state_dir
-    folder = state_dir(int(slot))
-    os.makedirs(folder, exist_ok=True)
-    record = {"origin": origin, "email": email, "secret": human_secret(origin, email)}
-    fd = os.open(os.path.join(folder, "login.json"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        os.write(fd, json.dumps(record).encode())
-    finally:
-        os.close(fd)
-    result = {"ok": True, "origin": origin, "email": email, "filled": True}
+    result = {"ok": True, "origin": origin, "email": email, "handle": match["handle"],
+              "fill": f"browser_vault action=fill handle={match['handle']}"}
     if match.get("two_factor"):
-        try:
-            submitted = submit_code(origin, email)
-        except CockpitError as exc:
-            logout(int(slot))
-            if pack and card:
-                from .acts import fail_login
-                return fail_login(pack, card, str(exc))
-            raise
-        result["submitted"] = submitted.get("submitted") is True
+        result["code"] = f"browser_vault action=enter_code handle={match['handle']}"
     return result
 
 
@@ -535,7 +510,8 @@ def reject_login(pack, card: str, email: str = "") -> dict:
 
 
 def logout(slot: int) -> str:
-    """Drop the slot's login copy. Called before a block that ends the run and before complete."""
+    """Drop a plaintext login an older cockpit left beside the slot. Called before a block that ends the run and before
+    complete."""
     from .slots import state_dir
     path = os.path.join(state_dir(int(slot)), "login.json")
     if os.path.isfile(path):
@@ -552,6 +528,16 @@ def human_secret(origin: str, email: str) -> str:
 
 
 def login_metadata(lane: str = "") -> list:
+    """With a lane: what that lane's own store holds. Without: every login cockpit keeps for the human."""
+    if lane:
+        from .lanevault import MARK, items
+        rows = []
+        for item in items(lane):
+            tag = str(item.get("label") or "")
+            shared = tag.startswith(MARK + "shared ")
+            rows.append({"origin": item.get("origin") or "", "email": item.get("identifier") or "",
+                         "two_factor": bool(item.get("has_otp")), "lane": "shared" if shared else lane})
+        return rows
     path = _index_path()
     if os.path.isfile(path):
         try:
@@ -559,26 +545,21 @@ def login_metadata(lane: str = "") -> list:
         except json.JSONDecodeError:
             loaded = None
         if isinstance(loaded, list):
-            rows = [{"origin": (row.get("origin") or "") if isinstance(row, dict) else "", "email": (row.get("email") or "") if isinstance(row, dict) else "", "two_factor": bool(row.get("two_factor")) if isinstance(row, dict) else False, "lane": (row.get("lane") or "") if isinstance(row, dict) else ""} for row in loaded]
-            if lane:
-                return [row for row in rows if row["lane"] in ("", lane, "shared")]
-            return rows
+            return [{"origin": (row.get("origin") or "") if isinstance(row, dict) else "", "email": (row.get("email") or "") if isinstance(row, dict) else "", "two_factor": bool(row.get("two_factor")) if isinstance(row, dict) else False, "lane": (row.get("lane") or "") if isinstance(row, dict) else ""} for row in loaded]
     visible = [item for item in _items() if not item.get("lent") and not item.get("privileged")]
-    rows = [{"origin": item.get("origin") or "", "email": item.get("email") or "", "two_factor": bool(item.get("otp")), "lane": item.get("lane") or ""} for item in visible]
-    if lane:
-        return [row for row in rows if row["lane"] in ("", lane, "shared")]
-    return rows
+    return [{"origin": item.get("origin") or "", "email": item.get("email") or "", "two_factor": bool(item.get("otp")), "lane": item.get("lane") or ""} for item in visible]
 
 
 def _backup_root() -> str:
     return os.path.join(hermes_home(), "backups", "vault")
 
 
-_BACKUP_FILES = ("recipient", "vault.key.gpg", "vault.json.enc", "cockpit-vault.json.gpg", "index.json")
+_BACKUP_FILES = ("recipient", "vault.key.gpg", "vault.json.enc", "cockpit-vault.json.gpg", "index.json", "scrub.index")
 
 _RESTORE_NOTE = (
     "Restore with: cockpit vault restore\n"
-    "vault.key.gpg is the Hermes vault key, encrypted to the fingerprint in recipient.\n"
+    "vault.key.gpg is the Hermes vault key, encrypted to the fingerprint in recipient; seats/<lane>/ holds each seat's\n"
+    "Hermes store and its key, encrypted the same way.\n"
     "vault.json.enc cannot be opened without that key. The plaintext vault.key is not in this backup.\n"
     "Unwrap uses the matching private key. Losing that private key loses this backup.\n"
     "Init and later wraps need only the public key: cockpit vault init --key <fingerprint>\n"
@@ -598,7 +579,7 @@ def backup_vault(keep: int = 4) -> str:
         _wrap_key(fingerprint)
     copied = []
     present = [name for name in _BACKUP_FILES if os.path.isfile(os.path.join(vault_dir(), name))]
-    if _entry_paths():
+    if _entry_paths() or _seat_stores():
         present.append("entries")
     if not present:
         return "vault backup 0"
@@ -614,6 +595,8 @@ def backup_vault(keep: int = 4) -> str:
         for path in _entry_paths():
             _copy_file(path, os.path.join(dest, os.path.relpath(path, vault_dir())))
         copied.append("entries")
+    if _back_up_seats(fingerprint, dest):
+        copied.append("seats")
     note = os.path.join(dest, "RESTORE.txt")
     fd = os.open(note, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
@@ -627,9 +610,56 @@ def backup_vault(keep: int = 4) -> str:
     return f"vault backup {len(copied)}"
 
 
+def _seat_stores() -> list:
+    """(lane, store folder) for every seat that has a Hermes store."""
+    folder = os.path.join(hermes_home(), "profiles")
+    if not os.path.isdir(folder):
+        return []
+    return [(name, os.path.join(folder, name, "vault")) for name in sorted(os.listdir(folder))
+            if os.path.isfile(os.path.join(folder, name, "vault", "vault.json.enc"))]
+
+
+def _back_up_seats(fingerprint: str, dest: str) -> bool:
+    """Each seat's ciphertext, and its key encrypted to the public key. The plaintext key never leaves."""
+    stores = _seat_stores()
+    for lane, store in stores:
+        _copy_file(os.path.join(store, "vault.json.enc"), os.path.join(dest, "seats", lane, "vault.json.enc"))
+        key = os.path.join(store, "vault.key")
+        if fingerprint and os.path.isfile(key):
+            _encrypt(fingerprint, open(key, "rb").read(), os.path.join(dest, "seats", lane, "vault.key.gpg"))
+    return bool(stores)
+
+
+def _restore_seats(source: str) -> bool:
+    """Every seat store back in its own profile. Each key unwraps only with the private key; one that cannot stays wrapped."""
+    folder = os.path.join(source, "seats")
+    unwrapped = True
+    if not os.path.isdir(folder):
+        return unwrapped
+    for lane in sorted(os.listdir(folder)):
+        store = os.path.join(hermes_home(), "profiles", lane, "vault")
+        _copy_file(os.path.join(folder, lane, "vault.json.enc"), os.path.join(store, "vault.json.enc"))
+        wrapped = os.path.join(folder, lane, "vault.key.gpg")
+        if not os.path.isfile(wrapped):
+            continue
+        try:
+            payload = _decrypt(wrapped)
+        except CockpitError:
+            unwrapped = False
+            continue
+        fd = os.open(os.path.join(store, "vault.key"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, payload)
+        finally:
+            os.close(fd)
+    return unwrapped
+
+
 def _restore_tree(source: str) -> None:
     os.makedirs(vault_dir(), mode=0o700, exist_ok=True)
-    for dirpath, _dirnames, filenames in os.walk(source):
+    for dirpath, dirnames, filenames in os.walk(source):
+        if dirpath == source and "seats" in dirnames:
+            dirnames.remove("seats")
         for name in filenames:
             if name in ("RESTORE.txt", "vault.key"):
                 continue
@@ -649,9 +679,12 @@ def restore_vault(stamp: str = "") -> str:
         raise CockpitError("no vault backup")
     chosen = stamp or names[-1]
     _restore_tree(os.path.join(root, chosen))
+    seats_open = _restore_seats(os.path.join(root, chosen))
+    from .scrub import rebuild
     wrapped = _wrapped_key()
     if not os.path.isfile(wrapped):
-        return "vault restored"
+        rebuild()
+        return "vault restored" if seats_open else "vault restore copied; private key required to unwrap the seat keys"
     try:
         payload = _decrypt(wrapped)
     except CockpitError:
@@ -661,4 +694,5 @@ def restore_vault(stamp: str = "") -> str:
         os.write(fd, payload)
     finally:
         os.close(fd)
+    rebuild()
     return "vault restored"

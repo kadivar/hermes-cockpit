@@ -45,7 +45,7 @@ EXAMPLES = {
 FLAGS = {
     "publish": {"--dry-run", "--approve", "--id"},
     "export": {"--keep"},
-    "vault": {"--key"},
+    "vault": {"--key", "--fix", "--lane"},
     "ticket": {"--force"},
     "setup": {"--rerender", "--seat"},
 }
@@ -594,12 +594,37 @@ def cmd_vault(argv) -> int:
         for item in login_metadata():
             print(f"{item['origin']} {item['email']}")
         return 0
+    if argv[0] == "audit":
+        if argv[1:] not in ([], ["--fix"]):
+            _header("stray argument", "cockpit vault audit --fix")
+            return 2
+        from .lanevault import audit
+        findings = audit(_pack(), fix=argv[1:] == ["--fix"])
+        print("\n".join(findings) if findings else "vault audit: clean")
+        return 1 if findings else 0
+    if argv[0] == "index":
+        if _fits(argv, 1, 1, "cockpit vault index"):
+            return 2
+        from .scrub import rebuild
+        index = rebuild()
+        print(f"scrub index: {sum(len(source.get('entries') or []) for source in index['sources'])} secrets")
+        return 0
     if argv[0] != "put":
         _header("invalid value", EXAMPLES["vault"])
         return 2
-    if _fits(argv, 3, 3, "cockpit vault put <origin> <email>"):
+    words = list(argv[1:])
+    lane = ""
+    if "--lane" in words:
+        at = words.index("--lane")
+        if at + 1 >= len(words):
+            _header("missing argument", "cockpit vault put <origin> <email> --lane tester-1")
+            return 2
+        lane = words[at + 1]
+        del words[at:at + 2]
+    if len(words) != 2:
+        _header("missing argument" if len(words) < 2 else "stray argument", "cockpit vault put <origin> <email> --lane tester-1")
         return 2
-    print(vault_put(_pack(), argv[1], argv[2]))
+    print(vault_put(_pack(), words[0], words[1], lane=lane))
     return 0
 
 

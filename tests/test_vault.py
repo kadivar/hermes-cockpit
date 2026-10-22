@@ -169,7 +169,7 @@ def test_vault_backup_restore_and_public_wrap(env, monkeypatch):
     assert vault._decrypt(wrapped) == b"local-fernet-key"
     from cockpitlib.ops import vault_put
     pack = load(os.environ["COCKPIT_PACK"])
-    assert vault_put(pack, "https://app.example.test", "qa@example.test", "s3cret") == "vault stored"
+    assert vault_put(pack, "https://app.example.test", "qa@example.test", "s3cret").startswith("vault stored")
     assert export_keep(pack, 1) == "export"
     assert backup_vault(1).startswith("vault backup")
     root = os.path.join(str(env["home"]), "backups", "vault")
@@ -197,7 +197,7 @@ def test_vault_backup_restore_and_public_wrap(env, monkeypatch):
     blob = os.path.join(str(env["home"]), "vault", "cockpit-vault.json.gpg")
     os.remove(blob)
     from cockpitlib.ops import vault_put as put_login
-    assert put_login(pack, "https://app.example.test", "other@example.test") == "vault stored"
+    assert put_login(pack, "https://app.example.test", "other@example.test").startswith("vault stored")
     assert os.path.isfile(blob)
     backup_vault(1)
     assert restore_vault() == "vault restored"

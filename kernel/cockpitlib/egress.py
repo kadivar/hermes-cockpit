@@ -621,6 +621,10 @@ def check_tool(name: str, tool_input) -> str:
         action = str((tool_input or {}).get("action") or "") if isinstance(tool_input, dict) else ""
         if action != "list":
             return LANE_REFUSED_TOOLS[name]
+    # Hermes's browser_vault is how a secret is used; it takes handles. Any other input holding one is refused.
+    from .scrub import holds_secret
+    if name != "browser_vault" and holds_secret(_leaves(tool_input)):
+        return "a secret may not leave in a tool call"
     # A tool off the map that takes a command (a shell MCP server, say) is checked as a shell line too.
     runs = _exec_texts(name, tool_input)
     for text in runs:
