@@ -45,28 +45,11 @@ def card_flow(title: str) -> str:
     return "card"
 
 
-# Kernel wording for each card cockpit makes. Flow and twin detection read the kind cockpit recorded for a card,
-# never these words, so a pack may word them its own way.
-TITLES = {
-    "intake": "{ticket}: intake",
-    "reopened": "{ticket}: reopened",
-    "rework": "{ticket}: rework",
-    "test": "{ticket}: test",
-    "tester": "{ticket}: tester",
-    "test-kickoff": "{ticket}: test kickoff",
-    "review": "{ticket}: review",
-    "pr-treat": "{ticket}: review the PR",
-    "analyst": "{ticket}: analyst",
-    "bumps": "{ticket}: bumps on {repo}",
-    "ci": "{ticket}: diagnose CI {sha}",
-    "base": "{change}: analysis",
-    "work": "{ticket}: work",
-}
-KIND_FLOWS = {
-    "intake": "intake", "reopened": "intake", "rework": "rework", "test": "test", "tester": "test",
-    "test-kickoff": "test", "review": "review", "pr-treat": "review", "analyst": "analyst", "bumps": "bumps",
-    "ci": "ci-watch", "base": "analyst", "work": "card",
-}
+# Cockpit's own card kinds (registry.CARD_KINDS): the kernel's wording and each kind's flow.
+from .registry import CARD_KINDS
+
+TITLES = {kind: entry["title"] for kind, entry in CARD_KINDS.items()}
+KIND_FLOWS = {kind: entry["flow"] for kind, entry in CARD_KINDS.items()}
 OPEN_STATUSES = ("ready", "todo", "triage", "running", "review", "blocked", "scheduled")
 
 
@@ -77,7 +60,9 @@ def _cards(pack) -> dict:
 def card_title(kind: str, ticket: str = "", pack=None, **fields) -> str:
     """The pack's wording for a card kind (skills.yaml cards.titles), else the kernel's. A kind with neither is named
     by its kind."""
-    template = (_cards(pack).get("titles") or {}).get(kind) or TITLES.get(kind, "{ticket}: " + kind)
+    from .registry import card_kinds
+    known = card_kinds(pack).get(kind) or {}
+    template = (_cards(pack).get("titles") or {}).get(kind) or known.get("title") or "{ticket}: " + kind
     return template.format(ticket=ticket, **fields)
 
 
@@ -130,8 +115,9 @@ def open_twin(slug: str, kind: str, ticket: str = "", key: str = "", title: str 
     return open_same(slug, title) if title else ""
 
 
-def board_cards(slug: str) -> list:
-    """Every card on the board that names a ticket. A card with no ticket key is skipped."""
+def board_cards(slug: str, pack=None) -> list:
+    """Every card on the board that names a ticket. A card with no ticket key is skipped. Given the pack, a plugin
+    kind from its plugin block reads with that kind's flow."""
     path = db_path(slug)
     if not os.path.isfile(path):
         return []
@@ -160,12 +146,21 @@ def board_cards(slug: str) -> list:
             "status": row["status"] if "status" in columns else "",
             "assignee": row["assignee"] if "assignee" in columns else "",
             "ticket": ticket,
-            "flow": KIND_FLOWS.get(kind or "") or card_flow(title),
+            "flow": _flow_of(kind, title, pack),
             "created_at": row["created_at"] if "created_at" in columns else "",
             "body": row["body"] if "body" in columns else "",
             "skills": skills_of(row["skills"]) if "skills" in columns else [],
         })
     return found
+
+
+def _flow_of(kind, title, pack=None) -> str:
+    """The flow of the kind cockpit recorded for the card: its own, a plugin's (registered in this process or in the
+    pack's plugin block), or the plugin kind's own name. A card made before the index is read by its title."""
+    if not kind:
+        return card_flow(title)
+    from .registry import card_kinds
+    return (card_kinds(pack).get(kind) or {}).get("flow") or kind
 
 
 def skills_of(raw) -> list:
@@ -242,6 +237,48 @@ def open_cards(slug: str) -> dict:
         if assignee:
             counts[assignee] = counts.get(assignee, 0) + 1
     return counts
+
+
+def open_card_rows(slug: str, pack=None) -> list:
+    """Every open card as the Inbox lists it. A blocked or triage card says why it waits (block_reason, the time it
+    blocked); a card a plugin owns names that plugin."""
+    path = db_path(slug)
+    if not os.path.isfile(path):
+        return []
+    from .registry import owned_kinds
+    owners = owned_kinds(pack)
+    kinds = _index().get(slug) or {}
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection.row_factory = sqlite3.Row
+    found = []
+    try:
+        columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
+        if not {"id", "title", "status"} <= columns:
+            return []
+        rows = connection.execute(f"select * from tasks where status in ({','.join('?' * len(OPEN))})", OPEN).fetchall()
+        tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
+        for row in rows:
+            entry = kinds.get(row["id"]) if isinstance(kinds.get(row["id"]), dict) else {}
+            kind = entry.get("kind") or ""
+            title = row["title"] or ""
+            card = {"id": row["id"], "title": title, "status": row["status"],
+                    "assignee": row["assignee"] if "assignee" in columns else "",
+                    "ticket": entry.get("ticket") or ticket_of(title), "kind": kind, "flow": _flow_of(kind or None, title, pack),
+                    "owner": owners.get(kind, ""), "created_at": row["created_at"] if "created_at" in columns else None,
+                    "block_reason": "", "blocked_at": None}
+            if row["status"] in ("blocked", "triage"):
+                card["block_reason"] = block_reason(connection, row["id"])
+                card["question"] = card["block_reason"]
+                if "task_events" in tables:
+                    at = connection.execute("select max(created_at) from task_events where task_id = ? and kind in "
+                                            "('blocked', 'block_loop_detected')", (row["id"],)).fetchone()
+                    card["blocked_at"] = at[0] if at else None
+            found.append(card)
+    except sqlite3.Error:
+        return found
+    finally:
+        connection.close()
+    return found
 
 
 def open_same(slug: str, title: str) -> str:
@@ -357,7 +394,8 @@ class BoardWrites:
 
 
 def place_card(slug: str, title: str, lane: str, status: str = "ready", body=None, skills=None, parents=(), reason="",
-               kind: str = "", ticket: str = "", key: str = "", pack=None, repos=()) -> str:
+               kind: str = "", ticket: str = "", key: str = "", pack=None, repos=(), idempotency_key: str = "",
+               model_override: str = "", max_runtime_seconds: int = 0) -> str:
     """Create one card with Hermes's own create_task. A new card is ready (todo under an open parent) or blocked.
 
     A blocked card with a reason is created and then blocked with that reason and its kind, so the reason is readable.
@@ -379,7 +417,38 @@ def place_card(slug: str, title: str, lane: str, status: str = "ready", body=Non
         op["skills"] = list(skills)
     if parents:
         op["parents"] = list(parents)
+    # Hermes returns the live card already made with this key instead of a second one.
+    for field, value in (("idempotency_key", idempotency_key), ("model_override", model_override), ("max_runtime_seconds", max_runtime_seconds)):
+        if value:
+            op[field] = value
     card = run_helper("board", {"board": slug, "ops": [op]})["results"][0]
     if kind:
         remember_card(slug, card, kind, ticket or ticket_of(title), key)
     return card
+
+
+def task_runs(slug: str, card: str) -> list:
+    """A card's runs, oldest first, with each run's metadata parsed: a lane's claims ride on its closing run."""
+    path = db_path(slug)
+    if not os.path.isfile(path):
+        return []
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection.row_factory = sqlite3.Row
+    try:
+        if "task_runs" not in {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}:
+            return []
+        rows = connection.execute("select * from task_runs where task_id = ? order by id", (card,)).fetchall()
+    finally:
+        connection.close()
+    found = []
+    for row in rows:
+        keys = row.keys()
+        try:
+            metadata = json.loads(row["metadata"]) if "metadata" in keys and row["metadata"] else {}
+        except (TypeError, ValueError):
+            metadata = {}
+        found.append({"id": row["id"], "status": row["status"] if "status" in keys else "", "outcome": row["outcome"] if "outcome" in keys else None,
+                      "summary": row["summary"] if "summary" in keys else None, "metadata": metadata if isinstance(metadata, dict) else {},
+                      "profile": row["profile"] if "profile" in keys else "", "started_at": row["started_at"] if "started_at" in keys else None,
+                      "ended_at": row["ended_at"] if "ended_at" in keys else None})
+    return found

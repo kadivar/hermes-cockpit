@@ -12,7 +12,7 @@ from hermes_cli.kanban_db_connect import connect
 CREATE_KEYS = (
     "title", "body", "assignee", "created_by", "workspace_kind", "workspace_path", "branch_name", "priority",
     "parents", "idempotency_key", "skills", "model_override", "provider_override", "reasoning_effort",
-    "initial_status",
+    "initial_status", "max_runtime_seconds",
 )
 
 

@@ -58,6 +58,9 @@ def main(argv):
     if argv[:1] == ["--print-runtime-command"]:
         return _runtime(argv)
     if argv[:1] == ["--version"]:
+        if os.environ.get("COCKPIT_STUB_VERSION_SLEEP"):
+            import time
+            time.sleep(float(os.environ["COCKPIT_STUB_VERSION_SLEEP"]))
         print(f"Hermes Agent v{os.environ.get('COCKPIT_STUB_VERSION') or '0.22.2'} (stub)")
         return 0
     home, argv = _home(argv)

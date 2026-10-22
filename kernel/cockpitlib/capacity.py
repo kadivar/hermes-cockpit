@@ -35,16 +35,15 @@ def _kind_free(kind, count, open_cards) -> int:
 
 
 def refusal(mode: str, caps: dict) -> str:
+    """Why this kickoff mode cannot start now, or ''."""
+    from .registry import kickoff_modes
+    return refusal_for((kickoff_modes().get(mode) or {}).get("capacity_bucket") or "dev", caps)
+
+
+def refusal_for(needed: str, caps: dict) -> str:
+    """Why a card of this capacity bucket (dev, test, review, question) cannot start now, or ''."""
     if caps.get("why") and caps.get("dev") == 0 and caps.get("review") == 0:
         return caps["why"]
-    needed = {
-        "intake": "dev",
-        "rework": "dev",
-        "test": "test",
-        "review": "review",
-        "bumps": "review",
-        "analyst": "question",
-    }.get(mode, "dev")
     if caps.get(needed, 0) > 0:
         return ""
     return f"no free {needed} seat"

@@ -112,6 +112,8 @@ slots:
     close: [bin/slot, session-close, "{slot}", "{ticket}"]
   toggles:
     mail: {on: [bin/slot, mail, "{slot}", "on"], off: [bin/slot, mail, "{slot}", "off"], status: [bin/slot, mail, "{slot}", "status"]}
+plugins:
+  ledger-view: {pages: 3}
 extra_plugins:
   - name: ledger-view
     path: plugins/ledger-view

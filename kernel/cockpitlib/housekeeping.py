@@ -33,6 +33,27 @@ def _report(connection, columns, card_id, title: str) -> str:
     return open(path, encoding="utf-8").read()
 
 
+def _owned_cards(pack) -> dict:
+    """card -> the plugin that owns its kind. Housekeeping leaves those cards to that plugin."""
+    from .kanban import _index
+    from .registry import owned_kinds
+    owners = owned_kinds(pack)
+    if not owners:
+        return {}
+    kinds = _index().get(str((pack or {}).get("board") or "")) or {}
+    return {card: owners[entry["kind"]] for card, entry in kinds.items() if isinstance(entry, dict) and entry.get("kind") in owners}
+
+
+def _hand_over(owned: dict, card: str) -> bool:
+    """A plugin's card: wake that plugin instead of changing the card."""
+    plugin = owned.get(str(card))
+    if not plugin:
+        return False
+    from .inbox import wake
+    wake(plugin, str(card))
+    return True
+
+
 def settle_reviews(pack) -> str:
     """Complete a review-column card from the lane's last report so the next card can start."""
     connection = _db(pack)
@@ -44,7 +65,10 @@ def settle_reviews(pack) -> str:
             return "0"
         rows = connection.execute("select id, title from tasks where status = 'review'").fetchall()
         writes = BoardWrites(pack["board"])
+        owned = _owned_cards(pack)
         for card_id, title in rows:
+            if _hand_over(owned, card_id):
+                continue
             report = str(_report(connection, columns, card_id, title or "")).strip()
             if not report:
                 continue
@@ -83,7 +107,10 @@ def return_unfinished(pack) -> str:
         connection.close()
         raise RuntimeError(str(exc)) from exc
     writes = BoardWrites(pack["board"])
+    owned = _owned_cards(pack)
     for card_id, title, assignee in rows:
+        if _hand_over(owned, card_id):
+            continue
         review = str(assignee or "").startswith("reviewer") or ": review" in str(title or "")
         if not review:
             continue
@@ -376,6 +403,7 @@ def unstrand(pack, now=None) -> str:
     moment = int(time.time() if now is None else now)
     cleared = set()
     connection = _db(pack)
+    owned = _owned_cards(pack)
     if connection is not None:
         writes = BoardWrites(pack["board"])
         try:
@@ -385,7 +413,7 @@ def unstrand(pack, now=None) -> str:
                 rows = connection.execute("select id from tasks where status = 'blocked'").fetchall()
                 for row in rows:
                     card = str(row[0])
-                    if RATE_LIMITED not in block_reason(connection, card):
+                    if RATE_LIMITED not in block_reason(connection, card) or _hand_over(owned, card):
                         continue
                     entry = record.get(card)
                     stale = isinstance(entry, dict) and isinstance(entry.get("at"), int) and moment - entry["at"] >= STALE_RATE_LIMIT
@@ -400,6 +428,8 @@ def unstrand(pack, now=None) -> str:
                     continue
                 if moment - entry["at"] < STALE_RATE_LIMIT:
                     kept[card] = entry
+                    continue
+                if str(card) in owned:   # the plugin was woken for it above, if it still waits
                     continue
                 if "id" in columns and str(card) not in cleared:
                     writes.unblock(str(card))

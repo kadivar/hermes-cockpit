@@ -77,6 +77,7 @@ const notReady = (c) => (c.not_ready || []).length > 0
 const onlyShots = (c) => notReady(c) && c.not_ready.every((r) => String(r).endsWith('·screenshot'))   // a green run whose rows only miss their screenshots: the human may waive them
 const rowsOf = (c) => c.not_ready.map((r) => String(r).replace(/·.*$/, ''))
 const SEND_BACK_GRACE_S = 120
+const ROW_TONE = { info: 'var(--ui-accent)', ok: 'var(--ui-success, #2a9d5c)', warn: 'var(--ui-warning, #c98a00)', danger: 'var(--ui-danger, #d33)' }   // a plugin's Inbox row (cockpitlib.inbox TONES)
 function BlockedCard({ c, refresh }) {
   const [text, setText] = useState(''); const [busy, setBusy] = useState(false)
   const cq = useQuery({ queryKey: ['cockpit', 'card-detail', c.id], queryFn: () => CTX.rest('/card-detail?id=' + c.id), retry: 0 })
@@ -294,7 +295,7 @@ function Inbox({ rows, refresh, openAll }) {
   const [search, setSearch] = useState('')
   const cards = (q.data && q.data.cards) || []
   const items = []
-  for (const c of cards.filter((x) => x.status === 'blocked' && !(notReady(x) && !x.parked && Date.now() / 1000 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: 'b' + c.id, icon: '❓', ticket: c.ticket || '', what: `${c.assignee} asks: ${(c.question || c.title).replace(/\s+/g, ' ').slice(0, 140)}`, action: notReady(c) ? 'send back' : credentialAsk(c.question) ? 'staging login' : 'answer', ts: c.created_at ? new Date(c.created_at * 1000).toISOString() : null, color: 'var(--ui-warning, #c98a00)', card: c })
+  for (const c of cards.filter((x) => (x.status === 'blocked' || x.status === 'triage') && !(notReady(x) && !x.parked && Date.now() / 1000 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: 'b' + c.id, icon: '❓', ticket: c.ticket || '', what: `${c.assignee}${c.status === 'triage' ? ' (asked twice)' : ''} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, ' ').slice(0, 140)}`, action: notReady(c) ? 'send back' : credentialAsk(c.question) ? 'staging login' : 'answer', ts: c.created_at ? new Date(c.created_at * 1000).toISOString() : null, color: 'var(--ui-warning, #c98a00)', card: c })
   const seenPr = new Set(); const seenCi = new Set()
   for (const r of rows) {
     if (r.chain && r.chain.followed_by) continue   // step 1 of a chain publishes with the intent that follows it: one row for the pair
@@ -352,8 +353,9 @@ function Inbox({ rows, refresh, openAll }) {
   const dropped = rows.filter((r) => !yours.has(r.id) && r.status === 'dropped').sort((a, b) => leftAt(b).localeCompare(leftAt(a)))
   const groupRows = { flight, published: shown, dropped }; const counts = { flight: flight.length, published: needle ? `${shown.length} of ${published.length}` : `${shown.length} today · ${published.length} in all`, dropped: dropped.length }
   const openIntent = (id) => setSel(sel && sel.intent === id ? null : { key: 'o' + id, intent: id })   // the detail opens; no group opens for it
+  for (const p of (q.data && q.data.plugins) || []) items.push({ key: 'pl' + p.plugin + p.id, icon: p.icon || '•', ticket: p.plugin, what: p.what, action: p.action_label || 'open', ts: p.at ? new Date(p.at * 1000).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || '' })
   for (const p of (q.data && q.data.privileged) || []) items.push({ key: 'priv' + (p.card || p.reason), icon: '🔑', ticket: p.card || 'login', what: p.reason || 'privileged login', action: 'approve or deny', ts: null, color: 'var(--ui-warning, #c98a00)', privileged: p })
-  const pick = (it) => { if (it.card || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged) setSel(sel && sel.key === it.key ? null : it); else openIntent(it.intent) }
+  const pick = (it) => { if (it.href !== undefined && !it.card) { if (it.href) host.navigate(it.href); return } if (it.card || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged) setSel(sel && sel.key === it.key ? null : it); else openIntent(it.intent) }
   const header = (k, title, hint) => h('div', { key: 'h' + k, onClick: () => setOpen(k, !open[k]), className: 'cockpit-group flex items-center gap-2 px-3 py-1 border-b text-xs cursor-pointer select-none', style: { borderColor: stroke, background: 'rgba(127,127,127,.06)' } },
     h('span', { style: sub }, open[k] ? '▾' : '▸'), h('span', { className: 'font-medium' }, `${title} · ${counts[k]}`), hint ? h('span', { className: 'truncate', style: sub }, hint) : null,
     k === 'published' && open[k] ? h('input', { value: search, onClick: (e) => e.stopPropagation(), onChange: (e) => setSearch(e.target.value), placeholder: 'search all published: ticket, type, target', className: 'ml-auto w-64 rounded border bg-transparent px-1.5 py-0.5', style: { borderColor: stroke } }) : null)

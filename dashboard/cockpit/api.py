@@ -194,128 +194,24 @@ def settings():
 @router.post("/kickoff")
 def kickoff(body: dict):
     pack = _guard()
-    from cockpitlib.capacity import compute, refusal
-    from cockpitlib.halt import describe, halted
-    from cockpitlib.kanban import card_title, open_cards, open_twin
-    from cockpitlib.slots import free_slots
-    ticket = body.get("ticket") or ""
-    mode = body.get("mode") or "intake"
-    marker = halted(ticket) if ticket else None
-    if marker:
-        raise HTTPException(409, describe(ticket, marker))
-    title = card_title(mode, ticket, pack=pack) if mode != "bumps" else f"{ticket}: {mode}"
-    twin = open_twin(pack["board"], mode, ticket, title=title)
-    if twin:
-        raise HTTPException(409, f"already open: card {twin}")
-    if mode == "bumps":
-        from cockpitlib.acts import bump_card
-        existing = bump_card(body.get("repo") or "", body.get("prs") or [])
-        if existing:
-            raise HTTPException(409, f"already started on {existing}")
-    if mode in ("tester", "test"):
-        from cockpitlib.errors import CockpitError
-        from cockpitlib.slots import tester_slot
-        try:
-            tester_slot(pack, ticket)
-        except CockpitError as exc:
-            raise HTTPException(409, str(exc)) from exc
-    if mode in ("worker", "tester", "reviewer", "test", "review", "rework") and ticket:
-        from cockpitlib.acts import intake_waiting
-        if intake_waiting(pack, ticket):
-            raise HTTPException(409, "intake is waiting for go")
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.kickoff import start
     from cockpitlib.settings import load as load_settings
-    seats = load_settings(pack)["seats"]
-    caps = compute(len(free_slots(seats["slots"])), open_cards(pack["board"]), seats)
-    why = refusal(mode, caps)
-    named_repos = [str(item).strip() for item in (body.get("repos") or []) if str(item).strip()]
-    if why and not (mode == "bumps" and named_repos and not body.get("repo")):
-        raise HTTPException(409, why)
-    if why and mode == "bumps" and named_repos and not body.get("repo"):
-        project = str(pack.get("jira_project") or "BATCH")
-        batch = f"{project}-BUMPS"
-        pending = [name for name in named_repos if not open_twin(pack["board"], "bumps", batch, name, card_title("bumps", batch, pack=pack, repo=name))]
-        if pending:
-            raise HTTPException(409, why)
-    from cockpitlib.kanban import place_card
-    from cockpitlib.lanes import free_lane
-    waiting_for_tester = False
-    if mode in ("worker", "tester", "reviewer", "test", "review", "rework"):
-        from cockpitlib.errors import CockpitError
-        from cockpitlib.plan import require_decision
-        try:
-            require_decision(ticket)
-            if mode in ("reviewer", "review"):
-                from cockpitlib.acts import open_test_rows, reviewer_ready
-                try:
-                    reviewer_ready(pack, ticket)
-                except CockpitError:
-                    waiting_for_tester = True
-                open_test_rows(ticket)
-            if mode in ("tester", "test"):
-                from cockpitlib.acts import start_manual_plan
-                start_manual_plan(pack, ticket)
-        except Exception as exc:
-            from cockpitlib.errors import CockpitError
-            if isinstance(exc, CockpitError):
-                raise HTTPException(409, str(exc)) from exc
-            raise
-    kind = {"intake": "intake", "rework": "worker", "test": "tester", "review": "reviewer", "bumps": "reviewer", "analyst": "analyst"}.get(mode, "intake")
-    lane = free_lane(kind, pack, open_cards(pack["board"]))
-    if mode == "intake" and seats["slots"]:
-        from cockpitlib.acts import begin_change
-        from cockpitlib.errors import CockpitError
-        shaped = dict(pack)
-        shaped["seats"] = seats
-        try:
-            begin_change(shaped, ticket, body.get("prompt") or "", lane)
-        except CockpitError as exc:
-            raise HTTPException(409, str(exc)) from exc
-    named = [str(item).strip() for item in (body.get("repos") or []) if str(item).strip()]
-    if mode == "bumps" and named and not body.get("repo"):
-        import os
-        from cockpitlib.acts import kickoff_text
-        from cockpitlib.paths import qa
-        project = str(pack.get("jira_project") or "BATCH")
-        made = []
-        for repo_name in named:
-            batch = f"{project}-BUMPS"
-            repo_title = card_title("bumps", batch, pack=pack, repo=repo_name)
-            twin_card = open_twin(pack["board"], "bumps", batch, repo_name, repo_title)
-            if twin_card:
-                made.append({"repo": repo_name, "card_id": twin_card, "already": True})
-                continue
-            repo_lane = free_lane("reviewer", pack, open_cards(pack["board"]))
-            text = kickoff_text(pack, f"{project}-BUMPS", "bumps", body.get("prompt") or "")
-            folder = os.path.join(qa(), f"{project}-BUMPS", "human")
-            os.makedirs(folder, exist_ok=True)
-            with open(os.path.join(folder, f"{repo_name}.md"), "w", encoding="utf-8") as handle:
-                handle.write(text)
-            skills = ((pack.get("skills") or {}).get("kickoff") or {}).get("bumps") or []
-            repo_card = place_card(pack["board"], repo_title, repo_lane, "ready", body=text, skills=skills,
-                                   kind="bumps", ticket=batch, key=repo_name, pack=pack, repos=[repo_name])
-            made.append({"repo": repo_name, "card_id": repo_card, "lane": repo_lane, "already": False})
-        return {"ok": True, "cards": made, "card_id": made[-1]["card_id"], "title": card_title("bumps", f"{project}-BUMPS", pack=pack, repo=named[-1]), "lane": made[-1].get("lane") or ""}
-    from cockpitlib.acts import kickoff_text, take_bumps
-    import os
-    from cockpitlib.paths import platform_dir, qa
-    body_text = kickoff_text(pack, ticket, mode, body.get("prompt") or "")
-    if body.get("chrome"):
-        from cockpitlib.settings import lend_chrome
-        loan = lend_chrome(pack, ticket)
-        body_text += f"browser lent for {loan['hours']}h\n"
-    folder = os.path.join(qa(), ticket, "human") if ticket else os.path.join(platform_dir(), "human")
-    os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(folder, f"{mode}.md"), "w", encoding="utf-8") as handle:
-        handle.write(body_text)
-    skills = ((pack.get("skills") or {}).get("kickoff") or {}).get(mode) or []
-    card_id = place_card(
-        pack["board"], title, lane, "blocked" if waiting_for_tester else "ready", body=body_text, skills=skills,
-        reason="waiting for the tester" if waiting_for_tester else "", kind=mode if mode != "bumps" else "", ticket=ticket,
-        pack=pack, repos=named if mode != "bumps" else [body.get("repo") or ""],
-    )
-    if mode == "bumps":
-        take_bumps(pack, body.get("repo") or "", card_id, body.get("prs") or [])
-    return {"ok": True, "title": title, "card_id": card_id, "lane": lane, "display_name": pack["providers"]["coding"].get("display_name") or "Chat"}
+    try:
+        return start(pack, body.get("mode") or "intake", ticket=body.get("ticket") or "", prompt=body.get("prompt") or "",
+                     repos=body.get("repos") or [], repo=body.get("repo") or "", prs=body.get("prs") or [],
+                     chrome=bool(body.get("chrome")), seats=load_settings(pack)["seats"])
+    except CockpitError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/kickoff-modes")
+def kickoff_modes_route():
+    """The modes Kick off offers: cockpit's own and the ones plugins beside it registered, with the lane each uses."""
+    pack = _guard()
+    from cockpitlib.registry import kickoff_modes
+    return {"modes": [{"mode": name, "label": entry["label"], "text": entry["text"], "lane_kind": entry["lane_kind"],
+                       "owner": entry["owner"]} for name, entry in kickoff_modes(pack).items()]}
 
 
 @router.post("/intake-finish")
@@ -346,7 +242,7 @@ def run_setup():
 
 @router.get("/needs-you")
 def needs_you():
-    _guard()
+    pack = _guard()
     from cockpitlib.health import failing_records
     from cockpitlib.paths import watch_dir
     rows = []
@@ -363,8 +259,11 @@ def needs_you():
             "last_error": record.get("last_error"),
             "error": record.get("output") or "",
         })
+    from cockpitlib.inbox import rows as plugin_rows
+    from cockpitlib.kanban import open_card_rows
     from cockpitlib.lend import inbox_rows
-    return {"rows": rows, "cards": [], "watchers": rows, "privileged": inbox_rows()}
+    return {"rows": rows, "cards": open_card_rows(pack["board"], pack), "watchers": rows, "privileged": inbox_rows(),
+            "plugins": plugin_rows()}
 
 
 from dashboard.cockpit.routes import mount

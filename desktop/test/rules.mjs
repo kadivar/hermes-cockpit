@@ -844,6 +844,23 @@ test('inbox: a refusal nothing fixed is a red row; its pane shows the gate\'s re
   assert.ok(pane.includes('rows 1-16 are blocked') && pane.includes('ended done without fixing it') && pane.includes('Nothing reached the forge or tracker'))
   assert.equal(buttons(pane, 'Send back to the lane').length, 1); assert.equal(buttons(pane, 'Dismiss').length, 1)
 })
+test('inbox: a triage card (asked twice) is answered like a blocked one, and a plugin\'s row names that plugin', () => {
+  const c = { id: 't_9', title: 'TASK-77: analyst', status: 'triage', assignee: 'analyst-1', ticket: 'TASK-77', block_reason: 'which window should the plan use?', question: 'which window should the plan use?', created_at: 1792200000, blocked_at: 1 }
+  const p = { id: 'r1', plugin: 'ledger-view', icon: '📒', what: 'ledger closed for the week', action_label: 'open ledger', href: '/ledger', tone: 'warn', at: 1792200000 }
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [c], watchers: [], plugins: [p] }, 'sweep-state': { running: false, requested: false } })
+  const t = table(render(createElement(OutboxPage, { initialView: 'inbox' }))); assert.equal(t.rows.length, 2)
+  const texts = t.rows.map((r) => r.map((x) => x.text).join(' | '))
+  assert.ok(texts.some((x) => x.includes('analyst-1 (asked twice) asks: which window should the plan use?')), texts.join('\n'))
+  assert.ok(texts.some((x) => x.includes('ledger-view') && x.includes('ledger closed for the week') && x.includes('open ledger')), texts.join('\n'))
+})
+
+test('kick off: a mode a plugin registered is a tab with its own text; cockpit\'s modes keep theirs', () => {
+  setFx({ 'kickoff-modes': { modes: [{ mode: 'intake', label: 'intake', text: '', lane_kind: 'intake', owner: '' }, { mode: 'ledger-close', label: 'Close → analyst', text: 'Closes the week in the ledger.', lane_kind: 'analyst', owner: 'ledger-view' }] } })
+  const f = render(createElement(KickoffForm, { onDone() {}, initialMode: 'ledger-close' }))
+  assert.ok(f.includes('Close → analyst') && f.includes('Closes the week in the ledger.') && f.includes('Ticket → intake'), 'plugin tab and text')
+  assert.equal((f.match(/>intake</g) || []).length, 0, 'cockpit\'s own mode is not listed twice')
+})
+
 // ---------- report ----------
 for (const [mark, name, msg] of results) console.log(`${mark} ${name}${msg ? '\n       ' + msg.split('\n').join('\n       ') : ''}`)
 const n = (m) => results.filter((r) => r[0].trim() === m).length

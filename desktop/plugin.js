@@ -1772,6 +1772,7 @@ var notReady = (c) => (c.not_ready || []).length > 0;
 var onlyShots = (c) => notReady(c) && c.not_ready.every((r) => String(r).endsWith("\xB7screenshot"));
 var rowsOf = (c) => c.not_ready.map((r) => String(r).replace(/·.*$/, ""));
 var SEND_BACK_GRACE_S = 120;
+var ROW_TONE = { info: "var(--ui-accent)", ok: "var(--ui-success, #2a9d5c)", warn: "var(--ui-warning, #c98a00)", danger: "var(--ui-danger, #d33)" };
 function BlockedCard({ c, refresh }) {
   const [text, setText] = useState9("");
   const [busy, setBusy] = useState9(false);
@@ -2186,7 +2187,7 @@ function Inbox({ rows, refresh, openAll }) {
   const [search, setSearch] = useState9("");
   const cards = q.data && q.data.cards || [];
   const items = [];
-  for (const c of cards.filter((x) => x.status === "blocked" && !(notReady(x) && !x.parked && Date.now() / 1e3 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: "b" + c.id, icon: "\u2753", ticket: c.ticket || "", what: `${c.assignee} asks: ${(c.question || c.title).replace(/\s+/g, " ").slice(0, 140)}`, action: notReady(c) ? "send back" : credentialAsk(c.question) ? "staging login" : "answer", ts: c.created_at ? new Date(c.created_at * 1e3).toISOString() : null, color: "var(--ui-warning, #c98a00)", card: c });
+  for (const c of cards.filter((x) => (x.status === "blocked" || x.status === "triage") && !(notReady(x) && !x.parked && Date.now() / 1e3 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: "b" + c.id, icon: "\u2753", ticket: c.ticket || "", what: `${c.assignee}${c.status === "triage" ? " (asked twice)" : ""} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, " ").slice(0, 140)}`, action: notReady(c) ? "send back" : credentialAsk(c.question) ? "staging login" : "answer", ts: c.created_at ? new Date(c.created_at * 1e3).toISOString() : null, color: "var(--ui-warning, #c98a00)", card: c });
   const seenPr = /* @__PURE__ */ new Set();
   const seenCi = /* @__PURE__ */ new Set();
   for (const r of rows) {
@@ -2263,8 +2264,13 @@ function Inbox({ rows, refresh, openAll }) {
   const groupRows = { flight, published: shown, dropped };
   const counts = { flight: flight.length, published: needle ? `${shown.length} of ${published.length}` : `${shown.length} today \xB7 ${published.length} in all`, dropped: dropped.length };
   const openIntent = (id) => setSel(sel && sel.intent === id ? null : { key: "o" + id, intent: id });
+  for (const p of q.data && q.data.plugins || []) items.push({ key: "pl" + p.plugin + p.id, icon: p.icon || "\u2022", ticket: p.plugin, what: p.what, action: p.action_label || "open", ts: p.at ? new Date(p.at * 1e3).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || "" });
   for (const p of q.data && q.data.privileged || []) items.push({ key: "priv" + (p.card || p.reason), icon: "\u{1F511}", ticket: p.card || "login", what: p.reason || "privileged login", action: "approve or deny", ts: null, color: "var(--ui-warning, #c98a00)", privileged: p });
   const pick = (it) => {
+    if (it.href !== void 0 && !it.card) {
+      if (it.href) host.navigate(it.href);
+      return;
+    }
     if (it.card || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged) setSel(sel && sel.key === it.key ? null : it);
     else openIntent(it.intent);
   };
@@ -3818,6 +3824,7 @@ var capFree = (flows, mode, env) => {
   const n = mode === "test" && env === "local" ? f.local : f.free;
   return n <= 0 ? { label: f.label + (mode === "test" && env === "local" ? " on a local slot" : ""), why: f.why } : null;
 };
+var KICKOFF_TABS = [["intake", "Ticket \u2192 intake (plan, then your go)"], ["test", "Test \u2192 tester (plan, your go, run, your review, post)"], ["review", "PR review \u2192 reviewer (review intents to publish)"], ["bumps", "Bumps \u2192 reviewer (organize-bumps on a repo)"], ["analyst", "Question \u2192 analyst"]];
 function KickoffForm({ onDone, initialMode = "intake" }) {
   const info = useRepoInfo();
   const REPOS = info.repos || [];
@@ -3834,6 +3841,9 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
   const [repos, setRepos] = useState16([]);
   const qc = useQueryClient();
   const key = ticket.trim().toUpperCase();
+  const mq = useQuery({ queryKey: ["cockpit", "kickoff-modes"], queryFn: () => CTX.rest("/kickoff-modes"), staleTime: POLL_MS * 6, retry: 0 });
+  const added = (mq.data && mq.data.modes || []).filter((m) => m.owner);
+  const plugged = added.find((m) => m.mode === mode);
   const cq = useCapacity();
   const full = capFree(cq.data && cq.data.flows, mode, env);
   const ok = (mode === "bumps" ? repos.length > 0 : /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)+$/.test(key)) && !full;
@@ -3854,9 +3864,9 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
   return h(
     "div",
     { className: "flex flex-col gap-2 border-b px-3 py-2 text-xs", style: { borderColor: "var(--ui-accent)" } },
-    h("div", { className: "flex items-center gap-2" }, h("div", { className: "font-medium" }, "Kick off"), tabs(mode, setMode, [["intake", "Ticket \u2192 intake (plan, then your go)"], ["test", "Test \u2192 tester (plan, your go, run, your review, post)"], ["review", "PR review \u2192 reviewer (review intents to publish)"], ["bumps", "Bumps \u2192 reviewer (organize-bumps on a repo)"], ["analyst", "Question \u2192 analyst"]])),
+    h("div", { className: "flex items-center gap-2" }, h("div", { className: "font-medium" }, "Kick off"), tabs(mode, setMode, [...KICKOFF_TABS, ...added.map((m) => [m.mode, m.label])])),
     mode === "test" ? h("div", { className: "flex items-center gap-2" }, h("span", { style: sub }, "where"), tabs(env, setEnv, [["staging", "Staging (test accounts)"], ["local", "Local slot"]])) : null,
-    h("div", { style: sub }, mode === "intake" ? 'A tracker key is enough: intake reads the ticket, reproduces on a free slot, proposes the plan on a card and asks you "go?" here. For an issue without a ticket, pick a key like ' + localKey(PROJECT) + " and describe it; intake proposes the ticket too." : mode === "test" ? env === "staging" ? 'A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on staging with the test accounts in its vault (it never sees a password; a failed login asks you here in a masked form). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. Nothing destructive, nothing outside the test accounts; the test data it creates is kept as the reference and the evidence.' : `A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on its local slot (the ticket's worktree branches when there are any, else the base branch). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. The test data it creates is kept as the reference and the evidence.` : mode === "review" ? "The reviewer checks each PR head out in a worktree, runs your pr-review skill (review \u2192 judge \u2192 moderate) against the real code, leaves the findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing reaches the forge before that." : mode === "bumps" ? "Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you which (the skill's batch confirmation); then per PR: tracker ticket, retarget onto the base branch, rebase, the push (dependency-bot branches only), and the approval once CI is green \u2014 every write comes back here for you to publish. The weekday scan offers the candidates in the Inbox by itself." : "The analyst answers with evidence from code, staging and logs (read-only) and posts it on the card."),
+    h("div", { style: sub }, mode === "intake" ? 'A tracker key is enough: intake reads the ticket, reproduces on a free slot, proposes the plan on a card and asks you "go?" here. For an issue without a ticket, pick a key like ' + localKey(PROJECT) + " and describe it; intake proposes the ticket too." : mode === "test" ? env === "staging" ? 'A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on staging with the test accounts in its vault (it never sees a password; a failed login asks you here in a masked form). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. Nothing destructive, nothing outside the test accounts; the test data it creates is kept as the reference and the evidence.' : `A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on its local slot (the ticket's worktree branches when there are any, else the base branch). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. The test data it creates is kept as the reference and the evidence.` : mode === "review" ? "The reviewer checks each PR head out in a worktree, runs your pr-review skill (review \u2192 judge \u2192 moderate) against the real code, leaves the findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing reaches the forge before that." : mode === "bumps" ? "Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you which (the skill's batch confirmation); then per PR: tracker ticket, retarget onto the base branch, rebase, the push (dependency-bot branches only), and the approval once CI is green \u2014 every write comes back here for you to publish. The weekday scan offers the candidates in the Inbox by itself." : plugged ? plugged.text || plugged.label : "The analyst answers with evidence from code, staging and logs (read-only) and posts it on the card."),
     h(
       "div",
       { className: "flex gap-2" },
@@ -3967,7 +3977,7 @@ function Chip() {
   const posted = rows.filter((r) => r.status === "posted").map((r) => r.id);
   const approved = [...new Set(rows.filter((r) => r.pr && !r.pr.merged && r.pr.approvals && r.pr.approvals.length).map((r) => `${r.ticket}#${r.pr.number}`))];
   const watchersBad = (nq.data && nq.data.watchers || []).filter((w) => !w.ok).map((w) => w.name);
-  const blocked = (nq.data && nq.data.cards || []).filter((c) => c.status === "blocked").map((c) => c.id);
+  const blocked = (nq.data && nq.data.cards || []).filter((c) => c.status === "blocked" || c.status === "triage").map((c) => c.id);
   const watch = (key, ids, title, body) => useEffect11(() => {
     if (!q.data) return;
     const seen = new Set(CTX.storage.get(key, []));

@@ -14,7 +14,7 @@ KNOWN = {
     "slot_provider", "finding_labels", "agent",
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
     "hours", "standup_hour", "grooming", "runtime", "slot_browser", "dev_servers", "records_dir", "seat_config",
-    "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots",
+    "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff",
 }
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 # cockpit's own skills (skills/<name>). Hermes names a plugin's skill <plugin>:<name>, so a pack lists them as cockpit:<name>.
@@ -101,10 +101,15 @@ def load(path: str) -> dict:
     _slots(data)
     _providers(data)
     _seats(data)
+    _plugin_blocks(data)
     _companions(data)
     _policy(data)
     from .accounts import manifest
+    from .registry import card_kinds, check_kickoff, kickoff_modes
     manifest(data)
+    card_kinds(data)
+    check_kickoff(data)
+    kickoff_modes(data)
     return data
 
 
@@ -711,10 +716,72 @@ def _repo_setup(data, repo) -> None:
         _argv(argv, f"{label} after_add")
 
 
+VALIDATOR = "cockpit_pack.py"
+
+
+def plugin_dir(data, name: str) -> str:
+    """Where another plugin lives: an extra_plugins entry, the root home's plugins/<name>, or a folder beside
+    cockpit's own tree. Empty when it is not installed."""
+    from .paths import hermes_home
+    for plugin in (data or {}).get("extra_plugins") or []:
+        if plugin["name"] == name:
+            return plugin["path"]
+    for folder in (os.path.join(hermes_home(), "plugins", name), os.path.join(os.path.dirname(plugin_root()), name)):
+        if os.path.isfile(os.path.join(folder, "plugin.yaml")):
+            return os.path.realpath(folder)
+    return ""
+
+
+# Keys of a plugin's block that cockpit reads itself (registry): that plugin's validator never sees them.
+COCKPIT_PLUGIN_KEYS = ("card_kinds", "kickoff_modes")
+
+
+def _plugin_blocks(data) -> None:
+    """plugins: {name: block}, the settings a pack gives another plugin. That plugin checks its own block: its
+    cockpit_pack.py validate(block, pack_dir) returns the block it will use or raises with the reason. A block for a
+    plugin that is not installed loads unchecked, and doctor says so."""
+    import importlib.util
+    raw = data.get("plugins")
+    data["_plugins_unchecked"] = []
+    if raw is None:
+        return
+    if not isinstance(raw, dict) or any(not isinstance(name, str) or not PLUGIN_NAME.match(name) or name == "cockpit" for name in raw):
+        raise PackError("plugins maps another plugin's name to its block")
+    for name, block in raw.items():
+        if block is not None and not isinstance(block, dict):
+            raise PackError(f"plugins.{name} is a mapping")
+        block = dict(block or {})
+        own = {key: block.pop(key) for key in COCKPIT_PLUGIN_KEYS if key in block}
+        folder = plugin_dir(data, name)
+        validator = os.path.join(folder, VALIDATOR) if folder else ""
+        if not validator or not os.path.isfile(validator):
+            data["_plugins_unchecked"].append(name)
+            raw[name] = {**block, **own}
+            continue
+        spec = importlib.util.spec_from_file_location(f"cockpit_pack_{name.replace('-', '_')}", validator)
+        module = importlib.util.module_from_spec(spec)
+        try:
+            spec.loader.exec_module(module)
+            checked = module.validate(block, data["_dir"])
+        except PackError:
+            raise
+        except Exception as exc:  # the other plugin's own error, in its words
+            raise PackError(f"plugins.{name}: {exc}") from exc
+        raw[name] = {**(checked if isinstance(checked, dict) else {}), **own}
+
+
+def plugin_block(data, name: str) -> dict:
+    """The block this pack gives that plugin, as its validator returned it. The keys cockpit reads itself are left out."""
+    block = ((data or {}).get("plugins") or {}).get(name) or {}
+    return {key: value for key, value in block.items() if key not in COCKPIT_PLUGIN_KEYS}
+
+
 def _cards(data) -> None:
     """skills.yaml cards: {skills: {kind: [names]}, titles: {kind: template}}. A title must still start with the
     ticket, which is how the board is read."""
-    from .kanban import TITLES, ticket_of
+    from .kanban import ticket_of
+    from .registry import card_kinds
+    TITLES = card_kinds(data)
     cards = data["skills"].get("cards")
     if cards is None:
         return

@@ -1,0 +1,127 @@
+"""The functions another plugin may call. Their signatures are pinned (tests/contract/cockpit-api.json); a change
+raises API_VERSION, so a plugin can check the version it was built for before it calls anything.
+
+Everything here goes through cockpit's own policy: start_card runs the same checks the Kick off page runs, card
+writes go through Hermes's board functions, and outbox writes through the outbox.
+"""
+from . import halt  # noqa: F401  halt.write(ticket, note) and halt.clear(ticket)
+from .errors import CockpitError
+
+API_VERSION = 1
+
+
+def _pack(pack=None) -> dict:
+    if pack is not None:
+        return pack
+    from .pack import load
+    from .paths import pack_path
+    return load(pack_path())
+
+
+def records_root() -> str:
+    """The workspace folder the bound pack keeps its records in."""
+    from .paths import records
+    return records()
+
+
+def plugin_block(name: str, pack=None) -> dict:
+    """The block the bound pack gives this plugin, as the plugin's own validator returned it."""
+    from .pack import plugin_block as block
+    return block(_pack(pack), name)
+
+
+def start_card(mode: str, ticket: str, body: str = "", policy: str = "kickoff", pack=None, prompt: str = "",
+               idempotency_key: str = "", model_override: str = "") -> dict:
+    """Start a card for a kickoff mode with the Kick off page's own checks: halt, twin, capacity, the lane the pack
+    picks, a slot, the tester's slot, the browser loan. policy="release" records the go instead of asking for it."""
+    from .kickoff import start
+    return start(_pack(pack), mode, ticket=ticket, prompt=prompt, body=body, policy=policy,
+                 idempotency_key=idempotency_key, model_override=model_override)
+
+
+def board_cards(ticket: str = "", pack=None) -> list:
+    """The board's cards, or one ticket's: id, title, status, assignee, ticket, flow, kind, skills, body."""
+    from .kanban import _index, board_cards as cards
+    data = _pack(pack)
+    kinds = _index().get(str(data["board"])) or {}
+    found = []
+    for card in cards(str(data["board"]), data):
+        if ticket and card.get("ticket") != ticket:
+            continue
+        found.append({**card, "kind": (kinds.get(card["id"]) or {}).get("kind") or ""})
+    return found
+
+
+def runs(card: str, pack=None) -> list:
+    """A card's runs with their metadata: the claims a lane put on its closing run."""
+    from .kanban import task_runs
+    return task_runs(str(_pack(pack)["board"]), card)
+
+
+def comment(card: str, text: str, author: str = "cockpit", pack=None) -> None:
+    """A comment on a card. On a running card Hermes hands it to the live worker."""
+    from .kanban import BoardWrites
+    writes = BoardWrites(str(_pack(pack)["board"]))
+    writes.comment(card, author, text)
+    writes.flush()
+
+
+def answer(card: str, text: str, pack=None) -> dict:
+    """The human's answer on a blocked card, with the same rules the Inbox applies."""
+    from .acts import answer_card
+    return answer_card(_pack(pack), card, text)
+
+
+def block(card: str, reason: str, kind: str = "", pack=None) -> None:
+    from .kanban import BoardWrites, block_kind
+    writes = BoardWrites(str(_pack(pack)["board"]))
+    writes.block(card, reason, kind or block_kind(reason))
+    writes.flush()
+
+
+def unblock(card: str, pack=None) -> None:
+    from .kanban import BoardWrites
+    writes = BoardWrites(str(_pack(pack)["board"]))
+    writes.unblock(card)
+    writes.flush()
+
+
+def register_kickoff_mode(name: str, lane_kind: str, capacity_bucket: str = "dev", title_kind: str = "", preflight=(),
+                          text: str = "", label: str = "", owner: str = "") -> None:
+    from .registry import register_kickoff_mode as register
+    register(name, lane_kind, capacity_bucket, title_kind, preflight, text, label, owner)
+
+
+def register_card_kind(name: str, title: str, flow: str = "", role: str = "worker", owner: str = "") -> None:
+    from .registry import register_card_kind as register
+    register(name, title, flow, role, owner)
+
+
+def inbox_row(plugin: str, row: dict) -> str:
+    """A row on the human's Inbox: {id, icon, what, action_label, href, tone}. The same file contract a plugin may
+    write itself: <records>/inbox/<plugin>/<id>.json."""
+    from .inbox import put_row
+    return put_row(plugin, row)
+
+
+def drop_inbox_row(plugin: str, row_id: str) -> bool:
+    from .inbox import drop_row
+    return drop_row(plugin, row_id)
+
+
+def wake_marker(plugin: str) -> str:
+    """The file housekeeping touches when a card a plugin owns needs that plugin's attention."""
+    from .inbox import wake_path
+    return wake_path(plugin)
+
+
+def outbox_create(ticket: str, kind: str, card: str, summary: str, payload: dict, created_by: str = "human", pack=None) -> dict:
+    """An intent in the outbox, with the outbox's own checks (ticket pattern, local references, skills)."""
+    from .outbox import create
+    return create(_pack(pack), ticket, kind, card, summary, payload, created_by=created_by)
+
+
+def require(version: int) -> None:
+    """A plugin built for this API version calls this first; a different version refuses."""
+    if version != API_VERSION:
+        raise CockpitError(f"cockpit API {API_VERSION}, not {version}")

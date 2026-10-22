@@ -824,6 +824,10 @@ def test_doctor_names_a_hermes_this_plugin_was_not_checked_against(env, monkeypa
     assert hermes_version_problem() == "hermes 0.23.0 is not a version this plugin was checked against (0.22)"
     monkeypatch.setenv("COCKPIT_STUB_VERSION", "nope")
     assert hermes_version_problem() == "hermes version unreadable"
+    import cockpitlib.doctor as doctor
+    monkeypatch.setattr(doctor, "VERSION_TIMEOUT", 0.2)
+    monkeypatch.setenv("COCKPIT_STUB_VERSION_SLEEP", "2")
+    assert hermes_version_problem() == "hermes --version did not answer within 0.2 s"
     monkeypatch.setenv("PATH", "/nonexistent")
     assert hermes_version_problem() == "hermes not found"
 

@@ -28,6 +28,8 @@ function CapacityPills() {
 }
 // the form's own check: a Ticket needs Dev, a Test needs Test (on a local slot: a slot too)
 const capFree = (flows, mode, env) => { const f = (flows || []).find((x) => x.key === (mode === 'intake' || mode === 'rework' ? 'dev' : mode === 'test' ? 'test' : '')); if (!f) return null; const n = mode === 'test' && env === 'local' ? f.local : f.free; return n <= 0 ? { label: f.label + (mode === 'test' && env === 'local' ? ' on a local slot' : ''), why: f.why } : null }
+// cockpit's own modes, worded for this form; GET /kickoff-modes adds the ones plugins register
+const KICKOFF_TABS = [['intake', 'Ticket → intake (plan, then your go)'], ['test', 'Test → tester (plan, your go, run, your review, post)'], ['review', 'PR review → reviewer (review intents to publish)'], ['bumps', 'Bumps → reviewer (organize-bumps on a repo)'], ['analyst', 'Question → analyst']]
 function KickoffForm({ onDone, initialMode = 'intake' }) {
   const info = useRepoInfo(); const REPOS = info.repos || []; const PROJECT = info.project
   const [ticket, setTicket] = useState(''); const [prompt, setPrompt] = useState(''); const [files, setFiles] = useState([]); const [busy, setBusy] = useState(false); const [mode, setMode] = useState(initialMode)
@@ -36,6 +38,9 @@ function KickoffForm({ onDone, initialMode = 'intake' }) {
   const scq = useQuery({ queryKey: ['cockpit', 'shared-chrome'], queryFn: () => CTX.rest('/shared-chrome'), refetchInterval: POLL_MS * 2, retry: 0 }); const lent = (scq.data && scq.data.ticket) ? scq.data : null
   const [repos, setRepos] = useState([])      // Bumps only: one card per repo, under the week's batch key
   const qc = useQueryClient(); const key = ticket.trim().toUpperCase()
+  const mq = useQuery({ queryKey: ['cockpit', 'kickoff-modes'], queryFn: () => CTX.rest('/kickoff-modes'), staleTime: POLL_MS * 6, retry: 0 })
+  const added = ((mq.data && mq.data.modes) || []).filter((m) => m.owner)   // modes a plugin beside cockpit registered (cockpitlib.registry)
+  const plugged = added.find((m) => m.mode === mode)
   const cq = useCapacity(); const full = capFree(cq.data && cq.data.flows, mode, env)   // no capacity: the form says why instead of a button
   const ok = (mode === 'bumps' ? repos.length > 0 : /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)+$/.test(key)) && !full
   const go = async () => {
@@ -44,7 +49,7 @@ function KickoffForm({ onDone, initialMode = 'intake' }) {
     catch (e) { host.notifyError(e, 'kickoff failed') } finally { setBusy(false) }
   }
   return h('div', { className: 'flex flex-col gap-2 border-b px-3 py-2 text-xs', style: { borderColor: 'var(--ui-accent)' } },
-    h('div', { className: 'flex items-center gap-2' }, h('div', { className: 'font-medium' }, 'Kick off'), tabs(mode, setMode, [['intake', 'Ticket → intake (plan, then your go)'], ['test', 'Test → tester (plan, your go, run, your review, post)'], ['review', 'PR review → reviewer (review intents to publish)'], ['bumps', 'Bumps → reviewer (organize-bumps on a repo)'], ['analyst', 'Question → analyst']])),
+    h('div', { className: 'flex items-center gap-2' }, h('div', { className: 'font-medium' }, 'Kick off'), tabs(mode, setMode, [...KICKOFF_TABS, ...added.map((m) => [m.mode, m.label])])),
     mode === 'test' ? h('div', { className: 'flex items-center gap-2' }, h('span', { style: sub }, 'where'), tabs(env, setEnv, [['staging', 'Staging (test accounts)'], ['local', 'Local slot']])) : null,
     h('div', { style: sub }, mode === 'intake' ? 'A tracker key is enough: intake reads the ticket, reproduces on a free slot, proposes the plan on a card and asks you "go?" here. For an issue without a ticket, pick a key like ' + localKey(PROJECT) + ' and describe it; intake proposes the ticket too.'
       : mode === 'test' ? (env === 'staging'
@@ -52,6 +57,7 @@ function KickoffForm({ onDone, initialMode = 'intake' }) {
         : 'A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on its local slot (the ticket\'s worktree branches when there are any, else the base branch). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. The test data it creates is kept as the reference and the evidence.')
       : mode === 'review' ? 'The reviewer checks each PR head out in a worktree, runs your pr-review skill (review → judge → moderate) against the real code, leaves the findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing reaches the forge before that.'
       : mode === 'bumps' ? 'Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you which (the skill\'s batch confirmation); then per PR: tracker ticket, retarget onto the base branch, rebase, the push (dependency-bot branches only), and the approval once CI is green — every write comes back here for you to publish. The weekday scan offers the candidates in the Inbox by itself.'
+      : plugged ? plugged.text || plugged.label
       : 'The analyst answers with evidence from code, staging and logs (read-only) and posts it on the card.'),
     h('div', { className: 'flex gap-2' },
       mode === 'bumps' ? h('div', { className: 'flex flex-wrap items-center gap-2 text-xs' }, ...REPOS.map((r) => h('label', { key: r, className: 'flex items-center gap-1' }, h('input', { type: 'checkbox', checked: repos.includes(r), onChange: (e) => setRepos(e.target.checked ? [...repos, r] : repos.filter((x) => x !== r)) }), r))) :
@@ -107,7 +113,7 @@ function Chip() {
   const posted = rows.filter((r) => r.status === 'posted').map((r) => r.id)
   const approved = [...new Set(rows.filter((r) => r.pr && !r.pr.merged && r.pr.approvals && r.pr.approvals.length).map((r) => `${r.ticket}#${r.pr.number}`))]
   const watchersBad = ((nq.data && nq.data.watchers) || []).filter((w) => !w.ok).map((w) => w.name)
-  const blocked = ((nq.data && nq.data.cards) || []).filter((c) => c.status === 'blocked').map((c) => c.id)
+  const blocked = ((nq.data && nq.data.cards) || []).filter((c) => c.status === 'blocked' || c.status === 'triage').map((c) => c.id)
   const watch = (key, ids, title, body) => useEffect(() => {
     if (!q.data) return
     const seen = new Set(CTX.storage.get(key, [])); const fresh = ids.filter((x) => !seen.has(x))

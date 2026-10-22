@@ -111,3 +111,13 @@ The Platform page reads `platform/map.yaml` next to the pack. That file is what 
 `staging.yaml` lists the app, api, and auth origins the lanes open. `egress.yaml` `production_hosts` are regexes the tool hook blocks; the local and staging domains stay off that list. `repos.yaml` `gates` are the test commands for each repo, run from the workspace by `cockpit gate`. `doctor` fails when the production list is empty, staging has no origins, or no repo has a gate. With `slot_provider: none`, `cockpit worktree add` checks the ticket branch out in the repo the running stack already mounts.
 
 This plugin runs `git`, the forge CLI, and the pack's slot provider. It reads and writes the bound workspace's `outbox/` and `qa/`. It does not phone home. Tracker credentials stay in Hermes's secret scope. Forge writes happen only when the human publishes.
+
+## Plugins beside cockpit
+
+Another Hermes plugin can start and follow cards through cockpit's own rules. It does not write the board or the records itself.
+
+- **Its pack block.** `plugins.<name>` in `pack.yaml` is that plugin's settings. Cockpit hands the block to the plugin's `cockpit_pack.py` `validate(block, pack_dir)`, which returns the block it will use or raises with the reason. A plugin that is not installed loads unchecked, and `doctor` says so. Two keys in the block are cockpit's, and the validator never sees them: `card_kinds: {kind: {title, flow, role}}` and `kickoff_modes: {mode: {lane_kind, capacity_bucket, title_kind, preflight, text, label}}`.
+- **Its lane.** `kickoff.lanes: {mode: seat kind}` picks the seat a mode starts on, for cockpit's modes and a plugin's. An unknown mode is refused. It never falls back to intake.
+- **Its calls.** `cockpitlib.api` (`API_VERSION`, signatures pinned in `tests/contract/cockpit-api.json`). `start_card` runs the Kick off page's checks: halt, twin, capacity, the lane, a slot, the browser loan. `policy="release"` records the go on the plan instead of asking for it, and says so on the card. An `idempotency_key` gives one card however often it is sent. `board_cards`, `runs` (with each run's metadata), `comment`, `answer`, `block`, `unblock`, `outbox_create`, and `halt.write` and `halt.clear` act through Hermes's board functions and the outbox.
+- **Its cards.** Housekeeping does not settle, return or unstrand a card of a plugin's kind. It touches `<records>/wake/<plugin>` with the card id instead.
+- **Its Inbox rows.** A file at `<records>/inbox/<plugin>/<id>.json`, `{id, icon, what, action_label, href, tone}`, is a row on the human's Inbox that links to the plugin's page. `api.inbox_row` writes one. The Inbox also lists every blocked card and every card Hermes moved to triage, with its block reason, and an answer releases either.

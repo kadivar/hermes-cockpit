@@ -1,0 +1,146 @@
+"""Start a card for a kickoff mode: the policy the Kick off page and other plugins share.
+
+Halt and twin checks, the mode's preflight steps (registry.KICKOFF_MODES), seat capacity, the lane the pack picks,
+a slot for the ticket, the browser loan, then the card. policy="release" is a scope that runs without the human's
+go: the go is recorded on the plan, and the intake wait is passed, both saying so, instead of being skipped quietly.
+"""
+import os
+
+from .errors import CockpitError, Conflict
+
+RELEASE_GO = "go: release scope (recorded by the release policy)"
+
+
+def _decide_for_release(ticket: str, mode: str) -> None:
+    from .plan import decided, init
+    if not decided(ticket):
+        init(ticket, f"{mode} card started in release scope", RELEASE_GO)
+
+
+def _bumps_batch(pack, mode, named, body, prompt) -> dict:
+    """Bumps on several repos at once: one card per repo, each with its own twin check."""
+    from .acts import kickoff_text
+    from .kanban import card_title, open_cards, open_twin, place_card
+    from .lanes import free_lane
+    from .paths import qa
+    project = str(pack.get("jira_project") or "BATCH")
+    batch = f"{project}-BUMPS"
+    made = []
+    for repo_name in named:
+        repo_title = card_title("bumps", batch, pack=pack, repo=repo_name)
+        twin_card = open_twin(pack["board"], "bumps", batch, repo_name, repo_title)
+        if twin_card:
+            made.append({"repo": repo_name, "card_id": twin_card, "already": True})
+            continue
+        repo_lane = free_lane("reviewer", pack, open_cards(pack["board"]))
+        text = kickoff_text(pack, batch, "bumps", prompt)
+        folder = os.path.join(qa(), batch, "human")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, f"{repo_name}.md"), "w", encoding="utf-8") as handle:
+            handle.write(text)
+        skills = ((pack.get("skills") or {}).get("kickoff") or {}).get("bumps") or []
+        repo_card = place_card(pack["board"], repo_title, repo_lane, "ready", body=text, skills=skills,
+                               kind="bumps", ticket=batch, key=repo_name, pack=pack, repos=[repo_name])
+        made.append({"repo": repo_name, "card_id": repo_card, "lane": repo_lane, "already": False})
+    return {"ok": True, "cards": made, "card_id": made[-1]["card_id"], "title": card_title("bumps", batch, pack=pack, repo=named[-1]),
+            "lane": made[-1].get("lane") or ""}
+
+
+def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: str = "", prs=(), chrome: bool = False,
+          policy: str = "kickoff", body: str = "", idempotency_key: str = "", model_override: str = "", seats=None) -> dict:
+    """Start one card for this mode. A refusal raises Conflict with the reason the page shows."""
+    from .capacity import compute, refusal_for
+    from .halt import describe, halted
+    from .kanban import card_title, open_cards, open_twin, place_card
+    from .lanes import free_lane
+    from .registry import MODE_ALIASES, kickoff_modes
+    from .settings import load as load_settings
+    from .slots import free_slots
+    if policy not in ("kickoff", "release"):
+        raise CockpitError(f"unknown kickoff policy {policy}")
+    modes = kickoff_modes(pack)
+    mode = MODE_ALIASES.get(mode, mode)
+    if mode not in modes:
+        raise Conflict(f"unknown kickoff mode {mode}")
+    entry = modes[mode]
+    steps = entry["preflight"]
+    marker = halted(ticket) if ticket else None
+    if marker:
+        raise Conflict(describe(ticket, marker))
+    title = card_title(entry["title_kind"], ticket, pack=pack) if mode != "bumps" else f"{ticket}: {mode}"
+    twin = open_twin(pack["board"], entry["title_kind"], ticket, title=title)
+    if twin:
+        raise Conflict(f"already open: card {twin}")
+    if "bumps" in steps:
+        from .acts import bump_card
+        existing = bump_card(repo, list(prs))
+        if existing:
+            raise Conflict(f"already started on {existing}")
+    if "tester_slot" in steps:
+        from .slots import tester_slot
+        tester_slot(pack, ticket)
+    if "intake_go" in steps and ticket and policy != "release":
+        from .acts import intake_waiting
+        if intake_waiting(pack, ticket):
+            raise Conflict("intake is waiting for go")
+    seats = seats or load_settings(pack)["seats"]
+    caps = compute(len(free_slots(seats["slots"])), open_cards(pack["board"]), seats)
+    why = refusal_for(entry["capacity_bucket"], caps)
+    named = [str(item).strip() for item in repos or () if str(item).strip()]
+    batch = mode == "bumps" and named and not repo
+    if why and not batch:
+        raise Conflict(why)
+    if why and batch:
+        project = str(pack.get("jira_project") or "BATCH")
+        pending = [name for name in named if not open_twin(pack["board"], "bumps", f"{project}-BUMPS", name,
+                                                            card_title("bumps", f"{project}-BUMPS", pack=pack, repo=name))]
+        if pending:
+            raise Conflict(why)
+    waiting_for_tester = False
+    if "decision" in steps:
+        from .plan import require_decision
+        if policy == "release":
+            _decide_for_release(ticket, mode)
+        require_decision(ticket)
+    if "reviewer_ready" in steps:
+        from .acts import open_test_rows, reviewer_ready
+        try:
+            reviewer_ready(pack, ticket)
+        except CockpitError:
+            waiting_for_tester = True
+        open_test_rows(ticket)
+    if "manual_plan" in steps:
+        from .acts import start_manual_plan
+        start_manual_plan(pack, ticket)
+    lane = free_lane(entry["lane_kind"], pack, open_cards(pack["board"]))
+    if "slot" in steps and seats["slots"]:
+        from .acts import begin_change
+        begin_change({**pack, "seats": seats}, ticket, prompt, lane)
+    if batch:
+        return _bumps_batch(pack, mode, named, body, prompt)
+    from .acts import kickoff_text, take_bumps
+    from .paths import platform_dir, qa
+    text = kickoff_text(pack, ticket, mode, prompt)
+    if body:
+        text += body if body.endswith("\n") else body + "\n"
+    if policy == "release":
+        text += "policy: release (the go and the intake wait are recorded, not asked)\n"
+    if chrome:
+        from .settings import lend_chrome
+        loan = lend_chrome(pack, ticket)
+        text += f"browser lent for {loan['hours']}h\n"
+    folder = os.path.join(qa(), ticket, "human") if ticket else os.path.join(platform_dir(), "human")
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, f"{mode}.md"), "w", encoding="utf-8") as handle:
+        handle.write(text)
+    skills = ((pack.get("skills") or {}).get("kickoff") or {}).get(mode) or []
+    card_id = place_card(
+        pack["board"], title, lane, "blocked" if waiting_for_tester else "ready", body=text, skills=skills,
+        reason="waiting for the tester" if waiting_for_tester else "", kind=entry["title_kind"] if mode != "bumps" else "",
+        ticket=ticket, pack=pack, repos=named if mode != "bumps" else [repo], idempotency_key=idempotency_key,
+        model_override=model_override,
+    )
+    if mode == "bumps":
+        take_bumps(pack, repo, card_id, list(prs))
+    return {"ok": True, "title": title, "card_id": card_id, "lane": lane,
+            "display_name": pack["providers"]["coding"].get("display_name") or "Chat"}

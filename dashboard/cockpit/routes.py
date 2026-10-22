@@ -276,7 +276,7 @@ def _ticket_row(ticket, intents, cards):
         if flow and flow not in flows:
             flows.append(flow)
     phase = "in flight"
-    if any((card.get("status") or "") == "blocked" for card in cards):
+    if any((card.get("status") or "") in ("blocked", "triage") for card in cards):
         phase = "blocked"
     elif open_cards:
         phase = "running"
@@ -284,6 +284,7 @@ def _ticket_row(ticket, intents, cards):
     for card in cards:
         if card.get("created_at") and not started:
             started = str(card["created_at"])
+    last = max(cards, key=lambda card: (str(card.get("created_at") or ""), str(card.get("id")))) if cards else None
     return {
         "ticket": ticket,
         "intents": {},
@@ -300,6 +301,7 @@ def _ticket_row(ticket, intents, cards):
         "flows": flows,
         "qa": {"runs": 0},
         "started": started,
+        "last_card": {key: last.get(key) for key in ("id", "title", "status", "flow", "assignee")} if last else None,
     }
 
 
@@ -313,7 +315,7 @@ def _ticket_index(pack):
             continue
         grouped_intents.setdefault(key, []).append(row)
     grouped_cards = {}
-    for card in board_cards(pack["board"]):
+    for card in board_cards(pack["board"], pack):
         grouped_cards.setdefault(card["ticket"], []).append(card)
     keys = sorted(set(grouped_intents) | set(grouped_cards))
     return {key: _ticket_row(key, grouped_intents.get(key) or [], grouped_cards.get(key) or []) for key in keys}
@@ -1016,7 +1018,7 @@ def mount(router):
     @router.get("/board")
     def board():
         pack = _guard()
-        from cockpitlib.kanban import OPEN, db_path
+        from cockpitlib.kanban import OPEN, board_cards, db_path
         import sqlite3
         cards = []
         path = db_path(pack["board"])
@@ -1028,7 +1030,10 @@ def mount(router):
                 rows = []
             finally:
                 connection.close()
-            cards = [{"id": row[0], "title": row[1], "assignee": row[2], "lane": row[2] or "", "status": row[3], "ticket": "", "created": ""} for row in rows]
+            known = {card["id"]: card for card in board_cards(pack["board"], pack)}
+            cards = [{"id": row[0], "title": row[1], "assignee": row[2], "lane": row[2] or "", "status": row[3],
+                      "ticket": (known.get(row[0]) or {}).get("ticket") or "", "flow": (known.get(row[0]) or {}).get("flow") or "",
+                      "created": (known.get(row[0]) or {}).get("created_at") or ""} for row in rows]
         columns = list(OPEN)
         return {"columns": columns, "cards": cards, "counts": {}, "lanes": [], "by_status": {}}
 

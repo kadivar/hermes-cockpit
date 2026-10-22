@@ -113,6 +113,8 @@ slots:
     close: [bin/runtime, --slot, "{slot}", --do, session-close]
   toggles:
     cdn: {on: [bin/runtime, --slot, "{slot}", --do, cdn, --, "on"], off: [bin/runtime, --slot, "{slot}", --do, cdn, --, "off"], status: [bin/runtime, --slot, "{slot}", --do, cdn, --, "status"]}
+plugins:
+  trace-tap: {sample_rate: 0.25}
 extra_plugins:
   - name: trace-tap
     path: plugins/trace-tap

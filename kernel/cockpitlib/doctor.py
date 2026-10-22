@@ -13,6 +13,9 @@ from .setup import CRON_JOBS, calls_tools, cron_home, cron_plan, gateway_status,
 HERMES_VERIFIED = ("0.22",)
 
 
+VERSION_TIMEOUT = 180   # a fresh Hermes home prepares its runtime on the first call
+
+
 def hermes_version_problem() -> str:
     """Empty when the running Hermes is a version this plugin was checked against."""
     import re
@@ -21,7 +24,10 @@ def hermes_version_problem() -> str:
     hermes = shutil.which("hermes")
     if not hermes:
         return "hermes not found"
-    done = subprocess.run([hermes, "--version"], capture_output=True, text=True, timeout=60, check=False)
+    try:
+        done = subprocess.run([hermes, "--version"], capture_output=True, text=True, timeout=VERSION_TIMEOUT, check=False)
+    except subprocess.TimeoutExpired:
+        return f"hermes --version did not answer within {VERSION_TIMEOUT} s"
     match = re.search(r"v(\d+)\.(\d+)\.(\d+)", done.stdout or "")
     if not match:
         return "hermes version unreadable"
@@ -149,6 +155,7 @@ def run(pack) -> list:
     if (pack.get("skills") or {}).get("router") and not os.path.isfile(launch["router"]):
         problems.append("skill router missing")
     problems.extend(_env_file_problems(pack))
+    problems.extend(f"plugins.{name}: the plugin is not installed, so its block is not checked" for name in pack.get("_plugins_unchecked") or [])
     from .scrub import locked
     if locked():
         problems.append("vault locked: the scrub index lacks logins added since (cockpit vault index)")
