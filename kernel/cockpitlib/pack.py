@@ -15,7 +15,7 @@ KNOWN = {
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
     "hours", "standup_hour", "grooming", "runtime", "slot_browser", "dev_servers", "records_dir", "seat_config",
     "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
-    "tracker", "forge", "outbox",
+    "tracker", "forge", "outbox", "watchers",
 }
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 # cockpit's own skills (skills/<name>). Hermes names a plugin's skill <plugin>:<name>, so a pack lists them as cockpit:<name>.
@@ -106,6 +106,7 @@ def load(path: str) -> dict:
     _tracker(data)
     _forge(data)
     _outbox_policy(data)
+    _watchers(data)
     _companions(data)
     _policy(data)
     from .accounts import manifest
@@ -772,6 +773,25 @@ def _outbox_policy(data) -> None:
             raise PackError("outbox.auto lists {scope, types}")
         if not isinstance(rule["types"], list) or any(kind not in TYPES or kind in ("ticket-done", "infra-note") for kind in rule["types"]):
             raise PackError(f"outbox.auto types are intent types that publish ({', '.join(kind for kind in TYPES if kind not in ('ticket-done', 'infra-note'))})")
+
+
+def _watchers(data) -> None:
+    """watchers: {limits: {name: {stale_minutes}}, base: {noise: [globs]}, ci: {failed_states: [conclusions]}}."""
+    raw = data.get("watchers")
+    if raw is None:
+        return
+    if not isinstance(raw, dict) or set(raw) - {"limits", "base", "ci"}:
+        raise PackError("watchers takes limits, base and ci")
+    for name, limit in (raw.get("limits") or {}).items():
+        if not isinstance(limit, dict) or set(limit) - {"stale_minutes"} or not isinstance(limit.get("stale_minutes"), int) or limit["stale_minutes"] < 1:
+            raise PackError(f"watchers.limits.{name} is {{stale_minutes: whole minutes}}")
+    for field, key in (("base", "noise"), ("ci", "failed_states")):
+        block = raw.get(field) or {}
+        if not isinstance(block, dict) or set(block) - {key}:
+            raise PackError(f"watchers.{field} takes {key}")
+        value = block.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
+            raise PackError(f"watchers.{field}.{key} is a list")
 
 
 def _forge(data) -> None:

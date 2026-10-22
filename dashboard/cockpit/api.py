@@ -115,6 +115,7 @@ def _stale_head(item) -> dict:
 def list_intents():
     """Every intent with the fields the Outbox and Inbox read (tests/contract/outbox-list-fields.json)."""
     pack = _guard()
+    from cockpitlib.ciwatch import state_for
     from cockpitlib.gate import numbers
     from cockpitlib.intents import all_intents
     rows = []
@@ -138,7 +139,7 @@ def list_intents():
             "created_by": item.get("created_by"),
             "digest_no": numbered.get(item.get("id")) or 0,
             "endorsed": item.get("endorsement"),
-            "ci": item.get("ci"),
+            "ci": state_for(item.get("ticket") or "", payload.get("repo") or "", payload.get("sha") or "", pack) or item.get("ci"),
             "pr": _with_new_comments(item),
             "prs": item.get("prs") or [],
             "card_id": item.get("card_id") or "",

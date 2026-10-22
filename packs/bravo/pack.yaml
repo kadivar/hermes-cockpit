@@ -28,6 +28,8 @@ hours:
   digest: 8
   perf: 8
   export: 15
+  ci_settle_minutes: 12
+  no_ci_minutes: 45
 refused:
   hosts: ["secret.north.test"]
   commands: []
@@ -157,3 +159,10 @@ forge:
   bots: [north-builder]
   review_labels:
     APPROVE: {add: [approved], remove: [changes wanted]}
+watchers:
+  limits:
+    base-watch: {stale_minutes: 900}
+  base:
+    noise: ["CHANGELOG*", "fixtures/**"]
+  ci:
+    failed_states: [stale]

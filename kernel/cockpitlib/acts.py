@@ -2038,26 +2038,11 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
 
 
 def dismiss_ci(pack, ticket, repo, sha) -> dict:
-    from .intents import all_intents, save
-    if not ticket or not repo or not sha:
-        raise CockpitError("bad repo/sha")
-    marked = []
-    for intent in all_intents(ticket):
-        ci = intent.get("ci") or {}
-        if ci.get("sha") == sha:
-            ci["handled"] = True
-            intent["ci"] = ci
-            save(intent)
-            marked.append(intent["id"])
-    path = os.path.join(platform_dir(), "ci-dismissed.json")
-    record = _read(path)
-    record.setdefault("items", [])
-    record["items"].append({"ticket": ticket, "repo": repo, "sha": sha})
-    _write(path, record)
-    return {"ok": True, "ticket": ticket, "sha": sha, "intents": marked}
+    from .ciwatch import dismiss
+    return dismiss(pack, ticket, repo, sha)
 
 
-def open_analyst(pack, kind, ticket="", repos=(), **fields) -> str:
+def open_analyst(pack, kind, ticket="", repos=(), body="", **fields) -> str:
     """One analyst card per ticket, kind, and change. A second call returns the card already open."""
     from .halt import halted
     from .kanban import open_cards, open_twin, place_card
@@ -2070,25 +2055,7 @@ def open_analyst(pack, kind, ticket="", repos=(), **fields) -> str:
     if existing:
         return existing
     lane = free_lane("analyst", pack, open_cards(pack["board"]))
-    return place_card(pack["board"], title, lane, "ready", kind=kind, ticket=ticket, key=key, pack=pack, repos=repos)
-
-
-def note_green(ticket, sha) -> bool:
-    """Store a green sha once and announce it once. The second call is silent."""
-    path = os.path.join(platform_dir(), "ci-green.json")
-    record = _read(path)
-    announced = record.get("announced") or []
-    key = f"{ticket}@{sha}"
-    if key in announced:
-        return False
-    announced.append(key)
-    record["announced"] = announced
-    _write(path, record)
-    folder = watch_dir()
-    os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(folder, "ci-announced.log"), "a", encoding="utf-8") as handle:
-        handle.write(f"{ticket} {sha}\n")
-    return True
+    return place_card(pack["board"], title, lane, "ready", body=body or None, kind=kind, ticket=ticket, key=key, pack=pack, repos=repos)
 
 
 def intake_waiting(pack, ticket: str) -> str:
@@ -2164,19 +2131,8 @@ def _mark_real(pack, ticket: str) -> dict:
 def forget_ci(ticket, sha) -> dict:
     if not ticket or not sha:
         raise CockpitError("bad ticket/sha")
-    path = os.path.join(platform_dir(), "ci-green.json")
-    record = _read(path)
-    key = f"{ticket}@{sha}"
-    record["announced"] = [item for item in (record.get("announced") or []) if item != key]
-    _write(path, record)
-    dismissed = _read(os.path.join(platform_dir(), "ci-dismissed.json"))
-    dismissed["items"] = [item for item in (dismissed.get("items") or []) if not (item.get("ticket") == ticket and item.get("sha") == sha)]
-    _write(os.path.join(platform_dir(), "ci-dismissed.json"), dismissed)
-    state = os.path.join(platform_dir(), "ci-watch.json")
-    current = _read(state)
-    current["failed"] = [item for item in (current.get("failed") or []) if not (item.get("ticket") == ticket and item.get("sha") == sha)]
-    _write(state, current)
-    return {"ok": True, "ticket": ticket, "sha": sha}
+    from .ciwatch import forget
+    return forget(ticket, sha)
 
 
 def request_sweep() -> str:

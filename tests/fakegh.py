@@ -113,3 +113,15 @@ def remote(repo: str, branch: str) -> str:
     done = subprocess.run(["git", "--git-dir", os.path.join(_root(), "remotes", f"{repo}.git"), "rev-parse", "--verify", "-q",
                            f"refs/heads/{branch}"], capture_output=True, text=True)
     return done.stdout.strip()
+
+
+def run(full: str, run_id: int, sha: str, name: str, status: str = "completed", conclusion: str = "success", attempt: int = 1,
+        jobs=()) -> None:
+    """A workflow run on a commit; jobs are [{id, name, conclusion, log}]."""
+    data = state()
+    runs = repo(data, full)["runs"]
+    previous = runs.get(str(run_id)) or {}
+    runs[str(run_id)] = {**previous, "id": run_id, "name": name, "status": status, "conclusion": conclusion if status == "completed" else None,
+                         "run_attempt": attempt, "head_sha": sha, "html_url": f"https://github.com/{full}/actions/runs/{run_id}",
+                         "jobs": list(jobs)}
+    save(data)

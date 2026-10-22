@@ -1,0 +1,268 @@
+"""The CI watch: the forge's workflow runs on each commit the human pushed or authors a PR for, one record per commit.
+
+A failed attempt of a run gets one analyst card, with the failed jobs' log tail and the run's flaky history. A commit
+whose runs all passed is announced green once, after the runs have settled; a commit that no CI picks up within the
+pack's time is recorded as having none. A dismissed commit, a settled one and a merged or closed PR are not read again.
+"""
+import json
+import os
+import re
+import time
+
+from .errors import CockpitError
+from .intents import all_intents, save
+from .timeutil import iso
+
+FAILED = ("failure", "timed_out", "startup_failure")
+PASSED = ("success", "skipped", "neutral")
+SETTLE_MINUTES = 10
+NO_CI_MINUTES = 30
+TAIL_LINES = 40
+
+
+def _folder(ticket: str) -> str:
+    from .paths import qa
+    return os.path.join(qa(), ticket, "ci")
+
+
+def record_path(ticket: str, repo: str, sha: str) -> str:
+    return os.path.join(_folder(ticket), f"{repo}-{sha[:12]}.json")
+
+
+def _read(path: str) -> dict:
+    try:
+        data = json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write(path: str, data: dict) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump(data, handle, indent=1)
+    os.replace(tmp, path)
+
+
+def failed_states(pack) -> tuple:
+    extra = ((((pack or {}).get("watchers") or {}).get("ci") or {}).get("failed_states")) or []
+    return (*FAILED, *extra)
+
+
+def _minutes(pack, name: str, default: int) -> float:
+    return float(((pack or {}).get("hours") or {}).get(name) or default)
+
+
+def commits(pack) -> list:
+    """(ticket, repo, sha, branch) to watch: the pushes the human published, and the heads of the human's own open PRs."""
+    found = {}
+    for intent in all_intents():
+        payload = intent.get("payload") or {}
+        if intent.get("type") in ("push-branch", "pr-patch-apply") and str(intent.get("status")).startswith("published") \
+                and payload.get("sha") and payload.get("repo") and not payload.get("rebase_only"):
+            found[(payload["repo"], payload["sha"])] = (intent["ticket"], payload["repo"], payload["sha"],
+                                                       payload.get("publish_as") or payload.get("branch") or "")
+    from .paths import qa
+    root = qa()
+    for ticket in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        folder = os.path.join(root, ticket, "pr")
+        for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+            state = _read(os.path.join(folder, name)) if name.endswith(".json") else {}
+            if not state.get("repo") or not state.get("head_sha") or "rows" in state:
+                continue
+            if state.get("role", "author") != "author" or str(state.get("state", "open")).lower() != "open" or state.get("merged"):
+                continue
+            found.setdefault((state["repo"], state["head_sha"]), (ticket, state["repo"], state["head_sha"], state.get("head") or ""))
+    return list(found.values())
+
+
+def _dismissed(ticket: str, repo: str, sha: str) -> bool:
+    from .paths import platform_dir
+    items = _read(os.path.join(platform_dir(), "ci-dismissed.json")).get("items") or []
+    return any(item.get("ticket") == ticket and item.get("repo") == repo and item.get("sha") == sha for item in items)
+
+
+def _tail(forge, repo: str, run: dict) -> str:
+    """The last lines of each failed job's log."""
+    lines = []
+    jobs = (forge.get(f"repos/{forge.repo(repo)}/actions/runs/{run['id']}/jobs") or {}).get("jobs") or []
+    for job in jobs:
+        if job.get("conclusion") not in ("failure", "timed_out"):
+            continue
+        try:
+            text = forge.get(f"repos/{forge.repo(repo)}/actions/jobs/{job['id']}/logs")
+        except CockpitError as exc:
+            text = f"(log unreadable: {exc})"
+        tail = str(text if isinstance(text, str) else json.dumps(text)).splitlines()[-TAIL_LINES:]
+        lines += [f"### {job.get('name')}", *tail]
+    return "\n".join(lines)
+
+
+def _flaky(ticket: str, repo: str, name: str) -> int:
+    """How often this run name failed on an earlier commit of the ticket and then passed on a rerun."""
+    count = 0
+    folder = _folder(ticket)
+    for file in os.listdir(folder) if os.path.isdir(folder) else []:
+        record = _read(os.path.join(folder, file))
+        if record.get("repo") != repo:
+            continue
+        for run in record.get("runs") or []:
+            if run.get("name") == name and run.get("passed_after_rerun"):
+                count += 1
+    return count
+
+
+CARD_BODY = """CI failed on {repo} at {sha} ({branch}): {name}, attempt {attempt}.
+{url}
+
+Diagnose it from the code, the log and the history; read-only. Then decide:
+- flaky (unrelated to the change): `cockpit ci flaky {ticket} {sha} --run-id {run}` writes the rerun intent.
+- real: say what breaks and why on this card; intake is reopened for a plan.
+
+Flaky history of this run on the ticket: {flaky} time(s).
+
+## Failed jobs, last lines
+{tail}
+"""
+
+
+def _card(pack, ticket, repo, sha, branch, run, forge) -> str:
+    from .acts import open_analyst
+    body = CARD_BODY.format(repo=repo, sha=sha[:9], branch=branch or "?", name=run.get("name"), attempt=run.get("run_attempt") or 1,
+                            url=run.get("html_url") or "", ticket=ticket, run=run["id"], flaky=_flaky(ticket, repo, run.get("name")),
+                            tail=_tail(forge, repo, run) or "(no failed job log)")
+    return open_analyst(pack, "ci", ticket, repos=[repo], sha=f"{sha[:9]} {run.get('name')} #{run.get('run_attempt') or 1}", body=body)
+
+
+def _announce(pack, ticket: str, sha: str, what: str) -> str:
+    from .notify import notify
+    return notify(pack, f"ci_{what}", f"{ticket}@{sha}", f"{ticket}: CI is {what} on {sha[:9]}\n", ticket=ticket, sha=sha)["out"]
+
+
+def watch(pack, now=None) -> dict:
+    """One pass over every watched commit. {failed, cards, green, errors}."""
+    from .publish import forge_for
+    forge = forge_for(pack)
+    moment = time.time() if now is None else now
+    failing = failed_states(pack)
+    done = {"failed": [], "cards": [], "green": [], "errors": [], "none": []}
+    for ticket, repo, sha, branch in commits(pack):
+        path = record_path(ticket, repo, sha)
+        record = _read(path) or {"ticket": ticket, "repo": repo, "sha": sha, "branch": branch, "first_seen": moment,
+                                 "cards": {}, "announced": [], "runs": []}
+        if record.get("settled") or record.get("dismissed") or _dismissed(ticket, repo, sha):
+            continue
+        try:
+            listed = forge.get(f"repos/{forge.repo(repo)}/actions/runs?head_sha={sha}&per_page=100") or {}
+        except CockpitError as exc:
+            done["errors"].append(f"{forge.repo(repo)}: {exc}")
+            continue
+        runs = listed.get("workflow_runs") or []
+        previous = {run.get("id"): run for run in record.get("runs") or []}
+        record["runs"] = []
+        for run in runs:
+            seen = previous.get(run["id"]) or {}
+            failed_before = seen.get("conclusion") in failing
+            row = {"id": run["id"], "name": run.get("name"), "status": run.get("status"), "conclusion": run.get("conclusion"),
+                   "run_attempt": run.get("run_attempt") or 1, "html_url": run.get("html_url") or "",
+                   "passed_after_rerun": seen.get("passed_after_rerun") or (failed_before and run.get("conclusion") in PASSED)}
+            record["runs"].append(row)
+        record["last_check"] = iso()
+        if not runs:
+            if moment - float(record.get("first_seen") or moment) >= _minutes(pack, "no_ci_minutes", NO_CI_MINUTES) * 60:
+                record.update(state="none", settled=True, summary="no CI picked this commit up")
+                done["none"].append(sha)
+            else:
+                record["state"] = "waiting"
+            _write(path, record)
+            continue
+        failures = [run for run in runs if run.get("status") == "completed" and run.get("conclusion") in failing]
+        running = [run for run in runs if run.get("status") != "completed"]
+        for run in failures:
+            key = f"{run['id']}-{run.get('run_attempt') or 1}"
+            if key in record["cards"]:
+                continue
+            card = _card(pack, ticket, repo, sha, branch, run, forge)
+            record["cards"][key] = card
+            done["cards"].append(card)
+        if failures:
+            record.update(state="failed", summary=", ".join(sorted({str(run.get("name")) for run in failures})))
+            done["failed"].append({"ticket": ticket, "sha": sha})
+        elif running:
+            record.update(state="running", summary=f"{len(running)} run(s) still going", completed_at=None)
+        else:
+            record["state"] = "success"
+            record["summary"] = "every run passed"
+            if not record.get("completed_at"):
+                record["completed_at"] = moment
+            if moment - float(record["completed_at"]) >= _minutes(pack, "ci_settle_minutes", SETTLE_MINUTES) * 60:
+                if "green" not in record["announced"]:
+                    _announce(pack, ticket, sha, "green")
+                    record["announced"].append("green")
+                    done["green"].append(sha)
+                record["settled"] = True
+        _write(path, record)
+    return done
+
+
+def state_for(ticket: str, repo: str, sha: str, pack=None) -> dict:
+    """What the Inbox shows for a commit: the record, whether a card is analysing it, and whether it was handled."""
+    if not (ticket and repo and sha):
+        return {}
+    record = _read(record_path(ticket, repo, sha))
+    if not record:
+        return {}
+    statuses = {}
+    if pack is not None and record.get("cards"):
+        from .kanban import board_cards
+        known = {card["id"]: card["status"] for card in board_cards(pack["board"], pack)}
+        statuses = {card: known.get(card, "") for card in record["cards"].values()}
+    finished = ("done", "archived")
+    handled = bool(record.get("dismissed")) or (bool(statuses) and all(status in finished for status in statuses.values()))
+    analysing = any(status and status not in finished for status in statuses.values())
+    return {**{key: record.get(key) for key in ("state", "summary", "sha", "branch", "last_check", "runs", "cards", "dismissed", "repo")},
+            "sha": sha[:12], "handled": handled, "analysing": analysing, "card_status": statuses}
+
+
+def dismiss(pack, ticket: str, repo: str, sha: str) -> dict:
+    """The human looked at a failure and will not act on it: its commit is not read again and leaves the Inbox."""
+    if not ticket or not repo or not sha:
+        raise CockpitError("bad repo/sha")
+    from .paths import platform_dir
+    path = os.path.join(platform_dir(), "ci-dismissed.json")
+    record = _read(path)
+    record.setdefault("items", []).append({"ticket": ticket, "repo": repo, "sha": sha, "time": iso()})
+    _write(path, record)
+    marked = []
+    for found in sorted(os.listdir(_folder(ticket))) if os.path.isdir(_folder(ticket)) else []:
+        full = os.path.join(_folder(ticket), found)
+        data = _read(full)
+        if data.get("repo") == repo and str(data.get("sha", "")).startswith(sha):
+            data["dismissed"] = True
+            _write(full, data)
+            marked.append(found)
+    return {"ok": True, "ticket": ticket, "sha": sha, "records": marked}
+
+
+def rearm(ticket: str, repo: str, run_id) -> str:
+    """A rerun was published: the commit whose run it is is read again."""
+    for name in sorted(os.listdir(_folder(ticket))) if os.path.isdir(_folder(ticket)) else []:
+        path = os.path.join(_folder(ticket), name)
+        record = _read(path)
+        if record.get("repo") == repo and any(str(run.get("id")) == str(run_id) for run in record.get("runs") or []):
+            record.update(settled=False, state="running", completed_at=None)
+            record.setdefault("reruns", []).append({"run": run_id, "time": iso()})
+            _write(path, record)
+            return name
+    return ""
+
+
+def forget(ticket: str, sha: str) -> dict:
+    """Drop a commit's record: the next pass starts it again."""
+    removed = []
+    for name in sorted(os.listdir(_folder(ticket))) if os.path.isdir(_folder(ticket)) else []:
+        if re.search(rf"-{re.escape(sha[:12])}", name):
+            os.remove(os.path.join(_folder(ticket), name))
+            removed.append(name)
+    return {"ok": True, "ticket": ticket, "sha": sha, "removed": removed}

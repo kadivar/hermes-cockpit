@@ -44,6 +44,7 @@ EXAMPLES = {
     "perf": "cockpit perf",
     "helper": "cockpit helper run web start",
     "reply": "cockpit reply 'publish 1-3'",
+    "ci": "cockpit ci flaky TASK-100 <sha> --run-id 18234567890",
 }
 FLAGS = {
     "publish": {"--dry-run", "--approve", "--id", "--all"},
@@ -57,7 +58,7 @@ FLAGS = {
     "helper": {"--choice", "--run-id", "--background", "--group", "--json"},
 }
 # Commands that check their own flags (their payload flags come from the intent schema).
-SELF_PARSED = {"outbox"}
+SELF_PARSED = {"outbox", "ci"}
 ZERO_ARGS = {
     "doctor", "up", "down", "status", "apply",
     "watch-pr", "watch-ci", "watch-base", "workspace-watch",
@@ -83,7 +84,7 @@ def _unknown_flag(name, argv) -> str:
 
 
 def _print_help() -> None:
-    print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper|reply>")
+    print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper|reply|ci>")
     print("A wrong argument prints the reason, the usage, and an example, and does not run. This help is the longer explanation.")
     for example in EXAMPLES.values():
         print(f"  {example}")
@@ -462,6 +463,23 @@ def cmd_publish(argv) -> int:
         save(intent)
     print(json.dumps(receipt))
     return 0 if receipt.get("ok") or receipt.get("dry_run") else 1
+
+
+def cmd_ci(argv) -> int:
+    """cockpit ci flaky|real <ticket> <sha> [--run-id N] [--repo R]: the analyst's verdict on a failed CI run."""
+    usage = "cockpit ci flaky <ticket> <sha> --run-id <id> [--repo <repo>] | ci real <ticket> <sha>"
+    try:
+        words, found = _split_flags(list(argv), {"--run-id", "--repo"}, set(), set())
+    except CockpitError as exc:
+        _header(str(exc), usage)
+        return 2
+    if len(words) != 3 or words[0] not in ("flaky", "real"):
+        _header("ci takes a verdict, the ticket and the sha", usage)
+        return 2
+    from .acts import mark_ci
+    marked = mark_ci(_pack(), words[1], words[2], words[0], found.get("--repo", ""), found.get("--run-id", ""))
+    print(json.dumps(marked))
+    return 0
 
 
 def cmd_reply(argv) -> int:
@@ -1156,4 +1174,5 @@ COMMANDS = {
     "perf": cmd_perf,
     "helper": cmd_helper,
     "reply": cmd_reply,
+    "ci": cmd_ci,
 }

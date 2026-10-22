@@ -270,7 +270,7 @@ def test_bumps_base_watch_and_prs(env, monkeypatch):
     row["ci"] = {"sha": "abc", "state": "failed", "handled": False}
     from cockpitlib.intents import save
     save(row)
-    assert dismiss_ci(pack, "TASK-100", "api", "abc")["intents"]
+    assert dismiss_ci(pack, "TASK-100", "api", "abc")["ok"]
     with pytest.raises(CockpitError, match="bad repo"):
         dismiss_ci(pack, "", "api", "abc")
     client = _client()

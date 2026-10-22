@@ -53,11 +53,6 @@ def _health_hold(name, detail):
     return record
 
 
-def _announce_green(pack, ticket, sha) -> None:
-    from .notify import notify
-    notify(pack, "ci_green", f"{ticket}@{sha}", f"{ticket}: CI is green on {sha}\n", ticket=ticket, sha=sha)
-
-
 def _repos(pack):
     return [repo for repo in pack["repos"]["repos"] if repo.get("name")]
 
@@ -71,165 +66,22 @@ def watch_pr(pack=None, runner=None):
     return _finish("pr-watch", scan_prs(pack, runner=runner))
 
 
-class _Checks(list):
-    """Check rows plus any forge read errors. An empty row list still compares equal to []."""
-
-    def __init__(self, rows=None, errors=None):
-        super().__init__(rows or [])
-        self.errors = list(errors or [])
-
-
-def _open_heads(pack) -> list:
-    """Open pull-request heads already on disk. A merged or closed pull is left out."""
-    from .paths import platform_dir, qa
-    found = []
-    folders = []
-    root = qa()
-    if os.path.isdir(root):
-        for ticket in os.listdir(root):
-            folder = os.path.join(root, ticket, "pr")
-            if os.path.isdir(folder):
-                folders.append(folder)
-    platform = os.path.join(platform_dir(), "pr")
-    if os.path.isdir(platform):
-        folders.append(platform)
-    for folder in folders:
-        for name in os.listdir(folder):
-            if not name.endswith(".json"):
-                continue
-            path = os.path.join(folder, name)
-            try:
-                record = json.load(open(path, encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                continue
-            if not isinstance(record, dict):
-                continue
-            if str(record.get("state") or "").upper() != "OPEN":
-                continue
-            repo = str(record.get("repo") or "")
-            sha = str(record.get("head_sha") or "")
-            if not repo or not sha:
-                continue
-            found.append({"ticket": str(record.get("ticket") or ""), "repo": repo, "sha": sha})
-    return found
-
-
-def _ask_runs(org, repo, sha, ticket, run, rows, errors) -> None:
-    """One read of the forge's check runs. The command does not write."""
-    import subprocess
-    try:
-        done = run(
-            ["gh", "run", "list", "--repo", f"{org}/{repo}", "--commit", sha, "--json", "conclusion,headSha,name"],
-            capture_output=True, text=True, timeout=8, check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        errors.append(f"{org}/{repo}: {exc}")
-        return
-    if getattr(done, "returncode", 1) != 0:
-        detail = (getattr(done, "stderr", "") or getattr(done, "stdout", "") or "forge read failed").strip()
-        errors.append(f"{org}/{repo}: {detail}")
-        return
-    try:
-        listed = json.loads(getattr(done, "stdout", "") or "[]")
-    except json.JSONDecodeError:
-        errors.append(f"{org}/{repo}: forge read failed")
-        return
-    if not isinstance(listed, list):
-        errors.append(f"{org}/{repo}: forge read failed")
-        return
-    for item in listed:
-        if not isinstance(item, dict):
-            continue
-        rows.append({
-            "ticket": ticket,
-            "sha": item.get("headSha") or sha,
-            "conclusion": item.get("conclusion") or "",
-        })
-
-
-def forge_checks(pack, runner=None):
-    """Read check runs for published pushes and open pull-request heads. Nothing is written to the forge."""
-    import subprocess
-    rows = []
-    errors = []
-    org = pack.get("github_org") or ""
-    run = runner or subprocess.run
-    asked = set()
-    for intent in all_intents():
-        if intent.get("status") != "published":
-            continue
-        payload = intent.get("payload") or {}
-        repo = payload.get("repo") or ""
-        sha = (intent.get("ci") or {}).get("sha") or payload.get("sha") or ""
-        if not repo or not sha or (repo, sha) in asked:
-            continue
-        asked.add((repo, sha))
-        _ask_runs(org, repo, sha, intent.get("ticket") or "", run, rows, errors)
-    for head in _open_heads(pack):
-        key = (head["repo"], head["sha"])
-        if key in asked:
-            continue
-        asked.add(key)
-        _ask_runs(org, head["repo"], head["sha"], head["ticket"], run, rows, errors)
-    return _Checks(rows, errors)
-
-
-def watch_ci(pack=None, runner=None):
-    from .acts import note_green, open_analyst
-    failed = []
-    announced = []
-    errors = []
-    if runner is not None:
-        checks = runner(pack) or []
-    elif pack is not None and not os.environ.get("PYTEST_CURRENT_TEST"):
-        checks = forge_checks(pack)
-        errors = list(getattr(checks, "errors", []) or [])
-    else:
-        checks = []
-    for check in checks or []:
-        conclusion = check.get("conclusion") or ""
-        ticket = check.get("ticket") or ""
-        sha = check.get("sha") or ""
-        if conclusion in ("failure", "failed"):
-            failed.append({"ticket": ticket, "sha": sha})
-            if pack is not None and ticket:
-                open_analyst(pack, "ci", ticket, repos=[check.get("repo") or ""], sha=sha)
-        if conclusion in ("success", "green") and sha and note_green(ticket, sha):
-            announced.append(sha)
-            _announce_green(pack, ticket, sha)
-    for intent in all_intents():
-        ci = intent.get("ci") or {}
-        ticket = intent.get("ticket") or ""
-        sha = ci.get("sha") or ""
-        if ci.get("state") == "failed" and not ci.get("handled"):
-            failed.append({"ticket": ticket, "sha": sha})
-            if pack is not None and ticket:
-                open_analyst(pack, "ci", ticket, repos=[(intent.get("payload") or {}).get("repo") or ""], sha=sha)
-        if ci.get("state") == "success" and sha and note_green(ticket, sha):
-            announced.append(sha)
-            _announce_green(pack, ticket, sha)
-    _write(os.path.join(platform_dir(), "ci-watch.json"), {"failed": failed, "announced": announced, "errors": errors})
-    house_failed = ""
-    if pack is not None:
-        from .housekeeping import run as house
-        house(pack)
-        record = _read_json(os.path.join(watch_dir(), "housekeeping.json"))
-        if record.get("ok") is False:
-            house_failed = record.get("summary") or "housekeeping failed"
-    if errors or house_failed:
-        parts = []
-        if errors:
-            parts.append("forge " + "; ".join(errors))
-        if house_failed:
-            parts.append(house_failed)
-        detail = "; ".join(parts)
+def watch_ci(pack=None, now=None):
+    """The CI watch (cockpitlib.ciwatch), then housekeeping, which the same cron runs."""
+    from .ciwatch import watch
+    done = watch(pack, now=now)
+    _write(os.path.join(platform_dir(), "ci-watch.json"), done)
+    from .housekeeping import run as house
+    house(pack)
+    record = _read_json(os.path.join(watch_dir(), "housekeeping.json"))
+    house_failed = record.get("summary") or "housekeeping failed" if record.get("ok") is False else ""
+    if done["errors"] or house_failed:
+        detail = "; ".join(([f"forge {'; '.join(done['errors'])}"] if done["errors"] else []) + ([house_failed] if house_failed else []))
         _health_hold("ci-watch", detail)
         return detail
-    detail = f"{len(failed)} failures"
-    if announced:
-        detail = detail + " announced " + " ".join(announced)
+    detail = f"{len(done['failed'])} failures" + (f" announced {' '.join(sha[:9] for sha in done['green'])}" if done["green"] else "")
     _health("ci-watch", detail)
-    return f"ci-watch {len(failed)}"
+    return f"ci-watch {len(done['failed'])}"
 
 
 def _once(action):

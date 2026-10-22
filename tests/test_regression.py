@@ -503,7 +503,7 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
 
 def test_watchers_publish_demo_and_usage(env, monkeypatch):
     from cockpitlib.acts import (
-        forget_ci, forget_pr, graduate_bumps, note_green, open_analyst, pr_diff_text,
+        forget_ci, forget_pr, graduate_bumps, open_analyst, pr_diff_text,
         quiet_rereview, save_demo, scan_prs, take_bumps, unblock_once,
     )
     from cockpitlib.acts import _write, bumps_path
@@ -544,16 +544,10 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
     assert "diff line" in pr_diff_text("acme", "api", 7)
     assert client.get("/pr-diff", params={"repo": "api", "number": 7}).json()["diff"]
 
-    intent["ci"] = {"state": "failed", "sha": "abc", "handled": False}
-    save(intent)
     assert watch_ci(pack).startswith("ci-watch")
-    assert watch_ci(pack).startswith("ci-watch")
-    assert note_green("TASK-100", "abc") is False or True
-    intent["ci"] = {"state": "success", "sha": "def", "handled": False}
-    save(intent)
-    watch_ci(pack)
-    assert note_green("TASK-100", "def") is False
     assert forget_ci("TASK-100", "def")["ok"]
+    with pytest.raises(CockpitError, match="bad ticket"):
+        forget_ci("", "def")
 
     with pytest.raises(CockpitError, match="missing"):
         accept_block("nope")
@@ -805,65 +799,15 @@ def test_remaining_branches(env, monkeypatch):
 
     open(os.path.join(watch, "frozen-seats.json"), "w", encoding="utf-8").write("[]")
 
-    def failed_check(_pack):
-        return [{"ticket": "TASK-100", "sha": "fff", "conclusion": "failure"}]
-
-    watch_ci(pack, runner=failed_check)
-    watch_ci(pack, runner=failed_check)
-    assert open_same(pack["board"], "TASK-100: diagnose CI fff")
-    watch_ci(pack, runner=lambda _pack: [{"ticket": "TASK-100", "sha": "ggg", "conclusion": "success"}])
-    watch_ci(pack, runner=lambda _pack: [{"ticket": "TASK-100", "sha": "ggg", "conclusion": "success"}])
     from cockpitlib.intents import save
-    from cockpitlib.ops import forge_checks
     published = create(pack, "TASK-100", "push-branch", "c", "ship", {"repo": "api", "branch": "work/ci"})
     published["status"] = "published"
     save(published)
-
-    class _Checks:
-        returncode = 0
-        stdout = json.dumps([{"conclusion": "failure", "headSha": "abc", "name": "tests"}, "nope"])
-        stderr = ""
-
-    assert forge_checks(pack, runner=lambda *_a, **_k: _Checks())
-
-    class _Failed:
-        returncode = 1
-        stdout = ""
-        stderr = "no"
-
-    class _Junk:
-        returncode = 0
-        stdout = "not-json"
-        stderr = ""
-
-    class _Object:
-        returncode = 0
-        stdout = "{}"
-        stderr = ""
-
-    assert forge_checks(pack, runner=lambda *_a, **_k: _Failed()) == []
-    assert forge_checks(pack, runner=lambda *_a, **_k: _Junk()) == []
-    assert forge_checks(pack, runner=lambda *_a, **_k: _Object()) == []
-
-    def _down(*_a, **_k):
-        raise OSError("down")
-
-    assert forge_checks(pack, runner=_down) == []
-    import subprocess
-
-    def _timeout(*_a, **_k):
-        raise subprocess.TimeoutExpired("gh", 8)
-
-    assert forge_checks(pack, runner=_timeout) == []
     bare = create(pack, "TASK-100", "push-branch", "c", "ship", {"repo": "api", "branch": "work/bare"})
     bare["status"] = "published"
     bare["payload"] = {"repo": ""}
     save(bare)
-    assert isinstance(forge_checks(pack, runner=lambda *_a, **_k: _Checks()), list)
-    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
-    monkeypatch.setattr("cockpitlib.ops.forge_checks", lambda _pack: [{"ticket": "TASK-100", "sha": "hhh", "conclusion": "failure"}])
     assert watch_ci(pack).startswith("ci-watch")
-    monkeypatch.setenv("PYTEST_CURRENT_TEST", "1")
 
     transcript = env["workspace"] / "run.jsonl"
     transcript.write_text(
@@ -1192,15 +1136,14 @@ def test_forget_removes_only_that_watch_file(env, pack_file, monkeypatch):
     assert removed.status_code == 200
     assert not os.path.isfile(own)
     assert os.path.isfile(theirs)
-    green = os.path.join(platform_dir(), "ci-green.json")
-    os.makedirs(os.path.dirname(green), exist_ok=True)
-    json.dump({"announced": [f"{ticket}@abc", f"{other_ticket}@abc"]}, open(green, "w", encoding="utf-8"))
+    from cockpitlib.ciwatch import record_path
+    for who in (ticket, other_ticket):
+        os.makedirs(os.path.dirname(record_path(who, repo, "abc" * 14)), exist_ok=True)
+        open(record_path(who, repo, "abc" * 14), "w", encoding="utf-8").write("{}")
     assert client.post("/ci-forget", json={}).status_code == 400
-    forgotten = client.post("/ci-forget", json={"ticket": ticket, "sha": "abc"})
-    assert forgotten.status_code == 200
-    left = json.load(open(green, encoding="utf-8"))["announced"]
-    assert f"{ticket}@abc" not in left
-    assert f"{other_ticket}@abc" in left
+    forgotten = client.post("/ci-forget", json={"ticket": ticket, "sha": "abc" * 14})
+    assert forgotten.status_code == 200 and forgotten.json()["removed"]
+    assert not os.path.isfile(record_path(ticket, repo, "abc" * 14)) and os.path.isfile(record_path(other_ticket, repo, "abc" * 14))
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -2659,32 +2602,6 @@ def test_the_router_adds_one_skill(env, pack_file):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_green_check_is_announced_once(env, pack_file):
-    pack = load(pack_file)
-    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
-    assert pack["name"] != other["name"]
-    from cockpitlib.ops import watch_ci
-    from cockpitlib.paths import watch_dir
-    ticket = f"{pack['jira_project']}-1033"
-    other_ticket = f"{other['jira_project']}-1033"
-
-    def runner(_pack):
-        return [{"conclusion": "success", "ticket": ticket, "sha": "abc"}]
-
-    assert watch_ci(pack, runner=runner).startswith("ci-watch")
-    log_path = os.path.join(watch_dir(), "ci-announced.log")
-    text = open(log_path, encoding="utf-8").read()
-    assert text.strip() == f"{ticket} abc"
-    assert other["name"] not in text and other_ticket not in text
-    health = json.load(open(os.path.join(watch_dir(), "ci-watch.json"), encoding="utf-8"))
-    assert health["ok"] is True and "announced abc" in health["detail"]
-    assert watch_ci(pack, runner=runner).startswith("ci-watch")
-    assert open(log_path, encoding="utf-8").read() == text
-    again = json.load(open(os.path.join(watch_dir(), "ci-watch.json"), encoding="utf-8"))
-    assert "announced" not in again["detail"]
-
-
-@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_worker_finish_appends_its_delivered_section(env, pack_file):
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
@@ -3609,8 +3526,8 @@ def test_an_event_goes_out_once_per_key_and_a_failed_send_waits_in_the_inbox(env
     pack = load(pack_file)
     line, refusal = NOTIFIED[pack["name"]]
     assert line != NOTIFIED["bravo" if pack["name"] == "acme" else "acme"][0]
+    from cockpitlib.ciwatch import _announce
     from cockpitlib.notify import notify
-    from cockpitlib.ops import watch_ci
     log = env["root"] / "notified.log"
 
     def lines():
@@ -3634,7 +3551,7 @@ def test_an_event_goes_out_once_per_key_and_a_failed_send_waits_in_the_inbox(env
     # The CI watch announces a green head through the same event, once.
     green = f"{pack['jira_project']}-72"
     for _ in range(2):
-        watch_ci(pack, runner=lambda _pack: [{"ticket": green, "sha": "fff", "conclusion": "success"}])
+        _announce(pack, green, "fff", "green")
     assert [row for row in lines() if green in row] == [line.format(key=f"{green}@fff", ticket=green, body=f"{green}: CI is green on fff")]
 
 
@@ -9245,134 +9162,29 @@ def test_a_rejected_login_blocks_once_in_the_pack_environment(env, pack_file, mo
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_ci_watch_reads_an_open_pull_request_head(env, pack_file, monkeypatch):
-    monkeypatch.setenv("COCKPIT_PACK", pack_file)
-    pack = load(pack_file)
-    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
-    name = pack["repos"]["repos"][0]["name"]
-    org = pack["github_org"]
-    ticket = f"{pack['jira_project']}-1010"
-    from cockpitlib.intents import save
-    from cockpitlib.ops import forge_checks
-    from cockpitlib.outbox import create
-    from cockpitlib.paths import platform_dir, qa
-    row = create(pack, ticket, "push-branch", "c", "ship", {"repo": name, "branch": "main"})
-    row["status"] = "published"
-    row["payload"]["sha"] = "pushsha"
-    save(row)
-    folder = os.path.join(qa(), ticket, "pr")
-    os.makedirs(folder, exist_ok=True)
-    open(os.path.join(folder, f"{name}-7.json"), "w", encoding="utf-8").write(json.dumps({
-        "ticket": ticket, "repo": name, "number": 7, "state": "OPEN", "head_sha": "headsha",
-    }))
-    open(os.path.join(folder, f"{name}-8.json"), "w", encoding="utf-8").write(json.dumps({
-        "ticket": ticket, "repo": name, "number": 8, "state": "MERGED", "head_sha": "mergedsha",
-    }))
-    open(os.path.join(folder, f"{name}-9.json"), "w", encoding="utf-8").write(json.dumps({
-        "ticket": ticket, "repo": name, "number": 9, "state": "OPEN", "head_sha": "pushsha",
-    }))
-    open(os.path.join(folder, "blank.json"), "w", encoding="utf-8").write(json.dumps({"repo": name, "state": "OPEN"}))
-    open(os.path.join(folder, "bad.json"), "w", encoding="utf-8").write("{")
-    open(os.path.join(folder, "list.json"), "w", encoding="utf-8").write("[]")
-    open(os.path.join(folder, "note.txt"), "w", encoding="utf-8").write("x\n")
-    platform = os.path.join(platform_dir(), "pr")
-    os.makedirs(platform, exist_ok=True)
-    open(os.path.join(platform, f"{name}-1.json"), "w", encoding="utf-8").write(json.dumps({
-        "repo": name, "state": "CLOSED", "head_sha": "closedsha",
-    }))
-    calls = []
-
-    def runner(argv, **_kwargs):
-        calls.append(list(argv))
-        sha = argv[argv.index("--commit") + 1]
-
-        class Done:
-            returncode = 0
-            stdout = json.dumps([{"conclusion": "failure", "headSha": sha}])
-            stderr = ""
-
-        return Done()
-
-    checks = forge_checks(pack, runner=runner)
-    shas = [argv[argv.index("--commit") + 1] for argv in calls]
-    assert shas == ["pushsha", "headsha"]
-    assert all(argv[:3] == ["gh", "run", "list"] for argv in calls)
-    assert all(f"--repo" in argv and f"{org}/{name}" in argv for argv in calls)
-    assert other["github_org"] not in json.dumps(calls)
-    assert other["repos"]["repos"][0]["name"] not in json.dumps(calls)
-    assert {item["sha"] for item in checks} == {"pushsha", "headsha"}
-    assert all(item["ticket"] == ticket for item in checks)
-
-
-@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_forge_read_error_turns_ci_watch_red(env, pack_file, monkeypatch):
-    import subprocess
-    monkeypatch.setenv("COCKPIT_PACK", pack_file)
-    pack = load(pack_file)
-    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
-    name = pack["repos"]["repos"][0]["name"]
-    org = pack["github_org"]
-    assert name != other["repos"]["repos"][0]["name"]
-    assert org != other["github_org"]
+    from cockpitlib.health import load as load_health
     from cockpitlib.intents import save
-    from cockpitlib.ops import _Checks, forge_checks, watch_ci
+    from cockpitlib.ops import watch_ci
     from cockpitlib.outbox import create
     from cockpitlib.paths import watch_dir
-    row = create(pack, "TASK-1009", "push-branch", "c", "ship", {"repo": name, "branch": "main"})
+    from tests import fakegh
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    name = pack["repos"]["repos"][0]["name"]
+    org = pack["github_org"]
+    row = create(pack, f"{pack['jira_project']}-1402", "push-branch", "c", "ship", {"repo": name, "branch": "main"})
     row["status"] = "published"
     save(row)
-
-    class Failed:
-        returncode = 1
-        stdout = ""
-        stderr = "unavailable"
-
-    checks = forge_checks(pack, runner=lambda *_args, **_kwargs: Failed())
-    assert checks == []
-    assert checks.errors == [f"{org}/{name}: unavailable"]
-
-    def down(*_args, **_kwargs):
-        raise OSError("down")
-
-    assert f"{org}/{name}: down" in forge_checks(pack, runner=down).errors
-
-    def timed_out(*_args, **_kwargs):
-        raise subprocess.TimeoutExpired("gh", 8)
-
-    assert org in forge_checks(pack, runner=timed_out).errors[0]
-
-    class Junk:
-        returncode = 0
-        stdout = "not-json"
-        stderr = ""
-
-    assert f"{org}/{name}: forge read failed" in forge_checks(pack, runner=lambda *_args, **_kwargs: Junk()).errors
-
-    class Object:
-        returncode = 0
-        stdout = "{}"
-        stderr = ""
-
-    assert forge_checks(pack, runner=lambda *_args, **_kwargs: Object()).errors
-
-    class Ok:
-        returncode = 0
-        stdout = json.dumps([{"conclusion": "success", "headSha": "abc"}])
-        stderr = ""
-
-    good = forge_checks(pack, runner=lambda *_args, **_kwargs: Ok())
-    assert good.errors == [] and good[0]["ticket"] == "TASK-1009" and good[0]["conclusion"] == "success"
-    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
-    monkeypatch.setattr("cockpitlib.ops.forge_checks", lambda _pack: _Checks([], [f"{org}/{name}: unavailable"]))
+    fakegh.fail("GET actions/runs", f"{pack['name']} forge unavailable")
     message = watch_ci(pack)
-    assert message.startswith("forge") and f"{org}/{name}: unavailable" in message
-    record = json.load(open(os.path.join(watch_dir(), "ci-watch.json"), encoding="utf-8"))
-    assert record["ok"] is False and org in record["summary"]
-    assert os.path.isfile(os.path.join(watch_dir(), "housekeeping.json"))
-    monkeypatch.setattr("cockpitlib.ops.forge_checks", lambda _pack: _Checks([], []))
-    assert watch_ci(pack).startswith("ci-watch")
-    cleared = json.load(open(os.path.join(watch_dir(), "ci-watch.json"), encoding="utf-8"))
-    assert cleared["ok"] is True
+    assert message.startswith(f"forge {org}/{name}: ") and f"{pack['name']} forge unavailable" in message
+    assert load_health(watch_dir(), "ci-watch")["ok"] is False
+    data = fakegh.state()
+    data["fail"] = {}
+    fakegh.save(data)
+    assert watch_ci(pack) == "ci-watch 0" and load_health(watch_dir(), "ci-watch")["ok"] is True
+
 
 
 # What each fixture attaches to cards: kind skills, repo skills, and its own wording for one kind.
@@ -9381,7 +9193,6 @@ CARD_SKILLS = {
     "bravo": {"pr-treat": ["finding-moderation"], "test-kickoff": ["jira-tickets"], "repo": ("ledger", ["open-prs"]),
               "title": ("pr-treat", "{ticket}: treat the PR")},
 }
-
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_every_card_carries_its_kind_and_repo_skills_and_the_packs_wording(env, pack_file, monkeypatch):
@@ -11508,5 +11319,145 @@ def test_a_release_scope_intent_publishes_with_no_click_and_nothing_else_does(en
     for bad, message in (({"auto": [{"scope": "release", "types": ["ticket-done"]}]}, "intent types that publish"),
                          ({"auto": [{"scope": "", "types": []}]}, "lists {scope, types}"), ({"always": True}, "outbox takes auto")):
         (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "outbox": bad}, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_ci_is_watched_per_commit_one_card_per_failed_attempt_and_green_once_settled(env, pack_file, monkeypatch, capsys):
+    from cockpitlib import ciwatch
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.kanban import BoardWrites, board_cards
+    from cockpitlib.outbox import create, endorse
+    from cockpitlib.paths import qa
+    from cockpitlib.publish import execute
+    from tests import fakegh
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    repo = pack["repos"]["repos"][0]["name"]
+    full = f"{pack['github_org']}/{repo}"
+    fakegh.setup(me=pack["forge"]["human_login"], repos=[full])
+    ticket = f"{pack['jira_project']}-1401"
+    settle, quiet = pack["hours"]["ci_settle_minutes"] * 60, pack["hours"]["no_ci_minutes"] * 60
+    extra = pack["watchers"]["ci"]["failed_states"][0]
+
+    def published(branch):
+        fakegh.commit(repo, branch, name=f"{branch.replace('/', '-')}.txt")
+        row = endorse(create(pack, ticket, "push-branch", "c", "push", {"repo": repo, "branch": branch})["id"], "low", "", "gatekeeper",
+                      "fixture-a", "fixture-large")
+        assert execute(row, pack=pack)["ok"]
+        return load_intent(row["id"])["payload"]["sha"]
+
+    silent = published(f"work/{ticket}-quiet")
+    assert ciwatch.watch(pack, now=1000)["none"] == [] and ciwatch.watch(pack, now=1000 + quiet)["none"] == [silent]
+    record = json.load(open(ciwatch.record_path(ticket, repo, silent), encoding="utf-8"))
+    assert record["state"] == "none" and record["settled"]
+    sha = published(f"work/{ticket}")
+    jobs = [{"id": 71, "name": "unit", "conclusion": "failure", "log": "\n".join(f"line {n}" for n in range(60)) + f"\nFAIL {pack['name']}"}]
+    fakegh.run(full, 7001, sha, "tests", conclusion="failure", jobs=jobs)
+    fakegh.run(full, 7002, sha, "build", status="in_progress")
+    fakegh.run(full, 7003, sha, "deploy-preview", conclusion=extra)
+    done = ciwatch.watch(pack, now=2000)
+    assert len(done["cards"]) == 2 and done["failed"] == [{"ticket": ticket, "sha": sha}]
+    cards = {card["id"]: card for card in board_cards(pack["board"], pack)}
+    first = cards[done["cards"][0]]
+    assert first["flow"] == "ci-watch" and first["assignee"].startswith("analyst") and f"FAIL {pack['name']}" in first["body"]
+    assert "line 59" in first["body"] and "line 5\n" not in first["body"] and f"--run-id 7001" in first["body"]
+    assert ciwatch.watch(pack, now=2100)["cards"] == []   # the same attempts make no second card
+    fakegh.run(full, 7001, sha, "tests", conclusion="failure", attempt=2, jobs=jobs)
+    assert len(ciwatch.watch(pack, now=2200)["cards"]) == 1
+    shown = ciwatch.state_for(ticket, repo, sha, pack)
+    assert shown["state"] == "failed" and shown["analysing"] and not shown["handled"] and "tests" in shown["summary"]
+    writes = BoardWrites(pack["board"])
+    for card in shown["cards"].values():
+        writes.complete(card, result="flaky")
+    writes.flush()
+    assert ciwatch.state_for(ticket, repo, sha, pack)["handled"]
+    # The runs pass on a rerun: green waits for the runs to settle, is announced once, and the commit is not read again.
+    fakegh.run(full, 7001, sha, "tests", conclusion="success", attempt=3)
+    fakegh.run(full, 7002, sha, "build", conclusion="success")
+    fakegh.run(full, 7003, sha, "deploy-preview", conclusion="success")
+    assert ciwatch.watch(pack, now=3000)["green"] == [] and ciwatch.watch(pack, now=3000 + settle - 1)["green"] == []
+    assert ciwatch.watch(pack, now=3000 + settle)["green"] == [sha]
+    record = json.load(open(ciwatch.record_path(ticket, repo, sha), encoding="utf-8"))
+    assert record["settled"] and [run["passed_after_rerun"] for run in record["runs"] if run["name"] == "tests"] == [True]
+    before = len(fakegh.calls())
+    ciwatch.watch(pack, now=9999)
+    assert not [call for call in fakegh.calls()[before:] if f"head_sha={sha}" in call["path"]]
+    assert _notified().count("|ci_green|") == 1
+    # A rerun published for a run of the commit reads it again; a dismissed commit is not read.
+    rerun = endorse(create(pack, ticket, "ci-rerun", "c", "x", {"repo": repo, "run_id": 7001})["id"], "low", "", "gatekeeper",
+                    "fixture-a", "fixture-large")
+    receipt = execute(rerun, pack=pack)
+    assert "reads the commit again" in receipt.get("output", ""), receipt
+    assert not json.load(open(ciwatch.record_path(ticket, repo, sha), encoding="utf-8"))["settled"]
+    other = published(f"work/{ticket}-other")
+    fakegh.run(full, 7101, other, "tests", conclusion="failure", jobs=[{"id": 81, "name": "unit", "conclusion": "failure"}])
+    assert ciwatch.dismiss(pack, ticket, repo, other)["ok"]
+    assert ciwatch.watch(pack, now=4000)["cards"] == [] and ciwatch.state_for(ticket, repo, other) == {}
+    with pytest.raises(CockpitError, match="bad repo"):
+        ciwatch.dismiss(pack, "", repo, other)
+    # The heads of the human's own open PRs are watched; a PR the human only reviews is not.
+    folder = os.path.join(qa(), ticket, "pr")
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, f"{repo}-8.json"), "w", encoding="utf-8").write(json.dumps({"repo": repo, "head_sha": "8" * 40, "head": "h8"}))
+    open(os.path.join(folder, f"{repo}-9.json"), "w", encoding="utf-8").write(json.dumps({"repo": repo, "head_sha": "9" * 40, "role": "reviewer"}))
+    shas = {sha for _ticket, _repo, sha, _branch in ciwatch.commits(pack)}
+    assert "8" * 40 in shas and "9" * 40 not in shas
+    assert ciwatch.forget(ticket, silent)["removed"] and not os.path.exists(ciwatch.record_path(ticket, repo, silent))
+    fakegh.fail("GET actions/runs\\?head_sha=8", f"forge down {pack['name']}")
+    assert any(f"forge down {pack['name']}" in error for error in ciwatch.watch(pack, now=5000)["errors"])
+    assert main(["ci", "flaky", ticket, sha, "--run-id", "7001", "--repo", repo]) == 0 and '"verdict": "flaky"' in capsys.readouterr().out
+    assert main(["ci", "maybe", ticket, sha]) == 2 and main(["ci", "flaky", ticket, sha, "--colour"]) == 2
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_ci_card_counts_the_runs_flaky_history_and_a_dismissed_commit_stays_quiet(env, pack_file, monkeypatch, tmp_path):
+    import shutil
+    import yaml
+    from cockpitlib import ciwatch
+    from cockpitlib.errors import PackError
+    from cockpitlib.intents import save
+    from cockpitlib.kanban import board_cards
+    from cockpitlib.outbox import create
+    from tests import fakegh
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    repo = pack["repos"]["repos"][0]["name"]
+    full = f"{pack['github_org']}/{repo}"
+    ticket = f"{pack['jira_project']}-1403"
+
+    def watched(branch):
+        sha = fakegh.commit(repo, branch, name=f"{branch.replace('/', '-')}.txt")
+        row = create(pack, ticket, "push-branch", "c", "p", {"repo": repo, "branch": branch})
+        row["status"] = "published"
+        save(row)
+        return sha
+
+    first = watched(f"work/{ticket}-a")
+    fakegh.run(full, 9001, first, "suite", conclusion="failure")
+    ciwatch.watch(pack, now=100)
+    fakegh.run(full, 9001, first, "suite", conclusion="success", attempt=2)
+    ciwatch.watch(pack, now=200)
+    second = watched(f"work/{ticket}-b")
+    jobs = [{"id": 91, "name": "lint", "conclusion": "success"}, {"id": 92, "name": f"{pack['name']}-unit", "conclusion": "failure"}]
+    fakegh.run(full, 9002, second, "suite", conclusion="failure", jobs=jobs)
+    fakegh.run(full, 9003, second, "build", status="queued")
+    done = ciwatch.watch(pack, now=300)
+    body = {card["id"]: card for card in board_cards(pack["board"], pack)}[done["cards"][0]]["body"]
+    assert "Flaky history of this run on the ticket: 1 time(s)" in body and "(log unreadable" in body and "### lint" not in body
+    third = watched(f"work/{ticket}-c")
+    fakegh.run(full, 9004, third, "suite", status="in_progress")
+    ciwatch.watch(pack, now=400)
+    assert json.load(open(ciwatch.record_path(ticket, repo, third), encoding="utf-8"))["state"] == "running"
+    assert ciwatch.dismiss(pack, ticket, repo, third)["records"] and ciwatch.state_for(ticket, repo, third)["handled"]
+    name = os.path.basename(os.path.dirname(pack_file))
+    copied = tmp_path / "packs" / name
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    for bad, message in (({"limits": {"x": {"stale_minutes": 0}}}, "whole minutes"), ({"ci": {"states": []}}, "watchers.ci takes failed_states"),
+                         ({"base": {"noise": "*.md"}}, "watchers.base.noise is a list"), ({"other": {}}, "watchers takes")):
+        (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "watchers": bad}, sort_keys=False, allow_unicode=True), encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))

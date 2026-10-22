@@ -1014,8 +1014,6 @@ def test_a_notify_command_that_cannot_run_or_hangs_is_a_failed_send(env, tmp_pat
     assert bus.run({"notify": {"ping": ["sh", "-c", "exit 4"]}}, "ping", "x") == (False, "notify ping failed: exit 4")
     assert bus.command({"notify": {"ping": "true"}}, "ping") == []
     assert bus.run({}, "ping", "x") == (False, "")
-    from cockpitlib.ops import _announce_green
-    assert _announce_green(None, "TASK-1", "abc") is None
     copied = tmp_path / "packs" / "acme"
     shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
     text = (copied / "pack.yaml").read_text(encoding="utf-8")

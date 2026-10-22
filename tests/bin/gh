@@ -182,10 +182,25 @@ def rest(state, method, path, body):
         if checks.group(2) == "check-runs":
             return {"check_runs": found.get("check_runs", [])}
         return {"statuses": found.get("statuses", [])}
+    if rest_path == "/actions/runs":
+        return {"workflow_runs": [{key: value for key, value in run.items() if key != "jobs"} for run in repo["runs"].values()
+                                  if run.get("head_sha") == query.get("head_sha")]}
+    jobs = re.fullmatch(r"/actions/runs/(\d+)/jobs", rest_path)
+    if jobs:
+        return {"jobs": repo["runs"].get(jobs.group(1), {}).get("jobs", [])}
+    log = re.fullmatch(r"/actions/jobs/(\d+)/logs", rest_path)
+    if log:
+        for run in repo["runs"].values():
+            for job in run.get("jobs", []):
+                if str(job["id"]) == log.group(1):
+                    if "log" not in job:
+                        fail("HTTP 410: the log has expired")
+                    return job["log"]
+        fail("HTTP 404: no job")
     rerun = re.fullmatch(r"/actions/runs/(\d+)/rerun-failed-jobs", rest_path)
     if rerun:
-        run = repo["runs"].setdefault(rerun.group(1), {"reruns": 0})
-        run["reruns"] += 1
+        run = repo["runs"].setdefault(rerun.group(1), {})
+        run["reruns"] = run.get("reruns", 0) + 1
         return {}
     fail(f"HTTP 404: {method} {path}")
 

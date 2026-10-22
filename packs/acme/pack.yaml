@@ -28,6 +28,8 @@ hours:
   digest: 9
   perf: 9
   export: 12
+  ci_settle_minutes: 5
+  no_ci_minutes: 20
 refused:
   hosts: ["secret.acme.test"]
   commands: []
@@ -157,3 +159,10 @@ forge:
   bots: [acme-ci-bot]
   review_labels:
     REQUEST_CHANGES: {add: [needs work], remove: [needs review]}
+watchers:
+  limits:
+    perf-sync: {stale_minutes: 1500}
+  base:
+    noise: ["docs/*.md", "*.lock"]
+  ci:
+    failed_states: [cancelled]

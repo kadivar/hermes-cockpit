@@ -426,7 +426,12 @@ def _jira_transition(pack, intent, forge, dry_run, tracker):
 def _ci_rerun(pack, intent, forge, dry_run):
     payload = intent["payload"]
     forge.write("POST", f"repos/{forge.repo(payload['repo'])}/actions/runs/{payload['run_id']}/rerun-failed-jobs", {})
-    return f"{forge.url(payload['repo'])}/actions/runs/{payload['run_id']}", "failed jobs started again"
+    out = "failed jobs started again"
+    if not dry_run:
+        from .ciwatch import rearm
+        if rearm(intent["ticket"], payload["repo"], payload["run_id"]):
+            out += "; the CI watch reads the commit again"
+    return f"{forge.url(payload['repo'])}/actions/runs/{payload['run_id']}", out
 
 
 FORGE = {"push-branch": _push_branch, "open-pr": _open_pr, "pr-edit": _pr_edit, "pr-comment": _pr_comment,
