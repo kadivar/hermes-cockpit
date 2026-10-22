@@ -525,7 +525,7 @@ def test_egress_gates_and_usage_follow_the_pack(env, capsys, monkeypatch):
     assert check("helm upgrade web", sacred=["api"]) == ""
     assert check("kubectl get pods") == ""
     assert check("gh release create v1") == "blocked"
-    assert check("helm uninstall serveflow") == "blocked"
+    assert check("helm uninstall demo") == "blocked"
     assert check("minikube delete") == "blocked"
     assert check("skaffold delete") == "blocked"
     assert check("cat /infra/secret", infra_paths=["/infra"]) == "blocked"
@@ -574,23 +574,23 @@ def test_egress_gates_and_usage_follow_the_pack(env, capsys, monkeypatch):
 
 def test_a_board_card_is_a_ticket_and_empty_bumps_are_not_rows(env):
     from cockpitlib.kanban import place_card
-    place_card("acme", "SFD-900: intake", "intake", "blocked")
+    place_card("acme", "TASK-900: intake", "intake", "blocked")
     client = _client()
     listed = client.get("/tickets").json()["tickets"]
-    row = next(item for item in listed if item["ticket"] == "SFD-900")
+    row = next(item for item in listed if item["ticket"] == "TASK-900")
     assert row["cards_total"] == 1
     assert row["cards_open"] == 1
     assert row["phase"] == "blocked"
     assert row["flow"] == "intake"
-    detail = client.get("/ticket", params={"ticket": "SFD-900"}).json()
-    assert detail["card_list"][0]["title"] == "SFD-900: intake"
+    detail = client.get("/ticket", params={"ticket": "TASK-900"}).json()
+    assert detail["card_list"][0]["title"] == "TASK-900: intake"
     assert detail["card_list"][0]["status"] == "blocked"
     assert client.get("/bumps").json()["repos"] == {}
     import sqlite3
     from cockpitlib.kanban import board_cards, db_path
     assert board_cards("missing-board") == []
     place_card("acme", "note without a key", "intake", "ready")
-    assert any(card["ticket"] == "SFD-900" for card in board_cards("acme"))
+    assert any(card["ticket"] == "TASK-900" for card in board_cards("acme"))
     bare = db_path("bare")
     os.makedirs(os.path.dirname(bare), exist_ok=True)
     connection = sqlite3.connect(bare)
@@ -603,12 +603,12 @@ def test_a_board_card_is_a_ticket_and_empty_bumps_are_not_rows(env):
     open(junk, "w", encoding="utf-8").write("nope")
     assert board_cards("junk") == []
     from cockpitlib.kanban import archive_ticket_cards, delete_ticket_cards
-    assert delete_ticket_cards("missing-board", "SFD-900") == []
-    assert archive_ticket_cards("missing-board", "SFD-900") == []
-    assert delete_ticket_cards("bare", "SFD-900") == []
+    assert delete_ticket_cards("missing-board", "TASK-900") == []
+    assert archive_ticket_cards("missing-board", "TASK-900") == []
+    assert delete_ticket_cards("bare", "TASK-900") == []
     live = sqlite3.connect(db_path("acme"))
     live.execute("create table if not exists task_comments (id integer primary key, task_id text, author text, body text, created_at integer)")
-    card_id = live.execute("select id from tasks where title like 'SFD-900%'").fetchone()[0]
+    card_id = live.execute("select id from tasks where title like 'TASK-900%'").fetchone()[0]
     live.execute("insert into task_comments (task_id, author, body, created_at) values (?, 'cockpit', 'note', 0)", (card_id,))
     live.execute("create table if not exists task_attachments (id integer)")
     live.commit()
@@ -616,10 +616,10 @@ def test_a_board_card_is_a_ticket_and_empty_bumps_are_not_rows(env):
     place_card("acme", "TASK-2: intake", "intake", "ready")
     assert archive_ticket_cards("acme", "TASK-2")
     assert archive_ticket_cards("acme", "TASK-9") == []
-    removed = client.post("/ticket-delete", json={"ticket": "SFD-900", "confirm": "SFD-900"}).json()
+    removed = client.post("/ticket-delete", json={"ticket": "TASK-900", "confirm": "TASK-900"}).json()
     assert removed["cards"]
-    assert client.get("/ticket", params={"ticket": "SFD-900"}).json()["cards_total"] == 0
-    assert all(item["ticket"] != "SFD-900" for item in client.get("/tickets").json()["tickets"])
+    assert client.get("/ticket", params={"ticket": "TASK-900"}).json()["cards_total"] == 0
+    assert all(item["ticket"] != "TASK-900" for item in client.get("/tickets").json()["tickets"])
 
 
 def test_watchers_do_not_exit_without_a_record(env):

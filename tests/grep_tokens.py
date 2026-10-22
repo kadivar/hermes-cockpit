@@ -21,8 +21,8 @@ def tokens(path):
     return found
 
 
-def files(skip=()):
-    for name in SCAN:
+def files(skip=(), also=()):
+    for name in SCAN + tuple(also):
         if name in skip:
             continue
         path = os.path.join(ROOT, name)
@@ -43,22 +43,23 @@ def lists():
     COCKPIT_EXTRA_TOKENS names a local, uncommitted file of real adopter names, checked like the fixture names.
     """
     found = [
-        ("forbidden-tokens.txt", os.path.join(ROOT, "tests", "forbidden-tokens.txt"), FIXTURE_HOMES),
-        ("ui-vendor-names.txt", os.path.join(ROOT, "tests", "ui-vendor-names.txt"), ()),
+        ("forbidden-tokens.txt", os.path.join(ROOT, "tests", "forbidden-tokens.txt"), FIXTURE_HOMES, ()),
+        ("ui-vendor-names.txt", os.path.join(ROOT, "tests", "ui-vendor-names.txt"), (), ()),
     ]
     extra = os.environ.get("COCKPIT_EXTRA_TOKENS")
     if extra:
-        found.append((os.path.basename(extra), extra, ()))
+        # Real adopter names do not belong in the tests either.
+        found.append((os.path.basename(extra), extra, ("desktop/node_modules",), ("tests",)))
     return found
 
 
 def main() -> int:
     problems = []
-    for label, list_path, skip in lists():
+    for label, list_path, skip, also in lists():
         words = tokens(list_path)
         if not words:
             problems.append(f"{label} is empty")
-        for path in files(skip):
+        for path in files(skip, also):
             try:
                 text = open(path, encoding="utf-8").read()
             except UnicodeError:
