@@ -197,7 +197,7 @@ def test_remaining_branches(env, monkeypatch):
     pushed = create(pack, "TASK-901", "pr-patch-apply", "c", "patch", {"repo": "api", "sha": "z", "publish_as": "b", "remote_sha": "", "threads": []})
     endorse(pushed["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     assert execute(load(pushed["id"]), forge2)["ok"]
-    assert _soul("lane", "missing").startswith("You are") or "lane" in _soul("lane", "missing")
+    assert _soul(None, "lane", "missing").startswith("You are") or "lane" in _soul(None, "lane", "missing")
     claim(1)
     assert claimed_recently(1) is True
     open(os.path.join(os.environ["COCKPIT_VOLUMES"], "slot-1", "claim"), "w", encoding="utf-8").write("nope")

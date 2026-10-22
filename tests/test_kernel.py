@@ -897,3 +897,21 @@ def test_a_seat_file_cockpit_cannot_read_is_still_given_the_plugin(env, tmp_path
     text = (copied / "pack.yaml").read_text(encoding="utf-8")
     (copied / "pack.yaml").write_text(text.split("seat_config:")[0], encoding="utf-8")
     assert "seat_config" not in load(str(copied / "pack.yaml"))
+
+
+def test_a_pack_soul_must_be_a_file_and_root_takes_only_a_soul(env, tmp_path):
+    import shutil
+    from cockpitlib.errors import PackError
+    copied = tmp_path / "packs" / "acme"
+    shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
+    text = (copied / "pack.yaml").read_text(encoding="utf-8")
+    for old, new, message in (
+        ("    soul: souls/reviewer.md\n", "    soul: 3\n", "seat_config reviewer.soul must be a path"),
+        ("    soul: souls/reviewer.md\n", "    soul: souls/missing.md\n", "seat_config reviewer.soul: missing"),
+        ("  root:\n    soul: souls/root.md\n", "  root:\n    hermes: {}\n", "seat_config root: hermes is not a seat field"),
+    ):
+        (copied / "pack.yaml").write_text(text.replace(old, new), encoding="utf-8")
+        with pytest.raises(PackError, match=message):
+            load(str(copied / "pack.yaml"))
+    (copied / "pack.yaml").write_text(text.replace("    soul: souls/reviewer.md\n", f"    soul: {copied / 'souls' / 'reviewer.md'}\n"), encoding="utf-8")
+    assert load(str(copied / "pack.yaml"))["seat_config"]["reviewer"]["soul"] == str((copied / "souls" / "reviewer.md").resolve())

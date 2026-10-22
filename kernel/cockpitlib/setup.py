@@ -113,15 +113,28 @@ def _ensure_profile(pack, lane: str, kind: str) -> str:
         raise CockpitError(f"seat render failed {lane}: {exc}") from exc
 
 
-def setup(pack) -> list:
+def setup(pack, rerender=False, seat="") -> list:
+    """Create every seat, the board, the crons, and the gateway. A second run only fills what is missing.
+
+    rerender backs a seat up to ~/.hermes/backups/profiles/<stamp>/ and writes it again from the pack: every seat,
+    or the one named.
+    """
     home = hermes_home()
     os.makedirs(home, exist_ok=True)
     check_known_providers(pack, home)
+    seats = [(kind, lane) for kind, names in seats_from(pack).items() for lane in names]
+    if seat and seat not in [lane for _kind, lane in seats]:
+        raise CockpitError(f"no seat {seat}")
+    stamp = time.strftime("%Y%m%dT%H%M%S")
     written = []
-    for kind, names in seats_from(pack).items():
-        for lane in names:
+    for kind, lane in seats:
+        if rerender and (not seat or seat == lane) and _seat_ready(lane):
+            _back_up_seat(lane, stamp)
+            written.append(_profile(pack, lane, kind))
+        else:
             written.append(_ensure_profile(pack, lane, kind))
-            _seat_plugin(lane)
+        _seat_plugin(lane)
+    _root_soul(pack)
     written.append(_board_flags(pack))
     if calls_tools(hermes_home()):
         _link_plugin(hermes_home())
@@ -195,13 +208,45 @@ def _config_text(pack, lane: str, kind: str) -> str:
     return yaml.safe_dump(_seat_settings(pack, lane, kind), sort_keys=False)
 
 
+SEAT_FILES = ("config.yaml", "SOUL.md", ".env", os.path.join("memories", "MEMORY.md"))
+ROOT_SOUL_BEGIN = "<!-- cockpit: the pack's root soul begins -->"
+ROOT_SOUL_END = "<!-- cockpit: the pack's root soul ends -->"
+
+
+def _back_up_seat(lane: str, stamp: str) -> str:
+    """Copy the files a rerender rewrites. Sessions and memories beyond the seed stay where they are."""
+    dest = os.path.join(hermes_home(), "backups", "profiles", stamp, lane)
+    for name in SEAT_FILES:
+        source = os.path.join(profile_dir(lane), name)
+        if os.path.isfile(source):
+            os.makedirs(os.path.dirname(os.path.join(dest, name)), exist_ok=True)
+            shutil.copy2(source, os.path.join(dest, name))
+    return dest
+
+
+def _root_soul(pack) -> str:
+    """The pack's root soul between cockpit's markers in ~/.hermes/SOUL.md. No root soul removes the block."""
+    path = os.path.join(hermes_home(), "SOUL.md")
+    text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
+    if ROOT_SOUL_BEGIN in text and ROOT_SOUL_END in text:
+        before, rest = text.split(ROOT_SOUL_BEGIN, 1)
+        text = before.rstrip("\n") + rest.split(ROOT_SOUL_END, 1)[1]
+    soul = (((pack or {}).get("seat_config") or {}).get("root") or {}).get("soul")
+    if soul:
+        block = open(soul, encoding="utf-8").read().strip()
+        text = (text.rstrip("\n") + "\n\n" if text.strip() else "") + f"{ROOT_SOUL_BEGIN}\n{block}\n{ROOT_SOUL_END}\n"
+    if text or os.path.isfile(path):
+        _write(path, text)
+    return path
+
+
 def _profile(pack, lane, kind) -> str:
     folder = profile_dir(lane)
     os.makedirs(os.path.join(folder, "memories"), exist_ok=True)
     os.makedirs(os.path.join(folder, "skills"), exist_ok=True)
     config = _config_text(pack, lane, kind)
     _write(os.path.join(folder, "config.yaml"), config)
-    _write(os.path.join(folder, "SOUL.md"), _soul(lane, kind))
+    _write(os.path.join(folder, "SOUL.md"), _soul(pack, lane, kind))
     env_path = os.path.join(folder, ".env")
     _write_seat_env(pack, lane, env_path)
     _write(os.path.join(folder, "memories", "MEMORY.md"), "Cockpit lane.\n§\nKeep lessons short.\n")
@@ -305,7 +350,7 @@ def _render_seat(pack, lane: str, kind: str) -> dict:
     """Render one seat from the pack into a temporary file. A broken value raises instead of returning empty."""
     import tempfile
     config = _config_text(pack, lane, kind)
-    soul = _soul(lane, kind)
+    soul = _soul(pack, lane, kind)
     if not config.strip() or not soul.strip():
         raise ValueError(f"empty render for {lane}")
     handle = tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False)
@@ -354,24 +399,30 @@ def seat_drift(pack) -> list:
             soul_path = os.path.join(folder, "SOUL.md")
             config_path = os.path.join(folder, "config.yaml")
             if os.path.isfile(soul_path) and open(soul_path, encoding="utf-8").read() != rendered["soul"]:
-                problems.append(f"seat drift {lane}")
+                problems.append(f"seat drift {lane} (cockpit setup --rerender --seat {lane})")
                 continue
             if os.path.isfile(config_path) and _settings_of(open(config_path, encoding="utf-8").read()) != _settings_of(rendered["config"]):
-                problems.append(f"seat drift {lane}")
+                problems.append(f"seat drift {lane} (cockpit setup --rerender --seat {lane})")
     return problems
 
 
-def _soul(lane, kind) -> str:
+def _soul(pack, lane, kind) -> str:
+    """Cockpit's soul for the kind, the pack's additions (_common, then the kind's), then cockpit's common rules."""
     root = plugin_root()
     parts = []
     template = os.path.join(root, "souls", f"{kind}.md")
     if not os.path.isfile(template):
         template = os.path.join(root, "souls", "worker.md")
-    parts.append(open(template, encoding="utf-8").read().replace("{{LANE}}", lane))
+    parts.append(open(template, encoding="utf-8").read())
+    config = (pack or {}).get("seat_config") or {}
+    for block in (config.get("_common") or {}, config.get(kind) or {}):
+        if block.get("soul"):
+            parts.append(open(block["soul"], encoding="utf-8").read())
     common = os.path.join(root, "souls", "_common.md")
     if os.path.isfile(common):
         parts.append(open(common, encoding="utf-8").read())
-    return "\n".join(parts)
+    slot = lane.rsplit("-", 1)[1] if kind in ("worker", "tester") and "-" in lane else ""
+    return "\n".join(parts).replace("{{LANE}}", lane).replace("{{SLOT}}", slot)
 
 
 def _board_flags(pack) -> str:

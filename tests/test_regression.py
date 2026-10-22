@@ -345,12 +345,12 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
         os.makedirs(profile_dir(lane), exist_ok=True)
         open(os.path.join(profile_dir(lane), "SOUL.md"), "w", encoding="utf-8").write(f"other {pack['name']}\n")
     drifted = seat_drift(pack)
-    assert "seat drift intake" in drifted and "seat drift reviewer" in drifted
+    assert "seat drift intake (cockpit setup --rerender --seat intake)" in drifted and "seat drift reviewer (cockpit setup --rerender --seat reviewer)" in drifted
     broken = copy.deepcopy(pack)
     del broken["roles"]["intake"]
     failed = seat_drift(broken)
     assert any(item.startswith("seat render failed intake:") for item in failed)
-    assert "seat drift reviewer" in failed
+    assert "seat drift reviewer (cockpit setup --rerender --seat reviewer)" in failed
     assert all("other " not in item for item in failed)
     from cockpitlib.ops import workspace_watch
     from cockpitlib.paths import watch_dir
@@ -5822,9 +5822,11 @@ def test_seat_souls_carry_the_lane_procedures_and_no_adopter_name(env, pack_file
         names.update(str(store["name"]) for store in each["stores"])
     names.discard("master")
     import re
-    for lane in (lane for lanes in seats_from(pack).values() for lane in lanes):
-        text = soul(lane)
-        assert not [name for name in names if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text)], lane
+    # Cockpit's own soul text names no adopter. A pack's soul additions may; they are its own words.
+    import glob
+    for path in glob.glob(os.path.join(ROOT, "souls", "*.md")):
+        text = open(path, encoding="utf-8").read()
+        assert not [name for name in names if re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", text)], path
 
 
 def _plugin_hooks(name):
@@ -6011,7 +6013,7 @@ def test_a_seat_carries_the_packs_settings_under_the_ones_cockpit_owns(env, pack
     assert seat_drift(pack) == []
     stamped["agent"]["max_turns"] = 1
     open(path, "w", encoding="utf-8").write(yaml.safe_dump(stamped))
-    assert seat_drift(pack) == ["seat drift gatekeeper"]
+    assert seat_drift(pack) == ["seat drift gatekeeper (cockpit setup --rerender --seat gatekeeper)"]
 
     copied = tmp_path / "packs" / pack["name"]
     shutil.copytree(os.path.dirname(pack_file), copied)
@@ -6030,6 +6032,61 @@ def test_a_seat_carries_the_packs_settings_under_the_ones_cockpit_owns(env, pack
     (copied / "pack.yaml").write_text(text.split("seat_config:")[0] + "seat_config: nope\n", encoding="utf-8")
     with pytest.raises(PackError, match="seat_config must be a mapping"):
         load(str(copied / "pack.yaml"))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_seat_soul_carries_the_packs_text_and_a_rerender_brings_it_back(env, pack_file, monkeypatch, tmp_path):
+    import shutil
+    from cockpitlib.cli import main
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.lanes import profile_dir
+    from cockpitlib.setup import ROOT_SOUL_BEGIN, seat_drift, setup
+    copied = tmp_path / "packs" / os.path.basename(os.path.dirname(pack_file))
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    pack_path = str(copied / "pack.yaml")
+    monkeypatch.setenv("COCKPIT_PACK", pack_path)
+    pack = load(pack_path)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    root_soul = env["home"] / "SOUL.md"
+    root_soul.write_text("The human's own words stay.\n", encoding="utf-8")
+    setup(pack)
+
+    def soul(lane):
+        return open(os.path.join(profile_dir(lane), "SOUL.md"), encoding="utf-8").read()
+
+    own_kind = next(kind for kind, block in pack["seat_config"].items() if kind not in ("_common", "root") and block.get("soul"))
+    lane = {"tester": "tester-1", "worker": "worker-1"}.get(own_kind, own_kind)
+    text = soul(lane)
+    assert f"for the {pack['name']} fixture" in text and f"for the {other['name']} fixture" not in text
+    assert f"You are {lane}" in text and "{{LANE}}" not in text and "{{SLOT}}" not in text
+    if own_kind == "tester":
+        assert "on slot 1" in text
+    assert f"for the {pack['name']} fixture" not in soul("gatekeeper")
+    root_text = root_soul.read_text(encoding="utf-8")
+    assert root_text.startswith("The human's own words stay.") and root_text.count(ROOT_SOUL_BEGIN) == 1
+    setup(pack)
+    assert root_soul.read_text(encoding="utf-8") == root_text
+
+    soul_file = copied / "souls" / f"{own_kind}.md"
+    soul_file.write_text(soul_file.read_text(encoding="utf-8") + "A later rule.\n", encoding="utf-8")
+    pack = load(pack_path)
+    hint = f"seat drift {lane} (cockpit setup --rerender --seat {lane})"
+    assert hint in seat_drift(pack)
+    with pytest.raises(CockpitError, match="no seat nobody"):
+        setup(pack, rerender=True, seat="nobody")
+    before = soul(lane)
+    setup(pack, rerender=True, seat=lane)
+    assert "A later rule." in soul(lane) and hint not in seat_drift(pack)
+    backups = list((env["home"] / "backups" / "profiles").glob(f"*/{lane}/SOUL.md"))
+    assert len(backups) == 1 and backups[0].read_text(encoding="utf-8") == before
+    assert not list((env["home"] / "backups" / "profiles").glob("*/gatekeeper"))
+
+    (copied / "pack.yaml").write_text((copied / "pack.yaml").read_text(encoding="utf-8").replace("  root:\n    soul: souls/root.md\n", ""), encoding="utf-8")
+    setup(load(pack_path))
+    assert root_soul.read_text(encoding="utf-8") == "The human's own words stay.\n"
+    assert main(["setup", "--seat", lane]) == 2
+    assert main(["setup", "--rerender", "--seat"]) == 2
+    assert main(["setup", "now"]) == 2
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -7766,10 +7823,10 @@ def test_doctor_lists_every_seat_whose_profile_differs(env, pack_file, monkeypat
     open(os.path.join(reviewer, "SOUL.md"), "w", encoding="utf-8").write("other soul\n")
     open(os.path.join(reviewer, "config.yaml"), "w", encoding="utf-8").write(review["config"])
     drifted = seat_drift(changed)
-    assert "seat drift intake" in drifted and "seat drift reviewer" in drifted
+    assert "seat drift intake (cockpit setup --rerender --seat intake)" in drifted and "seat drift reviewer (cockpit setup --rerender --seat reviewer)" in drifted
     open(os.path.join(folder, "config.yaml"), "w", encoding="utf-8").write(rendered["config"])
     fixed = seat_drift(changed)
-    assert "seat drift intake" not in fixed and "seat drift reviewer" in fixed
+    assert "seat drift intake (cockpit setup --rerender --seat intake)" not in fixed and "seat drift reviewer (cockpit setup --rerender --seat reviewer)" in fixed
     broken = copy.deepcopy(changed)
     broken["providers"]["judgment"] = "nope"
     failed = seat_drift(broken)

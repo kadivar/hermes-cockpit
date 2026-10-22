@@ -91,6 +91,9 @@ seat_config:
       terminal:
         timeout: 600
   tester:
+    soul: souls/tester.md
     hermes:
       display:
         compact: true
+  root:
+    soul: souls/root.md

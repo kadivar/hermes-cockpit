@@ -84,12 +84,16 @@ roles:
   advisor: advisor
 seat_config:
   _common:
+    soul: souls/common.md
     hermes:
       agent:
         max_turns: 120
       approvals:
         deny: ["vaultctl *"]
   reviewer:
+    soul: souls/reviewer.md
     hermes:
       compression:
         enabled: true
+  root:
+    soul: souls/root.md

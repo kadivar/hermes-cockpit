@@ -121,8 +121,9 @@ def _runtime(data) -> None:
         data["runtime"] = raw
 
 
-SEAT_KINDS = ("_common", "intake", "reviewer", "analyst", "worker", "tester", "gatekeeper")
-SEAT_FIELDS = ("hermes",)
+SEAT_KINDS = ("_common", "root", "intake", "reviewer", "analyst", "worker", "tester", "gatekeeper")
+SEAT_FIELDS = ("hermes", "soul")
+ROOT_FIELDS = ("soul",)
 # Settings cockpit owns on every seat (setup._seat_settings). An overlay may not set them.
 KERNEL_OWNED = (
     ("model", "default"), ("model", "provider"), ("hooks_auto_accept",), ("kanban", "auto_decompose"),
@@ -143,8 +144,10 @@ def _seat_config(data) -> None:
         if not isinstance(block, dict):
             raise PackError(f"seat_config {kind} must be a mapping")
         for field in block:
-            if field not in SEAT_FIELDS:
+            if field not in (ROOT_FIELDS if kind == "root" else SEAT_FIELDS):
                 raise PackError(f"seat_config {kind}: {field} is not a seat field")
+        if "soul" in block:
+            block["soul"] = _pack_file(data, block["soul"], f"seat_config {kind}.soul")
         overlay = block.get("hermes") or {}
         if not isinstance(overlay, dict):
             raise PackError(f"seat_config {kind}.hermes must be a mapping")
@@ -154,6 +157,16 @@ def _seat_config(data) -> None:
                 node = node.get(part) if isinstance(node, dict) else None
             if node is not None:
                 raise PackError(f"seat_config {kind}.hermes: {'.'.join(owned)} is set by cockpit")
+
+
+def _pack_file(data, value, label) -> str:
+    """A file the pack names: absolute, or beside pack.yaml. It must exist."""
+    if not isinstance(value, str) or not value.strip():
+        raise PackError(f"{label} must be a path")
+    path = value if os.path.isabs(value) else os.path.join(data["_dir"], value)
+    if not os.path.isfile(path):
+        raise PackError(f"{label}: missing {path}")
+    return os.path.realpath(path)
 
 
 def _records_dir(data) -> None:

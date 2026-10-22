@@ -415,7 +415,7 @@ def test_map_rejects_duplicate_ids_and_a_missing_file(env, tmp_path, monkeypatch
     monkeypatch.setattr("cockpitlib.mapbuild.compiled_tree", lambda _pack: None)
     assert "platform-map" in _client().get("/platform").json()["hint"]
     from cockpitlib import cli
-    monkeypatch.setattr(cli, "do_setup", lambda _pack: None)
+    monkeypatch.setattr(cli, "do_setup", lambda _pack, **_kwargs: None)
     monkeypatch.setattr(cli, "gateway_up", lambda: None)
     monkeypatch.setattr(cli, "doctor_run", lambda _pack: [])
     monkeypatch.setattr("cockpitlib.mapbuild.map_yaml_path", lambda _pack: str(tmp_path / "absent.yaml"))

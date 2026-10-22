@@ -47,9 +47,10 @@ FLAGS = {
     "export": {"--keep"},
     "vault": {"--key"},
     "ticket": {"--force"},
+    "setup": {"--rerender", "--seat"},
 }
 ZERO_ARGS = {
-    "doctor", "up", "down", "status", "setup", "apply",
+    "doctor", "up", "down", "status", "apply",
     "watch-pr", "watch-ci", "watch-base", "workspace-watch",
     "digest", "perf", "resume-context",
 }
@@ -136,9 +137,30 @@ def cmd_pack(argv) -> int:
     return 0
 
 
-def cmd_setup(_argv) -> int:
+def cmd_setup(argv) -> int:
+    rerender = False
+    seat = ""
+    index = 0
+    while index < len(argv):
+        token = argv[index]
+        if token == "--rerender" and not rerender:
+            rerender = True
+            index += 1
+            continue
+        if token == "--seat" and not seat:
+            if index + 1 >= len(argv) or argv[index + 1].startswith("-"):
+                _header("missing argument", "cockpit setup --rerender --seat worker-1")
+                return 2
+            seat = argv[index + 1]
+            index += 2
+            continue
+        _header("stray argument", EXAMPLES["setup"])
+        return 2
+    if seat and not rerender:
+        _header("--seat needs --rerender", "cockpit setup --rerender --seat worker-1")
+        return 2
     data = _pack()
-    do_setup(data)
+    do_setup(data, rerender=rerender, seat=seat)
     gateway_up()
     from .vault import init_vault
     sealed = init_vault()
