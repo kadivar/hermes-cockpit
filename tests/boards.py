@@ -27,3 +27,24 @@ def set_body(slug: str, card: str, body: str) -> None:
 def raw(slug: str):
     """A writable connection for test setup only. Cockpit itself writes through Hermes."""
     return sqlite3.connect(db_path(slug))
+
+
+def init_db(slug: str) -> str:
+    """An older, smaller board table, for tests of cockpit's readers."""
+    import os
+    path = db_path(slug)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    connection = sqlite3.connect(path)
+    connection.execute("create table if not exists tasks (id text primary key, title text, assignee text, status text, created_at text)")
+    connection.commit()
+    connection.close()
+    return path
+
+
+def insert_card(slug: str, card_id: str, title: str, assignee: str, status: str = "triage") -> None:
+    """A row written straight into an older board, the way a pre-Hermes tool would have."""
+    init_db(slug)
+    connection = sqlite3.connect(db_path(slug))
+    connection.execute("insert or replace into tasks (id, title, assignee, status, created_at) values (?, ?, ?, ?, ?)", (card_id, title, assignee, status, ""))
+    connection.commit()
+    connection.close()

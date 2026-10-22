@@ -20,7 +20,8 @@ from cockpitlib.halt import clear, describe, halted, write
 from cockpitlib.health import reason, should_retry
 from cockpitlib.intents import advance, can_move
 from cockpitlib.jira import find_comment
-from cockpitlib.kanban import card_flow, init_db, insert_card, mentions, open_cards, open_same, ticket_of
+from cockpitlib.kanban import card_flow, mentions, open_cards, open_same, ticket_of
+from tests.boards import init_db, insert_card
 from cockpitlib.localrefs import find_local_refs
 from cockpitlib.migrate import discover, draft, rollback, secrets_scan
 from cockpitlib.outbox import create, endorse, hold, skills_exit, verify

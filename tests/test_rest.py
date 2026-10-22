@@ -14,7 +14,8 @@ from cockpitlib.fence import outside
 from cockpitlib.gh import run_json
 from cockpitlib.health import load as load_health
 from cockpitlib.intents import all_intents, check_ticket, next_seq
-from cockpitlib.kanban import init_db, open_same
+from cockpitlib.kanban import open_same
+from tests.boards import init_db
 from cockpitlib.localrefs import find_local_refs
 from cockpitlib.migrate import discover, draft, journal, rollback
 from cockpitlib.outbox import ack, create, verify
@@ -243,7 +244,7 @@ def test_cover_rest(env, monkeypatch, tmp_path):
     monkeypatch.setenv("COCKPIT_WORKSPACE", str(env["workspace"]))
     monkeypatch.setenv("COCKPIT_PACK", os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme", "pack.yaml"))
     monkeypatch.setenv("COCKPIT_HUMAN", "1")
-    from cockpitlib.kanban import insert_card
+    from tests.boards import insert_card
     insert_card("acme", "busy", "x", "intake", "running")
     insert_card("acme", "busy2", "x", "reviewer", "running")
     insert_card("acme", "busy3", "x", "analyst", "running")

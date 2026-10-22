@@ -135,7 +135,7 @@ def test_cli_and_api(env):
     assert client.post("/kickoff", json={"ticket": "TASK-100", "mode": "intake"}).status_code == 409
     from cockpitlib.halt import clear
     clear("TASK-100")
-    from cockpitlib.kanban import insert_card
+    from tests.boards import insert_card
     insert_card("acme", "t9", "TASK-100: intake", "intake", "triage")
     assert client.post("/kickoff", json={"ticket": "TASK-100", "mode": "intake"}).status_code == 409
     pushed = create(pack, "TASK-500", "push-branch", "c", "push", {"repo": "api", "sha": "abc", "publish_as": "b", "remote_sha": ""})

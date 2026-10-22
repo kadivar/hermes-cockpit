@@ -91,63 +91,39 @@ def _ticket_ids(connection, ticket: str) -> list:
     return found
 
 
-def _tables(connection) -> set:
-    return {row[0] for row in connection.execute("select name from sqlite_master where type='table'")}
-
-
-def _drop_rows(connection, table: str, column: str, ids: list) -> None:
-    if table not in _tables(connection) or not ids:
-        return
-    columns = {row[1] for row in connection.execute(f"pragma table_info({table})")}
-    if column not in columns:
-        return
-    marks = ", ".join("?" for _ in ids)
-    connection.execute(f"delete from {table} where {column} in ({marks})", ids)
+def _ticket_cards(slug: str, ticket: str, skip=()) -> list:
+    path = db_path(slug)
+    if not os.path.isfile(path):
+        return []
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
+        ids = _ticket_ids(connection, ticket)
+        if "status" in columns and skip:
+            ids = [card for card in ids if connection.execute("select status from tasks where id = ?", (card,)).fetchone()[0] not in skip]
+        return ids
+    finally:
+        connection.close()
 
 
 def delete_ticket_cards(slug: str, ticket: str) -> list:
-    """Remove this ticket's cards from the board. Local database only."""
-    path = db_path(slug)
-    if not os.path.isfile(path):
-        return []
-    connection = sqlite3.connect(path)
-    try:
-        ids = _ticket_ids(connection, ticket)
-        if not ids:
-            return []
-        for table, column in (
-            ("task_comments", "task_id"),
-            ("task_events", "task_id"),
-            ("task_runs", "task_id"),
-            ("task_attachments", "task_id"),
-            ("kanban_notify_subs", "task_id"),
-            ("task_links", "parent_id"),
-            ("task_links", "child_id"),
-        ):
-            _drop_rows(connection, table, column, ids)
-        marks = ", ".join("?" for _ in ids)
-        connection.execute(f"delete from tasks where id in ({marks})", ids)
-        connection.commit()
-        return ids
-    finally:
-        connection.close()
+    """Remove this ticket's cards and their comments, events, runs, and links, through Hermes. Local board only."""
+    ids = _ticket_cards(slug, ticket)
+    writes = BoardWrites(slug)
+    for card in ids:
+        writes.delete(card)
+    done = writes.flush()
+    return [card for card, removed in zip(ids, done) if removed]
 
 
 def archive_ticket_cards(slug: str, ticket: str) -> list:
-    path = db_path(slug)
-    if not os.path.isfile(path):
-        return []
-    connection = sqlite3.connect(path)
-    try:
-        ids = _ticket_ids(connection, ticket)
-        if not ids:
-            return []
-        marks = ", ".join("?" for _ in ids)
-        connection.execute(f"update tasks set status = 'archived' where id in ({marks})", ids)
-        connection.commit()
-        return ids
-    finally:
-        connection.close()
+    """Archive this ticket's cards through Hermes. A running card's worker is stopped by Hermes."""
+    ids = _ticket_cards(slug, ticket, skip=("archived",))
+    writes = BoardWrites(slug)
+    for card in ids:
+        writes.archive(card)
+    done = writes.flush()
+    return [card for card, archived in zip(ids, done) if archived]
 
 
 def open_cards(slug: str) -> dict:
@@ -186,18 +162,6 @@ def open_same(slug: str, title: str) -> str:
     finally:
         connection.close()
     return row[0] if row else ""
-
-
-def init_db(slug: str) -> str:
-    path = db_path(slug)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    connection = sqlite3.connect(path)
-    connection.execute(
-        "create table if not exists tasks (id text primary key, title text, assignee text, status text, created_at text)"
-    )
-    connection.commit()
-    connection.close()
-    return path
 
 
 def block_reason(connection, card_id: str) -> str:
@@ -253,6 +217,10 @@ class BoardWrites:
     def archive(self, card: str) -> None:
         self._add("archive", id=card)
 
+    def delete(self, card: str) -> None:
+        """Hermes's hard delete: the card and every row that names it."""
+        self._add("delete", id=card)
+
     def reclaim(self, card: str, reason=None) -> None:
         self._add("reclaim", id=card, reason=reason)
 
@@ -287,14 +255,3 @@ def place_card(slug: str, title: str, lane: str, status: str = "ready", body=Non
     if parents:
         op["parents"] = list(parents)
     return run_helper("board", {"board": slug, "ops": [op]})["results"][0]
-
-
-def insert_card(slug: str, card_id: str, title: str, assignee: str, status: str = "triage") -> None:
-    init_db(slug)
-    connection = sqlite3.connect(db_path(slug))
-    connection.execute(
-        "insert or replace into tasks (id, title, assignee, status, created_at) values (?, ?, ?, ?, ?)",
-        (card_id, title, assignee, status, ""),
-    )
-    connection.commit()
-    connection.close()

@@ -187,3 +187,20 @@ def specify_triage_task(conn, task_id, *, title=None, body=None, assignee=None, 
     _event(conn, task_id, "specified", {})
     conn.commit()
     return True
+
+
+RELATED = (("task_comments", "task_id"), ("task_events", "task_id"), ("task_runs", "task_id"),
+           ("task_attachments", "task_id"), ("kanban_notify_subs", "task_id"),
+           ("task_links", "parent_id"), ("task_links", "child_id"))
+
+
+def delete_task(conn, task_id):
+    if conn.execute("delete from tasks where id = ?", (task_id,)).rowcount != 1:
+        conn.commit()
+        return False
+    tables = {row[0] for row in conn.execute("select name from sqlite_master where type = 'table'")}
+    for table, column in RELATED:
+        if table in tables and column in _columns(conn, table):
+            conn.execute(f"delete from {table} where {column} = ?", (task_id,))
+    conn.commit()
+    return True

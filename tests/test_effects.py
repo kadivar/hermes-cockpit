@@ -49,7 +49,7 @@ from cockpitlib.acts import (
 )
 from cockpitlib.errors import CockpitError, Conflict
 from cockpitlib.gh import ForgeError
-from cockpitlib.kanban import db_path, init_db, insert_card, place_card
+from cockpitlib.kanban import db_path, place_card
 from cockpitlib.outbox import create
 from cockpitlib.pack import load
 from cockpitlib.settings import load as load_settings
@@ -366,7 +366,6 @@ def test_settings_vault_session_standup_and_runtime(env, monkeypatch):
     from cockpitlib.ops import watch_pr
     assert watch_pr().startswith("pr-watch")
     assert open_session(pack, 1, "TASK-500").startswith("session")
-    assert insert_card
 
 
 def test_remaining_act_branches(env, monkeypatch):
