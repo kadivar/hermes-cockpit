@@ -400,8 +400,8 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     assert other["name"] not in listed["note"]
     standup_draft(other)
     theirs = open(note, encoding="utf-8").read()
-    assert f"T{int(pack['hours']['standup']):02d}:00:00" in mine
-    assert f"T{int(other['hours']['standup']):02d}:00:00" in theirs
+    assert f"T{pack['hours']['standup_window']}:00" in mine
+    assert f"T{other['hours']['standup_window']}:00" in theirs
     assert mine != theirs
     with pytest.raises(CockpitError, match="standup hour"):
         standup_draft({"name": "bare", "working_days": [0]})
@@ -3450,8 +3450,8 @@ def test_standup_update_replaces_an_edit_with_a_fresh_draft(env, pack_file, monk
     assert _client().post("/standup-update", json={}).status_code == 200
     fresh = open(note, encoding="utf-8").read()
     assert f"EDIT {pack['name']}" not in fresh
-    hour = f"T{int(pack['hours']['standup']):02d}:00:00"
-    other_hour = f"T{int(other['hours']['standup']):02d}:00:00"
+    hour = f"T{pack['hours']['standup_window']}:00"   # the window opens at its own time, apart from the draft's
+    other_hour = f"T{other['hours']['standup_window']}:00"
     assert hour in fresh and other_hour not in fresh
     calls = []
 
@@ -3470,6 +3470,9 @@ def test_standup_update_replaces_an_edit_with_a_fresh_draft(env, pack_file, monk
     assert calls[0] == list(pack["notify"]["standup"])
     body = _client().get("/standup").json()
     assert body["status"] == "sent" and body["since"] and hour in body["since"]
+    refused = _client().post("/standup-update", json={})
+    assert refused.status_code in (400, 409) and "already sent" in refused.text
+    os.remove(os.path.join(platform_dir(), "standup-sent.json"))   # the next window
     from cockpitlib.intents import save
     from cockpitlib.outbox import create
     published = create(pack, "TASK-1012", "push-branch", "c", "ship", {"repo": pack["repos"]["repos"][0]["name"], "branch": "main"})
@@ -3495,8 +3498,8 @@ def test_standup_update_replaces_an_edit_with_a_fresh_draft(env, pack_file, monk
     assert _client().post("/standup-update", json={}).status_code == 200
     again = _client().get("/standup").json()
     assert again["status"] == "draft"
-    assert "TASK-1012 push-branch" not in again["draft"]
-    assert "TASK-1013 push-branch" in again["draft"]
+    assert "TASK-1012: push-branch" not in again["draft"]
+    assert "## Shipped\n- TASK-1013: push-branch" in again["draft"]
     assert "receipt old" not in again["draft"] and "receipt new" in again["draft"]
     assert f"merge {repo}#2" not in again["draft"] and f"merge {repo}#3" in again["draft"]
     assert f"merge {repo}#4" in again["draft"]
@@ -11454,5 +11457,28 @@ def test_bump_grooming_follows_the_published_intents_and_the_batch_has_the_packs
                             (("forge", {**raw["forge"], "bump_batch": "{project}-{season}"}), "forge.bump_batch: 'season'"),
                             (("forge", {**raw["forge"], "bump_batch": "bumps of {week}"}), "is not a ticket key")):
         (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, change[0]: change[1]}, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_an_hh_mm_time_gives_the_cron_its_minute_and_a_bad_time_is_refused(env, pack_file, tmp_path):
+    import shutil
+    import yaml
+    from cockpitlib.errors import PackError
+    from cockpitlib.setup import cron_schedule
+    from cockpitlib.window import clock
+    pack = load(pack_file)
+    hour, minute = clock(pack["hours"]["bumps"])
+    assert cron_schedule(pack, "bumps", "x").startswith(f"{minute} {hour} ") and minute != 0
+    assert cron_schedule(pack, "bumps", "x") != cron_schedule(_other(pack), "bumps", "x")
+    assert clock(7) == (7, 0) and clock("23:59") == (23, 59)
+    name = os.path.basename(os.path.dirname(pack_file))
+    copied = tmp_path / "packs" / name
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    for value, message in (({"bumps": "25:00"}, "hours.bumps: a time is a whole hour or HH:MM"), ({"perf": "noon"}, "hours.perf"),
+                           ({"ci_settle_minutes": 0}, "hours.ci_settle_minutes is a number above zero")):
+        (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "hours": {**raw["hours"], **value}}, sort_keys=False, allow_unicode=True), encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))

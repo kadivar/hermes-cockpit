@@ -89,12 +89,14 @@ def cron_schedule(pack, name: str, default: str) -> str:
     days = (pack or {}).get("working_days")
     if not isinstance(days, list) or not days:
         return default
+    from .window import clock
     span = ",".join(str((int(day) + 1) % 7) for day in days)
+    hour, minute = clock(hour)
     if name == "standup":
-        return f"0 {int(hour)} * * *"
+        return f"{minute} {hour} * * *"
     if name == "export":
-        return f"0 {int(hour)} * * 5"
-    return f"0 {int(hour)} * * {span}"
+        return f"{minute} {hour} * * 5"
+    return f"{minute} {hour} * * {span}"
 
 
 def _seat_ready(lane: str) -> bool:

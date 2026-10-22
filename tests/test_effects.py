@@ -328,6 +328,10 @@ def test_settings_vault_session_standup_and_runtime(env, monkeypatch):
         standup_send(pack, "  ")
     sent = standup_send(pack, "shipped the gate")
     assert sent["sent"] is True
+    with pytest.raises(CockpitError, match="was already sent"):
+        standup_send(pack, "again")
+    from cockpitlib.paths import platform_dir
+    os.remove(os.path.join(platform_dir(), "standup-sent.json"))
     script = env["root"] / "notify.sh"
     script.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
     script.chmod(0o755)
@@ -336,6 +340,10 @@ def test_settings_vault_session_standup_and_runtime(env, monkeypatch):
         standup_send(pack, "nope")
     script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     assert "notify.sh" in standup_send(pack, "ok")["out"]
+    from cockpitlib.ops import standup_draft
+    with pytest.raises(CockpitError, match="was already sent"):
+        standup_draft(pack)
+    assert standup_draft(pack, after_send="skip").endswith("already sent")
     assert kickoff_text(pack, "TASK-100", "intake", "").startswith("TASK-100")
     with pytest.raises(CockpitError, match="watcher"):
         run_watcher("nope")

@@ -30,11 +30,12 @@ standup_hour: 11
 working_days: [0, 1, 2, 3, 4]
 hours:
   standup: 11
-  bumps: 9
+  bumps: "09:45"
   digest: 9
   perf: 9
   export: 12
   ci_settle_minutes: 5
+  standup_window: "10:30"
   no_ci_minutes: 20
 refused:
   hosts: ["secret.acme.test"]

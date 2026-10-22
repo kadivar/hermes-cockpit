@@ -92,6 +92,7 @@ def load(path: str) -> dict:
     _ticket_pattern(data)
     data["skills_dir"] = _skills(data)
     _grooming(data)
+    _hours(data)
     _runtime(data)
     _records_dir(data)
     _mcp_servers(data)
@@ -512,6 +513,20 @@ def _records_dir(data) -> None:
     if not isinstance(raw, str) or not raw.strip() or os.path.isabs(raw) or ".." in raw.split("/"):
         raise PackError("records_dir must be a folder inside the workspace")
     data["records_dir"] = os.path.normpath(raw.strip())
+
+
+def _hours(data) -> None:
+    """hours: each job's time, a whole hour or "HH:MM"; the *_minutes and *_hours keys are counts."""
+    from .window import clock
+    for name, value in (data.get("hours") or {}).items():
+        if name.endswith(("_minutes", "_hours")):
+            if not isinstance(value, (int, float)) or value <= 0:
+                raise PackError(f"hours.{name} is a number above zero")
+            continue
+        try:
+            clock(value)
+        except PackError as exc:
+            raise PackError(f"hours.{name}: {exc}") from exc
 
 
 def _grooming(data) -> None:

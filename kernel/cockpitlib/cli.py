@@ -711,7 +711,7 @@ def cmd_standup(argv) -> int:
         return 2
     if _fits(argv, 1, 1, EXAMPLES["standup"]):
         return 2
-    return _run_watched("standup", lambda: standup_draft(_pack()))
+    return _run_watched("standup", lambda: standup_draft(_pack(), after_send="skip"))
 
 
 def cmd_resume(_argv) -> int:

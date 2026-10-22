@@ -2312,6 +2312,9 @@ def standup_send(pack, text) -> dict:
     from .notify import command, run
     folder = platform_dir()
     os.makedirs(folder, exist_ok=True)
+    today = time.strftime("%Y-%m-%d")
+    if _read(os.path.join(folder, "standup-sent.json")).get("sent_on") == today:
+        raise CockpitError(f"today's standup ({today}) was already sent")
     with open(os.path.join(folder, "standup.md"), "w", encoding="utf-8") as handle:
         handle.write(body + "\n")
     sent_path = os.path.join(folder, "standup.sent")
@@ -2325,6 +2328,10 @@ def standup_send(pack, text) -> dict:
         raise CockpitError(detail)
     with open(sent_path, "w", encoding="utf-8") as handle:
         handle.write(body + "\n")
+    from .window import pack_standup, window_start
+    hour, days, minute = pack_standup(pack)
+    _write(os.path.join(folder, "standup-sent.json"), {"day": window_start(hour=hour, working=days, minute=minute).date().isoformat(),
+                                                        "sent_on": today, "time": time.strftime("%Y-%m-%dT%H:%M:%S")})
     return {"ok": True, "sent": True, "out": detail}
 
 

@@ -861,7 +861,7 @@ def mount(router):
     def standup_update(body: dict):
         pack = _guard()
         from cockpitlib.ops import standup_draft
-        message = standup_draft(pack)
+        message = _act(lambda: standup_draft(pack))
         path = os.path.join(platform_dir(), "standup.md")
         return {"ok": True, "path": path, "out": message}
 
