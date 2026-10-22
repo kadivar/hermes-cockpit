@@ -135,48 +135,64 @@ def setup(pack) -> list:
     return written
 
 
-def _config_text(pack, lane: str, kind: str) -> str:
-    """The profile a seat gets from the pack. A missing model is an error, not an empty file."""
+# Keys cockpit sets on every seat. A pack's seat_config may add to the lists here and may not change the rest.
+UNIONED = (("approvals", "deny"), ("plugins", "enabled"), ("hooks", "pre_tool_call"))
+
+
+def _merged(base, top, path=()) -> dict:
+    """top over base, one level at a time. A list under UNIONED keeps top's items first and adds base's others."""
+    merged = dict(base)
+    for key, value in top.items():
+        here = path + (key,)
+        current = merged.get(key)
+        if isinstance(current, dict) and isinstance(value, dict):
+            merged[key] = _merged(current, value, here)
+            continue
+        if here in UNIONED and isinstance(current, list) and isinstance(value, list):
+            merged[key] = list(value) + [item for item in current if item not in value]
+            continue
+        merged[key] = value
+    return merged
+
+
+def _seat_overlay(pack, kind: str) -> dict:
+    """The pack's seat_config hermes keys for this kind: _common first, then the kind's own."""
+    config = pack.get("seat_config") or {}
+    common = ((config.get("_common") or {}).get("hermes")) or {}
+    own = ((config.get(kind) or {}).get("hermes")) or {}
+    return _merged(common, own)
+
+
+def _seat_settings(pack, lane: str, kind: str) -> dict:
+    """The profile a seat gets: the pack's overlay, then the keys cockpit owns. A missing model is an error."""
     provider = role_provider(pack, kind)
     if not isinstance(provider, dict) or not provider.get("model") or not provider.get("hermes_provider"):
         raise ValueError(f"missing model for {lane}")
-    model = provider["model"]
-    hermes_provider = provider["hermes_provider"]
-    hook = os.path.join(plugin_root(), "hooks", "egress.py")
-    lines = [
-        "model:",
-        f"  default: {model!r}",
-        f"  provider: {hermes_provider!r}",
-    ]
+    model = {"default": provider["model"], "provider": provider["hermes_provider"]}
     if provider.get("context_length"):
-        lines.append(f"  context_length: {int(provider['context_length'])}")
-    lines += [
-        "kanban:",
-        "  auto_decompose: false",
-        "  review_dispatch: false",
-    ]
+        model["context_length"] = int(provider["context_length"])
+    owned = {
+        "model": model,
+        "kanban": {"auto_decompose": False, "review_dispatch": False},
+        "hooks": {"pre_tool_call": [{"command": os.path.join(plugin_root(), "hooks", "egress.py"), "fail_closed": True}]},
+        "hooks_auto_accept": False,
+        "approvals": {
+            "deny": ["git push*", "cockpit publish*"],
+            "unattended_mode": "deny", "cron_mode": "deny", "single_query_mode": "deny",
+        },
+        "plugins": {"enabled": ["cockpit"]},
+    }
     if provider.get("reasoning_effort"):
-        lines += ["agent:", f"  reasoning_effort: {provider['reasoning_effort']}"]
-    lines += [
-        "hooks:",
-        "  pre_tool_call:",
-        f"    - command: {hook}",
-        "      fail_closed: true",
-        "approvals:",
-        "  deny:",
-        "    - git push*",
-        "    - cockpit publish*",
-        "",
-    ]
-    if kind in ("intake", "analyst", "reviewer"):
-        from .egress import MAX_DELEGATES
-        lines += [
-            "delegation:",
-            f"  max_concurrent_children: {MAX_DELEGATES}",
-            "  inherit_mcp_toolsets: false",
-            "",
-        ]
-    return _ensure_plugin("\n".join(lines))
+        owned["agent"] = {"reasoning_effort": provider["reasoning_effort"]}
+    from .egress import DELEGATE_SEATS, MAX_DELEGATES
+    if kind in DELEGATE_SEATS:
+        owned["delegation"] = {"max_concurrent_children": MAX_DELEGATES, "inherit_mcp_toolsets": False}
+    return _merged(_seat_overlay(pack, kind), owned)
+
+
+def _config_text(pack, lane: str, kind: str) -> str:
+    import yaml
+    return yaml.safe_dump(_seat_settings(pack, lane, kind), sort_keys=False)
 
 
 def _profile(pack, lane, kind) -> str:
@@ -257,13 +273,24 @@ def _link_plugin(home) -> None:
 
 def _seat_plugin(lane) -> None:
     """A seat loads register() only from its own plugins/ and its own plugins.enabled."""
+    import yaml
     folder = profile_dir(lane)
     _link_plugin(folder)
     path = os.path.join(folder, "config.yaml")
     text = open(path, encoding="utf-8").read()
-    merged = _ensure_plugin(text)
-    if merged != text:
-        _write(path, merged)
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError:
+        data = None
+    if not isinstance(data, dict):
+        _write(path, _ensure_plugin(text))
+        return
+    plugins = data.get("plugins") if isinstance(data.get("plugins"), dict) else {}
+    enabled = plugins.get("enabled") if isinstance(plugins.get("enabled"), list) else []
+    if "cockpit" in enabled and data.get("plugins") is plugins:
+        return
+    data["plugins"] = {**plugins, "enabled": [*enabled, "cockpit"] if "cockpit" not in enabled else enabled}
+    _write(path, yaml.safe_dump(data, sort_keys=False))
 
 
 def _link_map_skill(folder) -> None:
@@ -292,6 +319,22 @@ def _render_seat(pack, lane: str, kind: str) -> dict:
     return {"config": config_text, "soul": soul_text}
 
 
+# Keys Hermes writes into a profile itself. They are not drift.
+HERMES_STAMPED = ("_config_version",)
+
+
+def _settings_of(text: str):
+    """A profile's settings as data, without the keys Hermes stamps. Unreadable text is itself, so it drifts."""
+    import yaml
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError:
+        return text
+    if not isinstance(data, dict):
+        return data
+    return {key: value for key, value in data.items() if key not in HERMES_STAMPED}
+
+
 def seat_drift(pack) -> list:
     """Render every seat into a temporary file. A failed render is an error. Every drift is listed."""
     from .lanes import profile_dir, seats_from
@@ -313,7 +356,7 @@ def seat_drift(pack) -> list:
             if os.path.isfile(soul_path) and open(soul_path, encoding="utf-8").read() != rendered["soul"]:
                 problems.append(f"seat drift {lane}")
                 continue
-            if os.path.isfile(config_path) and open(config_path, encoding="utf-8").read() != rendered["config"]:
+            if os.path.isfile(config_path) and _settings_of(open(config_path, encoding="utf-8").read()) != _settings_of(rendered["config"]):
                 problems.append(f"seat drift {lane}")
     return problems
 

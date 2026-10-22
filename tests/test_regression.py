@@ -5751,14 +5751,15 @@ def test_every_seat_loads_the_plugin_and_doctor_names_one_that_does_not(env, pac
     seat = profile_dir("reviewer")
     os.remove(os.path.join(seat, "plugins", "cockpit"))
     config = os.path.join(seat, "config.yaml")
-    text = open(config, encoding="utf-8").read()
-    open(config, "w", encoding="utf-8").write(text.split("plugins:\n", 1)[0])
+    settings = yaml.safe_load(open(config, encoding="utf-8"))
+    stripped = {key: value for key, value in settings.items() if key != "plugins"}
+    open(config, "w", encoding="utf-8").write(yaml.safe_dump(stripped, sort_keys=False))
     assert sorted(item for item in doctor_run(pack) if "plugins" in item) == [
         "reviewer plugins.enabled lacks cockpit",
         "reviewer plugins/ lacks cockpit",
     ]
     setup(pack)
-    assert open(config, encoding="utf-8").read() == text
+    assert yaml.safe_load(open(config, encoding="utf-8")) == {**stripped, "plugins": {"enabled": ["cockpit"]}}
     assert doctor_run(pack) == []
 
     copied = os.path.join(profile_dir("intake"), "plugins", "cockpit")
@@ -5971,6 +5972,64 @@ def test_records_land_in_the_packs_records_dir_and_are_committed_there(env, pack
     workspace_watch(pack)
     logged = subprocess.run(["git", "-C", str(workspace), "log", "--name-only", "--format=%s"], capture_output=True, text=True, check=True).stdout
     assert f"{pack['records_dir']}/qa/{ticket}/plan.md" in logged
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_seat_carries_the_packs_settings_under_the_ones_cockpit_owns(env, pack_file, monkeypatch, tmp_path):
+    import shutil
+    import yaml
+    from cockpitlib.errors import PackError
+    from cockpitlib.lanes import profile_dir
+    from cockpitlib.setup import seat_drift, setup
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    setup(pack)
+
+    def seat(lane):
+        return yaml.safe_load(open(os.path.join(profile_dir(lane), "config.yaml"), encoding="utf-8"))
+
+    common = pack["seat_config"]["_common"]["hermes"]
+    assert common["agent"]["max_turns"] != other["seat_config"]["_common"]["hermes"]["agent"]["max_turns"]
+    for lane in ("intake", "worker-1", "tester-1", "reviewer", "gatekeeper"):
+        rendered = seat(lane)
+        assert rendered["agent"]["max_turns"] == common["agent"]["max_turns"]
+        assert rendered["hooks_auto_accept"] is False and rendered["approvals"]["unattended_mode"] == "deny"
+        assert rendered["approvals"]["deny"][:2] == ["git push*", "cockpit publish*"]
+        assert set(common.get("approvals", {}).get("deny", [])) <= set(rendered["approvals"]["deny"])
+        assert rendered["model"]["provider"] == pack["providers"][pack["roles"][lane.split("-")[0]]]["hermes_provider"]
+    own_role, own = next((kind, block) for kind, block in pack["seat_config"].items() if kind != "_common")
+    lane = {"tester": "tester-1", "worker": "worker-1"}.get(own_role, own_role)
+    key, value = next(iter(own["hermes"].items()))
+    assert seat(lane)[key] == value
+    assert key not in seat("gatekeeper")
+    assert seat_drift(pack) == []
+    path = os.path.join(profile_dir("gatekeeper"), "config.yaml")
+    stamped = seat("gatekeeper")
+    stamped["_config_version"] = 99
+    open(path, "w", encoding="utf-8").write(yaml.safe_dump(stamped))
+    assert seat_drift(pack) == []
+    stamped["agent"]["max_turns"] = 1
+    open(path, "w", encoding="utf-8").write(yaml.safe_dump(stamped))
+    assert seat_drift(pack) == ["seat drift gatekeeper"]
+
+    copied = tmp_path / "packs" / pack["name"]
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    text = (copied / "pack.yaml").read_text(encoding="utf-8")
+    for bad, message in (
+        ("  worker:\n    hermes:\n      hooks_auto_accept: true\n", "worker.hermes: hooks_auto_accept is set by cockpit"),
+        ("  worker:\n    hermes:\n      model:\n        provider: other\n", "worker.hermes: model.provider is set by cockpit"),
+        ("  planner:\n    hermes: {}\n", "seat_config planner: not a seat kind"),
+        ("  worker:\n    mood: calm\n", "seat_config worker: mood is not a seat field"),
+        ("  worker: nope\n", "seat_config worker must be a mapping"),
+        ("  worker:\n    hermes: nope\n", "seat_config worker.hermes must be a mapping"),
+    ):
+        (copied / "pack.yaml").write_text(text.replace("seat_config:\n", "seat_config:\n" + bad), encoding="utf-8")
+        with pytest.raises(PackError, match=message.replace(".", "\\.")):
+            load(str(copied / "pack.yaml"))
+    (copied / "pack.yaml").write_text(text.split("seat_config:")[0] + "seat_config: nope\n", encoding="utf-8")
+    with pytest.raises(PackError, match="seat_config must be a mapping"):
+        load(str(copied / "pack.yaml"))
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

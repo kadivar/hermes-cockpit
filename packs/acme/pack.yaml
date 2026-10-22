@@ -82,3 +82,14 @@ roles:
   analyst: worker
   gatekeeper: judgment
   advisor: advisor
+seat_config:
+  _common:
+    hermes:
+      agent:
+        max_turns: 120
+      approvals:
+        deny: ["vaultctl *"]
+  reviewer:
+    hermes:
+      compression:
+        enabled: true

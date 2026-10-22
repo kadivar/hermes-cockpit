@@ -83,3 +83,14 @@ roles:
   analyst: worker
   gatekeeper: judgment
   advisor: advisor
+seat_config:
+  _common:
+    hermes:
+      agent:
+        max_turns: 80
+      terminal:
+        timeout: 600
+  tester:
+    hermes:
+      display:
+        compact: true

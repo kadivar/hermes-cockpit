@@ -13,7 +13,7 @@ KNOWN = {
     "seats", "budget", "shared_chrome_hours", "skills_dir", "providers", "roles",
     "slot_provider", "finding_labels", "agent",
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
-    "hours", "standup_hour", "grooming", "runtime", "slot_browser", "dev_servers", "records_dir",
+    "hours", "standup_hour", "grooming", "runtime", "slot_browser", "dev_servers", "records_dir", "seat_config",
 }
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 BUNDLED = ("outbox", "cockpit-ops", "cockpit-migrate")
@@ -84,6 +84,7 @@ def load(path: str) -> dict:
     _grooming(data)
     _runtime(data)
     _records_dir(data)
+    _seat_config(data)
     _providers(data)
     _seats(data)
     _companions(data)
@@ -118,6 +119,41 @@ def _runtime(data) -> None:
         raise PackError("runtime")
     if raw:
         data["runtime"] = raw
+
+
+SEAT_KINDS = ("_common", "intake", "reviewer", "analyst", "worker", "tester", "gatekeeper")
+SEAT_FIELDS = ("hermes",)
+# Settings cockpit owns on every seat (setup._seat_settings). An overlay may not set them.
+KERNEL_OWNED = (
+    ("model", "default"), ("model", "provider"), ("hooks_auto_accept",), ("kanban", "auto_decompose"),
+    ("kanban", "review_dispatch"), ("approvals", "unattended_mode"), ("approvals", "cron_mode"),
+    ("approvals", "single_query_mode"), ("delegation", "max_concurrent_children"), ("delegation", "inherit_mcp_toolsets"),
+)
+
+
+def _seat_config(data) -> None:
+    raw = data.get("seat_config")
+    if raw is None:
+        return
+    if not isinstance(raw, dict):
+        raise PackError("seat_config must be a mapping")
+    for kind, block in raw.items():
+        if kind not in SEAT_KINDS:
+            raise PackError(f"seat_config {kind}: not a seat kind")
+        if not isinstance(block, dict):
+            raise PackError(f"seat_config {kind} must be a mapping")
+        for field in block:
+            if field not in SEAT_FIELDS:
+                raise PackError(f"seat_config {kind}: {field} is not a seat field")
+        overlay = block.get("hermes") or {}
+        if not isinstance(overlay, dict):
+            raise PackError(f"seat_config {kind}.hermes must be a mapping")
+        for owned in KERNEL_OWNED:
+            node = overlay
+            for part in owned:
+                node = node.get(part) if isinstance(node, dict) else None
+            if node is not None:
+                raise PackError(f"seat_config {kind}.hermes: {'.'.join(owned)} is set by cockpit")
 
 
 def _records_dir(data) -> None:

@@ -878,3 +878,22 @@ def test_only_paths_under_the_records_folder_are_a_concern(env):
     assert _concern("hermes/qa") == ""
     assert _concern("hermes/qa/TASK-1/plan.md") == "ticket:TASK-1"
     assert _concern("hermes/outbox/_published.log") == "receipts"
+
+
+def test_a_seat_file_cockpit_cannot_read_is_still_given_the_plugin(env, tmp_path):
+    import shutil
+    from cockpitlib.lanes import profile_dir
+    from cockpitlib.setup import _seat_plugin, _settings_of
+    folder = profile_dir("intake")
+    os.makedirs(folder)
+    path = os.path.join(folder, "config.yaml")
+    open(path, "w", encoding="utf-8").write("model: [unclosed\n")
+    _seat_plugin("intake")
+    assert "    - cockpit" in open(path, encoding="utf-8").read()
+    assert _settings_of("a: [unclosed") == "a: [unclosed"
+    assert _settings_of("- one\n- two\n") == ["one", "two"]
+    copied = tmp_path / "packs" / "acme"
+    shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
+    text = (copied / "pack.yaml").read_text(encoding="utf-8")
+    (copied / "pack.yaml").write_text(text.split("seat_config:")[0], encoding="utf-8")
+    assert "seat_config" not in load(str(copied / "pack.yaml"))
