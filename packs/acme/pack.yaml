@@ -84,6 +84,8 @@ roles:
   gatekeeper: judgment
   advisor: advisor
 board_workdir: "{workspace}"
+testflow:
+  never_write: ["/billing/"]
 extra_plugins:
   - name: ledger-view
     path: plugins/ledger-view

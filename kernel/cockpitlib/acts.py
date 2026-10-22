@@ -527,7 +527,7 @@ def post_test_plan(pack, ticket: str, body: str) -> dict:
     from .halt import refuse
     refuse(ticket)
     from .localrefs import find_local_refs
-    hits = find_local_refs(body or "")
+    hits = find_local_refs(body or "", pack)
     if hits:
         raise CockpitError(f"local reference: {hits[0]}")
     from .kanban import open_cards, place_card
@@ -577,7 +577,7 @@ def attach_evidence(pack, ticket: str) -> list:
             if not name.endswith(".png"):
                 continue
             link = f"{origin}/evidence/{ticket}/{name}" if origin else name
-            hits = find_local_refs(link)
+            hits = find_local_refs(link, pack)
             if hits:
                 raise CockpitError(f"local reference: {hits[0]}")
             if link not in links:
@@ -596,7 +596,7 @@ def attach_evidence(pack, ticket: str) -> list:
             link = str(row.get("link") or "")
             if not link:
                 continue
-            hits = find_local_refs(link)
+            hits = find_local_refs(link, pack)
             if hits:
                 raise CockpitError(f"local reference: {hits[0]}")
             if link not in links:
@@ -605,7 +605,7 @@ def attach_evidence(pack, ticket: str) -> list:
         if intent.get("type") != "jira-comment":
             continue
         payload = dict(intent.get("payload") or {})
-        hits = find_local_refs(str(payload.get("body") or ""))
+        hits = find_local_refs(str(payload.get("body") or ""), pack)
         if hits:
             raise CockpitError(f"local reference: {hits[0]}")
         payload["evidence"] = list(links)

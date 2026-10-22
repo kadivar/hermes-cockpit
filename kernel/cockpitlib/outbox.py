@@ -36,7 +36,7 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
     refuse(ticket)
     if kind not in TYPES:
         raise CockpitError(f"unknown type {kind}")
-    hits = find_local_refs(_payload_text(payload))
+    hits = find_local_refs(_payload_text(payload), pack)
     if hits:
         record(ticket, kind, card, created_by, hits[0])
         raise CockpitError(f"local reference: {hits[0]}")

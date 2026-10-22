@@ -1093,3 +1093,30 @@ def test_egress_seat_keys_are_shaped(env, tmp_path):
         (copied / "egress.yaml").write_text(new, encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
+
+
+def test_staging_write_parsing_and_testflow_shape(env, tmp_path, monkeypatch):
+    import re
+    import shutil
+    from cockpitlib import egress
+    from cockpitlib.errors import PackError
+    from cockpitlib.localrefs import find_local_refs
+    assert egress.http_writes("; wget --method=patch https://s.test/a") == [("PATCH", "https://s.test/a")]
+    assert egress.http_writes("wget --post-file=x https://s.test/a") == [("POST", "https://s.test/a")]
+    assert egress.http_writes("http PUT https://s.test/a") == [("PUT", "https://s.test/a")]
+    assert egress.http_writes("http https://s.test/a name=x") == [("POST", "https://s.test/a")]
+    assert egress.http_writes("fetch('https://s.test/a', {method: 'PATCH'})") == [("PATCH", "https://s.test/a")]
+    assert egress.http_writes("curl https://s.test/a") == []
+    monkeypatch.setenv("COCKPIT_PACK", str(tmp_path / "missing" / "pack.yaml"))
+    assert find_local_refs("built on box.acme.internal") == []
+    copied = tmp_path / "packs" / "acme"
+    shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
+    text = (copied / "pack.yaml").read_text(encoding="utf-8")
+    line = 'testflow:\n  never_write: ["/billing/"]\n'
+    for new, message in (("testflow: []\n", "testflow takes never_write"),
+                         ("testflow:\n  run_dir: x\n", "testflow takes never_write"),
+                         ("testflow:\n  never_write: x\n", "testflow.never_write must be a list of patterns"),
+                         ('testflow:\n  never_write: ["("]\n', "testflow.never_write:")):
+        (copied / "pack.yaml").write_text(text.replace(line, new), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))

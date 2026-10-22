@@ -9,7 +9,7 @@ commit_trailer: '[{ticket}]'
 base_branch: main
 workspace_branch: trunk
 records_dir: records
-human_browser_port: 9222
+human_browser_port: 9333
 seats:
   slots: 1
   intake: 1
@@ -85,6 +85,8 @@ roles:
   gatekeeper: judgment
   advisor: advisor
 board_workdir: "{root}/repos/ledger"
+testflow:
+  never_write: ["/fleet/"]
 extra_plugins:
   - name: trace-tap
     path: plugins/trace-tap

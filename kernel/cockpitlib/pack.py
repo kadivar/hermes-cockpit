@@ -14,7 +14,7 @@ KNOWN = {
     "slot_provider", "finding_labels", "agent",
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
     "hours", "standup_hour", "grooming", "runtime", "slot_browser", "dev_servers", "records_dir", "seat_config",
-    "extra_plugins", "board_workdir",
+    "extra_plugins", "board_workdir", "testflow",
 }
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 # cockpit's own skills (skills/<name>). Hermes names a plugin's skill <plugin>:<name>, so a pack lists them as cockpit:<name>.
@@ -96,6 +96,7 @@ def load(path: str) -> dict:
     _seat_config(data)
     _extra_plugins(data)
     _board_workdir(data)
+    _testflow(data)
     _providers(data)
     _seats(data)
     _companions(data)
@@ -276,6 +277,23 @@ def _board_workdir(data) -> None:
         raise PackError(f"board_workdir: {exc}") from exc
 
 
+def _testflow(data) -> None:
+    """testflow: {never_write: [patterns]}. A pattern is matched against "METHOD URL"."""
+    raw = data.get("testflow")
+    if raw is None:
+        return
+    if not isinstance(raw, dict) or set(raw) - {"never_write"}:
+        raise PackError("testflow takes never_write")
+    never = raw.get("never_write") or []
+    if not isinstance(never, list) or not all(isinstance(item, str) and item for item in never):
+        raise PackError("testflow.never_write must be a list of patterns")
+    for item in never:
+        try:
+            re.compile(item)
+        except re.error as exc:
+            raise PackError(f"testflow.never_write: {exc}") from exc
+
+
 def board_workdir(data) -> str:
     """The pack's board_workdir as an absolute path, or empty."""
     from .paths import root, workspace
@@ -405,6 +423,8 @@ def _egress(egress) -> None:
     allowed = egress.get("mcp_allow") or []
     if not isinstance(allowed, list) or not all(isinstance(item, str) and item.startswith("mcp__") for item in allowed):
         raise PackError("egress.yaml mcp_allow must list MCP tool names (mcp__<server>__<tool>)")
+    for field in ("local_domains", "destructive_http"):
+        _patterns(egress.get(field) or [], field)
     seats = [kind for kind in SEAT_KINDS if kind not in ("_common", "root")]
     for field in ("role_deny", "write_roots"):
         block = egress.get(field) or {}

@@ -114,6 +114,84 @@ def _http_write(text: str, hosts) -> bool:
     return False
 
 
+# A write to a staging origin, as a shell line or as script code: (method, literal URL or "").
+CODE_FETCH = re.compile(r"fetch\(\s*(['\"`])([^'\"`]+)\1\s*,\s*\{[^}]*?method\s*:\s*['\"`](\w+)['\"`]", re.IGNORECASE)
+CODE_CLIENT = re.compile(r"\b(?:requests|httpx|axios|session|client)\.(post|put|patch|delete)\(\s*(['\"`])([^'\"`]+)\2", re.IGNORECASE)
+CODE_LOOSE = re.compile(r"\b(?:requests|httpx|axios|session|client)\.(post|put|patch|delete)\(\s*(?!['\"`])|"
+                        r"method\s*:\s*['\"`](POST|PUT|PATCH|DELETE)['\"`]", re.IGNORECASE)
+# Never written by a lane, plan or no plan. The pack adds testflow.never_write.
+KERNEL_NEVER_WRITE = (r"(?i)^DELETE\b", r"(?i)/(drop|truncate|purge|wipe)(/|\b)", r"(?i)\bbulk\b")
+
+
+def http_writes(text: str) -> list:
+    found = []
+    for segment in re.split(r"&&|\|\||;|\|", text):
+        words = [word.strip("'\"") for word in segment.split()]
+        if not words:
+            continue
+        tool = os.path.basename(words[0])
+        url = next((word for word in words[1:] if word.startswith(("http://", "https://"))), "")
+        method = ""
+        if tool == "curl":
+            given = re.search(r"(?:-X|--request)\s*=?\s*['\"]?([A-Za-z]+)", segment)
+            method = given.group(1).upper() if given else ""
+            if not method and any(word == flag or word.startswith(flag + "=") for word in words for flag in HTTP_WRITE_FLAGS):
+                method = "POST"
+        if tool == "wget":
+            given = next((word.split("=", 1)[1] for word in words if word.startswith("--method=")), "")
+            method = given.upper() or ("POST" if any(word.startswith(("--post-data", "--post-file")) for word in words) else "")
+        if tool in ("http", "https", "xh", "xhs"):
+            rest = [word for word in words[1:] if not word.startswith("-")]
+            if rest and rest[0].upper() in ("POST", "PUT", "PATCH", "DELETE"):
+                method = rest[0].upper()
+            elif any(re.match(r"^[^:=@\s/]+(=|:=|@)", word) for word in rest[1:]):
+                method = "POST"
+        if method and method not in ("GET", "HEAD", "OPTIONS"):
+            found.append((method, url))
+    literal = []
+    for match in CODE_FETCH.finditer(text):
+        literal.append((match.group(3).upper(), match.group(2)))
+    for match in CODE_CLIENT.finditer(text):
+        literal.append((match.group(1).upper(), match.group(3)))
+    loose = len(CODE_LOOSE.findall(text)) - len(literal)
+    found += [item for item in literal if item[0] not in ("GET", "HEAD", "OPTIONS")]
+    found += [("WRITE", "")] * max(0, loose)
+    return found
+
+
+def _staging_write(texts, pack) -> str:
+    """A lane writes to a staging origin only as the accepted test plan lists it: one write, to one literal URL,
+    never a delete or a never-write path."""
+    origins = ((pack or {}).get("egress") or {}).get("destructive_http") or []
+    if not origins or not os.environ.get("COCKPIT_LANE"):
+        return ""
+    staged = []
+    for text in texts:
+        aimed = any(re.search(origin, text) for origin in origins)
+        for method, url in http_writes(text):
+            if (url and any(re.search(origin, url) for origin in origins)) or (not url and aimed):
+                staged.append((method, url))
+    if not staged:
+        return ""
+    if len(staged) > 1:
+        return "one write to staging per call"
+    method, url = staged[0]
+    if not url or method == "WRITE":
+        return "a write to staging names one literal URL"
+    line = f"{method} {url}"
+    never = list(KERNEL_NEVER_WRITE) + list((((pack or {}).get("testflow") or {}).get("never_write")) or [])
+    if any(re.search(pattern, line) for pattern in never):
+        return "never written: " + line
+    from .acts import run_listed
+    from .errors import CockpitError
+    from .skilllog import current_ticket
+    try:
+        run_listed(current_ticket(), line)
+    except CockpitError as exc:
+        return f"{exc}: {line}"
+    return ""
+
+
 def forge_hosts(pack) -> list:
     """The forge (GitHub, which the outbox publishes to) and the pack's tracker host."""
     from urllib.parse import urlsplit
@@ -463,8 +541,11 @@ def _edit_path(name: str, tool_input) -> str:
 def _note_review_read(name, tool_input) -> None:
     """A reviewer read of path and line is the record a finding may cite."""
     lane = os.environ.get("COCKPIT_LANE") or ""
-    ticket = os.environ.get("COCKPIT_TICKET") or ""
-    if not lane.startswith("reviewer") or not ticket or not isinstance(tool_input, dict):
+    if not lane.startswith("reviewer") or not isinstance(tool_input, dict):
+        return
+    from .skilllog import current_ticket
+    ticket = current_ticket()
+    if not ticket:
         return
     if (name or "").lower() not in READ_TOOLS:
         return
@@ -556,6 +637,9 @@ def check_tool(name: str, tool_input) -> str:
         if reason:
             return reason
     pack = _bound_pack()
+    reason = _staging_write(runs, pack) or _shared_browser_leaves(name, tool_input, pack)
+    if reason:
+        return reason
     reason = _mcp_write(name, pack)
     if reason:
         return reason
@@ -649,17 +733,36 @@ def _loan_expired(record, pack) -> bool:
     return now > int(started) + int(hours * 3600)
 
 
+CDP = re.compile(r"/json(/|\b)|/devtools/|connect_over_cdp|puppeteer\.connect|chrome-remote-interface|remote-debugging")
+
+
+def _uses_human_browser(text: str, pack) -> bool:
+    """The human browser's port anywhere, a tab verb, or a DevTools connection that names no other port."""
+    port = str((pack or {}).get("human_browser_port") or "")
+    if port and re.search(rf"(?<!\d){re.escape(port)}(?!\d)", text):
+        return True
+    if re.search(r"\b(open|close)-tab\s", text):
+        return True
+    return bool(CDP.search(text)) and not re.search(r":\d{2,5}\b|\bport\b\W{0,3}\d{2,5}\b", text, re.IGNORECASE)
+
+
+def _shared_browser_leaves(name: str, tool_input, pack) -> str:
+    """A URL or another tool's argument that reaches the human browser needs the loan too."""
+    if name in EXEC_INPUTS or isinstance(tool_input, str):
+        return ""
+    text = "\n".join(_leaves(tool_input))
+    return _shared_browser(text, pack) if text else ""
+
+
 def _shared_browser(command: str, pack) -> str:
     """A lane may use the human browser port only while the card's loan is current. It may close only a tab it opened."""
     if not os.environ.get("COCKPIT_LANE"):
         return ""
     text = str(command or "")
-    port = str((pack or {}).get("human_browser_port") or "")
+    if not _uses_human_browser(text, pack):
+        return ""
     closing = re.findall(r"\bclose-tab\s+(\S+)", text)
     opening = re.findall(r"\bopen-tab\s+(\S+)", text)
-    uses_port = bool(port and port in text)
-    if not uses_port and not closing and not opening:
-        return ""
     import json
     import time
     from .paths import watch_dir
@@ -672,6 +775,9 @@ def _shared_browser(command: str, pack) -> str:
             record = {}
     if not isinstance(record, dict) or not record.get("ticket"):
         return "blocked"
+    from .skilllog import current_ticket
+    if current_ticket() != record.get("ticket"):
+        return "the browser is lent to another ticket"
     if _loan_expired(record, pack):
         return "blocked"
     if not _card_says_lent(pack, str(record.get("ticket") or "")):

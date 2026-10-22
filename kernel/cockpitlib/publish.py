@@ -191,7 +191,7 @@ def publish_all(rows, forge, confirms=None) -> list:
 def execute(intent, forge, dry_run=False, by_id=None, explicit_approve=False, pack=None):
     _refuse_lane()
     from .localrefs import find_local_refs
-    hits = find_local_refs("\n".join(str(value) for value in (intent.get("payload") or {}).values() if isinstance(value, str)))
+    hits = find_local_refs("\n".join(str(value) for value in (intent.get("payload") or {}).values() if isinstance(value, str)), pack)
     if hits:
         raise CockpitError(f"local reference: {hits[0]}")
     if intent["type"] in MANUAL_TYPES:

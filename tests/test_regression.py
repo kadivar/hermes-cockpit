@@ -967,6 +967,7 @@ def test_remaining_branches(env, monkeypatch):
         create(pack, "TASK-800", "pr-review-submit", "c", "review", {"repo": "api", "number": 1, "event": "COMMENT", "cites": ["src/a.py:3"], "read": []})
 
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    monkeypatch.setenv("COCKPIT_TICKET", "TASK-100")
     assert check_bound("echo plain") == ""
     assert check_bound("curl http://127.0.0.1:9222") == "blocked"
     open(os.path.join(watch, "shared-chrome.json"), "w", encoding="utf-8").write("{")
@@ -1038,6 +1039,7 @@ def test_resume_reviewer_and_shared_tabs(env, monkeypatch):
     assert "tool dump" not in logged
 
     monkeypatch.setenv("COCKPIT_LANE", "tester-1")
+    monkeypatch.setenv("COCKPIT_TICKET", "TASK-910")
     from tests.boards import set_body
     lent = place_card(pack["board"], "TASK-910: work", "worker-1", "ready")
     set_body(pack["board"], lent, "browser lent\n")
@@ -1087,6 +1089,7 @@ def test_resume_reviewer_and_shared_tabs(env, monkeypatch):
 def test_the_browser_stays_closed_until_the_card_says_so(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    monkeypatch.setenv("COCKPIT_TICKET", "TASK-880")
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     assert int(pack["shared_chrome_hours"]) != int(other["shared_chrome_hours"])
@@ -1113,6 +1116,9 @@ def test_the_browser_stays_closed_until_the_card_says_so(env, pack_file, monkeyp
     connection.commit()
     connection.close()
     assert check_bound(command) == ""
+    monkeypatch.setenv("COCKPIT_TICKET", "TASK-881")
+    assert check_bound(command) == "the browser is lent to another ticket"
+    monkeypatch.setenv("COCKPIT_TICKET", "TASK-880")
     path = os.path.join(watch_dir(), "shared-chrome.json")
     record = json.load(open(path, encoding="utf-8"))
     record["at"] = 1
@@ -4345,6 +4351,7 @@ def test_the_lane_returns_to_its_own_login_after_the_privileged_step(env, pack_f
 def test_a_lane_closes_only_a_tab_it_opened(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    monkeypatch.setenv("COCKPIT_TICKET", "TASK-9966")
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     port = str(pack["human_browser_port"])
@@ -5695,6 +5702,7 @@ def test_the_page_loan_duration_is_the_browser_timer(env, pack_file, hours, seat
     assert record["hours"] == hours
     assert abs(record["until"] - time.time() - hours * 3600) < 5
     monkeypatch.setenv("COCKPIT_LANE", "analyst")
+    monkeypatch.setenv("COCKPIT_TICKET", "TASK-100")
     port = pack["human_browser_port"]
     assert check_bound(f"curl http://127.0.0.1:{port}") == ""
     client.post("/settings", json={"settings": {
@@ -6231,6 +6239,82 @@ def test_mcp_writes_seat_denies_and_write_roots_follow_the_pack(env, pack_file, 
         assert check_tool("write_file", {"path": "/etc/cockpit-test", "content": "x"}) == "blocked"
     monkeypatch.setenv("COCKPIT_LANE", "gatekeeper")
     assert check_tool("write_file", {"path": os.path.join(qa(), "TASK-1", "x.md"), "content": "x"}) == "blocked"
+
+
+# Each fixture's staging origin and never-write path, its human browser port, and its local domain.
+STAGING = {
+    "acme": {"origin": "staging.acme.test", "never": "/billing/", "domain": "build.acme.internal"},
+    "bravo": {"origin": "qa.north.test", "never": "/fleet/", "domain": "box7.north.lan"},
+}
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_staging_writes_the_lent_browser_and_local_references(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other_pack = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
+    own = STAGING[pack["name"]]
+    other = STAGING["bravo" if pack["name"] == "acme" else "acme"]
+    from cockpitlib.acts import _accept_plan, post_test_plan
+    from cockpitlib.egress import check_tool
+    from cockpitlib.kanban import place_card
+    from cockpitlib.outbox import create, verify
+    from cockpitlib.paths import records_name, watch_dir
+    from tests.boards import set_body
+    ticket = f"{pack['jira_project']}-90"
+    put = f"PUT https://{own['origin']}/api/items/7"
+    post_test_plan(pack, ticket, f"rows for {pack['name']}\n{put}\nPOST https://{own['origin']}{own['never']}refund\n")
+    monkeypatch.setenv("COCKPIT_LANE", "tester-1")
+    monkeypatch.setenv("COCKPIT_TICKET", ticket)
+
+    def shell(line):
+        return check_tool("terminal", {"command": line})
+
+    assert shell(f"curl -X PUT https://{own['origin']}/api/items/7 -d @row.json") == "the plan is not accepted: " + put
+    _accept_plan(ticket, pack)
+    assert shell(f"curl -X PUT https://{own['origin']}/api/items/7 -d @row.json") == ""
+    assert check_tool("execute_code", {"code": f"import requests; requests.put('https://{own['origin']}/api/items/7', json={{}})"}) == ""
+    assert shell(f"curl -X PUT https://{own['origin']}/api/items/8 -d x").startswith("the accepted plan does not list that request")
+    assert shell(f"curl -X DELETE https://{own['origin']}/api/items/7") == f"never written: DELETE https://{own['origin']}/api/items/7"
+    assert shell(f"curl -d x https://{own['origin']}{own['never']}refund").startswith("never written")
+    assert shell(f"curl -X PUT https://{own['origin']}/api/items/7 -d x; curl -X PUT https://{own['origin']}/api/items/7 -d x") == "one write to staging per call"
+    loose = check_tool("execute_code", {"code": f"base = 'https://{own['origin']}'\nimport requests; requests.post(base + '/api/items', json={{}})"})
+    assert loose == "a write to staging names one literal URL"
+    assert shell(f"curl https://{own['origin']}/api/items/7") == ""
+    assert shell(f"curl -X PUT https://{other['origin']}/api/items/7 -d x") == ""
+    monkeypatch.delenv("COCKPIT_LANE")
+    assert shell(f"curl -X DELETE https://{own['origin']}/api/items/7") == ""
+
+    # The lent browser answers only the ticket it was lent to, by its port, a DevTools call, or a URL.
+    port = str(pack["human_browser_port"])
+    assert port != str(other_pack["human_browser_port"])
+    lent = f"{pack['jira_project']}-91"
+    card = place_card(pack["board"], f"{lent}: work", "worker-1", "ready")
+    set_body(pack["board"], card, "browser lent for the step\n")
+    os.makedirs(watch_dir(), exist_ok=True)
+    open(os.path.join(watch_dir(), "shared-chrome.json"), "w", encoding="utf-8").write(json.dumps({"ticket": lent, "until": 9_999_999_999, "tabs": []}))
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    monkeypatch.delenv("COCKPIT_TICKET")
+    monkeypatch.setenv("HERMES_KANBAN_TASK", card)
+    assert shell(f"curl http://127.0.0.1:{port}/json/version") == ""
+    assert check_tool("browser_navigate", {"url": f"http://127.0.0.1:{port}/json"}) == ""
+    stranger = place_card(pack["board"], f"{pack['jira_project']}-92: work", "worker-2", "ready")
+    monkeypatch.setenv("HERMES_KANBAN_TASK", stranger)
+    assert shell(f"curl http://127.0.0.1:{port}/json/version") == "the browser is lent to another ticket"
+    assert check_tool("browser_navigate", {"url": f"http://localhost:{port}/devtools/page/1"}) == "the browser is lent to another ticket"
+    assert check_tool("execute_code", {"code": "await puppeteer.connect({browserWSEndpoint: ws})"}) == "the browser is lent to another ticket"
+    assert check_tool("execute_code", {"code": "chrome-remote-interface --port 9500 list"}) == ""
+    assert shell(f"curl http://127.0.0.1:{other_pack['human_browser_port']}/json") == ""
+
+    # A local domain, a temp path, and the records folder never reach the tracker or the forge.
+    monkeypatch.delenv("COCKPIT_LANE")
+    for body, reason in ((f"built on {own['domain']}", "a local domain"), ("see /tmp/run.log", "a temp path"),
+                         (f"see {records_name()}/watch/ci.json", "a records path")):
+        with pytest.raises(CockpitError, match=f"local reference: {reason}"):
+            create(pack, ticket, "jira-comment", "c", "x", {"body": body})
+    fine = create(pack, ticket, "jira-comment", "c", "x", {"body": f"built on {other['domain']}"})
+    fine["payload"]["body"] = f"built on {own['domain']}"
+    assert "local reference: a local domain" in verify(intent=fine)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
