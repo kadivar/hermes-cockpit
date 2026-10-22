@@ -45,7 +45,7 @@ EXAMPLES = {
 FLAGS = {
     "publish": {"--dry-run", "--approve", "--id"},
     "export": {"--keep"},
-    "vault": {"--key", "--fix", "--lane"},
+    "vault": {"--key", "--fix", "--lane", "--force"},
     "ticket": {"--force"},
     "setup": {"--rerender", "--seat"},
 }
@@ -602,6 +602,34 @@ def cmd_vault(argv) -> int:
         findings = audit(_pack(), fix=argv[1:] == ["--fix"])
         print("\n".join(findings) if findings else "vault audit: clean")
         return 1 if findings else 0
+    if argv[0] == "accounts":
+        from . import accounts
+        verbs = {"plan": accounts.plan, "apply": accounts.apply, "verify": accounts.verify, "list": None, "renew": None}
+        if len(argv) < 2 or argv[1] not in verbs or (argv[1] != "renew" and len(argv) > 2) or argv[2:] not in ([], ["--force"]):
+            _header("invalid value", "cockpit vault accounts plan|apply|verify|renew [--force]|list")
+            return 2
+        data = _pack()
+        if argv[1] == "list":
+            for row in accounts.rows(data):
+                print(f"{row['identifier']} {row['origin']} -> {', '.join(row['expected'])}"
+                      f" (placed on {', '.join(row['seats']) or 'none'}{', renewal due' if row['due'] else ''})")
+            return 0
+        if argv[1] == "renew":
+            print("\n".join(accounts.renew(data, force=argv[2:] == ["--force"])))
+            return 0
+        lines = verbs[argv[1]](data)
+        print("\n".join(lines) if lines else "accounts: as declared")
+        return 1 if argv[1] == "verify" and lines else 0
+    if argv[0] == "human-add":
+        if _fits(argv, 3, 3, "cockpit vault human-add <origin> <email>  (password, then an optional seed, on stdin)"):
+            return 2
+        from .vault import store_login
+        given = sys.stdin.read().splitlines()
+        if not given or not given[0]:
+            _header("missing argument", "printf '%s\n' \"$PASSWORD\" | cockpit vault human-add <origin> <email>")
+            return 2
+        print(store_login(argv[1], argv[2], given[0], otp=(given[1] if len(given) > 1 and given[1] else None), privileged=True, pack=_pack()))
+        return 0
     if argv[0] == "index":
         if _fits(argv, 1, 1, "cockpit vault index"):
             return 2

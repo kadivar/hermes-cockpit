@@ -113,16 +113,20 @@ def check_origin(pack, origin: str) -> None:
 
 
 def readers(pack, origin: str, identifier: str) -> list:
-    """The seats a shared login names (logins.shared[].readers): seat names or seat kinds."""
+    """The seats a shared login names (logins.shared[].readers, or an accounts-manifest entry's readers): seat names
+    or seat kinds."""
+    from .accounts import readers as account_readers
     kinds = seats_from(pack)
-    found = []
+    names = []
     for row in ((pack or {}).get("logins") or {}).get("shared") or []:
-        if not isinstance(row, dict) or _origin_of(row.get("origin")) != _origin_of(origin) or row.get("email") != identifier:
-            continue
-        for name in row.get("readers") or []:
-            for lane in kinds.get(name) or [name]:
-                if lane in seats(pack) and lane not in found:
-                    found.append(lane)
+        if isinstance(row, dict) and _origin_of(row.get("origin")) == _origin_of(origin) and row.get("email") == identifier:
+            names += row.get("readers") or []
+    names += account_readers(pack, origin, identifier)
+    found = []
+    for name in names:
+        for lane in kinds.get(name) or [name]:
+            if lane in seats(pack) and lane not in found:
+                found.append(lane)
     return found
 
 

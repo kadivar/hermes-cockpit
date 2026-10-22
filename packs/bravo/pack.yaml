@@ -47,6 +47,7 @@ privileged:
   scope: human
 logins:
   scope: lane
+  accounts: accounts.yaml
   shared:
     - origin: https://app.north.test
       email: shared@north.test

@@ -101,6 +101,8 @@ def load(path: str) -> dict:
     _seats(data)
     _companions(data)
     _policy(data)
+    from .accounts import manifest
+    manifest(data)
     return data
 
 

@@ -1194,3 +1194,26 @@ def test_seat_vault_edges(env, monkeypatch, capsys, tmp_path):
     vault.backup_vault(1)
     monkeypatch.setattr(vault, "_decrypt", lambda path="": (_ for _ in ()).throw(CockpitError("no private key")))
     assert "private key required" in vault.restore_vault()
+
+
+def test_an_accounts_manifest_is_shaped(env, tmp_path):
+    import re
+    import shutil
+    from cockpitlib.accounts import manifest
+    from cockpitlib.errors import PackError
+    copied = tmp_path / "packs" / "acme"
+    shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
+    good = (copied / "accounts.yaml").read_text(encoding="utf-8")
+    for text, message in (("command: x\n", "command must be a list of words"),
+                          ("accounts: {}\n", "accounts must be a list"),
+                          ("accounts: [{origin: https://a.test}]\n", "each account has origin and identifier"),
+                          ("accounts: [{origin: https://a.test, identifier: a@b.test}]\n", "has an owner or readers, not both"),
+                          ("accounts: [{origin: https://a.test, identifier: a@b.test, owner: x}, {origin: https://a.test, identifier: a@b.test, owner: y}]\n", "listed twice")):
+        (copied / "accounts.yaml").write_text(text, encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))
+    os.remove(copied / "accounts.yaml")
+    with pytest.raises(PackError, match="logins.accounts: missing"):
+        load(str(copied / "pack.yaml"))
+    (copied / "accounts.yaml").write_text(good, encoding="utf-8")
+    assert manifest({"logins": {}}) == {"command": [], "accounts": []}

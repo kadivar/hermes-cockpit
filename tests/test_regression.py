@@ -6413,6 +6413,114 @@ def test_the_vault_audit_finds_and_fixes_what_cockpit_did_not_place(env, pack_fi
     assert stored.status_code == 200 and "new@x.test" in [item["identifier"] for item in items("tester-1")]
 
 
+# Each fixture's manifest: an account per seat it is meant for, and one renewal window.
+ACCOUNTS = {
+    "acme": {"owned": ("qa-one@acme.test", ["tester-1"]), "shared": ("desk@acme.test", ["reviewer"]), "renew_days": 30},
+    "bravo": {"shared": ("north-qa@north.test", ["analyst", "tester-1"]), "renew_days": 14},
+}
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_staging_accounts_are_created_placed_verified_and_renewed(env, pack_file, monkeypatch, capsys):
+    import time
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    own = ACCOUNTS[pack["name"]]
+    from cockpitlib import accounts
+    from cockpitlib.cli import main
+    from cockpitlib.lanes import profile_dir
+    from cockpitlib.lanevault import items, place
+    from tests.hermes_contract import seat_secret
+    from tests.test_vault import seal_ephemeral
+    seal_ephemeral(monkeypatch, str(env["home"]))
+    declared = [own[kind] for kind in ("owned", "shared") if kind in own]
+    assert accounts.plan(pack) == [f"add {who} for {', '.join(seats)}" for who, seats in declared]
+    assert main(["vault", "accounts", "apply"]) == 0
+    out = capsys.readouterr().out
+    assert all(f"added {who}" in out for who, _seats in declared) and "password" not in out and pack["name"] + "-" not in out
+    assert accounts.verify(pack) == [] and main(["vault", "accounts", "verify"]) == 0
+    assert accounts.plan(pack) == [f"ok {who}" for who, _seats in declared]
+    # A placement that went missing is planned, named by verify, and put back by apply.
+    from cockpitlib.lanevault import remove
+    first, first_seats = declared[0]
+    gone = next(item for item in items(first_seats[0]) if item["identifier"] == first)
+    remove(first_seats[0], gone["id"])
+    assert accounts.plan(pack)[0] == f"place {first} for {', '.join(first_seats)}"
+    assert f"missing on {first_seats[0]}: {first}" in accounts.verify(pack)
+    assert accounts.apply(pack) == [f"placed {first}"] and accounts.verify(pack) == []
+
+    # A reader seat sees only the accounts shared with it.
+    from cockpitlib.lanes import seats_from
+    every = [lane for names in seats_from(pack).values() for lane in names]
+    for lane in every:
+        meant = sorted(who for who, seats in declared if lane in seats)
+        assert sorted(item["identifier"] for item in items(lane)) == meant, lane
+
+    # Renewal waits for its window, then gives every holder the new password.
+    who, seats = declared[0]
+    label = f"cockpit {'lane' if 'owned' in own else 'shared'} {who}"
+    before = seat_secret(profile_dir(seats[0]), label)["password"]
+    assert accounts.renew(pack) == ["nothing due"]
+    later = time.time() + (own["renew_days"] + 1) * 86400
+    assert accounts.plan(pack, now=later)[0] == f"renew {who}"
+    assert accounts.renew(pack, now=later)[0] == f"renewed {who}"
+    for lane in seats:
+        assert seat_secret(profile_dir(lane), label)["password"] not in (before, "")
+    assert main(["vault", "accounts", "renew", "--force"]) == 0
+    assert main(["vault", "accounts", "list"]) == 0 and who in capsys.readouterr().out
+
+    # A placement nobody declared is found.
+    stray = next(lane for lane in every if lane not in seats)
+    origin = next(row["origin"] for row in accounts.manifest(pack)["accounts"] if row["identifier"] == who)
+    place(stray, origin, who, "pw-stray-1", kind="shared")
+    assert f"extra on {stray}: {who}" in accounts.verify(pack)
+    assert main(["vault", "accounts", "verify"]) == 1
+
+    # The human's own privileged login, from stdin; it never reaches a seat.
+    monkeypatch.setattr(sys, "stdin", io.StringIO("human-pw-77\n\n"))
+    assert main(["vault", "human-add", "https://app.example.test", f"boss@{pack['name']}.test"]) == 0
+    assert all(item["identifier"] != f"boss@{pack['name']}.test" for lane in every for item in items(lane))
+    assert main(["vault", "accounts", "nope"]) == 2
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    assert main(["vault", "human-add", "https://app.example.test", "x@x.test"]) == 2
+    assert main(["vault", "human-add", "https://app.example.test"]) == 2
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_failed_account_command_stores_nothing_and_shows_no_secret(env, pack_file, monkeypatch, tmp_path):
+    import shutil
+    import yaml
+    pack = load(pack_file)
+    from cockpitlib import accounts
+    from tests.test_vault import seal_ephemeral
+    seal_ephemeral(monkeypatch, str(env["home"]))
+    copied = tmp_path / "packs" / pack["name"]
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    data = yaml.safe_load((copied / "accounts.yaml").read_text(encoding="utf-8"))
+    script = copied / "bin" / "broken"
+    script.write_text("#!/bin/sh\necho '{\"password\": \"leaked-pw\"' ; echo nope >&2; exit 4\n", encoding="utf-8")
+    script.chmod(0o755)
+    data["command"] = ["bin/broken"]
+    (copied / "accounts.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
+    broken = load(str(copied / "pack.yaml"))
+    with pytest.raises(CockpitError) as caught:
+        accounts.apply(broken)
+    assert "exit 4 nope" in str(caught.value) and "leaked-pw" not in str(caught.value)
+    assert accounts.verify(broken)[0].startswith("not created: ")
+    for answer, message in (("not json", "printed no JSON"), ('{"user": "x"}', "printed no password")):
+        script.write_text(f"#!/bin/sh\necho '{answer}'\n", encoding="utf-8")
+        with pytest.raises(CockpitError, match=message):
+            accounts.apply(broken)
+    seedless = dict(data["accounts"][0], totp=True)
+    script.write_text("#!/bin/sh\necho '{\"password\": \"pw-1234567\"}'\n", encoding="utf-8")
+    with pytest.raises(CockpitError, match="printed no seed"):
+        accounts._run_command(broken, "create", seedless)
+    data["command"] = []
+    (copied / "accounts.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
+    with pytest.raises(CockpitError, match="names no command"):
+        accounts.apply(load(str(copied / "pack.yaml")))
+
+
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_seat_souls_carry_the_lane_procedures_and_no_adopter_name(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)

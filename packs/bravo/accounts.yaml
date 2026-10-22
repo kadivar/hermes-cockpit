@@ -1,0 +1,6 @@
+command: [bin/staff, --site, north]
+accounts:
+  - origin: https://app.north.test
+    identifier: north-qa@north.test
+    readers: [tester-1, analyst]
+    renew_days: 14
