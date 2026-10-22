@@ -11430,3 +11430,83 @@ def test_the_gate_commands_and_their_edges(env, pack_file, monkeypatch, capsys):
     pr_work = {"id": push["id"], "type": "push-branch", "ticket": ticket, "payload": {"sha": "a"}}
     publish._announce(pack, pr_work, "u")
     assert pr_work["announced"] == "board busy"
+
+
+AUTO_TYPES = {"acme": ["push-branch", "open-pr", "pr-comment", "jira-transition", "pr-review-submit"],
+              "bravo": ["push-branch", "pr-edit", "jira-transition", "pr-review-submit"]}
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_release_scope_intent_publishes_with_no_click_and_nothing_else_does(env, pack_file, monkeypatch, tmp_path, jira):
+    import shutil
+    import yaml
+    from cockpitlib import api
+    from cockpitlib.errors import PackError
+    from cockpitlib.gate import auto_publish
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.kanban import card_scope, place_card
+    from cockpitlib.outbox import create
+    from tests import fakegh
+    name = os.path.basename(os.path.dirname(pack_file))
+    copied = tmp_path / "packs" / name
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    raw["outbox"] = {"auto": [{"scope": "release", "types": AUTO_TYPES[name]}]}
+    (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    monkeypatch.setenv("COCKPIT_PACK", str(copied / "pack.yaml"))
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(str(copied / "pack.yaml"))
+    assert auto_publish(load(pack_file)) == "0"   # the fixtures do not opt in; only this copy does
+    repo = pack["repos"]["repos"][0]["name"]
+    full = f"{pack['github_org']}/{repo}"
+    fakegh.setup(me=pack["forge"]["human_login"], repos=[full])
+    ticket = f"{pack['jira_project']}-1301"
+    jira.issue(ticket)
+    started = api.start_card("rework", ticket, policy="release", pack=pack)
+    assert card_scope(pack["board"], started["card_id"]) == "release"
+    branch = f"work/{ticket}"
+    sha = fakegh.commit(repo, branch)
+    push = create(pack, ticket, "push-branch", started["card_id"], "push", {"repo": repo, "branch": branch}, created_by=started["lane"])
+    from cockpitlib.skilllog import append
+    append(ticket, started["lane"], "jira-tickets")
+    move = create(pack, ticket, "jira-transition", started["card_id"], "start", {"issue": ticket, "to": "In Progress", "assignee": "me"},
+                  created_by=started["lane"])
+    elsewhere = place_card(pack["board"], f"{pack['jira_project']}-1302: work", "worker-1", "ready", kind="work")
+    fakegh.commit(repo, f"{branch}-x")
+    waits = create(pack, f"{pack['jira_project']}-1302", "push-branch", elsewhere, "push", {"repo": repo, "branch": f"{branch}-x"})
+    fakegh.pull(full, 4, branch, sha)
+    approve = create(pack, ticket, "pr-review-submit", started["card_id"], "r", {"repo": repo, "number": 4, "sha": sha, "event": "APPROVE"})
+    base = create(pack, ticket, "push-branch", started["card_id"], "base", {"repo": repo, "branch": "main"})
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    assert auto_publish(pack) == "skipped: a lane does not publish"
+    monkeypatch.delenv("COCKPIT_LANE")
+    assert auto_publish(pack) == "2", [load_intent(row["id"]).get("auto") or load_intent(row["id"])["status"] for row in (push, move)]
+    assert load_intent(push["id"])["status"] == "published" and fakegh.remote(repo, branch) == sha
+    assert load_intent(push["id"])["endorsement"]["by"] == "auto-publish" and load_intent(push["id"])["auto"]["scope"] == "release"
+    assert load_intent(move["id"])["status"] == "published" and jira.issues[ticket]["status"] == "In Progress"
+    assert jira.issues[ticket]["fields"]["assignee"] == {"accountId": jira.account}
+    assert load_intent(waits["id"])["status"] == "pending" and "auto" not in load_intent(waits["id"])
+    assert load_intent(approve["id"])["status"] == "pending" and "the human's" in load_intent(approve["id"])["auto"]["waits"]
+    assert load_intent(base["id"])["status"] == "pending" and "is a base branch" in load_intent(base["id"])["auto"]["waits"]
+    # A body holding a secret waits; a check that fails keeps the intent for the gatekeeper and records why.
+    secret = f"token-{pack['name']}-1"
+    monkeypatch.setattr("cockpitlib.scrub.holds_secret", lambda texts: any(secret in text for text in texts))
+    if "pr-comment" in AUTO_TYPES[name]:
+        leaked = create(pack, ticket, "pr-comment", started["card_id"], "c", {"repo": repo, "number": 4, "body": f"see {secret}"})
+    else:
+        leaked = create(pack, ticket, "pr-edit", started["card_id"], "e", {"repo": repo, "number": 4, "title": f"see {secret}"})
+    auto_publish(pack)
+    assert load_intent(leaked["id"])["auto"]["waits"] == "it holds a secret" and load_intent(leaked["id"])["status"] == "pending"
+    fakegh.commit(repo, f"{branch}-y")
+    broken = create(pack, ticket, "push-branch", started["card_id"], "push", {"repo": repo, "branch": f"{branch}-y"})
+    hook = env["root"] / "remotes" / f"{repo}.git" / "hooks" / "pre-receive"
+    hook.write_text("#!/bin/sh\necho 'protected' >&2\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
+    assert auto_publish(pack) == "0"
+    shown = load_intent(broken["id"])
+    assert shown["status"] == "endorsed" and shown["auto"]["ok"] is False and "protected" in shown["auto"]["error"]
+    for bad, message in (({"auto": [{"scope": "release", "types": ["ticket-done"]}]}, "intent types that publish"),
+                         ({"auto": [{"scope": "", "types": []}]}, "lists {scope, types}"), ({"always": True}, "outbox takes auto")):
+        (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "outbox": bad}, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))

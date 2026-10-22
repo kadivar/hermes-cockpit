@@ -90,16 +90,23 @@ def _index() -> dict:
     return loaded if isinstance(loaded, dict) else {}
 
 
-def remember_card(slug: str, card: str, kind: str, ticket: str = "", key: str = "") -> None:
-    """Record what cockpit made this card for, so a reworded title never changes its flow or its twin."""
+def remember_card(slug: str, card: str, kind: str, ticket: str = "", key: str = "", scope: str = "") -> None:
+    """Record what cockpit made this card for, so a reworded title never changes its flow or its twin. A card started
+    in a scope (a release) records it: the intents its lane writes are in that scope."""
     path = _index_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     index = _index()
     board = index.get(slug) if isinstance(index.get(slug), dict) else {}
-    board[card] = {"kind": kind, "ticket": ticket, "key": key}
+    board[card] = {"kind": kind, "ticket": ticket, "key": key, **({"scope": scope} if scope else {})}
     index[slug] = board
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(index, handle)
+
+
+def card_scope(slug: str, card: str) -> str:
+    """The scope the card was started in, or empty."""
+    entry = (_index().get(slug) or {}).get(card)
+    return str(entry.get("scope") or "") if isinstance(entry, dict) else ""
 
 
 def open_twin(slug: str, kind: str, ticket: str = "", key: str = "", title: str = "") -> str:
@@ -395,7 +402,7 @@ class BoardWrites:
 
 def place_card(slug: str, title: str, lane: str, status: str = "ready", body=None, skills=None, parents=(), reason="",
                kind: str = "", ticket: str = "", key: str = "", pack=None, repos=(), idempotency_key: str = "",
-               model_override: str = "", max_runtime_seconds: int = 0) -> str:
+               model_override: str = "", max_runtime_seconds: int = 0, scope: str = "") -> str:
     """Create one card with Hermes's own create_task. A new card is ready (todo under an open parent) or blocked.
 
     A blocked card with a reason is created and then blocked with that reason and its kind, so the reason is readable.
@@ -423,7 +430,7 @@ def place_card(slug: str, title: str, lane: str, status: str = "ready", body=Non
             op[field] = value
     card = run_helper("board", {"board": slug, "ops": [op]})["results"][0]
     if kind:
-        remember_card(slug, card, kind, ticket or ticket_of(title), key)
+        remember_card(slug, card, kind, ticket or ticket_of(title), key, scope)
     return card
 
 

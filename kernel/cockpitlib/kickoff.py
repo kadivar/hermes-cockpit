@@ -138,7 +138,7 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
         pack["board"], title, lane, "blocked" if waiting_for_tester else "ready", body=text, skills=skills,
         reason="waiting for the tester" if waiting_for_tester else "", kind=entry["title_kind"] if mode != "bumps" else "",
         ticket=ticket, pack=pack, repos=named if mode != "bumps" else [repo], idempotency_key=idempotency_key,
-        model_override=model_override,
+        model_override=model_override, scope="release" if policy == "release" else "",
     )
     if mode == "bumps":
         take_bumps(pack, repo, card_id, list(prs))

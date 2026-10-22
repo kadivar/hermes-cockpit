@@ -15,7 +15,7 @@ KNOWN = {
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
     "hours", "standup_hour", "grooming", "runtime", "slot_browser", "dev_servers", "records_dir", "seat_config",
     "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
-    "tracker", "forge",
+    "tracker", "forge", "outbox",
 }
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 # cockpit's own skills (skills/<name>). Hermes names a plugin's skill <plugin>:<name>, so a pack lists them as cockpit:<name>.
@@ -105,6 +105,7 @@ def load(path: str) -> dict:
     _plugin_blocks(data)
     _tracker(data)
     _forge(data)
+    _outbox_policy(data)
     _companions(data)
     _policy(data)
     from .accounts import manifest
@@ -755,6 +756,22 @@ def _tracker(data) -> None:
         raise PackError("tracker.kind command needs tracker.command")
     if raw.get("summary_max") is not None and (not isinstance(raw["summary_max"], int) or raw["summary_max"] < 1):
         raise PackError("tracker.summary_max is a positive whole number")
+
+
+def _outbox_policy(data) -> None:
+    """outbox: {auto: [{scope, types}]}: the intents of cards started in that scope (a release) publish with no click.
+    An explicit opt-in; ticket-done and infra-note are never published."""
+    raw = data.get("outbox")
+    if raw is None:
+        return
+    from .intents import TYPES
+    if not isinstance(raw, dict) or set(raw) - {"auto"} or not isinstance(raw.get("auto", []), list):
+        raise PackError("outbox takes auto: [{scope, types}]")
+    for rule in raw.get("auto") or []:
+        if not isinstance(rule, dict) or set(rule) != {"scope", "types"} or not isinstance(rule["scope"], str) or not rule["scope"]:
+            raise PackError("outbox.auto lists {scope, types}")
+        if not isinstance(rule["types"], list) or any(kind not in TYPES or kind in ("ticket-done", "infra-note") for kind in rule["types"]):
+            raise PackError(f"outbox.auto types are intent types that publish ({', '.join(kind for kind in TYPES if kind not in ('ticket-done', 'infra-note'))})")
 
 
 def _forge(data) -> None:

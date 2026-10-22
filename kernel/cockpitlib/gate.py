@@ -154,14 +154,15 @@ def _required_skills(pack, kind: str) -> list:
 
 
 def _rework_card(pack, intent, lane: str, body: str, extra_skills=(), stamp: str = "") -> tuple:
-    """(card, "") or ("", why): the card that carries a returned intent back to its lane."""
-    from .kanban import card_title, place_card
+    """(card, "") or ("", why): the card that carries a returned intent back to its lane, in the scope of the card that
+    wrote it."""
+    from .kanban import card_scope, card_title, place_card
     payload = intent.get("payload") or {}
     skills = list(dict.fromkeys(["cockpit:outbox", *_required_skills(pack, intent["type"]), *extra_skills]))
     try:
         card = place_card(pack["board"], card_title("rework", intent["ticket"], pack=pack), lane, "ready", body=body, skills=skills,
                           kind="rework", ticket=intent["ticket"], pack=pack, repos=[payload["repo"]] if payload.get("repo") else [],
-                          idempotency_key=f"return-{intent['id']}-{stamp}")
+                          idempotency_key=f"return-{intent['id']}-{stamp}", scope=card_scope(pack["board"], intent.get("card_id") or ""))
     except CockpitError as exc:
         return "", str(exc)
     return card, ""
@@ -169,10 +170,11 @@ def _rework_card(pack, intent, lane: str, body: str, extra_skills=(), stamp: str
 
 def _chain(pack, intent, after: str, instruction: str) -> list:
     """A rework that changes code is tested and reviewed like the first delivery: a tester card, then a reviewer card."""
-    from .kanban import card_title, open_cards, place_card
+    from .kanban import card_scope, card_title, open_cards, place_card
     from .lanes import free_lane
     ticket = intent["ticket"]
     repo = (intent.get("payload") or {}).get("repo") or ""
+    scope = card_scope(pack["board"], after)
     made = []
     parent = after
     for kind, role, text in (("test", "tester", "Test what the rework card {after} changed, and what its instruction adds:"),
@@ -181,7 +183,8 @@ def _chain(pack, intent, after: str, instruction: str) -> list:
         body = text.format(after=after) + f"\n\n{instruction}\n"
         try:
             parent = place_card(pack["board"], card_title(kind, ticket, pack=pack), lane, "ready", body=body, parents=[parent],
-                                kind=kind, ticket=ticket, pack=pack, repos=[repo] if repo else [], idempotency_key=f"chain-{after}-{kind}")
+                                kind=kind, ticket=ticket, pack=pack, repos=[repo] if repo else [], idempotency_key=f"chain-{after}-{kind}",
+                                scope=scope)
         except CockpitError:
             break
         made.append([lane, parent])
@@ -453,3 +456,64 @@ def ticket_ready(pack) -> str:
     lines = [announce(pack, ticket) for ticket in tickets]
     return str(sum(1 for line in lines if " sent " in line))
 
+
+
+# ---- auto-publish, the pack's explicit opt-in ----
+
+NEVER_AUTO = ("ticket-done", "infra-note")
+
+
+def _auto_refusal(pack, intent) -> str:
+    """Why an intent in an auto-publish scope still waits for the human: an approval, a push to a base branch, a secret."""
+    payload = intent.get("payload") or {}
+    if intent["type"] == "pr-review-submit" and (payload.get("event") == "APPROVE" or intent.get("status") == "posted"):
+        return "an approval or a review's verdict is the human's"
+    if intent["type"] in PUSHES:
+        from .gitpush import repo_entry
+        target = payload.get("publish_as") or payload.get("branch") or ""
+        bases = {repo_entry(pack, payload["repo"]).get("base"), pack.get("base_branch"), pack.get("workspace_branch")}
+        if target in bases - {None, ""}:
+            return f"{target} is a base branch: only the human pushes it"
+    from .outbox import _body_text, _payload_text
+    from .scrub import holds_secret
+    if holds_secret([_payload_text(payload), _body_text(payload)]):
+        return "it holds a secret"
+    return ""
+
+
+def auto_publish(pack) -> str:
+    """Endorse and publish the intents the pack lets go without a click (outbox.auto: [{scope, types}]), with every
+    check a publish makes. Never in a lane's environment."""
+    from .kanban import card_scope
+    from .outbox import endorse
+    from .publish import execute
+    if os.environ.get("COCKPIT_LANE"):
+        return "skipped: a lane does not publish"
+    rules = ((pack.get("outbox") or {}).get("auto")) or []
+    if not rules:
+        return "0"
+    published = 0
+    for intent in all_intents():
+        if intent.get("status") not in ("pending", "endorsed") or intent.get("type") in NEVER_AUTO:
+            continue
+        scope = card_scope(pack["board"], intent.get("card_id") or "")
+        if not any(rule["scope"] == scope and intent["type"] in rule["types"] for rule in rules):
+            continue
+        why = _auto_refusal(pack, intent)
+        if why:
+            intent["auto"] = {"time": iso(), "waits": why}
+            save(intent)
+            continue
+        try:
+            if intent["status"] == "pending":
+                endorse(intent["id"], "low", f"auto-publish: {scope} scope", "auto-publish", "", "", pack=pack)
+            receipt = execute(load(intent["id"]), pack=pack)
+        except CockpitError as exc:
+            receipt = {"ok": False, "error": str(exc)}
+        shown = load(intent["id"])
+        shown["auto"] = {"time": iso(), "scope": scope, "ok": bool(receipt.get("ok")), "error": receipt.get("error") or ""}
+        save(shown)
+        if receipt.get("ok"):
+            published += 1
+            log(f"AUTO-PUBLISH {intent['id']} ({scope})")
+    return str(published)
