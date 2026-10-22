@@ -216,13 +216,12 @@ def test_setup_doctor_cli_and_slots(env, monkeypatch):
     assert main(["slot", "up", "1", "TASK-100"]) == 0
     assert free_slots(1) == []
     write_owner(1, "free")
-    provider = provider_for("compose")
+    provider = provider_for("none", {**pack, "slots": {"provider": "none", "exec_refuse": ["\\bledger\\s+wipe\\b"]}})
     provider.up(1, "TASK-200")
-    assert provider.down(1)["verb"] == "down"
-    assert provider.reset(1)["verb"] == "reset"
-    assert "migrate:fresh" not in json.dumps(provider.exec(1, ["echo", "ok"]))
+    assert provider.down(1) is None and provider.reset(1) is None
+    assert provider.exec(1, ["echo", "ok"])["argv"] == ["echo", "ok"]
     with pytest.raises(Exception, match="refused"):
-        provider.exec(1, ["php", "artisan", "migrate:fresh"])
+        provider.exec(1, ["ledger", "wipe", "all"])
     monkeypatch.delenv("COCKPIT_HUMAN")
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     write_owner(1, "human")
@@ -1244,3 +1243,64 @@ def test_mcp_servers_and_seat_env_are_shaped(env, tmp_path):
         (copied / "pack.yaml").write_text(text.replace("    env:\n      ACME_REGION: eu-1\n", new), encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
+
+
+def test_a_slots_block_is_shaped(env, tmp_path):
+    import re
+    import shutil
+    import yaml
+    from cockpitlib.errors import PackError
+    copied = tmp_path / "packs" / "acme"
+    shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
+    raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    good = raw["slots"]
+    cases = (
+        ({"mood": 1}, "slots takes"), ({"provider": "compose"}, "slots.provider is none or command"),
+        ({"ports": {"app": "x"}}, "slots.ports maps a name to a base port"), ({"max": -1}, "slots.max must be a whole number"),
+        ({"state_dir": "/tmp/x"}, "slots.state_dir must name {slot}"), ({"commands": []}, "slots.commands maps a verb"),
+        ({"commands": {"up": {"argv": ["x"], "mood": 1}}}, "slots.commands.up is {argv, who, passthrough}"),
+        ({"commands": {"up": {"argv": "x"}}}, "slots.commands.up.argv must be a command"),
+        ({"commands": {"up": {"argv": ["x"], "who": "anyone"}}}, "slots.commands.up.who is human, lane, or both"),
+        ({"commands": {"exec": {"argv": ["x", "{args...}"]}}}, "{args...} needs passthrough: true"),
+        ({"exec_refuse": ["("]}, "slots.exec_refuse:"), ({"toggles": []}, "slots.toggles maps a name"),
+        ({"toggles": {"t": {"on": ["x"]}}}, "slots.toggles.t is {on, off, status}"),
+        ({"session": {"later": ["x"]}}, "slots.session takes open and close"), ({"session": {"open": "x"}}, "slots.session.open must be a command"),
+        ({"stores": {}}, "slots.stores is a list"), ({"stores": [{"name": "db"}]}, "slots.stores db.probe must be a command"),
+        ({"stores": [{"name": "db", "probe": ["x"], "capacity": "y"}]}, "slots.stores db.capacity must be a command"),
+        ({"stores": [{"probe": ["x"]}]}, "slots.stores entries are"),
+    )
+    for change, message in cases:
+        raw["slots"] = {**({"provider": "command"} if "provider" not in change else {}), **change}
+        (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))
+    raw["slots"] = {**good, "provider": "none", "session": {"open": ["x"], "close": ["y"]}}
+    (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    from cockpitlib.slots import NoneProvider, provider_for
+    assert isinstance(provider_for("none", load(str(copied / "pack.yaml"))), NoneProvider)
+
+
+def test_a_command_provider_without_a_verb_keeps_the_kernel_bookkeeping(env, monkeypatch, capsys):
+    from cockpitlib.cli import main
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.slots import CommandProvider, write_owner
+    pack = load(os.environ["COCKPIT_PACK"])
+    bare = CommandProvider({**pack, "slots": {"provider": "command", "commands": {"broken": {"argv": ["/no/such/program"]},
+                                                                                     "noisy": {"argv": ["sh", "-c", "echo '{not json'"]}}}})
+    assert bare.up(1, "TASK-1") is None and bare.reset(1) is None
+    write_owner(1, "free")
+    assert bare.down(1) is None
+    assert bare.ready(1)["state"] == "ok"
+    assert bare.status(count=1)[0]["slot"] == 1
+    assert bare.exec(1, ["echo"])["argv"] == ["echo"]
+    assert bare.login("TASK-1", "ada")["password"] == "slot-local"
+    assert bare.run("broken", 1)["state"] == "failed" and "No such file" in bare.run("broken", 1)["tail"]
+    assert bare.run("noisy", 1)["out"] == "{not json"
+    assert main(["slot", "down", "1"]) == 0 and main(["slot", "reset", "1"]) == 0
+    monkeypatch.setenv("COCKPIT_PACK", os.environ["COCKPIT_PACK"])
+    import cockpitlib.cli as cli
+    monkeypatch.setattr(cli, "_pack", lambda: {**pack, "slots": None, "slot_provider": "none"})
+    with pytest.raises(CockpitError, match="run no commands"):
+        cli.cmd_slot(["run", "x", "1"])
+    assert main(["slot", "status", "--json"]) == 0 and main(["slot", "status", "--nope"]) == 2
+    assert main(["slot", "up", "x", "TASK-1"]) == 2 and main(["slot", "down", "1", "--", "x"]) == 2 and main(["slot", "wave"]) == 2

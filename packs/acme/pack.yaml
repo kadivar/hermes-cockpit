@@ -88,6 +88,25 @@ roles:
 board_workdir: "{workspace}"
 testflow:
   never_write: ["/billing/"]
+slots:
+  provider: command
+  ports: {app: 8100, browser: 9300}
+  state_dir: "{root}/acme-slots/{slot}"
+  data_dir: "{root}/acme-data/{slot}"
+  lock_wait_seconds: 2
+  idle_minutes: 45
+  exec_refuse: ["\\bledger\\s+wipe\\b"]
+  commands:
+    up: {argv: [bin/slot, up, "{slot}", "{ticket}", "{port.app}"]}
+    down: {argv: [bin/slot, down, "{slot}"]}
+    reset: {argv: [bin/slot, reset, "{slot}"]}
+    ready: {argv: [bin/slot, ready, "{slot}"]}
+    status: {argv: [bin/slot, status, "{slot}", "{port.app}"]}
+    exec: {argv: [bin/slot, exec, "{slot}", "{args...}"], passthrough: true}
+    login: {argv: [bin/slot, login, "{slot}", "{ticket}", "{args...}"], passthrough: true, who: human}
+    ledger-check: {argv: [bin/slot, ledger-check, "{slot}", "{data_dir}"], who: lane}
+  toggles:
+    mail: {on: [bin/slot, mail, "{slot}", "on"], off: [bin/slot, mail, "{slot}", "off"], status: [bin/slot, mail, "{slot}", "status"]}
 extra_plugins:
   - name: ledger-view
     path: plugins/ledger-view

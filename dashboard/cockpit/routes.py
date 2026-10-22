@@ -1005,7 +1005,7 @@ def mount(router):
     def slots():
         pack = _guard()
         from cockpitlib.slots import provider_for
-        provider = provider_for(pack.get("slot_provider"))
+        provider = provider_for(pack.get("slot_provider"), pack)
         return {"slots": provider.status(count=max(1, pack["seats"]["slots"]))}
 
     @router.get("/card-detail")

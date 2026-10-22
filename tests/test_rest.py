@@ -170,10 +170,9 @@ def test_cover_rest(env, monkeypatch, tmp_path):
     assert none.gc(60, 1) == []
     assert read_owner(1) == "lane:worker-1"
     assert provider_for("pack").name == "none"
-    parse = provider_for("compose")
-    assert parse.status(count=1)
+    with pytest.raises(CockpitError, match="use slots.provider command"):
+        provider_for("compose")
     write_owner(1, "free")
-    assert parse.gc(1, 1) == []
     setup(pack)
     env_path = os.path.join(profile_dir("intake"), ".env")
     open(env_path, "w", encoding="utf-8").write("OTHER=1\n")

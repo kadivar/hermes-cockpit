@@ -539,7 +539,7 @@ def export_keep(pack, keep=4):
 
 def slot_gc(pack):
     from .slots import provider_for
-    provider = provider_for(pack.get("slot_provider"))
+    provider = provider_for(pack.get("slot_provider"), pack)
     collected = provider.gc(60, max(1, pack["seats"]["slots"]))
     _health("slot-gc", f"{len(collected)} collected")
     return f"slot-gc {len(collected)}"

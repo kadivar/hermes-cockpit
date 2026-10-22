@@ -4060,25 +4060,26 @@ def test_a_demo_password_is_set_on_the_slot_copy(env, pack_file, monkeypatch):
         "links": [link, {"url": link + "/row", "label": "row"}, "", {"label": "skip"}],
         "steps": ["sign in"],
     }, open(demo, "w", encoding="utf-8"))
+    # The pack's own login command sets the demo password on the slot copy; only the human page shows it.
+    password, login_user = {"acme": ("demo-acme-1", user), "bravo": ("demo-north-1", f"north-{ticket}")}[pack["name"]]
     posted = _client().post("/demo-login", json={"ticket": ticket, "user": user, "slot": 1})
     assert posted.status_code == 200
     body = posted.json()
     assert body["out"] == "set on the slot"
-    assert "password" not in body
-    assert "slot-local" not in json.dumps(body)
+    assert "password" not in body and password not in json.dumps(body)
     stored = read_slot_secret(1)
-    assert stored["password"] == "slot-local"
-    assert stored["email"] == user
+    assert stored["password"] == password
+    assert stored["email"] == login_user
     assert other["name"] not in stored["email"]
-    assert "slot-local" not in open(demo, encoding="utf-8").read()
+    assert password not in open(demo, encoding="utf-8").read()
     page = _client().get("/demo", params={"ticket": ticket}).json()
-    assert page["login"]["password"] == "slot-local"
+    assert page["login"]["password"] == password
     assert page["login"]["username"] == user
     monkeypatch.setenv("COCKPIT_LANE", "tester-1")
     hidden = _client().get("/demo", params={"ticket": ticket}).json()
     assert hidden["login"]["username"] == user
     assert "password" not in hidden["login"]
-    assert "slot-local" not in json.dumps(hidden)
+    assert password not in json.dumps(hidden)
     assert other["name"] not in json.dumps(hidden["login"])
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     assert page["account"] == user
@@ -6646,6 +6647,109 @@ def test_seats_get_the_packs_mcp_servers_and_env_and_no_secret_value(env, pack_f
     (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
     with pytest.raises(PackError, match="mcp_servers is set by cockpit"):
         load(str(copied / "pack.yaml"))
+
+
+# Each fixture's runtime: its log, how slot 1's line reads, its status fields, its refused pattern, its own verb.
+RUNTIMES = {
+    "acme": {"log": "acme-slot.log", "up": "up slot=1 env=1 ticket={ticket} owner={owner} lane={lane} args={ticket} 8101",
+             "status": {"db": "up", "app_port": 8101}, "refused": ["ledger", "wipe", "all"], "verb": "ledger-check",
+             "verb_out": "ledger ok in {root}/acme-data/1", "verb_who": "lane", "toggle": "mail", "password": "demo-acme-1",
+             "marker": "acme-slot", "probe": ["bin/slot", "probe", "{slot}"], "capacity": ["bin/slot", "capacity", "{slot}"], "has": "app"},
+    "bravo": {"log": "north-runtime.log", "up": "start slot=1 env=1 ticket={ticket} owner={owner} lane={lane} port=7201 args=",
+              "status": {"web": "up", "web_port": 7201}, "refused": ["site", "--purge"], "verb": "cache-warm",
+              "verb_out": "cache warm on 9401", "verb_who": "both", "toggle": "cdn", "password": "demo-north-1",
+              "marker": "north", "probe": ["bin/runtime", "--slot", "{slot}", "--do", "probe"],
+              "capacity": ["bin/runtime", "--slot", "{slot}", "--do", "capacity"], "has": "site"},
+}
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_packs_commands_run_each_slot_verb_with_its_ports_and_variables(env, pack_file, monkeypatch, capsys):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    own = RUNTIMES[pack["name"]]
+    other = RUNTIMES["bravo" if pack["name"] == "acme" else "acme"]
+    from cockpitlib.cli import main
+    from cockpitlib.paths import qa
+    from cockpitlib.slots import CommandProvider, data_ready, provider_for, start_slot_runtime, stop_slot_runtime, write_owner
+    root = str(env["root"])
+    log = env["root"] / own["log"]
+    provider = provider_for(pack.get("slot_provider"), pack)
+    assert isinstance(provider, CommandProvider)
+    ticket = f"{pack['jira_project']}-120"
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    provider.up(1, ticket)
+    assert log.read_text(encoding="utf-8").splitlines()[-1] == own["up"].format(ticket=ticket, owner="lane:worker-1", lane="worker-1")
+    assert provider.ready(1)["state"] == "ok"
+    (env["root"] / f"{own['marker']}-1.warming").write_text("", encoding="utf-8")
+    assert provider.ready(1)["state"] == "working" and main(["slot", "ready", "1"]) == 2
+    os.remove(env["root"] / f"{own['marker']}-1.warming")
+    (env["root"] / f"{own['marker']}-1.dependency").write_text("", encoding="utf-8")
+    assert provider.ready(1)["state"] == "dependency down" and main(["slot", "ready", "1"]) == 3
+    os.remove(env["root"] / f"{own['marker']}-1.dependency")
+    assert main(["slot", "ready", "1"]) == 0
+    row = provider.status(count=1)[0]
+    assert {key: row[key] for key in own["status"]} == own["status"] and row["ticket"] == ticket
+    assert all(key not in row for key in other["status"])
+
+    # exec passes its arguments through and refuses the pack's own patterns, not the other pack's.
+    assert provider.exec(1, ["echo", "hi"])["out"] == "ran: echo hi"
+    with pytest.raises(CockpitError, match="slot exec refused"):
+        provider.exec(1, own["refused"])
+    assert provider.exec(1, other["refused"])["state"] == "ok"
+    assert main(["slot", "exec", "1", "--", "echo", "-n", "x"]) == 0 and "ran: echo -n x" in capsys.readouterr().out
+
+    # The pack's own verb, with who may run it; the human's login and toggle.
+    assert provider.run(own["verb"], 1)["out"] == own["verb_out"].format(root=root)
+    assert main(["slot", "run", own["verb"], "1"]) == 0
+    with pytest.raises(CockpitError, match="takes no arguments"):
+        provider.run(own["verb"], 1, args=["x"])
+    with pytest.raises(CockpitError, match="the pack names no slot nope"):
+        provider.run("nope", 1)
+    with pytest.raises(CockpitError, match="slot login is the human's"):
+        provider.login(ticket, "qa@x.test")
+    with pytest.raises(CockpitError, match="slot toggles are the human's"):
+        provider.toggle(own["toggle"], "on", 1)
+    monkeypatch.delenv("COCKPIT_LANE")
+    if own["verb_who"] == "lane":
+        with pytest.raises(CockpitError, match="is a lane's"):
+            provider.run(own["verb"], 1)
+    assert provider.login(ticket, "qa@x.test")["password"] == own["password"]
+    assert provider.toggle(own["toggle"], "on", 1)["out"] == "on" and main(["slot", "toggle", own["toggle"], "status", "1"]) == 0
+    with pytest.raises(CockpitError, match="no slot toggle"):
+        provider.toggle(own["toggle"], "sideways", 1)
+
+    # A reset runs the pack's command and leaves a line in the ticket's reset log.
+    write_owner(1, "human")
+    provider.reset(1)
+    assert "reset slot 1" in open(os.path.join(qa(), ticket, "reset.log"), encoding="utf-8").read()
+    assert log.read_text(encoding="utf-8").splitlines()[-1].startswith(("reset", "wipe"))
+
+    # A failed up names the runtime's own words.
+    (env["root"] / f"{own['marker']}-2.fail").write_text("", encoding="utf-8")
+    with pytest.raises(CockpitError, match="slot up failed: .* would not start"):
+        provider.up(2, f"{pack['jira_project']}-121")
+
+    # Stores answer through the pack's probes on a slot; an empty copy is not ready.
+    store = {"name": "data", "probe": own["probe"], "capacity": own["capacity"], "minimum": 1, "names": [own["has"]]}
+    probed = {**pack, "slots": {**pack["slots"], "stores": [store]}}
+    assert data_ready(probed, 1) == "ready"
+    (env["root"] / f"{own['marker']}-1.empty").write_text("", encoding="utf-8")
+    assert data_ready(probed, 1) == "not ready data"
+
+    # The slot browser and dev servers get this slot's ports and folder.
+    shaped = {**pack, "slot_browser": ["sh", "-c", "echo {slot}:{port." + next(iter(pack["slots"]["ports"])) + "} > {state_dir}.browser"]}
+    os.makedirs(CommandProvider(pack).values(2)["state_dir"].rsplit("/", 1)[0], exist_ok=True)
+    started = start_slot_runtime(shaped, 2)
+    import time
+    for _ in range(100):
+        if os.path.isfile(CommandProvider(pack).values(2)["state_dir"] + ".browser"):
+            break
+        time.sleep(0.05)
+    base = next(iter(pack["slots"]["ports"].values()))
+    assert open(CommandProvider(pack).values(2)["state_dir"] + ".browser", encoding="utf-8").read().strip() == f"2:{base + 2}"
+    stop_slot_runtime(2)
+    assert started["browser"]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

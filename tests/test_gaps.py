@@ -202,8 +202,7 @@ def test_remaining_branches(env, monkeypatch):
     assert claimed_recently(1) is True
     open(os.path.join(os.environ["COCKPIT_VOLUMES"], "slot-1", "claim"), "w", encoding="utf-8").write("nope")
     assert claimed_recently(1) is False
-    kube = provider_for("kubernetes")
-    assert kube.login("TASK-1", "ada")["user"] == "ada"
+    assert provider_for("none").login("TASK-1", "ada")["user"] == "ada"
     with pytest.raises(Exception, match="unknown slot"):
         provider_for("nope")
     write_owner(2, "")

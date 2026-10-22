@@ -89,6 +89,25 @@ roles:
 board_workdir: "{root}/repos/ledger"
 testflow:
   never_write: ["/fleet/"]
+slots:
+  provider: command
+  ports: {web: 7200, cdp: 9400}
+  state_dir: "{root}/north/{slot}"
+  data_dir: "{root}/north-data/{slot}"
+  lock_wait_seconds: 5
+  idle_minutes: 90
+  exec_refuse: ["\\bsite\\s+--purge\\b"]
+  commands:
+    up: {argv: [bin/runtime, --slot, "{slot}", --do, start, --port, "{port.web}"]}
+    down: {argv: [bin/runtime, --slot, "{slot}", --do, stop]}
+    reset: {argv: [bin/runtime, --slot, "{slot}", --do, wipe]}
+    ready: {argv: [bin/runtime, --slot, "{slot}", --do, check]}
+    status: {argv: [bin/runtime, --slot, "{slot}", --do, describe, --port, "{port.web}"]}
+    exec: {argv: [bin/runtime, --slot, "{slot}", --do, run, --, "{args...}"], passthrough: true}
+    login: {argv: [bin/runtime, --slot, "{slot}", --do, demo-user], who: human}
+    cache-warm: {argv: [bin/runtime, --slot, "{slot}", --do, cache-warm, --port, "{port.cdp}"]}
+  toggles:
+    cdn: {on: [bin/runtime, --slot, "{slot}", --do, cdn, --, "on"], off: [bin/runtime, --slot, "{slot}", --do, cdn, --, "off"], status: [bin/runtime, --slot, "{slot}", --do, cdn, --, "status"]}
 extra_plugins:
   - name: trace-tap
     path: plugins/trace-tap

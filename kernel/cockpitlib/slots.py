@@ -84,9 +84,10 @@ def _stop_pid(pid) -> None:
 
 
 def start_slot_runtime(pack, slot: int) -> dict:
-    """Start the pack's slot browser and dev servers, and remember their pids."""
-    browser = [str(part) for part in (pack.get("slot_browser") or [])]
-    servers = [[str(part) for part in command] for command in (pack.get("dev_servers") or [])]
+    """Start the pack's slot browser and dev servers with this slot's ports and folders, and remember their pids."""
+    provider = CommandProvider(pack)
+    browser = provider.argv([str(part) for part in (pack.get("slot_browser") or [])], slot) if pack.get("slot_browser") else []
+    servers = [provider.argv([str(part) for part in command], slot) for command in (pack.get("dev_servers") or []) if command]
     record = {"browser": None, "browser_command": browser, "servers": [], "server_commands": servers}
     if browser:
         record["browser"] = subprocess.Popen(browser, start_new_session=True).pid
@@ -441,9 +442,31 @@ def tester_slot(pack, ticket: str, slot: int = 0) -> None:
         raise CockpitError(f"slot {chosen} is bound to {bound}")
 
 
+def _probed(pack, slot: int) -> list:
+    """The stores as the pack's probe commands report them on this slot: present, what it has, and its capacity."""
+    provider = CommandProvider(pack)
+    found = []
+    for store in (pack.get("slots") or {}).get("stores") or []:
+        probe = provider.run(f"probe-{store['name']}", slot, words=store["probe"])
+        answer = probe["out"] if isinstance(probe["out"], dict) else {}
+        row = {"name": store["name"], "present": probe["state"] == "ok" and answer.get("present", True) is not False,
+               "have": [str(item) for item in answer.get("have") or []], "minimum": int(store.get("minimum") or 0),
+               "names": [str(item) for item in store.get("names") or []], "capacity": None}
+        if store.get("capacity"):
+            counted = provider.run(f"capacity-{store['name']}", slot, words=store["capacity"])
+            text = str(counted["out"]).strip()
+            row["capacity"] = int(text) if counted["state"] == "ok" and text.isdigit() else None
+        found.append(row)
+    return found
+
+
 def data_ready(pack, slot: int = 0) -> str:
-    """A store is ready when it is present, at its minimum capacity, with its required names."""
+    """A store is ready when it is present, at its minimum capacity, with its required names. The pack's probes
+    answer for a slot when it names them; an empty copy is never marked ready."""
     stores = pack.get("stores") or []
+    if slot and ((pack.get("slots") or {}).get("stores")):
+        stores = _probed(pack, slot)
+        slot = 0
     if slot:
         path = _stores_path(slot)
         if os.path.isfile(path):
@@ -574,6 +597,16 @@ def free_slots(count: int) -> list:
     return found
 
 
+def exec_refused(pack, argv) -> str:
+    """The pack's slots.exec_refuse patterns: a command a slot never runs."""
+    import re
+    text = " ".join(str(word) for word in argv)
+    for pattern in ((pack or {}).get("slots") or {}).get("exec_refuse") or []:
+        if re.search(pattern, text):
+            return "slot exec refused"
+    return ""
+
+
 class NoneProvider:
     """Worktrees on the host. No runtime to start."""
 
@@ -596,8 +629,7 @@ class NoneProvider:
         return [{"slot": item, "owner": read_owner(item), "ticket": read_ticket(item), "ready": ready_answer(item)} for item in slots]
 
     def exec(self, slot, argv):
-        forbidden = " ".join(argv)
-        if "migrate:fresh" in forbidden or "db:seed" in forbidden or "db:wipe" in forbidden:
+        if exec_refused(self.pack, argv):
             raise CockpitError("slot exec refused")
         return {"argv": argv, "slot": slot}
 
@@ -622,95 +654,160 @@ class NoneProvider:
         return {"ticket": ticket, "user": user, "password": "slot-local"}
 
 
-def runtime_spec(pack) -> str:
-    """A compose file or a manifest the pack names. Absent means the provider only records the verb."""
-    if not pack:
-        return ""
-    raw = pack.get("slot_spec") or ""
-    if not raw:
-        return ""
-    if not os.path.isabs(raw):
-        raw = os.path.join(pack.get("_dir") or ".", raw)
-    if not os.path.isfile(raw):
-        return ""
-    return raw
+# A pack command's exit code: 0 ok, 1 failed (its last lines are kept), 2 still working, 3 a dependency is down.
+EXIT_STATES = {0: "ok", 1: "failed", 2: "working", 3: "dependency down"}
+# Who may run a standard verb when the pack does not say.
+VERB_WHO = {"login": "human"}
 
 
-def start_runtime(kind: str, slot: int, spec: str, runner=None) -> dict:
-    """Bring the pack's runtime up. With no spec, nothing is started. Tests pass runner and do not call docker."""
-    if not spec:
-        return {"started": False, "out": "no runtime spec", "argv": []}
-    if kind == "compose":
-        argv = ["docker", "compose", "-f", spec, "-p", f"cockpit-slot-{slot}", "up", "-d"]
-    elif kind == "kubernetes":
-        argv = ["kubectl", "apply", "-f", spec]
-    else:
-        return {"started": False, "out": "no runtime", "argv": []}
-    run = runner or subprocess.run
-    result = run(argv, capture_output=True, text=True, check=False)
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout or "slot runtime failed").strip()
-        raise CockpitError(detail)
-    return {"started": True, "out": (result.stdout or "").strip(), "argv": argv}
+class CommandProvider(NoneProvider):
+    """The pack's slots.commands run each verb. Bookkeeping (owner, ticket, lock) stays the kernel's."""
 
+    name = "command"
 
-def stop_runtime(kind: str, slot: int, spec: str, runner=None) -> dict:
-    if kind != "compose" or not spec:
-        return {"stopped": False, "argv": []}
-    argv = ["docker", "compose", "-f", spec, "-p", f"cockpit-slot-{slot}", "down"]
-    run = runner or subprocess.run
-    result = run(argv, capture_output=True, text=True, check=False)
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout or "slot runtime failed").strip()
-        raise CockpitError(detail)
-    return {"stopped": True, "argv": argv}
+    def __init__(self, pack=None):
+        super().__init__(pack)
+        self.config = (pack or {}).get("slots") or {}
 
+    def values(self, slot, ticket="", repo="") -> dict:
+        from .paths import records, root, workspace, wt
+        slot = int(slot)
+        ticket = ticket or read_ticket(slot)
+        found = {"slot": str(slot), "ticket": ticket, "owner": read_owner(slot), "repo": repo, "records": records(),
+                 "worktree": os.path.join(wt(), ticket) if ticket else ""}
+        for field in ("state_dir", "data_dir"):
+            template = self.config.get(field)
+            found[field] = template.format(slot=slot, root=root(), workspace=workspace()) if template else state_dir(slot)
+        for name, base in (self.config.get("ports") or {}).items():
+            found[f"port.{name}"] = str(int(base) + slot)
+        return found
 
-def provider_for(name: str, pack=None):
-    if name in ("none", "", None):
-        return NoneProvider(pack)
-    if name == "compose":
-        return ParseOnly("compose", pack)
-    if name == "kubernetes":
-        return ParseOnly("kubernetes", pack)
-    if name == "pack":
-        return NoneProvider(pack)
-    raise CockpitError(f"unknown slot provider {name}")
+    def argv(self, words, slot, ticket="", args=(), repo="") -> list:
+        values = self.values(slot, ticket, repo)
+        filled = []
+        for word in words:
+            if word == "{args...}":
+                filled += [str(arg) for arg in args]
+                continue
+            for name, value in values.items():
+                word = word.replace("{" + name + "}", value)
+            filled.append(word)
+        if filled and "/" in filled[0] and not os.path.isabs(filled[0]):
+            filled[0] = os.path.join(self.pack["_dir"], filled[0])
+        return filled
 
+    def has(self, verb) -> bool:
+        return verb in (self.config.get("commands") or {})
 
-class ParseOnly:
-    """Reference provider. It records the verb. A pack slot_spec starts that runtime."""
+    def _allowed(self, verb, entry) -> None:
+        who = entry.get("who") or VERB_WHO.get(verb, "both")
+        if who == "human" and caller() != "human":
+            raise CockpitError(f"slot {verb} is the human's")
+        if who == "lane" and caller() == "human":
+            raise CockpitError(f"slot {verb} is a lane's")
 
-    def __init__(self, name, pack=None, runner=None):
-        self.name = name
-        self.pack = pack
-        self.spec = runtime_spec(pack)
-        self.runner = runner
+    def run(self, verb, slot, ticket="", args=(), words=None, repo="") -> dict:
+        """Run one command with COCKPIT_SLOT, COCKPIT_TICKET, COCKPIT_OWNER, and COCKPIT_LANE set."""
+        entry = {"argv": words} if words else (self.config.get("commands") or {}).get(verb)
+        if not entry:
+            raise CockpitError(f"the pack names no slot {verb}")
+        if not words:
+            self._allowed(verb, entry)
+            if args and not entry.get("passthrough"):
+                raise CockpitError(f"slot {verb} takes no arguments")
+        argv = self.argv(entry["argv"], slot, ticket, args, repo)
+        values = self.values(slot, ticket, repo)
+        env = {**os.environ, "COCKPIT_SLOT": values["slot"], "COCKPIT_TICKET": values["ticket"], "COCKPIT_OWNER": values["owner"],
+               "COCKPIT_LANE": os.environ.get("COCKPIT_LANE") or ""}
+        try:
+            done = subprocess.run(argv, capture_output=True, text=True, env=env, check=False, timeout=3600)
+            code, out, err = done.returncode, done.stdout or "", done.stderr or ""
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            code, out, err = 1, "", str(exc)
+        state = EXIT_STATES.get(code, "failed")
+        tail = [line for line in (err or out).splitlines() if line.strip()][-5:]
+        os.makedirs(state_dir(int(slot)), exist_ok=True)
+        with open(os.path.join(state_dir(int(slot)), f"{verb}.log"), "w", encoding="utf-8") as handle:
+            handle.write(f"exit {code}\n{out}{err}")
+        try:
+            parsed = json.loads(out) if out.strip().startswith(("{", "[")) else None
+        except ValueError:
+            parsed = None
+        return {"verb": verb, "slot": int(slot), "code": code, "state": state, "out": parsed if parsed is not None else out.strip(), "tail": " ".join(tail)}
+
+    def _checked(self, verb, slot, ticket="", args=()) -> dict:
+        result = self.run(verb, slot, ticket, args)
+        if result["state"] not in ("ok", "working"):
+            raise CockpitError(f"slot {verb} {result['state']}: {result['tail']}".strip(": "))
+        return result
 
     def up(self, slot, ticket):
-        slot_up(slot, ticket, getattr(self, "pack", None))
-        started = start_runtime(self.name, slot, self.spec, runner=self.runner)
-        return {"provider": self.name, "verb": "up", "slot": slot, "ticket": ticket, "started": started["started"], "out": started["out"]}
+        slot_up(slot, ticket, self.pack)
+        if self.has("up"):
+            return self._checked("up", slot, ticket)
+        return None
 
     def down(self, slot):
         held = slot_down(slot)
-        if held:
-            return {"provider": self.name, "verb": "down", "slot": slot, "stopped": False, "held": held}
-        stopped = stop_runtime(self.name, slot, self.spec, runner=self.runner)
-        return {"provider": self.name, "verb": "down", "slot": slot, "stopped": stopped["stopped"]}
+        if held or not self.has("down"):
+            return held
+        return self._checked("down", slot)
 
     def reset(self, slot):
         slot_reset(slot)
-        return {"provider": self.name, "verb": "reset", "slot": slot}
+        if self.has("reset"):
+            return self._checked("reset", slot)
+        return None
+
+    def ready(self, slot) -> dict:
+        """The pack's ready command: ok, failed with its last lines, still working, or a dependency down."""
+        if not self.has("ready"):
+            answer = ready_answer(slot)
+            return {"state": "ok" if answer == "ready" else ("working" if answer == "still warming" else "failed"), "tail": answer}
+        return self.run("ready", slot)
 
     def status(self, slot=None, count=1):
-        return NoneProvider().status(slot, count)
+        rows = super().status(slot, count)
+        if not self.has("status"):
+            return rows
+        for row in rows:
+            result = self.run("status", row["slot"])
+            if isinstance(result["out"], dict):
+                row.update({key: value for key, value in result["out"].items() if key not in ("slot", "owner", "ticket")})
+            row["runtime"] = result["state"]
+        return rows
 
     def exec(self, slot, argv):
-        return NoneProvider().exec(slot, argv)
-
-    def gc(self, idle_minutes, count):
-        return NoneProvider().gc(idle_minutes, count)
+        if exec_refused(self.pack, argv):
+            raise CockpitError("slot exec refused")
+        if not self.has("exec"):
+            return super().exec(slot, argv)
+        return self._checked("exec", slot, args=argv)
 
     def login(self, ticket, user):
-        return NoneProvider().login(ticket, user)
+        """The pack's login command sets a demo password on the slot copy. Only the human page shows it."""
+        if not self.has("login"):
+            return super().login(ticket, user)
+        slot = next((number for number in range(1, 9) if read_ticket(number) == ticket), 1)
+        result = self._checked("login", slot, ticket, args=[user] if (self.config["commands"]["login"].get("passthrough")) else ())
+        answer = result["out"] if isinstance(result["out"], dict) else {}
+        return {"ticket": ticket, "user": answer.get("user") or user, "password": answer.get("password") or ""}
+
+    def toggle(self, name, action, slot) -> dict:
+        """A per-slot switch the pack defines (slots.toggles). It is the human's."""
+        toggles = self.config.get("toggles") or {}
+        if name not in toggles or action not in ("on", "off", "status"):
+            raise CockpitError(f"no slot toggle {name} {action}")
+        if caller() != "human":
+            raise CockpitError("slot toggles are the human's")
+        return self.run(f"toggle-{name}", slot, words=toggles[name][action])
+
+
+def provider_for(name, pack=None):
+    """The pack's slots.provider (command or none); the old slot_provider names still load."""
+    config = (pack or {}).get("slots")
+    if isinstance(config, dict) and config.get("provider", "command") == "command":
+        return CommandProvider(pack)
+    if name in ("none", "", None, "pack") or isinstance(config, dict):
+        return NoneProvider(pack)
+    raise CockpitError(f"unknown slot provider {name}: use slots.provider command")

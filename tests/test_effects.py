@@ -54,7 +54,7 @@ from cockpitlib.outbox import create
 from cockpitlib.pack import load
 from cockpitlib.settings import load as load_settings
 from cockpitlib.settings import save as save_settings
-from cockpitlib.slots import provider_for, start_runtime, stop_runtime, write_owner
+from cockpitlib.slots import provider_for, write_owner
 from dashboard.cockpit.api import router
 from tests.boards import put_card, set_body
 
@@ -329,28 +329,6 @@ def test_settings_vault_session_standup_and_runtime(env, monkeypatch):
     with pytest.raises(CockpitError, match="no watcher script"):
         run_watcher("ghost")
     assert run_watcher("ci-watch")["script"] == "ci-watch.sh"
-    spec = env["root"] / "slot.compose.yaml"
-    spec.write_text("services: {}\n", encoding="utf-8")
-    assert start_runtime("none", 1, str(spec))["started"] is False
-    assert start_runtime("compose", 1, "")["out"] == "no runtime spec"
-    started = start_runtime("compose", 1, str(spec), runner=_runner("up"))
-    assert started["started"] is True and "docker" in started["argv"][0]
-    with pytest.raises(CockpitError, match="boom"):
-        start_runtime("kubernetes", 1, str(spec), runner=_runner("", code=1, err="boom"))
-    assert stop_runtime("kubernetes", 1, str(spec))["stopped"] is False
-    stopped = stop_runtime("compose", 1, str(spec), runner=_runner("down"))
-    assert stopped["stopped"] is True
-    with pytest.raises(CockpitError, match="down failed"):
-        stop_runtime("compose", 1, str(spec), runner=_runner("", code=1, err="down failed"))
-    packed = dict(pack)
-    packed["slot_spec"] = "missing.yaml"
-    assert provider_for("compose", packed).up(1, "TASK-1")["started"] is False
-    write_owner(1, "free")
-    packed["slot_spec"] = str(spec)
-    packed["_dir"] = str(env["root"])
-    provider = provider_for("kubernetes", packed)
-    provider.runner = _runner("applied")
-    assert provider.up(2, "TASK-2")["started"] is True
     dismiss_refusal("r1")
     folder = env["workspace"] / "hermes" / "watch"
     (folder / "refusals.json").write_text(json.dumps({"refusals": [{"id": "r1"}, "r2", {"id": "r3"}]}), encoding="utf-8")
@@ -460,7 +438,5 @@ def test_remaining_act_branches(env, monkeypatch):
     assert main(["session", "open"]) == 2
     assert main(["session", "handoff", "1", "worker-1"]) == 0
     assert main(["session", "later"]) == 2
-    from cockpitlib.slots import runtime_spec
-    assert runtime_spec(None) == "" and runtime_spec({"slot_spec": ""}) == ""
     client = _client()
     assert client.post("/kickoff", json={"ticket": "TASK-220", "mode": "bumps", "repo": "api", "prs": [4]}).status_code == 200

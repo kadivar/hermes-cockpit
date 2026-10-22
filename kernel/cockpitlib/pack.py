@@ -14,7 +14,7 @@ KNOWN = {
     "slot_provider", "finding_labels", "agent",
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
     "hours", "standup_hour", "grooming", "runtime", "slot_browser", "dev_servers", "records_dir", "seat_config",
-    "extra_plugins", "board_workdir", "testflow", "mcp_servers",
+    "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots",
 }
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 # cockpit's own skills (skills/<name>). Hermes names a plugin's skill <plugin>:<name>, so a pack lists them as cockpit:<name>.
@@ -98,6 +98,7 @@ def load(path: str) -> dict:
     _extra_plugins(data)
     _board_workdir(data)
     _testflow(data)
+    _slots(data)
     _providers(data)
     _seats(data)
     _companions(data)
@@ -382,6 +383,87 @@ def _board_workdir(data) -> None:
         raw.format(workspace="/w", root="/r")
     except (KeyError, IndexError, ValueError) as exc:
         raise PackError(f"board_workdir: {exc}") from exc
+
+
+# Verbs the kernel gives a meaning; any other verb a pack names runs through `cockpit slot run`.
+SLOT_VERBS = ("up", "down", "reset", "warm", "ready", "status", "exec", "login", "frontend_start", "frontend_stop",
+              "browser_start", "browser_stop", "test", "gc_probe")
+SLOT_KEYS = {"provider", "max", "ports", "state_dir", "data_dir", "lock_wait_seconds", "idle_minutes", "commands",
+             "exec_refuse", "toggles", "session", "stores"}
+
+
+def _argv(value, label) -> None:
+    if not isinstance(value, list) or not value or not all(isinstance(word, str) and word for word in value):
+        raise PackError(f"{label} must be a command: a list of words")
+
+
+def _slots(data) -> None:
+    """slots: the runtime behind each slot. The kernel owns the binding (owner, ticket, lock, activity); the pack's
+    commands own the runtime. A port is base + slot."""
+    raw = data.get("slots")
+    if raw is None:
+        return
+    if not isinstance(raw, dict) or set(raw) - SLOT_KEYS:
+        raise PackError(f"slots takes {', '.join(sorted(SLOT_KEYS))}")
+    if raw.get("provider", "command") not in ("none", "command"):
+        raise PackError("slots.provider is none or command")
+    ports = ({} if raw.get("ports") is None else raw["ports"])
+    if not isinstance(ports, dict) or any(not PLUGIN_NAME.match(str(name)) or not isinstance(base, int) or base < 1 for name, base in ports.items()):
+        raise PackError("slots.ports maps a name to a base port")
+    for field in ("max", "lock_wait_seconds", "idle_minutes"):
+        if field in raw and (not isinstance(raw[field], int) or raw[field] < 0):
+            raise PackError(f"slots.{field} must be a whole number")
+    for field in ("state_dir", "data_dir"):
+        if field in raw and (not isinstance(raw[field], str) or "{slot}" not in raw[field]):
+            raise PackError(f"slots.{field} must name {{slot}}")
+    commands = ({} if raw.get("commands") is None else raw["commands"])
+    if not isinstance(commands, dict):
+        raise PackError("slots.commands maps a verb to {argv, who, passthrough}")
+    for verb, entry in commands.items():
+        if not isinstance(entry, dict) or set(entry) - {"argv", "who", "passthrough"} or not PLUGIN_NAME.match(str(verb).replace("_", "-")):
+            raise PackError(f"slots.commands.{verb} is {{argv, who, passthrough}}")
+        _argv(entry.get("argv"), f"slots.commands.{verb}.argv")
+        if entry.get("who", "both") not in ("human", "lane", "both"):
+            raise PackError(f"slots.commands.{verb}.who is human, lane, or both")
+        if "{args...}" in entry["argv"] and not entry.get("passthrough"):
+            raise PackError(f"slots.commands.{verb}: {{args...}} needs passthrough: true")
+    _patterns_list([] if raw.get("exec_refuse") is None else raw["exec_refuse"], "slots.exec_refuse")
+    toggles = ({} if raw.get("toggles") is None else raw["toggles"])
+    if not isinstance(toggles, dict):
+        raise PackError("slots.toggles maps a name to {on, off, status}")
+    for name, entry in toggles.items():
+        if isinstance(entry, dict):
+            # YAML 1.1 reads a bare on and off as true and false.
+            entry = {{True: "on", False: "off"}.get(key, key): value for key, value in entry.items()}
+            toggles[name] = entry
+        if not isinstance(entry, dict) or set(entry) != {"on", "off", "status"}:
+            raise PackError(f"slots.toggles.{name} is {{on, off, status}}")
+        for action, argv in entry.items():
+            _argv(argv, f"slots.toggles.{name}.{action}")
+    session = ({} if raw.get("session") is None else raw["session"])
+    if not isinstance(session, dict) or set(session) - {"open", "close"}:
+        raise PackError("slots.session takes open and close")
+    for action, argv in session.items():
+        _argv(argv, f"slots.session.{action}")
+    stores = ([] if raw.get("stores") is None else raw["stores"])
+    if not isinstance(stores, list):
+        raise PackError("slots.stores is a list")
+    for store in stores:
+        if not isinstance(store, dict) or not store.get("name") or set(store) - {"name", "probe", "capacity", "minimum", "names"}:
+            raise PackError("slots.stores entries are {name, probe, capacity, minimum, names}")
+        _argv(store.get("probe"), f"slots.stores {store['name']}.probe")
+        if "capacity" in store:
+            _argv(store["capacity"], f"slots.stores {store['name']}.capacity")
+
+
+def _patterns_list(value, label) -> None:
+    if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
+        raise PackError(f"{label} must be a list of patterns")
+    for item in value:
+        try:
+            re.compile(item)
+        except re.error as exc:
+            raise PackError(f"{label}: {exc}") from exc
 
 
 def _testflow(data) -> None:

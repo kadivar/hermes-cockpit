@@ -49,6 +49,7 @@ FLAGS = {
     "vault": {"--key", "--fix", "--lane", "--force"},
     "ticket": {"--force"},
     "setup": {"--rerender", "--seat"},
+    "slot": {"--json"},
 }
 ZERO_ARGS = {
     "doctor", "up", "down", "status", "apply",
@@ -67,6 +68,8 @@ def parse_command(argv) -> str:
 def _unknown_flag(name, argv) -> str:
     allowed = FLAGS.get(name, set())
     for token in argv:
+        if token == "--":
+            return ""
         if token.startswith("-") and token not in allowed:
             return token
     return ""
@@ -356,36 +359,64 @@ def cmd_migrate(argv) -> int:
     return 0
 
 
+SLOT_USAGE = ("cockpit slot status [--json] | free | gc | up N TICKET | down N | reset N | ready N | exec N -- ARGS | "
+              "run VERB N [-- ARGS] | toggle NAME on|off|status N")
+
+
 def cmd_slot(argv) -> int:
     if not argv:
         _header("missing argument", EXAMPLES["slot"])
         return 2
-    if argv[0] not in ("gc", "free", "status", "up"):
-        _header("invalid value", EXAMPLES["slot"])
+    words, passed = (argv[:argv.index("--")], argv[argv.index("--") + 1:]) if "--" in argv else (argv, [])
+    shapes = {"gc": 1, "free": 1, "status": (1, 2), "up": 3, "down": 2, "reset": 2, "ready": 2, "exec": 2, "run": 3, "toggle": 4}
+    verb = words[0]
+    if verb not in shapes:
+        _header("invalid value", SLOT_USAGE)
         return 2
-    if argv[0] == "up":
-        if _fits(argv, 3, 3, EXAMPLES["slot"]):
-            return 2
-        if not str(argv[1]).isdigit():
-            _header("invalid value", EXAMPLES["slot"])
-            return 2
-    elif _fits(argv, 1, 1, EXAMPLES["slot"]):
+    low, high = shapes[verb] if isinstance(shapes[verb], tuple) else (shapes[verb], shapes[verb])
+    if not low <= len(words) <= high or (verb == "status" and words[1:] not in ([], ["--json"])) or (passed and verb not in ("exec", "run")):
+        _header("missing argument" if len(words) < low else "stray argument", SLOT_USAGE)
+        return 2
+    number = words[-1] if verb in ("down", "reset", "ready", "exec", "run", "toggle") else (words[1] if verb == "up" else "")
+    if number and not str(number).isdigit():
+        _header("invalid value", SLOT_USAGE)
         return 2
     from .ops import slot_gc
     from .slots import free_slots, provider_for
     data = _pack()
-    provider = provider_for(data.get("slot_provider"))
-    if argv[0] == "gc":
+    provider = provider_for(data.get("slot_provider"), data)
+    if verb == "gc":
         return _run_watched("slot-gc", lambda: slot_gc(data))
-    if argv[0] == "free":
+    if verb == "free":
         print(" ".join(str(slot) for slot in free_slots(data["seats"]["slots"])))
         return 0
-    if argv[0] == "status":
+    if verb == "status":
         print(json.dumps(provider.status(count=max(1, data["seats"]["slots"]))))
         return 0
-    provider.up(int(argv[1]), argv[2])
-    print("up")
-    return 0
+    slot = int(number)
+    if verb == "up":
+        provider.up(slot, words[2])
+        print("up")
+        return 0
+    if verb in ("down", "reset"):
+        getattr(provider, verb)(slot)
+        print(verb)
+        return 0
+    if verb == "ready":
+        result = provider.ready(slot) if hasattr(provider, "ready") else {"state": "ok", "tail": "ready"}
+        print(result["state"] if result["state"] != "failed" else f"failed: {result['tail']}")
+        return {"ok": 0, "failed": 1, "working": 2, "dependency down": 3}.get(result["state"], 1)
+    if not hasattr(provider, "run"):
+        raise CockpitError("this pack's slots run no commands (slots.provider: command)")
+    if verb == "exec":
+        result = provider.exec(slot, passed)
+    elif verb == "run":
+        result = provider.run(words[1], slot, args=passed)
+    else:
+        result = provider.toggle(words[1], words[2], slot)
+    out = result["out"]
+    print(json.dumps(out) if isinstance(out, (dict, list)) else out)
+    return {"ok": 0, "failed": 1, "working": 2, "dependency down": 3}.get(result["state"], 1)
 
 
 def _header(reason: str, usage: str) -> None:
