@@ -1304,3 +1304,33 @@ def test_a_command_provider_without_a_verb_keeps_the_kernel_bookkeeping(env, mon
         cli.cmd_slot(["run", "x", "1"])
     assert main(["slot", "status", "--json"]) == 0 and main(["slot", "status", "--nope"]) == 2
     assert main(["slot", "up", "x", "TASK-1"]) == 2 and main(["slot", "down", "1", "--", "x"]) == 2 and main(["slot", "wave"]) == 2
+
+
+def test_a_repos_worktree_setup_is_shaped(env, tmp_path):
+    import re
+    import shutil
+    import yaml
+    from cockpitlib.errors import PackError
+    copied = tmp_path / "packs" / "acme"
+    shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(__file__)), "packs", "acme"), copied)
+    raw = yaml.safe_load((copied / "repos.yaml").read_text(encoding="utf-8"))
+    good = dict(raw["repos"][0])
+    for change, message in (({"copy": ["/abs"]}, "copy lists paths inside the repo"), ({"hooks_path": ""}, "hooks_path is a folder"),
+                            ({"branch_suffix_when_held": 3}, "branch_suffix_when_held is a suffix"),
+                            ({"worktree_files": {}}, "worktree_files lists {source, target}"),
+                            ({"worktree_files": [{"source": "files/api.env", "target": "/abs"}]}, "worktree_files lists {source, target}"),
+                            ({"worktree_files": [{"source": "files/missing", "target": "x"}]}, "worktree_files: missing"),
+                            ({"after_add": "x"}, "after_add lists commands"), ({"after_add": [["x", ""]]}, "after_add must be a command")):
+        raw["repos"][0] = {**good, **change}
+        (copied / "repos.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))
+
+
+def test_worktree_add_takes_a_start_ref_from_the_command_line(env, monkeypatch):
+    from cockpitlib import ops
+    from cockpitlib.cli import main
+    seen = {}
+    monkeypatch.setattr(ops, "worktree_add", lambda pack, ticket, repo, branch_from="": seen.update(ticket=ticket, repo=repo, start=branch_from) or ["/x"])
+    assert main(["worktree", "add", "TASK-1", "api", "--from", "abc123"]) == 0 and seen == {"ticket": "TASK-1", "repo": "api", "start": "abc123"}
+    assert main(["worktree", "add", "TASK-1", "--from"]) == 2

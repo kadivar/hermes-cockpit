@@ -9,6 +9,10 @@ PACK = os.path.join(ROOT, "packs", "acme", "pack.yaml")
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
+    # Every repo a test makes starts on main, the fixtures' base branch, whatever this machine's git defaults to.
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "init.defaultBranch")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "main")
     workspace = tmp_path / "ws"
     root = tmp_path / "root"
     home = tmp_path / "hermes"

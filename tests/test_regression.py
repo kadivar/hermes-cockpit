@@ -2485,10 +2485,10 @@ def test_one_checkout_per_repo_stays_on_the_ticket_branch(env, pack_file, monkey
         return Result()
 
     monkeypatch.setattr("cockpitlib.worktree.subprocess.run", _noop)
-    from cockpitlib.worktree import add
-    missed = add("TASK-8941", name, pack["branch_prefix"], str(source))
-    assert missed.endswith(os.path.join("TASK-8941", name))
-    assert not os.path.isdir(missed)
+    from cockpitlib.worktree import add, dest
+    with pytest.raises(CockpitError, match="git worktree add failed"):
+        add("TASK-8941", name, pack["branch_prefix"], str(source))
+    assert not os.path.isdir(dest("TASK-8941", name))
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -6912,6 +6912,73 @@ def test_a_waiting_card_hears_once_and_a_session_hands_over_and_closes_cleanly(e
     assert session_close(pack, 1).startswith("closed 1")
     assert log.read_text(encoding="utf-8").splitlines()[-1].startswith("session-close slot=1")
     assert pushed and all(human is False for _t, _repo, human in pushed)
+
+
+# Each fixture's first repo: what it copies, where its hooks are, the file it writes, its after-add mark, its suffix.
+WORKTREE_SETUP = {
+    "acme": {"copy": ".env.sample", "hooks": ".githooks", "file": (".env.worktree", "API_MODE=worktree\n"), "mark": ".after-add", "suffix": "-lane"},
+    "bravo": {"copy": "config/app.yaml", "hooks": "tools/hooks", "file": ("conf/local.ini", "[ledger]\nmode = lane\n"), "mark": ".north-ready",
+              "suffix": ".alt"},
+}
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_worktree_branches_from_the_fresh_base_and_carries_the_repos_setup(env, pack_file, monkeypatch):
+    import subprocess
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    own = WORKTREE_SETUP[pack["name"]]
+    from cockpitlib.worktree import add, dest
+    repo = pack["repos"]["repos"][0]
+    source = env["root"] / "repos" / repo["name"]
+    remote = env["root"] / "remote.git"
+    git = lambda *args, cwd=source: subprocess.run(["git", "-C", str(cwd), "-c", "user.name=Dev", "-c", "user.email=d@x.test", *args],
+                                                    check=True, capture_output=True, text=True).stdout.strip()
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+    source.mkdir(parents=True, exist_ok=True)
+    if not (source / ".git").exists():
+        subprocess.run(["git", "init", "-q", str(source)], check=True)
+    (source / os.path.dirname(own["copy"]) if os.path.dirname(own["copy"]) else source).mkdir(parents=True, exist_ok=True)
+    (source / own["copy"]).write_text("copied\n", encoding="utf-8")
+    (source / "README").write_text("one\n", encoding="utf-8")
+    git("add", "README")
+    git("commit", "-qm", "one")
+    git("remote", "add", "origin", str(remote))
+    git("push", "-q", "origin", "main")
+    # The remote moves on; the worktree must start from it, not from the stale local main.
+    other_clone = env["root"] / "other-clone"
+    subprocess.run(["git", "clone", "-q", str(remote), str(other_clone)], check=True)
+    (other_clone / "README").write_text("two\n", encoding="utf-8")
+    git("commit", "-qam", "two", cwd=other_clone)
+    git("push", "-q", "origin", "main", cwd=other_clone)
+    fresh = git("rev-parse", "HEAD", cwd=other_clone)
+    ticket = f"{pack['jira_project']}-170"
+    folder = add(ticket, repo["name"], pack["branch_prefix"], str(source), base="main", setup=repo)
+    assert folder == dest(ticket, repo["name"])
+    assert git("rev-parse", "HEAD", cwd=folder) == fresh
+    assert (env["root"] / "wt" / ticket / repo["name"] / own["copy"]).read_text(encoding="utf-8") == "copied\n"
+    assert git("config", "--worktree", "core.hooksPath", cwd=folder) == str(source / own["hooks"])
+    assert open(os.path.join(folder, own["file"][0]), encoding="utf-8").read() == own["file"][1]
+    assert os.path.isfile(os.path.join(folder, own["mark"]))
+    # --from starts at that ref instead.
+    old = git("rev-parse", "HEAD~0", cwd=source)
+    other = add(f"{pack['jira_project']}-171", repo["name"], pack["branch_prefix"], str(source), branch_from=old, base="main", setup=repo)
+    assert git("rev-parse", "HEAD", cwd=other) == old
+    with pytest.raises(CockpitError, match="no ref nope"):
+        add(f"{pack['jira_project']}-172", repo["name"], pack["branch_prefix"], str(source), branch_from="nope", setup=repo)
+    with pytest.raises(CockpitError, match="no trunk-x to branch from"):
+        add(f"{pack['jira_project']}-173", repo["name"], pack["branch_prefix"], str(source), base="trunk-x", setup=repo)
+    # A branch the human has checked out is taken under the repo's own suffix; without one it is refused.
+    held = f"{pack['jira_project']}-174"
+    git("checkout", "-qb", f"{pack['branch_prefix']}/{held}")
+    lane = add(held, repo["name"], pack["branch_prefix"], str(source), base="main", setup=repo)
+    assert git("rev-parse", "--abbrev-ref", "HEAD", cwd=lane) == f"{pack['branch_prefix']}/{held}{own['suffix']}"
+    git("checkout", "-qb", f"{pack['branch_prefix']}/{pack['jira_project']}-175")
+    with pytest.raises(CockpitError, match="set branch_suffix_when_held"):
+        add(f"{pack['jira_project']}-175", repo["name"], pack["branch_prefix"], str(source), base="main",
+            setup={key: value for key, value in repo.items() if key != "branch_suffix_when_held"})
+    with pytest.raises(CockpitError, match="after_add sh -c exit 3"):
+        add(f"{pack['jira_project']}-176", repo["name"], pack["branch_prefix"], str(source), base="main", setup={"after_add": [["sh", "-c", "exit 3"]]})
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

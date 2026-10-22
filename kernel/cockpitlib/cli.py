@@ -50,6 +50,7 @@ FLAGS = {
     "ticket": {"--force"},
     "setup": {"--rerender", "--seat"},
     "slot": {"--json"},
+    "worktree": {"--from"},
 }
 ZERO_ARGS = {
     "doctor", "up", "down", "status", "apply",
@@ -753,18 +754,27 @@ def cmd_session(argv) -> int:
 
 
 def cmd_worktree(argv) -> int:
-    usage = "cockpit worktree add <ticket> [repo]"
+    usage = "cockpit worktree add <ticket> [repo] [--from <ref>]"
     if not argv:
         _header("missing argument", usage)
         return 2
     if argv[0] != "add":
         _header("invalid value", EXAMPLES["worktree"])
         return 2
-    if _fits(argv, 2, 3, usage):
+    words = list(argv)
+    start = ""
+    if "--from" in words:
+        at = words.index("--from")
+        if at + 1 >= len(words):
+            _header("missing argument", usage)
+            return 2
+        start = words[at + 1]
+        del words[at:at + 2]
+    if _fits(words, 2, 3, usage):
         return 2
     from .ops import worktree_add
-    repo = argv[2] if len(argv) > 2 else ""
-    print("\n".join(worktree_add(_pack(), argv[1], repo)))
+    repo = words[2] if len(words) > 2 else ""
+    print("\n".join(worktree_add(_pack(), words[1], repo, branch_from=start)))
     return 0
 
 

@@ -127,7 +127,35 @@ def checkout_in_place(ticket: str, prefix: str, source: str, base: str = "") -> 
     return source
 
 
-def add(ticket: str, repo: str, prefix: str, source: str, branch_from: str = "", in_place: bool = False, base: str = "") -> str:
+def _git(source, *args) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", source, *args], check=False, capture_output=True, text=True)
+
+
+def _held_branches(source: str) -> set:
+    """Branches some checkout of this repo has checked out (the main one included)."""
+    listed = _git(source, "worktree", "list", "--porcelain").stdout
+    return {line.split(" ", 1)[1].removeprefix("refs/heads/") for line in listed.splitlines() if line.startswith("branch ")}
+
+
+def _start_point(source: str, base: str, branch_from: str) -> str:
+    """--from, else origin/<base> after a fetch, else <base>. No start point is a refusal, never a detached checkout."""
+    if branch_from:
+        if _git(source, "rev-parse", "--verify", "--quiet", branch_from).returncode != 0:
+            raise CockpitError(f"no ref {branch_from} in {source}")
+        return branch_from
+    if base:
+        _git(source, "fetch", "--quiet", "origin", base)
+        for ref in (f"origin/{base}", base):
+            if _git(source, "rev-parse", "--verify", "--quiet", ref).returncode == 0:
+                return ref
+        raise CockpitError(f"no {base} to branch from in {source}")
+    return "HEAD"
+
+
+def add(ticket: str, repo: str, prefix: str, source: str, branch_from: str = "", in_place: bool = False, base: str = "",
+        setup=None) -> str:
+    """One checkout for this ticket and repo, on its own branch. A branch the human's checkout holds is used under
+    the repo's branch_suffix_when_held name; then the repo's copy, hooks_path, worktree_files, and after_add apply."""
     if in_place:
         checked = checkout_in_place(ticket, prefix, source, base or branch_from)
         _remember(ticket, repo, checked)
@@ -137,16 +165,48 @@ def add(ticket: str, repo: str, prefix: str, source: str, branch_from: str = "",
         return target
     if not os.path.isdir(os.path.join(source, ".git")) and not os.path.isfile(os.path.join(source, ".git")):
         raise CockpitError(f"no repo at {source}")
+    setup = setup or {}
     os.makedirs(os.path.dirname(target), exist_ok=True)
     branch = f"{prefix}/{ticket}"
-    subprocess.run(["git", "-C", source, "worktree", "add", "-b", branch, target], check=False, capture_output=True)
-    if not os.path.isdir(target):
-        subprocess.run(["git", "-C", source, "worktree", "add", target, branch], check=False, capture_output=True)
-    if not os.path.isdir(target):
-        subprocess.run(["git", "-C", source, "worktree", "add", target, branch_from or "HEAD"], check=False, capture_output=True)
-    if os.path.isdir(target):
-        _push(target, "DISABLED")
+    if branch in _held_branches(source):
+        suffix = str(setup.get("branch_suffix_when_held") or "")
+        if not suffix:
+            raise CockpitError(f"{branch} is checked out in another checkout of {repo}; set branch_suffix_when_held in repos.yaml")
+        branch = branch + suffix
+    if _git(source, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}").returncode == 0:
+        done = _git(source, "worktree", "add", target, branch)
+    else:
+        done = _git(source, "worktree", "add", "-b", branch, target, _start_point(source, base, branch_from))
+    if done.returncode != 0 or not os.path.isdir(target):
+        raise CockpitError((done.stderr or done.stdout or "git worktree add failed").strip())
+    _push(target, "DISABLED")
+    _prepare(target, source, setup, ticket)
     return target
+
+
+def _prepare(target: str, source: str, setup: dict, ticket: str) -> None:
+    import shutil
+    for item in setup.get("copy") or []:
+        origin = os.path.join(source, item)
+        copied = os.path.join(target, item)
+        if os.path.isdir(origin):
+            shutil.copytree(origin, copied, dirs_exist_ok=True, symlinks=True)
+        elif os.path.isfile(origin):
+            os.makedirs(os.path.dirname(copied), exist_ok=True)
+            shutil.copy2(origin, copied)
+    if setup.get("hooks_path"):
+        hooks = setup["hooks_path"] if os.path.isabs(setup["hooks_path"]) else os.path.join(source, setup["hooks_path"])
+        _worktree_config(target)
+        _run(["git", "-C", target, "config", "--worktree", "core.hooksPath", hooks])
+    for item in setup.get("worktree_files") or []:
+        written = os.path.join(target, item["target"])
+        os.makedirs(os.path.dirname(written), exist_ok=True)
+        shutil.copy2(item["source"], written)
+    for argv in setup.get("after_add") or []:
+        done = subprocess.run(argv, cwd=target, check=False, capture_output=True, text=True,
+                              env={**os.environ, "COCKPIT_TICKET": ticket, "COCKPIT_WORKTREE": target})
+        if done.returncode != 0:
+            raise CockpitError(f"after_add {' '.join(argv)}: {(done.stderr or done.stdout).strip()[-200:]}")
 
 
 def head_of(ticket: str, repo: str) -> str:

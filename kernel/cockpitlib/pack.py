@@ -681,6 +681,33 @@ def agent_launch(pack) -> dict:
     return {"home": home, "add_dirs": add_dirs, "args": args, "router": router_path}
 
 
+def _repo_setup(data, repo) -> None:
+    """A repo's worktree setup: copy (paths from the repo), hooks_path, worktree_files ({source beside the pack,
+    target in the checkout}), after_add (commands run in the new checkout), and branch_suffix_when_held."""
+    if not isinstance(repo, dict):
+        return
+    label = f"repos.yaml {repo.get('name')}"
+    copied = [] if repo.get("copy") is None else repo["copy"]
+    if not isinstance(copied, list) or not all(isinstance(item, str) and item and not os.path.isabs(item) for item in copied):
+        raise PackError(f"{label}: copy lists paths inside the repo")
+    if "hooks_path" in repo and (not isinstance(repo["hooks_path"], str) or not repo["hooks_path"]):
+        raise PackError(f"{label}: hooks_path is a folder")
+    if "branch_suffix_when_held" in repo and (not isinstance(repo["branch_suffix_when_held"], str) or not repo["branch_suffix_when_held"]):
+        raise PackError(f"{label}: branch_suffix_when_held is a suffix")
+    files = [] if repo.get("worktree_files") is None else repo["worktree_files"]
+    if not isinstance(files, list):
+        raise PackError(f"{label}: worktree_files lists {{source, target}}")
+    for item in files:
+        if not isinstance(item, dict) or set(item) != {"source", "target"} or os.path.isabs(str(item.get("target"))):
+            raise PackError(f"{label}: worktree_files lists {{source, target}}")
+        item["source"] = _pack_file(data, item["source"], f"{label} worktree_files")
+    after = [] if repo.get("after_add") is None else repo["after_add"]
+    if not isinstance(after, list):
+        raise PackError(f"{label}: after_add lists commands")
+    for argv in after:
+        _argv(argv, f"{label} after_add")
+
+
 def _cards(data) -> None:
     """skills.yaml cards: {skills: {kind: [names]}, titles: {kind: template}}. A title must still start with the
     ticket, which is how the board is read."""
@@ -715,6 +742,7 @@ def _skill_names(data) -> list:
     for values in ((data["skills"].get("cards") or {}).get("skills") or {}).values():
         names.extend(values)
     for repo in data["repos"]["repos"]:
+        _repo_setup(data, repo)
         listed = repo.get("skills") if isinstance(repo, dict) else None
         if listed is not None and (not isinstance(listed, list) or not all(isinstance(item, str) for item in listed)):
             raise PackError(f"repos.yaml {repo.get('name')}: skills must be a list of names")

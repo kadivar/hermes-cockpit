@@ -2,9 +2,13 @@ repos:
   - name: api
     path: repos/api
     skills: [pr-review]
+    copy: [.env.sample]
+    hooks_path: .githooks
+    worktree_files: [{source: files/api.env, target: .env.worktree}]
+    after_add: [[sh, -c, "echo acme > .after-add"]]
+    branch_suffix_when_held: -lane
     base: main
     gates: ["true"]
-    copy: []
   - name: web
     path: repos/web
     base: main

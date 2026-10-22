@@ -333,7 +333,7 @@ def _mounted(pack) -> bool:
     return (pack.get("slot_provider") or "none") in ("none", "")
 
 
-def worktree_add(pack, ticket, repo=""):
+def worktree_add(pack, ticket, repo="", branch_from=""):
     from .halt import refuse
     refuse(ticket)
     names = [repo] if repo else [item["name"] for item in _repos(pack)]
@@ -341,13 +341,16 @@ def worktree_add(pack, ticket, repo=""):
     root = os.environ.get("COCKPIT_ROOT") or os.path.dirname(pack["_dir"])
     for name in names:
         source = ""
+        setup = {}
         for item in _repos(pack):
             if item["name"] == name:
+                setup = item
                 source = item.get("path") or ""
                 if source and not os.path.isabs(source):
                     source = os.path.join(root, source)
         if source:
-            made.append(add(ticket, name, pack.get("branch_prefix") or "work", source, in_place=_mounted(pack), base=pack.get("base_branch") or ""))
+            made.append(add(ticket, name, pack.get("branch_prefix") or "work", source, branch_from=branch_from, in_place=_mounted(pack),
+                            base=setup.get("base") or pack.get("base_branch") or "", setup=setup))
     return made or list_worktrees(ticket)
 
 

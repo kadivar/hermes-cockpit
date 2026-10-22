@@ -3,10 +3,14 @@ repos:
   path: repos/ledger
   skills:
   - open-prs
+  copy: [config]
+  hooks_path: tools/hooks
+  worktree_files: [{source: files/ledger.ini, target: conf/local.ini}]
+  after_add: [[sh, -c, "touch .north-ready"]]
+  branch_suffix_when_held: .alt
   base: main
   gates:
   - 'printf north-gate'
-  copy: []
 - name: site
   path: repos/site
   base: main
