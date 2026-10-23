@@ -620,10 +620,37 @@ def _bound_pack() -> dict:
         return {}
 
 
+# What a seat may still do while its bound pack cannot be read: look at local files and report on its own card.
+PACK_DOWN_TOOLS = {"read_file", "search_files", "skill_view", "skills_list", "todo", "clarify"}
+
+
+def pack_down(name: str) -> str:
+    """A pack is bound (COCKPIT_PACK or the binding names one) and cannot be loaded: every tool that can reach the
+    network or change anything is refused until `cockpit pack check` passes. No binding at all is no adoption, and
+    leaves the kernel's own checks."""
+    try:
+        from .paths import load_binding
+        bound = bool(os.environ.get("COCKPIT_PACK") or load_binding().get("pack"))
+    except Exception:
+        bound = True
+    if not bound or name in PACK_DOWN_TOOLS or name.startswith("kanban_"):
+        return ""
+    try:
+        from .pack import load
+        from .paths import pack_path
+        load(pack_path())
+    except Exception:
+        return "pack unreadable: cockpit refuses this tool until `cockpit pack check` passes"
+    return ""
+
+
 def check_tool(name: str, tool_input) -> str:
     """Every tool's input. A shell line, code, and browser scripts get every check; a URL or any other argument is
     checked for refused hosts; file paths are fenced. A worker edit outside a ticket checkout is refused."""
     name = str(name or "")
+    down = pack_down(name)
+    if down:
+        return down
     if os.environ.get("COCKPIT_LANE") and name in LANE_REFUSED_TOOLS:
         action = str((tool_input or {}).get("action") or "") if isinstance(tool_input, dict) else ""
         if action != "list":

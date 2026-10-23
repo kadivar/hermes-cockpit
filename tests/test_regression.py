@@ -1733,9 +1733,9 @@ def test_a_worker_edit_stays_in_the_ticket_checkout(env, pack_file, monkeypatch)
         assert check_tool("write_file", {"file_path": str(other_scratch / "note.txt"), "contents": "x"}) == "blocked"
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     monkeypatch.setattr("cockpitlib.pack.load", lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("no pack")))
-    assert check_tool("write", {"path": "/tmp/outside.txt", "contents": "x"}) == "blocked"
+    assert check_tool("write", {"path": "/tmp/outside.txt", "contents": "x"}).startswith("pack unreadable")   # G-5: still refused
     monkeypatch.setenv("COCKPIT_LANE", "reviewer")
-    assert check_tool("write", {"path": "/tmp/outside.txt", "contents": "x"}) == "blocked"
+    assert check_tool("write", {"path": "/tmp/outside.txt", "contents": "x"}).startswith("pack unreadable")
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -7121,11 +7121,13 @@ def test_the_hook_still_answers_when_the_bound_pack_is_missing(env, pack_file, m
     def run(command):
         return subprocess.run([sys.executable, shell], input=json.dumps({"tool_name": "terminal", "tool_input": {"command": command}}), capture_output=True, text=True)
 
-    assert run("git status").returncode == 0
+    status = run("git status")                       # it answers (G-5: a bound pack that is gone fails closed)
+    assert status.returncode == 2 and json.loads(status.stdout)["message"].startswith("pack unreadable")
     pushed = run("git push origin x")
     assert pushed.returncode == 2 and json.loads(pushed.stdout)["message"]
     pre = _plugin_hooks("cockpit_plugin_no_pack")["pre_tool_call"]
-    assert call(pre, "pre_tool_call", tool_name="terminal", args={"command": "git status"}) is None
+    assert block_message(call(pre, "pre_tool_call", tool_name="terminal", args={"command": "git status"})).startswith("pack unreadable")
+    assert call(pre, "pre_tool_call", tool_name="read_file", args={"path": "README"}) is None
     assert block_message(call(pre, "pre_tool_call", tool_name="terminal", args={"command": "git push origin x"}))
 
 
@@ -12663,3 +12665,37 @@ def test_the_advisor_and_plan_gate_read_damaged_records_as_empty(env, pack_file,
     monkeypatch.setattr("cockpitlib.plangate.sqlite3.connect", lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("locked")))
     assert said_ok(pack, "t_1") is False
     monkeypatch.setattr("cockpitlib.plangate.sqlite3.connect", real)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_bound_pack_that_cannot_be_read_refuses_network_tools_and_leaves_local_reads(env, pack_file, monkeypatch, tmp_path):
+    import shutil
+    import subprocess
+    from cockpitlib.egress import check_tool
+    name = os.path.basename(os.path.dirname(pack_file))
+    copied = tmp_path / "packs" / name
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    monkeypatch.setenv("COCKPIT_PACK", str(copied / "pack.yaml"))
+    assert check_tool("terminal", {"command": "git status"}) == ""
+    (copied / "pack.yaml").write_text("name: [broken\n", encoding="utf-8")
+    for tool, args in (("terminal", {"command": "curl https://example.test/"}), ("terminal", {"command": "git status"}),
+                       ("web_extract", {"urls": ["https://example.test/"]}), ("write_file", {"path": "x", "content": "y"})):
+        assert check_tool(tool, args).startswith("pack unreadable"), tool
+    for tool, args in (("read_file", {"path": "README"}), ("search_files", {"pattern": "x", "path": "."}), ("kanban_block", {"reason": "pack"})):
+        assert check_tool(tool, args) == "", tool
+    hook = os.path.join(ROOT, "hooks", "egress.py")
+    done = subprocess.run([sys.executable, hook], input=json.dumps({"tool_name": "terminal", "args": {"command": "curl https://example.test/"}}),
+                          capture_output=True, text=True, env=os.environ.copy())
+    assert done.returncode == 2 and "pack unreadable" in done.stdout
+    (copied / "pack.yaml").unlink()                                   # bound, but gone: the same
+    assert check_tool("terminal", {"command": "curl https://example.test/"}).startswith("pack unreadable")
+    monkeypatch.delenv("COCKPIT_PACK")
+    from cockpitlib.paths import binding_file
+    assert not os.path.isfile(binding_file())
+    assert check_tool("terminal", {"command": "git status"}) == ""   # nothing bound: no adoption, the kernel's checks only
+    os.makedirs(os.path.dirname(binding_file()), exist_ok=True)
+    open(binding_file(), "w", encoding="utf-8").write(f"pack: {copied / 'pack.yaml'}\n")
+    assert check_tool("terminal", {"command": "git status"}).startswith("pack unreadable")
+    open(binding_file(), "w", encoding="utf-8").write("pack: [bad\n")
+    assert check_tool("terminal", {"command": "git status"}).startswith("pack unreadable")   # an unreadable binding is bound
+    os.remove(binding_file())
