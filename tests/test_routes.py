@@ -529,9 +529,8 @@ def test_egress_gates_and_usage_follow_the_pack(env, capsys, monkeypatch):
     assert check("helm upgrade web", sacred=["api"]) == ""
     assert check("kubectl get pods") == ""
     assert check("gh release create v1") == "blocked"
-    assert check("helm uninstall demo") == "blocked"
-    assert check("minikube delete") == "blocked"
-    assert check("skaffold delete") == "blocked"
+    assert check("helm uninstall demo") == ""                        # an adopter's infra denies live in its pack
+    assert check("helm uninstall demo", extra_deny=[r"\bhelm\s+uninstall\b"]) == "blocked"
     assert check("cat /infra/secret", infra_paths=["/infra"]) == "blocked"
     assert main(["gate", "api"]) == 0
     assert "api: ok" in capsys.readouterr().out

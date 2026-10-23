@@ -7108,7 +7108,7 @@ def test_each_pack_refuses_its_own_infra_commands(env, pack_file, monkeypatch):
             assert block_message(answer)
             continue
         assert answer is None
-    assert block_message(call(pre, "pre_tool_call", tool_name="terminal", args={"command": "kubectl delete ns demo"}))
+    assert call(pre, "pre_tool_call", tool_name="terminal", args={"command": "kubectl delete ns demo"}) is None   # not the kernel's to know
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
