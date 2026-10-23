@@ -118,7 +118,7 @@ def state_commit(pack, now=None, quiet_seconds=300) -> str:
     current = _branch(root)
     wanted = workspace_branch(pack)
     if not wanted:
-        return "HOLD pack has no workspace branch"
+        return "workspace-watch: records stay uncommitted (the pack names no workspace_branch)"
     if current != wanted:
         return f"HOLD workspace is on {current}; workspace-watch commits only on {wanted}"
     marker = _busy(root)

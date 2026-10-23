@@ -119,8 +119,10 @@ def test_a_pack_with_no_branch_does_not_commit(env):
     _old(note)
     from cockpitlib.ops import workspace_watch
     text = workspace_watch({"board": "acme", "name": "bare"})
-    assert text == "pack has no workspace branch"
+    assert text == "workspace-watch: records stay uncommitted (the pack names no workspace_branch)"   # a choice, not a fault
     assert "master" not in text
+    from cockpitlib.paths import watch_dir
+    assert json.load(open(os.path.join(watch_dir(), "workspace-watch.json"), encoding="utf-8"))["ok"] is True
     logged = subprocess.run(["git", "-C", root, "log", "--oneline"], check=True, capture_output=True, text=True).stdout
     assert "TASK-100" not in logged
     status = subprocess.run(["git", "-C", root, "status", "--porcelain"], check=True, capture_output=True, text=True).stdout

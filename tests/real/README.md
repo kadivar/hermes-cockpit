@@ -9,7 +9,7 @@ temporary homes, for both fixture packs. Run them at every milestone and put the
 |---|---|
 | `real-home.sh` | setup → doctor → setup → doctor on a fresh home; crons at the pack's hours; a second setup changes nothing |
 | `real-plugins.sh` | each seat links cockpit and would load its `register()` hooks |
-| `seat-hooks.py`, `seat-pretool.py` | inside Hermes: the hooks cockpit registers, and `git status` allowed / `git push` and a refused host blocked through Hermes's own pre-tool dispatch |
+| `real-seat-hooks.sh` (`seat-hooks.py`, `seat-pretool.py`) | inside Hermes: the hooks cockpit registers, and `git status` allowed / `git push` and a refused host blocked through Hermes's own pre-tool dispatch |
 | `real-api.sh` | the plugin API on a real board: cards, blocks, the loop guard's triage, answers, idempotent create |
 | `real-push.sh` | the CLI writes, endorses and publishes a push to a local bare remote |
 | `real-extras.sh` | Hermes's own view of each home's extra plugins, provider plugins and skills |

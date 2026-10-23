@@ -7,7 +7,7 @@ set -u
 here=$(cd "$(dirname "$0")" && pwd); plugin=$(cd "$here/../.." && pwd)
 out=${1:-$(mktemp -d)}
 for pack in acme bravo; do
-  for step in home api push plugins migrate; do
+  for step in home api push plugins seat-hooks migrate; do
     echo "######## $pack $step"
     "$here/real-$step.sh" "$plugin" "$pack" "$out/$pack-$step" 2>&1 | tail -40
   done
