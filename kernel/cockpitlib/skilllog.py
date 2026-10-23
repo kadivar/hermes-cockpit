@@ -18,7 +18,11 @@ def log_path(ticket: str, lane: str) -> str:
 
 
 def loaded(ticket: str, lane: str) -> list:
-    path = log_path(ticket, lane)
+    """The skills the lane logged for the ticket. No ticket or no lane (a human's intent) loaded nothing."""
+    try:
+        path = log_path(ticket, lane)
+    except CockpitError:
+        return []
     text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
     return names_in(text)
 

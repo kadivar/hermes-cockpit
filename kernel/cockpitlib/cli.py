@@ -35,7 +35,7 @@ EXAMPLES = {
     "vault": "cockpit vault init --key <fingerprint>",
     "session": "cockpit session open 1 TASK-100",
     "worktree": "cockpit worktree add TASK-100",
-    "ide": "cockpit ide open TASK-100",
+    "ide": "cockpit ide open TASK-100 | cockpit ide open TASK-100 --file hermes/qa/TASK-100/plan.md | cockpit ide file hermes/qa/TASK-100/plan.md",
     "map": "cockpit map build",
     "gate": "cockpit gate",
     "workspace-watch": "cockpit workspace-watch",
@@ -58,6 +58,7 @@ FLAGS = {
     "setup": {"--rerender", "--seat"},
     "slot": {"--json"},
     "worktree": {"--from"},
+    "ide": {"--file"},
     "gate": {"--repo", "--wait", "--run-id", "--baseline", "--background"},
     "helper": {"--choice", "--run-id", "--background", "--group", "--json"},
 }
@@ -1114,16 +1115,24 @@ def cmd_worktree(argv) -> int:
 
 
 def cmd_ide(argv) -> int:
-    usage = "cockpit ide open <ticket>"
+    usage = "cockpit ide open <ticket> [--file <path>] | cockpit ide file <path>"
     if not argv:
         _header("missing argument", usage)
         return 2
-    if argv[0] != "open":
+    if argv[0] not in ("open", "file"):
         _header("invalid value", EXAMPLES["ide"])
         return 2
+    from .ops import ide_open
+    if argv[0] == "file":
+        if _fits(argv, 2, 2, usage):
+            return 2
+        print(ide_open(_pack(), "", file=argv[1]))
+        return 0
+    if len(argv) == 4 and argv[2] == "--file":
+        print(ide_open(_pack(), argv[1], file=argv[3]))
+        return 0
     if _fits(argv, 2, 2, usage):
         return 2
-    from .ops import ide_open
     print(ide_open(_pack(), argv[1]))
     return 0
 

@@ -1,0 +1,323 @@
+"""The pages after a move: the Board, QA and Usage views read the records they show; a card carries its Brief; the chat
+runs a conversation, not a print; the IDE command runs; the Inbox reads the pack once."""
+import json
+import os
+import shutil
+import sqlite3
+import sys
+import time
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from cockpitlib.pack import PackError, load
+from dashboard.cockpit.api import router
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _client():
+    app = FastAPI()
+    app.include_router(router)
+    return TestClient(app)
+
+
+def _pack_copy(tmp_path, monkeypatch, extra: str = "") -> str:
+    """The acme pack with more keys, bound for the test."""
+    copied = tmp_path / "packs" / "acme"
+    if not copied.exists():
+        shutil.copytree(os.path.join(ROOT, "packs", "acme"), copied)
+    pack_file = copied / "pack.yaml"
+    pack_file.write_text(pack_file.read_text(encoding="utf-8") + extra, encoding="utf-8")
+    monkeypatch.setenv("COCKPIT_PACK", str(pack_file))
+    return str(pack_file)
+
+
+def _qa(ticket: str) -> str:
+    folder = os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "qa", ticket)
+    os.makedirs(folder, exist_ok=True)
+    return folder
+
+
+def test_the_records_name_is_parsed_once_per_pack_version(env, monkeypatch, tmp_path):
+    import yaml
+    from cockpitlib import paths
+    pack_file = _pack_copy(tmp_path, monkeypatch)
+    calls = []
+    real = yaml.safe_load
+    monkeypatch.setattr(yaml, "safe_load", lambda *a, **k: calls.append(1) or real(*a, **k))
+    assert paths.records_name() == "hermes"
+    for _ in range(50):
+        paths.qa()
+        paths.outbox()
+    assert len(calls) == 1
+    text = open(pack_file, encoding="utf-8").read().replace("records_dir: hermes", "records_dir: work/records")
+    open(pack_file, "w", encoding="utf-8").write(text)
+    os.utime(pack_file, (time.time() + 5, time.time() + 5))
+    assert paths.records_name() == os.path.join("work", "records") and len(calls) == 2
+    assert paths.records_name() == os.path.join("work", "records") and len(calls) == 2
+
+
+def test_a_brief_nested_under_the_ticket_heading_is_the_brief(env):
+    from cockpitlib.plan import brief_of, init
+    nested = ("# Plan — TASK-100\n\n## Decision\n\ngo\n\n## Plan — TASK-100 · the fix\n\n### Brief\n**Issue:** the box\n"
+              "**Fix:** a marker\n- one\n\n### Impacted areas\n\n- api\n\n## Steps\n\n1. write\n")
+    assert brief_of(nested) == "**Issue:** the box\n**Fix:** a marker\n- one"
+    assert brief_of("# Plan\n\n## Brief\n\nplain\n\n## Steps\n\n1. x") == "plain"
+    assert brief_of("# Plan\n\n### Brief\n\nunder the head\n\n## Steps\n\n1. x") == "under the head"
+    assert brief_of("# Plan\n\n## Steps\n\n1. x") == ""
+    init("TASK-100", nested, "go")
+    shown = _client().get("/ticket?ticket=TASK-100").json()
+    assert shown["brief"].startswith("<p><strong>Issue:</strong> the box") and shown["plan_line"].startswith("**Issue:** the box")
+    assert "Plan — TASK-100 · the fix" in [part["title"] for part in shown["plan_parts"]]
+
+
+def test_the_board_shows_open_cards_and_the_recent_done_ones_with_their_state(env):
+    from cockpitlib.kanban import BoardWrites, place_card
+    from tests.boards import put_card, raw
+    pack = load(os.environ["COCKPIT_PACK"])
+    slug = pack["board"]
+    blocked = place_card(slug, "TASK-100: implement the fix", "worker-1", "ready")
+    writes = BoardWrites(slug)
+    writes.block(blocked, "Which colour: the old one or the brand one?")
+    writes.comment(blocked, "worker-1", "I need the colour.\nsecond line")
+    writes.flush()
+    fresh = put_card(slug, "TASK-100: test the fix", "tester-1", "done")
+    stale = put_card(slug, "TASK-101: an old job", "tester-1", "done")
+    connection = raw(slug)
+    connection.execute("update tasks set completed_at = ? where id = ?", (int(time.time()), fresh))
+    connection.execute("update tasks set completed_at = ? where id = ?", (int(time.time()) - 5 * 86400, stale))
+    connection.commit()
+    connection.close()
+    body = _client().get("/board").json()
+    ids = {card["id"]: card for card in body["cards"]}
+    assert blocked in ids and fresh in ids and stale not in ids
+    assert ids[blocked]["question"].startswith("Which colour") and ids[blocked]["status"] == "blocked" and ids[blocked]["lane"] == "worker-1"
+    assert ids[blocked]["last_comment"]["author"] == "worker-1" and ids[blocked]["last_comment"]["text"].startswith("I need the colour.")
+    assert ids[blocked]["ticket"] == "TASK-100" and ids[blocked]["flow"] and ids[blocked]["created"] and ids[blocked]["alive"] is False
+    assert ids[fresh]["completed"] and body["counts"]["done"] == 1 and body["counts"]["blocked"] == 1
+    assert body["lanes"] == ["tester-1", "worker-1"] and [card["id"] for card in body["by_status"]["blocked"]] == [blocked]
+    assert body["columns"][-3:] == ["done", "archived", "cancelled"] and "TASK-100" in body["ticket_activity"]
+    assert len(_client().get("/board?include_done_days=10").json()["cards"]) == 3
+    assert len(_client().get("/board?include_done_days=0").json()["cards"]) == 1
+
+
+def test_a_card_carries_its_brief_and_the_records_it_mentions(env):
+    from cockpitlib.kanban import BoardWrites, place_card
+    from cockpitlib.plan import init
+    pack = load(os.environ["COCKPIT_PACK"])
+    slug = pack["board"]
+    folder = _qa("TASK-100")
+    os.makedirs(os.path.join(folder, "shots"), exist_ok=True)
+    open(os.path.join(folder, "shots", "one.png"), "wb").write(b"\x89PNG\r\n")
+    init("TASK-100", "# Plan — TASK-100\n\n## Plan — TASK-100 · fix\n\n### Brief\n**Issue:** the box\n\n## Steps\n\n1. x", "go")
+    card = place_card(slug, "TASK-100: implement", "worker-1", "ready", body="Read hermes/qa/TASK-100/plan.md and hermes/qa/TASK-100/shots/ first.")
+    shown = _client().get(f"/card-detail?id={card}").json()
+    assert [doc["rel"] for doc in shown["attachments"]["docs"]] == ["qa/TASK-100/plan.md"]
+    assert [item["rel"] for item in shown["attachments"]["dirs"]] == ["qa/TASK-100/shots"] and shown["attachments"]["dirs"][0]["files"][0]["kind"] == "image"
+    assert '<div class="k">Issue</div>' in shown["brief"] and "the box" in shown["brief"] and "brief_derived" not in shown["attachments"]
+    writes = BoardWrites(slug)
+    writes.comment(card, "tester-1", "Run 2\n\n### Brief\n**Result:** 3 pass\n- one evidence\n")
+    writes.flush()
+    shown = _client().get(f"/card-detail?id={card}").json()
+    assert '<div class="k">Result</div>' in shown["brief"] and "<li>one evidence</li>" in shown["brief"] and "the box" not in shown["brief"]
+    bare = place_card(slug, "BUMPS-1: bumps on api", "analyst", "ready", body="Groom the bumps.")
+    shown = _client().get(f"/card-detail?id={bare}").json()
+    assert shown["attachments"]["brief_derived"] is True and "Groom the bumps." in shown["brief"] and shown["attachments"]["docs"] == []
+
+
+RESULTS = """# Test run 001 — TASK-100
+
+**Date:** 2026-10-11, 15:00 CEST
+**Under test:** api at abc123
+
+## Summary
+
+| # | Scenario | Verdict | Evidence |
+|---|---|---|---|
+| 1 | the box renders | ✅ pass | [shot](evidences/one.png) |
+| 2 | the empty case | ❌ fail | |
+| 3 | the slow case | ⚠ partial | |
+
+## Notes
+
+All **fine** otherwise.
+"""
+
+
+def test_qa_reads_the_runs_their_results_and_the_evidence(env):
+    folder = _qa("TASK-100")
+    run = os.path.join(folder, "test_run_001")
+    os.makedirs(os.path.join(run, "evidences", "videos"), exist_ok=True)
+    open(os.path.join(run, "test-results.md"), "w", encoding="utf-8").write(RESULTS)
+    open(os.path.join(run, "evidences", "one.png"), "wb").write(b"\x89PNG\r\n\x1a\n")
+    open(os.path.join(run, "evidences", "videos", "README.md"), "w", encoding="utf-8").write("the *videos*\n")
+    open(os.path.join(folder, "test-scenarios.md"), "w", encoding="utf-8").write("# Plan\n\n1. box\n")
+    os.makedirs(os.path.join(folder, "review"), exist_ok=True)
+    open(os.path.join(folder, "review", "notes.md"), "w", encoding="utf-8").write("ok\n")
+    _qa("TASK-200")   # no runs: not in the index
+    client = _client()
+    index = client.get("/qa").json()["tickets"]
+    assert [row["ticket"] for row in index] == ["TASK-100"]
+    assert index[0]["runs"] == 1 and index[0]["last_run"] == "test_run_001" and index[0]["date"] == "2026-10-11"
+    assert index[0]["counts"] == {"pass": 1, "fail": 1, "warn": 1} and index[0]["scenarios"] == 3
+    shown = client.get("/qa?ticket=TASK-100").json()
+    assert shown["dir"] == folder and len(shown["runs"]) == 1 and shown["scenarios"].startswith("<") and [f["rel"] for f in shown["review"]] == ["notes.md"]
+    run_shown = shown["runs"][0]
+    rows = run_shown["results"]["rows"]
+    assert [row["verdict"] for row in rows] == ["pass", "fail", "warn"] and rows[0]["evidence"] == [{"label": "shot", "rel": "evidences/one.png"}]
+    assert run_shown["results"]["meta"]["Under test"] == "api at abc123" and "<strong>fine</strong>" in run_shown["results"]["sections"]["Notes"]
+    assert [f["rel"] for f in run_shown["files"]] == ["one.png", "videos/README.md"] and run_shown["readme"].startswith("<p>the <em>videos</em>")
+    assert client.get("/qa?ticket=TASK-200").json()["runs"] == [] and client.get("/qa?ticket=TASK-999").json()["dir"] is None
+    assert client.get("/qa?ticket=../x").status_code == 400
+    media = client.get("/qa-file", params={"path": os.path.join(run, "evidences", "one.png")}).json()
+    assert media["kind"] == "media" and media["mime"] == "image/png" and media["b64"].startswith("iVBOR")
+    text = client.get("/qa-file", params={"path": os.path.join(run, "test-results.md")}).json()
+    assert text["kind"] == "markdown" and text["html"].startswith("<h1>") and "Scenario" in text["text"]
+
+
+def _state_db(path: str, rows) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    connection = sqlite3.connect(path)
+    connection.execute("create table sessions (id text, title text, model text, started_at real, ended_at real, input_tokens int, output_tokens int, "
+                       "cache_read_tokens int, cache_write_tokens int, estimated_cost_usd real, actual_cost_usd real, api_call_count int)")
+    connection.executemany("insert into sessions values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+    connection.commit()
+    connection.close()
+
+
+def test_usage_groups_the_seats_and_the_coding_tool_by_lane_ticket_day_and_model(env, monkeypatch, tmp_path):
+    root = os.environ["COCKPIT_ROOT"]
+    _pack_copy(tmp_path, monkeypatch, "")
+    pack_file = os.environ["COCKPIT_PACK"]
+    import re
+    text = re.sub(r'(?m)^(\s*)transcript_glob:.*$', r'\1transcript_glob: "{root}/transcripts/-x-wt-{ticket}/*.jsonl"', open(pack_file, encoding="utf-8").read())
+    assert "-x-wt-{ticket}" in text
+    open(pack_file, "w", encoding="utf-8").write(text)
+    now = time.time()
+    home = os.environ["COCKPIT_HERMES_HOME"]
+    _state_db(os.path.join(home, "profiles", "worker-1", "state.db"), [
+        ("s1", "TASK-100 implement", "fixture-fast", now - 60, now - 10, 100, 20, 300, 5, 0.5, None, 3),
+        ("s2", "TASK-100 again", "fixture-fast", now - 10 * 86400, None, 10, 2, 0, 0, 0.1, None, 1),
+    ])
+    _state_db(os.path.join(home, "profiles", "gatekeeper", "state.db"), [("s3", "outbox sweep", "fixture-large", now - 120, now - 100, 50, 5, 0, 0, None, 0.25, 2)])
+    _state_db(os.path.join(home, "state.db"), [("s4", "a chat", "fixture-large", now - 30, now, 7, 7, 0, 0, 0.01, None, 1)])
+    folder = os.path.join(root, "transcripts", "-x-wt-TASK-100-api")
+    os.makedirs(folder, exist_ok=True)
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(now - 5)) + "Z"
+    with open(os.path.join(folder, "abc.jsonl"), "w", encoding="utf-8") as handle:
+        handle.write(json.dumps({"type": "user", "message": {"content": "do it"}}) + "\n")
+        handle.write(json.dumps({"type": "assistant", "timestamp": stamp, "message": {"model": "fixture-sonnet", "usage": {"input_tokens": 1000, "output_tokens": 200, "cache_read_input_tokens": 5000, "cache_creation_input_tokens": 100}}}) + "\n")
+        handle.write(json.dumps({"type": "assistant", "timestamp": stamp, "message": {"model": "fixture-sonnet", "usage": {"input_tokens": 1000, "output_tokens": 300}}}) + "\n")
+    client = _client()
+    body = client.get("/usage?period=week&by=who&scope=hermes").json()
+    groups = {group["key"]: group for group in body["groups"]}
+    assert set(groups) == {"worker-1", "gatekeeper", "default", "coding tool (lanes)"}
+    assert groups["worker-1"]["sessions"] == 1 and groups["worker-1"]["total"] == 425 and groups["worker-1"]["seconds"] == 50
+    assert groups["coding tool (lanes)"]["input"] == 2000 and groups["coding tool (lanes)"]["output"] == 500 and groups["coding tool (lanes)"]["calls"] == 2
+    assert groups["coding tool (lanes)"]["cost"] == pytest.approx((2000 * 3 + 5000 * 0.3 + 100 * 3.75 + 500 * 15) / 1e6, abs=1e-4)
+    assert body["totals"]["week"]["sessions"] == 4 and body["totals"]["all"]["sessions"] == 5 and body["split"]["hermes_sessions"] == 4
+    assert body["recent"][0]["when"] and {row["who"] for row in body["recent"]} == set(groups) and "windows" in body and "budget" in body
+    by_ticket = {group["key"]: group["sessions"] for group in client.get("/usage?period=all&by=ticket").json()["groups"]}
+    assert by_ticket == {"TASK-100": 3, "gatekeeper · outbox sweeps": 1, "concierge · your chats": 1}
+    by_model = {group["key"] for group in client.get("/usage?period=all&by=model").json()["groups"]}
+    assert by_model == {"fixture-fast", "fixture-large", "fixture-sonnet"}
+    days = [group["key"] for group in client.get("/usage?period=all&by=day").json()["groups"]]
+    assert days == sorted(days) and len(days) == 2
+    assert client.get("/usage?period=year").status_code == 400 and client.get("/usage?by=lane").status_code == 400
+    sessions = client.get("/coding-sessions?scope=all").json()["sessions"]
+    assert [row["ticket"] for row in sessions] == ["TASK-100"] and sessions[0]["prompt"] == ""
+    from cockpitlib.chat import coding_tail
+    assert coding_tail(sessions[0]["path"])["lines"] or coding_tail(sessions[0]["path"])["entries"]
+
+
+def test_the_chat_runs_the_pack_chat_command_else_the_coding_command_made_interactive(env, monkeypatch, tmp_path):
+    from cockpitlib import chat
+    monkeypatch.delenv("COCKPIT_CHAT_ARGV")
+    assert chat.interactive(["tool", "-p", "--model", "m", "--max-turns", "40", "--output-format=json", "--print", "--allowedTools", "Read"]) == ["tool", "--model", "m", "--allowedTools", "Read"]
+    assert chat.interactive(["-p"]) == ["-p"]
+    assert chat._argv("TASK-1") == ["true"]
+    assert chat._argv("own")[-1] == "-i"
+    _pack_copy(tmp_path, monkeypatch, "")
+    pack_file = os.environ["COCKPIT_PACK"]
+    text = open(pack_file, encoding="utf-8").read().replace('    command: ["true"]\n', '    command: ["true", "-p", "--max-turns", "9"]\n')
+    open(pack_file, "w", encoding="utf-8").write(text)
+    assert chat._argv("TASK-1") == ["true"]
+    open(pack_file, "a", encoding="utf-8").write("")
+    text = open(pack_file, encoding="utf-8").read().replace("  coding:\n", "  chat:\n    command: [talk, --model, big]\n  coding:\n")
+    open(pack_file, "w", encoding="utf-8").write(text)
+    assert load(pack_file)["providers"]["chat"]["command"] == ["talk", "--model", "big"]
+    assert chat._argv("TASK-1") == ["talk", "--model", "big"] and chat._argv("own") == ["talk", "--model", "big"]
+    open(pack_file, "w", encoding="utf-8").write(text.replace("    command: [talk, --model, big]\n", "    command: talk\n"))
+    with pytest.raises(PackError, match="providers.chat.command"):
+        load(pack_file)
+    open(pack_file, "w", encoding="utf-8").write(text.replace("  intake: judgment\n", "  intake: chat\n"))
+    with pytest.raises(PackError, match="chat is not a lane provider"):
+        load(pack_file)
+
+
+def test_the_ide_command_of_the_pack_runs_for_a_ticket_and_a_file(env, monkeypatch, tmp_path):
+    from cockpitlib.ops import ide_argv
+    log = tmp_path / "ide.log"
+    script = tmp_path / "ide.py"
+    script.write_text(f"import sys\nopen({str(log)!r}, 'a').write(' '.join(sys.argv[1:]) + chr(10))\n", encoding="utf-8")
+    _pack_copy(tmp_path, monkeypatch, f"ide:\n  command: [{sys.executable}, {script}, open, '{{ticket}}']\n  file_command: [{sys.executable}, {script}, file, '{{path}}']\n")
+    pack = load(os.environ["COCKPIT_PACK"])
+    assert ide_argv(pack, "command", ticket="TASK-100")[2:] == ["open", "TASK-100"]
+    assert ide_argv({"ide": {"command": ["bin/ide", "{workspace}"]}, "_dir": "/pack"}, "command") == ["/pack/bin/ide", os.environ["COCKPIT_WORKSPACE"]]
+    assert ide_argv(pack, "missing") == []
+    note = os.path.join(_qa("TASK-100"), "plan.md")
+    open(note, "w", encoding="utf-8").write("x\n")
+    client = _client()
+    assert client.post("/open-ide", json={"ticket": "TASK-100"}).json()["out"].startswith("TASK-100 has no worktree yet")
+    opened = client.post("/open-ide", json={"ticket": "TASK-100", "file": note + ":3"}).json()
+    assert opened["ok"] and opened["out"].endswith("open TASK-100") and opened["path"].endswith("ide-TASK-100.json")
+    assert client.post("/open-file", json={"path": note}).json()["out"].endswith(f"file {note}")
+    assert client.post("/open-file", json={"path": "/etc/hosts"}).status_code == 400
+    from cockpitlib.cli import main
+    assert main(["ide", "file", note]) == 0 and main(["ide", "open", "TASK-100", "--file", note]) == 0
+    for _ in range(40):
+        lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+        if len(lines) >= 4:
+            break
+        time.sleep(0.05)
+    assert lines == ["open TASK-100", f"file {note}", f"file {note}", "open TASK-100"]
+    record = json.load(open(os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "platform", "ide-TASK-100.json"), encoding="utf-8"))
+    assert record["file"] == note and record["ticket"] == "TASK-100"
+    text = open(os.environ["COCKPIT_PACK"], encoding="utf-8").read().replace("  file_command:", "  other: [x]\n  file_command:")
+    open(os.environ["COCKPIT_PACK"], "w", encoding="utf-8").write(text)
+    with pytest.raises(PackError, match="ide: unknown key other"):
+        load(os.environ["COCKPIT_PACK"])
+
+
+def test_a_plain_install_records_the_ide_request_and_opens_nothing(env):
+    pack = load(os.environ["COCKPIT_PACK"])
+    from cockpitlib.ops import ide_open
+    assert ide_open(pack, "TASK-100").endswith("ide-TASK-100.json")
+
+
+def test_an_intent_without_a_lane_loaded_no_skill_and_the_inbox_reads_the_pr_rows_once(env, monkeypatch):
+    from cockpitlib.skilllog import loaded
+    from dashboard.cockpit import api
+    pack = load(os.environ["COCKPIT_PACK"])
+    assert loaded("", "") == [] and loaded("TASK-100", "") == [] and loaded("TASK-100", "../x") == []
+    assert api._skills(pack, {"type": "push-branch", "ticket": "", "created_by": ""})["loaded"] == []
+    from cockpitlib.outbox import create
+    for number in (1, 2, 3):
+        create(pack, "TASK-100", "push-branch", f"c{number}", "ship", {"repo": "api", "branch": f"work/{number}", "number": number})
+    import cockpitlib.prwatch as prwatch
+    calls = []
+    real = prwatch.inbox_rows
+    monkeypatch.setattr(prwatch, "inbox_rows", lambda: calls.append(1) or real())
+    rows = _client().get("/list").json()["rows"]
+    assert len(rows) == 3 and len(calls) == 1
+    from cockpitlib.activity import lane_label, ticket_activity
+    from cockpitlib.intents import load as load_intent, save
+    record = load_intent(rows[0]["id"])
+    record["created_by"] = ".hermes"
+    save(record)
+    assert lane_label(".hermes") == "cockpit" and lane_label("worker-1") == "worker-1" and lane_label(None) == ""
+    written = [row for row in ticket_activity(pack, "TASK-100") if row["kind"] == "written"]
+    assert {row["who"] for row in written} == {"cockpit", "human"}
+    assert _client().get("/list").json()["rows"][0]["skills"]["loaded"] == []

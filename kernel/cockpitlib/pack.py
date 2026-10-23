@@ -17,6 +17,7 @@ KNOWN = {
     "seat_config",
     "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
     "tracker", "forge", "outbox", "watchers", "perf", "export", "environments", "capacity", "prompts", "advisor", "awake",
+    "ide",
 }
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 # cockpit's own skills (skills/<name>). Hermes names a plugin's skill <plugin>:<name>, so a pack lists them as cockpit:<name>.
@@ -105,6 +106,7 @@ def load(path: str) -> dict:
     _testflow(data)
     _slots(data)
     _providers(data)
+    _ide(data)
     _seats(data)
     _plugin_blocks(data)
     _tracker(data)
@@ -663,6 +665,11 @@ def _providers(data) -> None:
     if not isinstance(command, list) or len(command) == 0 or not all(isinstance(part, str) for part in command):
         raise PackError("providers.coding.command required")
     coding.setdefault("display_name", "Chat")
+    if "chat" in providers:
+        chat = providers["chat"]
+        argv = chat.get("command") if isinstance(chat, dict) else None
+        if not isinstance(argv, list) or len(argv) == 0 or not all(isinstance(part, str) and part for part in argv):
+            raise PackError("providers.chat.command must be a list of strings")
     roles = data["roles"]
     if not isinstance(roles, dict):
         raise PackError("roles must be a mapping")
@@ -670,11 +677,29 @@ def _providers(data) -> None:
         name = roles.get(role)
         if name not in providers:
             raise PackError(f"roles.{role}: unknown provider {name}")
-        if name == "coding":
-            raise PackError(f"roles.{role}: coding is not a lane provider")
+        if name in ("coding", "chat"):
+            raise PackError(f"roles.{role}: {name} is not a lane provider")
         entry = providers[name]
         if not isinstance(entry, dict) or not entry.get("hermes_provider") or not entry.get("model"):
             raise PackError(f"providers.{name}: hermes_provider and model required")
+
+
+def _ide(data) -> None:
+    """ide.command opens the IDE on a ticket ({ticket}); ide.file_command opens one file ({path}). A relative
+    first word is a file in the pack folder."""
+    raw = data.get("ide") or {}
+    if not isinstance(raw, dict):
+        raise PackError("ide must be a mapping")
+    for key in ("command", "file_command"):
+        argv = raw.get(key)
+        if argv is None:
+            continue
+        if not isinstance(argv, list) or len(argv) == 0 or not all(isinstance(part, str) and part for part in argv):
+            raise PackError(f"ide.{key} must be a list of strings")
+    unknown = [key for key in raw if key not in ("command", "file_command")]
+    if unknown:
+        raise PackError(f"ide: unknown key {unknown[0]}")
+    data["ide"] = dict(raw)
 
 
 def _seats(data) -> None:

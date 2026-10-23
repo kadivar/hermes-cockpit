@@ -20,6 +20,13 @@ def _stamp(epoch) -> str:
         return ""
 
 
+def lane_label(name) -> str:
+    """A lane as the pages name it. An earlier watcher wrote its home folder's name (".hermes") where its lane goes;
+    that was cockpit's own watcher, not a lane."""
+    text = str(name or "")
+    return "cockpit" if text.startswith(".") else text
+
+
 def _intent_rows(ticket: str) -> list:
     from .intents import all_intents
     rows = []
@@ -28,7 +35,7 @@ def _intent_rows(ticket: str) -> list:
 
         def add(ts, who, kind, text=""):
             if ts:
-                rows.append({"ts": ts, "src": "outbox", "who": who or "", "kind": kind, "intent": intent.get("id"),
+                rows.append({"ts": ts, "src": "outbox", "who": lane_label(who), "kind": kind, "intent": intent.get("id"),
                              "text": f"{what}" + (f": {text}" if text else "")})
 
         add(intent.get("created_at"), intent.get("created_by"), "written", intent.get("summary") or "")

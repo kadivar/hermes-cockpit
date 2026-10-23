@@ -78,7 +78,7 @@ def test_routes_answer_and_fixture_fields(env):
             params["id"] = row["id"]
         if path == "/qa-file":
             params["path"] = note
-        if path in ("/ticket", "/diff", "/worktrees", "/demo", "/qa"):
+        if path in ("/ticket", "/diff", "/worktrees", "/demo"):
             params["ticket"] = "TASK-100"
         if path == "/diff":
             params["repo"] = "api"
@@ -248,7 +248,7 @@ def test_error_branches_and_command_usage(env, monkeypatch):
     assert main(["vault", "get", "https://app.acme.test", "a@acme.test"]) == 2
     assert main(["session", "close", "1"]) == 0
     assert main(["worktree", "list", "TASK-100"]) == 2
-    assert main(["ide", "file", "TASK-100"]) == 2
+    assert main(["ide", "nope", "TASK-100"]) == 2 and main(["ide", "open", "TASK-100", "--line", "3"]) == 2
     assert main(["doctor"]) == 1
     from dashboard.cockpit.routes import _staging
     assert _staging({"_dir": workspace})["origins"]["app"] == ""

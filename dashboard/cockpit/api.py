@@ -46,8 +46,9 @@ def _pack():
     return load(path)
 
 
-def _with_new_comments(item):
-    """The list row carries the new comments so the inbox shows one row per pull request."""
+def _with_new_comments(item, inbox=None):
+    """The list row carries the new comments so the inbox shows one row per pull request. A list passes the inbox
+    rows it read once; they are a walk of every ticket's PR records."""
     payload = item.get("payload") or {}
     pr = dict(item.get("pr") or {})
     repo = str(payload.get("repo") or pr.get("repo") or "")
@@ -56,7 +57,7 @@ def _with_new_comments(item):
         return pr or None
     from cockpitlib.prwatch import inbox_rows
     ticket = str(item.get("ticket") or "")
-    for row in inbox_rows():
+    for row in inbox_rows() if inbox is None else inbox:
         if str(row.get("repo") or "") != repo or str(row.get("number")) != str(number):
             continue
         if row.get("ticket") and row.get("ticket") != ticket:
@@ -149,9 +150,11 @@ def list_intents():
     from cockpitlib.prwatch import prs_of
     from cockpitlib.intents import all_intents
     from cockpitlib.sequence import waits
+    from cockpitlib.prwatch import inbox_rows
     rows = []
     counts = {}
     numbered = numbers()
+    inbox = inbox_rows()
     for item in all_intents():
         status = item.get("status") or "pending"
         counts[status] = counts.get(status, 0) + 1
@@ -171,7 +174,7 @@ def list_intents():
             "digest_no": numbered.get(item.get("id")) or 0,
             "endorsed": item.get("endorsement"),
             "ci": state_for(item.get("ticket") or "", payload.get("repo") or "", payload.get("sha") or "", pack) or item.get("ci"),
-            "pr": _with_new_comments(item),
+            "pr": _with_new_comments(item, inbox),
             "prs": prs_of(item.get("ticket") or ""),
             "card_id": item.get("card_id") or "",
             "hold": item.get("hold"),

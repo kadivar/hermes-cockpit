@@ -222,12 +222,15 @@ def _card_detail(pack, card_id):
                     "text": (body or "")[:4000],
                 })
         events = []
+        blocks = []
         if "kind" in _table_columns(connection, "task_events"):
             for event in connection.execute(
                 "select kind, created_at from task_events where task_id = ? and kind != ? order by created_at desc limit 12",
                 (card_id, "heartbeat"),
             ):
                 events.append({"kind": event["kind"], "ts": _iso(event["created_at"])})
+            blocks = [row[0] for row in connection.execute(
+                "select payload from task_events where task_id = ? and kind like '%block%' order by created_at desc limit 3", (card_id,))]
     except sqlite3.Error:
         return empty
     finally:
@@ -238,8 +241,10 @@ def _card_detail(pack, card_id):
             skills = json.loads(skills)
         except json.JSONDecodeError:
             skills = task.get("skills")
+    from cockpitlib.boardview import attachments as card_attachments
     from cockpitlib.kanban import ticket_of
     from cockpitlib.prwatch import card_prs
+    attached = card_attachments(task, comments, blocks)
     return {
         "id": task.get("id") or card_id,
         "title": task.get("title") or "",
@@ -247,6 +252,8 @@ def _card_detail(pack, card_id):
         "assignee": task.get("assignee") or "",
         "prs": card_prs(pack, card_id, ticket_of(task.get("title") or "")),
         "created": _iso(task.get("created_at")),
+        "started": _iso(task.get("started_at")),
+        "completed": _iso(task.get("completed_at")),
         "body_html": _plain_html(task.get("body") or ""),
         "result_html": _plain_html(task.get("result") or "") if task.get("result") else "",
         "error": task.get("last_failure_error") or "",
@@ -255,8 +262,8 @@ def _card_detail(pack, card_id):
         "worktree": None,
         "comments": comments,
         "events": events,
-        "brief": None,
-        "attachments": {"docs": [], "dirs": [], "files": [], "brief": None},
+        "brief": attached.get("brief"),
+        "attachments": attached,
     }
 
 
@@ -517,22 +524,32 @@ def mount(router):
                 ticket = load(str(body["id"])).get("ticket") or ""
             except (FileNotFoundError, ValueError) as exc:
                 raise HTTPException(404, f"no intent {body['id']}") from exc
+        from cockpitlib.ops import ide_open
         from cockpitlib.worktree import list_worktrees
         trees = list_worktrees(ticket) if ticket else []
         if ticket and not trees and not body.get("file"):
             return {"ok": True, "out": f"{ticket} has no worktree yet: the IDE opens on it once a lane makes one", "path": "", "worktrees": []}
-        record = {"ticket": ticket, "org": pack["github_org"], "repos": _repos(pack), "worktrees": trees,
-                  **({"file": str(body["file"])} if body.get("file") else {})}
+        file = str(body["file"]) if body.get("file") else ""
+        if file:
+            _under(qa(), outbox())(file.split(":")[0])
+        try:
+            out = ide_open(pack, ticket, file=file, worktrees=trees)
+        except CockpitError as exc:
+            raise HTTPException(500, str(exc)) from exc
         path = os.path.join(platform_dir(), f"ide-{ticket or 'own'}.json")
-        _write(path, record)
-        return {"ok": True, "out": path, "path": path, "worktrees": trees}
+        return {"ok": True, "out": out, "path": path, "worktrees": trees}
 
     @router.post("/open-file")
     def open_file(body: dict):
-        _guard()
+        pack = _guard()
         path = body.get("path") or ""
-        _under(qa(), outbox())(path)
-        return {"ok": True, "path": path}
+        _under(qa(), outbox())(path.split(":")[0])
+        from cockpitlib.ops import ide_launch
+        try:
+            out = ide_launch(pack, "file_command", path=path)
+        except CockpitError as exc:
+            raise HTTPException(500, str(exc)) from exc
+        return {"ok": True, "path": path, "out": out or path}
 
     @router.get("/platform")
     def platform():
@@ -718,40 +735,29 @@ def mount(router):
 
     @router.get("/qa")
     def qa_index(ticket: str = ""):
+        """Runs and evidence of one ticket, or the index of every ticket that has runs."""
         _guard()
-        root = qa()
-        tickets = []
-        if os.path.isdir(root):
-            for name in sorted(os.listdir(root)):
-                if name.startswith("_"):
-                    continue
-                if ticket and name != ticket:
-                    continue
-                if os.path.isdir(os.path.join(root, name)):
-                    tickets.append({
-                "ticket": name,
-                "runs": 0,
-                "last_run": "test_run_",
-                "date": "",
-                "counts": {"pass": 0, "fail": 0, "warn": 0},
-                "scenarios": 0,
-                "mtime": None,
-            })
-        return {"tickets": tickets}
+        from cockpitlib import qaview
+        if ticket:
+            if qaview.qa_dir(ticket) is None and not qaview.TICKET.match(ticket):
+                raise HTTPException(400, "bad ticket")
+            return qaview.ticket(ticket)
+        return qaview.index()
 
     @router.get("/qa-file")
     def qa_file(path: str):
+        """One evidence file: media as base64 (the page makes a blob URL), text inline, markdown rendered too."""
         _guard()
+        from cockpitlib import qaview
         real = _under(qa(), outbox())(path)
         if not os.path.isfile(real):
             raise HTTPException(404, "missing file")
         if os.path.getsize(real) > MAX_BYTES:
             raise HTTPException(400, "file is over 40 MB")
-        with open(real, encoding="utf-8", errors="replace") as handle:
-            text = handle.read()
-        if _secret(text):
+        record = qaview.file_record(real)
+        if record.get("text") and _secret(record["text"]):
             raise HTTPException(400, "file contains a secret")
-        return {"path": real, "text": text}
+        return {"path": real, **record}
 
     @router.get("/tickets")
     def tickets():
@@ -765,10 +771,11 @@ def mount(router):
         row = _ticket_index(pack).get(ticket) or _ticket_row(ticket, [], [])
         row["halted"] = bool(halted(ticket))
         from cockpitlib.activity import ticket_activity
-        from cockpitlib.plan import _parse, show
+        from cockpitlib.plan import _parse, brief_of, show
         from cockpitlib.render import markdown
-        _head, parts = _parse(show(ticket))
-        brief = next((body for name, body in parts if name.lower() == "brief"), "")
+        text = show(ticket)
+        _head, parts = _parse(text)
+        brief = brief_of(text)
         row["brief"] = markdown(brief) if brief else None
         row["plan_parts"] = [{"title": name, "html": markdown(body)} for name, body in parts if name.lower() != "brief"]
         row["plan_line"] = next((line.strip() for line in brief.splitlines() if line.strip()), "")[:200]
@@ -1078,26 +1085,12 @@ def mount(router):
         return _card_detail(pack, id)
 
     @router.get("/board")
-    def board():
+    def board(include_done_days: int = 2):
+        """Every open card and the done ones of the last days, with the run state, the question when blocked and the
+        last comment; the done tickets' last activity and titles keep a recently active ticket's cards in view."""
         pack = _guard()
-        from cockpitlib.kanban import OPEN, board_cards, db_path
-        import sqlite3
-        cards = []
-        path = db_path(pack["board"])
-        if os.path.isfile(path):
-            connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-            try:
-                rows = connection.execute("select id, title, assignee, status from tasks").fetchall()
-            except sqlite3.Error:
-                rows = []
-            finally:
-                connection.close()
-            known = {card["id"]: card for card in board_cards(pack["board"], pack)}
-            cards = [{"id": row[0], "title": row[1], "assignee": row[2], "lane": row[2] or "", "status": row[3],
-                      "ticket": (known.get(row[0]) or {}).get("ticket") or "", "flow": (known.get(row[0]) or {}).get("flow") or "",
-                      "created": (known.get(row[0]) or {}).get("created_at") or ""} for row in rows]
-        columns = list(OPEN)
-        return {"columns": columns, "cards": cards, "counts": {}, "lanes": [], "by_status": {}}
+        from cockpitlib.boardview import board as board_view
+        return board_view(pack, max(0, min(int(include_done_days), 30)))
 
     @router.get("/demo")
     def demo(ticket: str = ""):
@@ -1212,24 +1205,18 @@ def mount(router):
         return {"ok": True, "repo": body.get("repo"), "out": "started", "slot": number, "runtime": started}
 
     @router.get("/usage")
-    def usage():
+    def usage(period: str = "week", by: str = "who", scope: str = "hermes"):
+        """Tokens and cost of every seat session and the coding tool's transcripts: the period totals, the period's
+        groups by lane / ticket / day / model, the recent sessions, the plan windows and the budget."""
         pack = _guard()
-        from cockpitlib.settings import load
-        from cockpitlib.usage import collect
-        from cockpitlib.settings import budget_state
+        from cockpitlib.settings import budget_state, load
+        from cockpitlib.usage import report
+        try:
+            gathered = report(pack, period, by, scope)
+        except CockpitError as exc:
+            raise HTTPException(400, str(exc)) from exc
         budget = {**load(pack)["budget"], **budget_state(pack)}
-        gathered = collect(pack)
-        sessions = gathered["totals"]["all"]["sessions"]
-        return {
-            "totals": gathered["totals"],
-            "split": {"hermes": sessions, "outside": 0, "hermes_pct": 100 if sessions else 0, "total": sessions, "hermes_sessions": sessions, "outside_sessions": 0},
-            "windows": budget["windows"],
-            "groups": [],
-            "recent": gathered["recent"],
-            "providers": gathered.get("providers") or [],
-            "note": "",
-            "budget": budget,
-        }
+        return {**gathered, "windows": budget["windows"], "budget": budget}
 
     @router.post("/chat-open")
     def chat_open(body: dict):

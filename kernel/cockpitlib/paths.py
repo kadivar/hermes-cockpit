@@ -63,12 +63,15 @@ def volumes() -> str:
 
 
 DEFAULT_RECORDS = "hermes"
+_RECORDS = {"key": None, "name": DEFAULT_RECORDS}
 
 
 def records_name() -> str:
     """The workspace folder the pack names for records (records_dir), or hermes.
 
     Read straight from the bound pack.yaml, so a path lookup needs no loaded pack. pack.load validates the value.
+    The file is parsed once per version of it (path, size, mtime): every record path goes through here, and a page
+    that lists hundreds of intents asked for it thousands of times.
     """
     import yaml
     from .errors import NeedMigrate
@@ -76,14 +79,23 @@ def records_name() -> str:
         path = pack_path()
     except NeedMigrate:
         return DEFAULT_RECORDS
-    if not os.path.isfile(path):
+    try:
+        stat = os.stat(path)
+    except OSError:
         return DEFAULT_RECORDS
+    key = (path, stat.st_size, stat.st_mtime_ns)
+    if _RECORDS["key"] == key:
+        return _RECORDS["name"]
     with open(path, encoding="utf-8") as handle:
         data = yaml.safe_load(handle) or {}
     value = data.get("records_dir") if isinstance(data, dict) else None
     if not isinstance(value, str) or not value.strip() or os.path.isabs(value) or ".." in value.split("/"):
-        return DEFAULT_RECORDS
-    return os.path.normpath(value.strip())
+        name = DEFAULT_RECORDS
+    else:
+        name = os.path.normpath(value.strip())
+    _RECORDS["key"] = key
+    _RECORDS["name"] = name
+    return name
 
 
 def records() -> str:

@@ -261,11 +261,53 @@ def worktree_add(pack, ticket, repo="", branch_from=""):
     return made or list_worktrees(ticket)
 
 
-def ide_open(pack, ticket):
+def ide_open(pack, ticket, file: str = "", worktrees=None):
+    """Record the request (platform/ide-<ticket>.json) and run the pack's IDE command when it names one."""
     record = {"ticket": ticket, "org": pack["github_org"], "repos": [repo["name"] for repo in _repos(pack)]}
+    if worktrees is not None:
+        record["worktrees"] = list(worktrees)
+    if file:
+        record["file"] = str(file)
     path = os.path.join(platform_dir(), f"ide-{ticket or 'own'}.json")
     _write(path, record)
-    return path
+    launched = ide_launch(pack, "file_command" if file and not ticket else "command", ticket=ticket, path=file)
+    return launched or path
+
+
+def ide_argv(pack, key: str, **fields) -> list:
+    """The pack's ide.<key> with {ticket}, {path}, {workspace} and {root} filled in; a relative first word is a
+    file in the pack folder. Empty when the pack names none."""
+    from .paths import root, workspace
+    argv = ((pack.get("ide") or {}).get(key)) or []
+    if not argv:
+        return []
+    values = {"ticket": fields.get("ticket") or "", "path": fields.get("path") or "", "workspace": workspace(), "root": root()}
+    out = []
+    for part in argv:
+        text = part
+        for name, value in values.items():
+            text = text.replace("{" + name + "}", str(value))
+        out.append(text)
+    first = out[0]
+    if not os.path.isabs(first) and os.sep in first:
+        out[0] = os.path.join(pack.get("_dir") or "", first)
+    return out
+
+
+def ide_launch(pack, key: str, **fields) -> str:
+    """Start the IDE command detached. The command line when it started, empty when the pack names none."""
+    import subprocess
+    from .paths import workspace
+    argv = ide_argv(pack, key, **fields)
+    if not argv:
+        return ""
+    try:
+        subprocess.Popen(argv, cwd=workspace(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except OSError as exc:
+        from .errors import CockpitError
+        raise CockpitError(f"ide.{key} did not start: {exc}") from exc
+    return " ".join(argv)
 
 
 def map_build(pack):

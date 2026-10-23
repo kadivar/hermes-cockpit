@@ -134,6 +134,23 @@ The Platform page reads `platform/map.yaml` next to the pack. That file is what 
 
 This plugin runs `git`, the forge CLI, and the pack's slot provider. It reads and writes the bound workspace's `outbox/` and `qa/`. It does not phone home. Tracker credentials stay in Hermes's secret scope. Forge writes happen only when the human publishes.
 
+## The chat, the IDE and the pages
+
+The Chat button runs `providers.chat.command` when the pack names one, in the ticket's checkout (the pack's `agent.home`) or, for the personal chat, in the workspace. Without it, a ticket chat runs `providers.coding.command` with its print-mode flags removed (`-p`, `--print`, `--max-turns`, `--output-format`), and the personal chat is the human's shell. `COCKPIT_CHAT_ARGV` overrides both.
+
+```yaml
+providers:
+  chat:
+    command: [claude]
+ide:
+  command: [bin/ide, open, "{ticket}"]        # the Open IDE button on a ticket; a relative first word is a file in the pack folder
+  file_command: [bin/ide, file, "{path}"]     # a file link in a pane; {workspace} and {root} are filled in too
+```
+
+Open IDE records the request in `platform/ide-<ticket>.json` and runs `ide.command` detached; without the key it only records. `cockpit ide open <ticket> [--file <path>]` and `cockpit ide file <path>` do the same from a shell.
+
+The Board shows every open card and the done ones of the last two days (`/board?include_done_days=`). A card's Brief is the newest comment's `Brief` heading, else the card's, else the ticket plan's (a `## Brief` section, or a `### Brief` nested under a heading that names the ticket). The QA page reads `qa/<ticket>/test_run_NNN/test-results.md` (a Summary table with a verdict column) and the `evidences/` folder. The Usage page reads every seat's `state.db` and the coding tool's transcripts named by `providers.coding.transcript_glob`, booked per day; `{ticket}` in that glob is how a transcript is tied to its ticket.
+
 ## Plugins beside cockpit
 
 Another Hermes plugin can start and follow cards through cockpit's own rules. It does not write the board or the records itself.

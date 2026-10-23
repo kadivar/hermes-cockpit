@@ -1,5 +1,6 @@
 """Token totals from each seat's state.db. An empty database is a zero, not an error."""
 import os
+import re
 import sqlite3
 import time
 
@@ -95,7 +96,7 @@ def _configured(pack) -> dict:
             used.add(str(entry.get("hermes_provider") or key))
     found = {}
     for name, entry in providers.items():
-        if name == "coding" or not isinstance(entry, dict):
+        if name in ("coding", "chat") or not isinstance(entry, dict):
             continue
         label = str(entry.get("hermes_provider") or name)
         slot = found.setdefault(label, {"entries": [], "used": False})
@@ -212,3 +213,238 @@ def plan_windows(pack, now=None) -> dict:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     json.dump(record, open(path, "w", encoding="utf-8"))
     return {"windows": windows, "error": record["error"]}
+
+
+# ---------- the Usage page: every seat session and the coding tool's transcripts, by lane / ticket / day / model ----------
+
+_TICKET_IN = re.compile(r"\b([A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*)*-[0-9]+)\b")
+# list prices, USD per million tokens (input, output); a cache read is 10 % of input, a cache write 125 %. A coding tool
+# on a subscription bills no token: these are the "what it would cost" estimates the page labels as such.
+PRICES = (("haiku", (1.0, 5.0)), ("sonnet", (3.0, 15.0)), ("opus", (5.0, 25.0)), ("fable", (5.0, 25.0)), ("mythos", (5.0, 25.0)))
+CODING_WHO = "coding tool (lanes)"
+PERIODS = ("today", "week", "month", "all")
+GROUPINGS = ("who", "ticket", "day", "model")
+_TRANSCRIPTS = {"key": None, "rows": []}
+
+
+def _ticket_in(text: str) -> str:
+    match = _TICKET_IN.search(text or "")
+    return match.group(1) if match else ""
+
+
+def _price(model: str, usage: dict) -> float:
+    name = (model or "").lower()
+    entered, output = next((price for key, price in PRICES if key in name), (5.0, 25.0))
+    return ((usage.get("input_tokens") or 0) * entered + (usage.get("cache_read_input_tokens") or 0) * entered * 0.1
+            + (usage.get("cache_creation_input_tokens") or 0) * entered * 1.25 + (usage.get("output_tokens") or 0) * output) / 1e6
+
+
+def _session_rows(path: str) -> list:
+    """Every session of one state.db with the columns the page reads; an older database without some is read without them."""
+    wanted = ("id", "title", "model", "started_at", "ended_at", "last_activity_at", "input_tokens", "output_tokens", "cache_read_tokens",
+              "cache_write_tokens", "estimated_cost_usd", "actual_cost_usd", "duration_seconds", "api_call_count", "tool_call_count")
+    try:
+        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        connection.row_factory = sqlite3.Row
+        columns = {row[1] for row in connection.execute("pragma table_info(sessions)")}
+        if "started_at" not in columns:
+            connection.close()
+            return []
+        picked = [name for name in wanted if name in columns]
+        rows = [dict(row) for row in connection.execute("select " + ", ".join(picked) + " from sessions where started_at is not null")]
+        connection.close()
+        return rows
+    except sqlite3.Error:
+        return []
+
+
+def _seconds(row: dict) -> float:
+    if row.get("duration_seconds"):
+        return float(row["duration_seconds"] or 0)
+    try:
+        start = float(row.get("started_at") or 0)
+        end = float(row.get("ended_at") or row.get("last_activity_at") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return max(0.0, end - start) if start and end else 0.0
+
+
+def seat_rows() -> list:
+    """One row per seat session: who is the seat (default for the root home), the ticket from the title."""
+    home = hermes_home()
+    rows = []
+    for path in _databases():
+        who = "default" if os.path.dirname(path) == home else os.path.basename(os.path.dirname(path))
+        for row in _session_rows(path):
+            rows.append({
+                "src": "hermes", "who": who, "ticket": _ticket_in(row.get("title") or ""), "title": (row.get("title") or "")[:80],
+                "model": row.get("model") or "", "epoch": float(row.get("started_at") or 0), "seconds": _seconds(row),
+                "input": int(row.get("input_tokens") or 0), "output": int(row.get("output_tokens") or 0),
+                "cache_read": int(row.get("cache_read_tokens") or 0), "cache_write": int(row.get("cache_write_tokens") or 0),
+                "cost": float(row.get("actual_cost_usd") or row.get("estimated_cost_usd") or 0),
+                "estimate": row.get("actual_cost_usd") is None, "calls": int(row.get("api_call_count") or 0),
+                "tools": int(row.get("tool_call_count") or 0), "session": str(row.get("id") or ""),
+            })
+    return rows
+
+
+def transcript_rows() -> list:
+    """The coding tool's transcripts the pack's glob names (subagents included), booked per day from each turn's
+    timestamp: a session can span days. Cached by the files' mtimes."""
+    import datetime
+    import glob
+    import json
+    from .chat import _pattern, ticket_of_transcript
+    pattern = _pattern("*")
+    if not pattern:
+        return []
+    paths = sorted(glob.glob(pattern))
+    sub_pattern = os.path.join(os.path.dirname(pattern), "*", "subagents", os.path.basename(pattern))
+    paths += sorted(glob.glob(sub_pattern))
+    key = tuple((path, os.path.getmtime(path)) for path in paths if os.path.isfile(path))
+    if _TRANSCRIPTS["key"] == key:
+        return _TRANSCRIPTS["rows"]
+    rows = []
+    for path in paths:
+        if not os.path.isfile(path):
+            continue
+        ticket = ticket_of_transcript(path)
+        sub = f"{os.sep}subagents{os.sep}" in path
+        days = {}
+        try:
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                for line in handle:
+                    if '"usage"' not in line or '"assistant"' not in line:
+                        continue
+                    try:
+                        data = json.loads(line)
+                    except ValueError:
+                        continue
+                    message = data.get("message") or {}
+                    usage = message.get("usage") or {}
+                    if data.get("type") != "assistant" or not usage:
+                        continue
+                    stamp = data.get("timestamp") or ""
+                    try:
+                        epoch = datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp() if stamp else os.path.getmtime(path)
+                    except ValueError:
+                        epoch = os.path.getmtime(path)
+                    day = datetime.datetime.fromtimestamp(epoch).astimezone().strftime("%Y-%m-%d")
+                    acc = days.setdefault(day, {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "calls": 0, "models": set(),
+                                                "first": epoch, "last": epoch, "cost": 0.0})
+                    acc["cost"] += _price(message.get("model"), usage)
+                    acc["input"] += usage.get("input_tokens") or 0
+                    acc["output"] += usage.get("output_tokens") or 0
+                    acc["cache_read"] += usage.get("cache_read_input_tokens") or 0
+                    acc["cache_write"] += usage.get("cache_creation_input_tokens") or 0
+                    acc["calls"] += 1
+                    acc["models"].add(message.get("model") or "")
+                    acc["first"] = min(acc["first"], epoch)
+                    acc["last"] = max(acc["last"], epoch)
+        except OSError:
+            continue
+        name = os.path.splitext(os.path.basename(path))[0]
+        for day, acc in sorted(days.items()):
+            models = sorted(model for model in acc["models"] if model)
+            rows.append({
+                "src": "coding", "who": CODING_WHO, "ticket": ticket,
+                "title": ("↳ subagent " if sub else "") + name[:12] + (f" · {day}" if len(days) > 1 else "") + (f" · {ticket}" if ticket else ""),
+                "model": models[0] if len(models) == 1 else ", ".join(models), "epoch": acc["first"], "seconds": max(0.0, acc["last"] - acc["first"]),
+                "input": acc["input"], "output": acc["output"], "cache_read": acc["cache_read"], "cache_write": acc["cache_write"],
+                "cost": round(acc["cost"], 4), "estimate": True, "calls": acc["calls"], "tools": 0, "session": name,
+            })
+    _TRANSCRIPTS["key"] = key
+    _TRANSCRIPTS["rows"] = rows
+    return rows
+
+
+def usage_rows() -> list:
+    rows = seat_rows() + transcript_rows()
+    return [row for row in rows if row["input"] or row["output"] or row["cache_read"] or row["cache_write"] or row["cost"]]
+
+
+def periods(now=None) -> dict:
+    """Local midnight today, the rolling week (today and six days before), the rolling thirty days, everything."""
+    import datetime
+    moment = datetime.datetime.fromtimestamp(time.time() if now is None else now).astimezone()
+    today = moment.replace(hour=0, minute=0, second=0, microsecond=0)
+    return {"today": today.timestamp(), "week": (today - datetime.timedelta(days=6)).timestamp(),
+            "month": (today - datetime.timedelta(days=29)).timestamp(), "all": 0.0}
+
+
+def _aggregate(rows: list, key_of) -> list:
+    out = {}
+    seen = set()
+    for row in rows:
+        key = key_of(row) or "(none)"
+        acc = out.setdefault(key, {"key": key, "sessions": 0, "input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "cost": 0.0,
+                                   "calls": 0, "tools": 0, "total": 0, "seconds": 0.0})
+        acc["seconds"] += float(row.get("seconds") or 0)
+        if (key, row.get("session")) not in seen:
+            seen.add((key, row.get("session")))
+            acc["sessions"] += 1
+        for field in ("input", "output", "cache_read", "cache_write", "calls", "tools"):
+            acc[field] += int(row.get(field) or 0)
+        acc["cost"] += float(row.get("cost") or 0)
+    for acc in out.values():
+        acc["total"] = acc["input"] + acc["output"] + acc["cache_read"] + acc["cache_write"]
+    return sorted(out.values(), key=lambda acc: (-acc["cost"] if acc["cost"] else 0, -acc["total"]))
+
+
+def _origin(row: dict) -> str:
+    """Where a ticket-less session came from, instead of a flat '(no ticket)'."""
+    who = row.get("who") or ""
+    title = (row.get("title") or "").lower()
+    if who == "gatekeeper" and any(word in title for word in ("sweep", "outbox", "re-check", "re-verify")):
+        return "gatekeeper · outbox sweeps"
+    if who in ("default", "assistant"):
+        return "concierge · your chats"
+    return "lanes · not tied to a ticket"
+
+
+def _iso(epoch: float) -> str:
+    import datetime
+    return datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if epoch else ""
+
+
+def report(pack, period: str = "week", by: str = "who", scope: str = "hermes", now=None) -> dict:
+    """What the Usage page shows: the period totals, the groups of the period by lane / ticket / day / model, the
+    recent sessions, the split (everything here went through the stack: outside use is not read)."""
+    import datetime
+    from .errors import CockpitError
+    if period not in PERIODS:
+        raise CockpitError("period today|week|month|all")
+    if by not in GROUPINGS:
+        raise CockpitError("by who|ticket|day|model")
+    if scope not in ("hermes", "all"):
+        raise CockpitError("scope hermes|all")
+    rows = usage_rows()
+    windows = periods(now)
+    selected = [row for row in rows if row["epoch"] >= windows[period]]
+    key_of = {
+        "who": lambda row: row["who"],
+        "ticket": lambda row: row["ticket"] or _origin(row),
+        "day": lambda row: datetime.datetime.fromtimestamp(row["epoch"]).strftime("%Y-%m-%d") if row["epoch"] else "(no date)",
+        "model": lambda row: row["model"] or "(no model)",
+    }[by]
+    groups = _aggregate(selected, key_of)
+    if by == "day":
+        groups.sort(key=lambda acc: acc["key"])
+    else:
+        groups.sort(key=lambda acc: (-acc["sessions"], -acc["total"]))
+    totals = {}
+    for name, start in windows.items():
+        agg = _aggregate([row for row in rows if row["epoch"] >= start], lambda row: "all")
+        totals[name] = agg[0] if agg else {"key": "all", "sessions": 0, "input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "cost": 0.0,
+                                           "calls": 0, "tools": 0, "total": 0, "seconds": 0.0}
+    inside = totals[period]
+    sessions = inside["sessions"]
+    split = {"hermes": inside["total"], "outside": 0, "total": inside["total"], "hermes_pct": 100 if inside["total"] else 0,
+             "hermes_sessions": sessions, "outside_sessions": 0, "hermes_cost": inside["cost"], "outside_cost": 0.0}
+    recent = sorted(selected, key=lambda row: -row["epoch"])[:40]
+    return {
+        "period": period, "by": by, "scope": scope, "split": split, "totals": totals, "groups": groups,
+        "recent": [{**row, "when": _iso(row["epoch"])} for row in recent],
+        "providers": _provider_rows(pack, _databases()),
+        "note": "costs are list-price estimates where the provider reports none; the coding tool's rows come from the pack's transcript glob",
+    }

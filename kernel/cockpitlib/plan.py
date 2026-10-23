@@ -31,6 +31,41 @@ def _parse(text: str) -> tuple:
     return "\n".join(head).strip(), [[name, re.sub(r"\n{3,}", "\n\n", "\n".join(lines).strip())] for name, lines in found]
 
 
+_NESTED_BRIEF = re.compile(r"^(#{3,6})\s*Brief\b[^\n]*$", re.I)
+
+
+def _nested_brief(body: str) -> str:
+    """The text under a `### Brief` (any deeper level) heading, up to the next heading at that level or above."""
+    lines = (body or "").splitlines()
+    for index, line in enumerate(lines):
+        match = _NESTED_BRIEF.match(line)
+        if not match:
+            continue
+        level = len(match.group(1))
+        kept = []
+        for later in lines[index + 1:]:
+            heading = re.match(r"^(#{1,6})\s", later)
+            if heading and len(heading.group(1)) <= level:
+                break
+            kept.append(later)
+        return "\n".join(kept).strip()
+    return ""
+
+
+def brief_of(text: str) -> str:
+    """The plan's Brief: its `## Brief` section, else a `### Brief` nested in any section (a plan whose first heading
+    names the ticket and keeps the Brief under it), else nothing."""
+    head, found = _parse(text)
+    for name, body in found:
+        if name.lower() == "brief":
+            return body
+    for _name, body in found:
+        nested = _nested_brief(body)
+        if nested:
+            return nested
+    return _nested_brief(head)
+
+
 def _render(head: str, found: list) -> str:
     parts = [head.strip()] if head.strip() else []
     parts += [f"## {name}\n\n{body}".rstrip() for name, body in found]

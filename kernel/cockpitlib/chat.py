@@ -1,8 +1,10 @@
 """One terminal per ticket, held by this process. Closing the modal leaves it running."""
 import base64
+import fnmatch
 import glob
 import json
 import os
+import re
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -47,24 +49,30 @@ def _clip(buf, base):
     return buf, base + cut
 
 
-def _coding_spec():
-    """The pack coding command and the glob that names each ticket's lane runs."""
+def _providers() -> dict:
     try:
         from .pack import load
         from .paths import pack_path
         pack = load(pack_path())
     except Exception:
-        return [], ""
-    coding = (pack.get("providers") or {}).get("coding") or {}
+        return {}
+    providers = pack.get("providers") or {}
+    return providers if isinstance(providers, dict) else {}
+
+
+def _command_of(entry) -> list:
+    command = entry.get("command") if isinstance(entry, dict) else None
+    if not isinstance(command, list) or not command or not all(isinstance(part, str) and part for part in command):
+        return []
+    return list(command)
+
+
+def _coding_spec():
+    """The pack coding command and the glob that names each ticket's lane runs."""
+    coding = _providers().get("coding") or {}
     if not isinstance(coding, dict):
         return [], ""
-    command = coding.get("command") or []
-    if not isinstance(command, list) or not command:
-        command = []
-    elif not all(isinstance(part, str) and part for part in command):
-        command = []
-    else:
-        command = list(command)
+    command = _command_of(coding)
     pattern = coding.get("transcript_glob") or ""
     if not isinstance(pattern, str) or any(part == ".." for part in pattern.split("/")):
         pattern = ""
@@ -76,14 +84,48 @@ def _coding_command() -> list:
     return _coding_spec()[0]
 
 
+def _chat_command() -> list:
+    """The pack's own chat command (providers.chat.command), when it names one."""
+    return _command_of(_providers().get("chat"))
+
+
+PRINT_FLAGS = ("-p", "--print")
+PRINT_OPTIONS = ("--max-turns", "--output-format", "--input-format")
+
+
+def interactive(command: list) -> list:
+    """The coding command as a conversation: without its print-mode flags, which need a prompt on the command line
+    and end after the turns they allow."""
+    out = []
+    skip = False
+    for part in command:
+        if skip:
+            skip = False
+            continue
+        if part in PRINT_FLAGS:
+            continue
+        if part in PRINT_OPTIONS:
+            skip = True
+            continue
+        if any(part.startswith(option + "=") for option in PRINT_OPTIONS):
+            continue
+        out.append(part)
+    return out or list(command)
+
+
 def _argv(ticket: str = "") -> list:
+    """What the chat runs: COCKPIT_CHAT_ARGV, else the pack's chat command, else (on a ticket) the coding command
+    made interactive, else the human's shell."""
     custom = os.environ.get("COCKPIT_CHAT_ARGV") or ""
     if custom:
         return custom.split()
+    chat = _chat_command()
+    if chat:
+        return chat
     if ticket not in ("", "own"):
         command = _coding_command()
         if command:
-            return command
+            return interactive(command)
     shell = os.environ.get("SHELL") or "/bin/bash"
     if not os.path.isfile(shell):
         shell = "/bin/bash"
@@ -213,11 +255,34 @@ def _pattern(ticket: str) -> str:
 
 
 def _allowed(path: str) -> bool:
+    """A transcript under the root or the workspace, or one the pack's transcript glob names (a coding tool keeps
+    its transcripts in its own home)."""
     real = os.path.realpath(path)
     for base in (os.path.realpath(root()), os.path.realpath(workspace())):
         if real == base or real.startswith(base + os.sep):
             return True
-    return False
+    pattern = _pattern("*")
+    return bool(pattern) and (fnmatch.fnmatch(path, pattern) or fnmatch.fnmatch(real, pattern))
+
+
+_TICKET_KEY = re.compile(r"^([A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*)*-[0-9]+)")
+
+
+def ticket_of_transcript(path: str) -> str:
+    """The ticket a transcript belongs to: what stands where the glob says {ticket}. A folder named after the
+    checkout ("…-wt-SA-13167-survey-api") gives its key; without a {ticket} in the glob, the folder's name."""
+    _command, template = _coding_spec()
+    prefix = template.split("{ticket}", 1)[0].replace("{root}", root()) if "{ticket}" in template else ""
+    for candidate in (path, os.path.realpath(path)):
+        if prefix and candidate.startswith(prefix):
+            rest = candidate[len(prefix):]
+            match = _TICKET_KEY.match(rest)
+            if match:
+                return match.group(1)
+            head = rest.split(os.sep, 1)[0]
+            if head:
+                return head
+    return os.path.basename(os.path.dirname(path))
 
 
 def _safe_glob(pattern: str) -> list:
@@ -433,7 +498,7 @@ def coding_sessions(scope: str = "pipeline") -> list:
         if parent:
             children.setdefault((os.path.dirname(path), parent), []).append(path)
             continue
-        ticket = os.path.basename(os.path.dirname(path))
+        ticket = ticket_of_transcript(path)
         if scope == "pipeline" and not _in_pipeline(ticket):
             continue
         row = _describe(path, ticket)
