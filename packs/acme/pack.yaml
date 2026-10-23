@@ -34,6 +34,10 @@ bump_sequence:
     - {name: approve, intent: pr-review-submit, event: APPROVE}
     - {name: labels, intent: pr-edit, field: add_labels}
   barrier: push
+advisories:
+  sources: [osv, kev, nodejs]
+  alert: {high_days: 7}
+  minutes: 20
 standup_hour: 11
 working_days: [0, 1, 2, 3, 4]
 hours:

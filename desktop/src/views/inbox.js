@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { host, useQuery, CTX, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, ago, post, openFile, openIde, trow, SplitList, detailHead, BriefGrid, Section, prButtons } from '../lib/sdk.js'
+import { host, useQuery, CTX, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, ago, post, openFile, openIde, trow, SplitList, detailHead, BriefGrid, Section, prButtons, prList } from '../lib/sdk.js'
 import { RichMd } from '../lib/markdown.js'
 import { DiffView, DiffPanel } from '../lib/diff.js'
 import { ReworkForm, Row, Detail, typeCell, prCell, ciCell, typeColor, riskColor, OUTBOX_COLS, COMPACT_COLS, LABELS, pickCells } from './outbox.js'
@@ -7,6 +7,7 @@ import { Viewer, fmtSize } from './qa.js'
 import { TicketTools, ticketOf, intentCard, copyBtn } from './demo.js'
 import { endorserOf } from '../lib/sdk.js'
 import { DecidePanel } from './decide.js'
+import { AdvisoryPanel, AdvisoryRow, advisoryWhat, severityColor, alertable } from './advisories.js'
 
 // ---------- needs you: blocked cards (answer here), final acks, CI failures, PR comments ----------
 // media and text files of an evidence folder: a button each, the viewer inline under them
@@ -25,7 +26,7 @@ function CardView({ c }) {
   const comments = c.comments || []
   const events = c.events || []
   return h('div', { className: 'flex flex-col gap-2 text-xs' },
-    h('div', { className: 'flex flex-wrap items-center gap-2' }, (c.prs || []).length ? h('span', { className: 'flex items-center gap-2' }, h('span', { style: sub }, 'PRs:'), prButtons(c.prs)) : null),
+    h('div', { className: 'flex flex-wrap items-center gap-2' }, (c.prs || []).length ? h('span', { className: 'flex items-center gap-2' }, h('span', { style: sub }, 'PRs:'), prList(c.prs)) : null),
     h('div', { className: 'flex flex-wrap gap-2', style: sub }, h('span', null, c.status), h('span', null, c.assignee), c.created ? h('span', null, 'created ' + ago(c.created) + ' ago') : null, c.skills ? h('span', null, 'skills ' + (Array.isArray(c.skills) ? c.skills.join(', ') : c.skills)) : null, c.workspace ? h('span', { style: mono }, c.workspace) : null),
     // the only section open by default: issue · fix · ruled out · changes, in platform words
     h(TicketTools, { ticket: ticketOf(c.title), card: c.id, part: 'chat' }),
@@ -208,7 +209,7 @@ function PrGroupPanel({ g, ticket, goOutbox, onDone }) {
 // "Open" = waiting at the gate, plus a published push whose CI is still running or failed and not yet handled (it is not over until CI is)
 const stillOpen = (r) => OPEN.has(r.status) || (r.status === 'published' && (r.type === 'push-branch' || r.type === 'pr-patch-apply') && r.ci && (r.ci.state === 'running' || (r.ci.state === 'failed' && !r.ci.handled)))
 const DAY = 86400000
-const GROUPS = [['flight', 'In flight', 'at the gate or in the pipeline: the gatekeeper\'s, a lane\'s, or publishing with the row it follows — not yours yet'], ['published', 'Published today', 'what left the machine in the last 24 h; search for older ones'], ['dropped', 'Dropped', '']]
+const GROUPS = [['flight', 'In flight', 'at the gate or in the pipeline: the gatekeeper\'s, a lane\'s, or publishing with the row it follows — not yours yet'], ['advisories', 'Advisories', 'every advisory the stack watch knows, the backlog included — the alerts are your rows above; a 🤖 pill means a bump PR already covers it'], ['published', 'Published today', 'what left the machine in the last 24 h; search for older ones'], ['dropped', 'Dropped', '']]
 // the row of an Inbox item: the Outbox's columns — the type (and its skills mark, PR, CI when an intent is behind it), the action as the status
 function itemRow(it, selected, onClick, compact) {
   const r = it.row || (it.group && it.group.members[0].row) || null
@@ -287,10 +288,11 @@ function Inbox({ rows, refresh, openAll }) {
   const q = useQuery({ queryKey: ['cockpit', 'needs-you'], queryFn: () => CTX.rest('/needs-you'), refetchInterval: POLL_MS, retry: 1 })
   const bq = useQuery({ queryKey: ['cockpit', 'bumps'], queryFn: () => CTX.rest('/bumps'), refetchInterval: POLL_MS * 6, retry: 0 })
   const rfq = useQuery({ queryKey: ['cockpit', 'refusals'], queryFn: () => CTX.rest('/refusals'), refetchInterval: POLL_MS * 2, retry: 0 })
+  const aq = useQuery({ queryKey: ['cockpit', 'advisories'], queryFn: () => CTX.rest('/advisories'), refetchInterval: POLL_MS * 6, retry: 0 })
   const stq = useQuery({ queryKey: ['cockpit', 'standup'], queryFn: () => CTX.rest('/standup'), refetchInterval: POLL_MS * 6, retry: 0 })
   const sq = useQuery({ queryKey: ['cockpit', 'sweep-state'], queryFn: () => CTX.rest('/sweep-state'), refetchInterval: POLL_MS, retry: 1 }); const sweep = sq.data
   const [sel, setSel] = useState(null)
-  const [open, setOpenRaw] = useState(() => (openAll ? { flight: true, published: true, dropped: true } : CTX.storage.get('groups1', {})))
+  const [open, setOpenRaw] = useState(() => (openAll ? { flight: true, advisories: true, published: true, dropped: true } : CTX.storage.get('groups1', {})))
   const setOpen = (g, v) => { const n = { ...open, [g]: v }; setOpenRaw(n); CTX.storage.set('groups1', n) }
   const [search, setSearch] = useState('')
   const cards = (q.data && q.data.cards) || []
@@ -341,6 +343,8 @@ function Inbox({ rows, refresh, openAll }) {
   for (const [repo, prs] of Object.entries((bq.data && bq.data.repos) || {})) { if (!prs || !prs.length) continue; items.push({ key: 'bumps' + repo, icon: '📦', ticket: 'bumps', what: `${repo}: ${prs.length} open bump PR(s) — ${prs.map((p) => `#${p.number} ${p.title}`).join(' · ')}`, action: 'start bumps', ts: bq.data.time, color: 'var(--ui-accent)', bumps: { repo, prs } }) }
   for (const [repo, prs] of Object.entries((bq.data && bq.data.started) || {})) { if (!prs || !prs.length) continue; items.push({ key: 'bumpheld' + repo, icon: '📦', ticket: 'bumps', what: `${repo}: ${prs.length} bump PR(s) in progress — release returns them to the candidates`, action: 'release bumps', ts: bq.data.time, color: 'var(--ui-accent)', bumps: { repo, prs, release: true } }) }
   // the row says why in plain words (cockpitlib.health reads the run's output); the pane keeps the raw output behind a fold
+  // a stack advisory the watch alerts on: an acknowledged one never comes back here; the Platform tab keeps it
+  for (const a of ((aq.data && aq.data.advisories) || []).filter(alertable)) items.push({ key: 'adv' + a.id, icon: '🛡', ticket: 'platform', what: advisoryWhat(a), action: 'advisory', ts: a.last_seen, color: severityColor(a), advisory: a })
   for (const w of ((q.data && q.data.watchers) || []).filter((w) => !w.ok)) items.push({ key: 'w' + w.name, icon: '⚠', ticket: 'platform', what: `watcher ${w.name}: ${w.reason || 'is not running properly'} — ${w.fails} failure(s) in a row, last success ${w.last_ok ? ago(w.last_ok) + ' ago' : 'never'}`, action: 'fix watcher', ts: w.last_error || w.last_ok, color: 'var(--ui-danger, #d33)', watcher: w })
   // the gate behind your rows: what is in flight, what left, what was dropped — the Outbox, under the to-do, collapsed
   const yours = new Set(items.flatMap((it) => it.group ? it.group.members.map((x) => x.row.id) : it.intent ? [it.intent] : []))
@@ -351,17 +355,21 @@ function Inbox({ rows, refresh, openAll }) {
   const needle = search.trim().toLowerCase()
   const shown = needle ? published.filter((r) => `${r.ticket} ${r.type} ${r.target} ${r.id}`.toLowerCase().includes(needle)) : published.filter((r) => Date.now() - new Date(leftAt(r)).getTime() < DAY)
   const dropped = rows.filter((r) => !yours.has(r.id) && r.status === 'dropped').sort((a, b) => leftAt(b).localeCompare(leftAt(a)))
-  const groupRows = { flight, published: shown, dropped }; const counts = { flight: flight.length, published: needle ? `${shown.length} of ${published.length}` : `${shown.length} today · ${published.length} in all`, dropped: dropped.length }
+  const advs = (aq.data && aq.data.advisories) || []
+  const groupRows = { flight, advisories: advs, published: shown, dropped }; const counts = { flight: flight.length, advisories: advs.length, published: needle ? `${shown.length} of ${published.length}` : `${shown.length} today · ${published.length} in all`, dropped: dropped.length }
   const openIntent = (id) => setSel(sel && sel.intent === id ? null : { key: 'o' + id, intent: id })   // the detail opens; no group opens for it
   for (const p of (q.data && q.data.plugins) || []) items.push({ key: 'pl' + p.plugin + p.id, icon: p.icon || '•', ticket: p.plugin, what: p.what, action: p.action_label || 'open', ts: p.at ? new Date(p.at * 1000).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || '' })
   for (const p of (q.data && q.data.privileged) || []) items.push({ key: 'priv' + (p.card || p.reason), icon: '🔑', ticket: p.card || 'login', what: p.reason || 'privileged login', action: 'approve or deny', ts: null, color: 'var(--ui-warning, #c98a00)', privileged: p })
-  const pick = (it) => { if (it.href !== undefined && !it.card) { if (it.href) host.navigate(it.href); return } if (it.card || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged) setSel(sel && sel.key === it.key ? null : it); else openIntent(it.intent) }
+  const pick = (it) => { if (it.href !== undefined && !it.card) { if (it.href) host.navigate(it.href); return } if (it.card || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged || it.advisory) setSel(sel && sel.key === it.key ? null : it); else openIntent(it.intent) }
   const header = (k, title, hint) => h('div', { key: 'h' + k, onClick: () => setOpen(k, !open[k]), className: 'cockpit-group flex items-center gap-2 px-3 py-1 border-b text-xs cursor-pointer select-none', style: { borderColor: stroke, background: 'rgba(127,127,127,.06)' } },
     h('span', { style: sub }, open[k] ? '▾' : '▸'), h('span', { className: 'font-medium' }, `${title} · ${counts[k]}`), hint ? h('span', { className: 'truncate', style: sub }, hint) : null,
     k === 'published' && open[k] ? h('input', { value: search, onClick: (e) => e.stopPropagation(), onChange: (e) => setSearch(e.target.value), placeholder: 'search all published: ticket, type, target', className: 'ml-auto w-64 rounded border bg-transparent px-1.5 py-0.5', style: { borderColor: stroke } }) : null)
   // the gate sits at the bottom of the list, a gap under your rows: three collapsed groups, their rows only while open
   const compact = Boolean(sel)
-  const gate = GROUPS.flatMap(([k, title, hint]) => [header(k, title, hint), ...(open[k] ? groupRows[k].map((r) => h(Row, { key: 'o' + r.id, r, selected: sel && sel.intent === r.id, onSelect: openIntent, compact })) : [])])
+  const pickAdvisory = (a) => { const it = { key: 'adv' + a.id, advisory: a }; setSel(sel && sel.key === it.key ? null : it) }
+  const gate = GROUPS.flatMap(([k, title, hint]) => [header(k, title, hint), ...(open[k] ? (k === 'advisories'
+    ? groupRows[k].map((a) => h(AdvisoryRow, { key: 'adv' + a.id, a, selected: sel && sel.key === 'adv' + a.id, onClick: () => pickAdvisory(a) }))
+    : groupRows[k].map((r) => h(Row, { key: 'o' + r.id, r, selected: sel && sel.intent === r.id, onSelect: openIntent, compact }))) : [])])
   return h('div', { className: 'flex min-h-0 flex-1 flex-col' },
     running.length || (sweep && (sweep.running || sweep.requested)) ? h('div', { className: 'px-3 py-1 text-xs border-b', style: { ...sub, borderColor: stroke } }, 'working now: ' + [...running.map((c) => `${c.ticket || ''} ${c.assignee} (${c.status.replace('_', ' ')})`), ...(sweep && sweep.running ? ['gatekeeper sweep (endorsing)'] : sweep && sweep.requested ? ['gatekeeper sweep queued'] : [])].join(' · ')) : null,
     h(SplitList, { cols: compact ? COMPACT_COLS : OUTBOX_COLS, labels: compact ? LABELS.compact : LABELS.full, rows: items, selected: sel, onSelect: pick, onClose: () => setSel(null), empty: 'Nothing for you. The lanes are either working or idle.', detailWidth: '46%', footer: gate,
@@ -374,6 +382,7 @@ function Inbox({ rows, refresh, openAll }) {
         : sel && sel.standup ? h(StandupPanel, { d: sel.standup, onDone: () => { stq.refetch && stq.refetch(); refresh(); setSel(null) } })
         : sel && sel.rereview ? h(ReReviewPanel, { ticket: sel.rereview.ticket, pr: sel.rereview.pr, onDone: () => { refresh(); setSel(null) } })
         : sel && sel.watcher ? h(WatcherPanel, { w: sel.watcher })
+        : sel && sel.advisory ? h(AdvisoryPanel, { a: sel.advisory, onDone: () => { aq.refetch && aq.refetch(); refresh(); setSel(null) } })
         : sel && sel.privileged ? h(PrivilegedPanel, { row: sel.privileged, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
         : sel && sel.card ? h('div', { className: 'flex h-full min-h-0 flex-col gap-2 p-3' }, detailHead(sel.card.title, { text: 'blocked · needs your answer', color: 'var(--ui-warning, #c98a00)' }, sel.card.id), h(BlockedCard, { c: sel.card, refresh: () => { refresh(); setSel(null) } }))
         : sel && sel.intent ? h(Detail, { id: sel.intent }) : null }))

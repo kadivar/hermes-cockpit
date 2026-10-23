@@ -30,6 +30,7 @@ EXAMPLES = {
     "watch-ci": "cockpit watch-ci",
     "watch-base": "cockpit watch-base",
     "bumps": "cockpit bumps scan",
+    "advisories": "cockpit advisories scan | list | ack <id> [--note <text>] | unack <id>",
     "standup": "cockpit standup draft",
     "vault": "cockpit vault init --key <fingerprint>",
     "session": "cockpit session open 1 TASK-100",
@@ -50,6 +51,7 @@ EXAMPLES = {
 }
 FLAGS = {
     "publish": {"--dry-run", "--approve", "--id", "--all"},
+    "advisories": {"--note"},
     "export": {"--keep"},
     "vault": {"--key", "--fix", "--lane", "--force"},
     "ticket": {"--force"},
@@ -818,6 +820,42 @@ def cmd_bumps(argv) -> int:
     return _run_watched("bumps", lambda: bumps_scan(_pack()))
 
 
+def cmd_advisories(argv) -> int:
+    """The stack watch: scan (the cron's), list (alerts first), ack <id> [--note <text>], unack <id>. Ack and unack are
+    the human's."""
+    usage = EXAMPLES["advisories"]
+    if not argv or argv[0] not in ("scan", "list", "ack", "unack"):
+        _header("missing argument" if not argv else "invalid value", usage)
+        return 2
+    action, rest = argv[0], argv[1:]
+    if action == "scan":
+        from .ops import advisories_scan
+        return 2 if _fits(argv, 1, 1, usage) else _run_watched("advisories", lambda: advisories_scan(_pack()))
+    if action == "list":
+        if _fits(argv, 1, 1, usage):
+            return 2
+        from .advisories.scan import state
+        for row in state()["advisories"]:
+            print(f"{'ALERT' if row.get('alert') else '     '} {row.get('severity') or 'unknown':<8} {row.get('status') or '':<15} {row['id']}  {row.get('summary') or ''}")
+        return 0
+    note = ""
+    if len(rest) == 3 and rest[1] == "--note" and action == "ack":
+        note, rest = rest[2], rest[:1]
+    if len(rest) != 1:
+        _header("missing argument" if not rest else "stray argument", usage)
+        return 2
+    if os.environ.get("COCKPIT_LANE"):
+        _header("acknowledging an advisory is the human's", usage)
+        return 2
+    from .advisories.scan import ack
+    hit = ack(_pack(), rest[0], note, on=action == "ack")
+    if not hit:
+        _header(f"no advisory {rest[0]}", usage)
+        return 1
+    print(f"{hit['id']}: {'acknowledged' if action == 'ack' else 'back in the Inbox' if hit.get('alert') else 'unacknowledged'}")
+    return 0
+
+
 def cmd_standup(argv) -> int:
     from .ops import standup_draft
     if not argv or argv[0] != "draft":
@@ -1287,6 +1325,7 @@ COMMANDS = {
     "watch-ci": cmd_watch_ci,
     "watch-base": cmd_watch_base,
     "bumps": cmd_bumps,
+    "advisories": cmd_advisories,
     "standup": cmd_standup,
     "vault": cmd_vault,
     "session": cmd_session,

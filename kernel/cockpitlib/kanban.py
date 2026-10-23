@@ -90,17 +90,24 @@ def _index() -> dict:
     return loaded if isinstance(loaded, dict) else {}
 
 
-def remember_card(slug: str, card: str, kind: str, ticket: str = "", key: str = "", scope: str = "") -> None:
+def remember_card(slug: str, card: str, kind: str, ticket: str = "", key: str = "", scope: str = "", repos=()) -> None:
     """Record what cockpit made this card for, so a reworded title never changes its flow or its twin. A card started
-    in a scope (a release) records it: the intents its lane writes are in that scope."""
+    in a scope (a release) records it: the intents its lane writes are in that scope. Its repos say whose pull
+    requests are its own."""
     path = _index_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     index = _index()
     board = index.get(slug) if isinstance(index.get(slug), dict) else {}
-    board[card] = {"kind": kind, "ticket": ticket, "key": key, **({"scope": scope} if scope else {})}
+    board[card] = {"kind": kind, "ticket": ticket, "key": key, **({"scope": scope} if scope else {}), **({"repos": list(repos)} if repos else {})}
     index[slug] = board
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(index, handle)
+
+
+def card_entry(slug: str, card: str) -> dict:
+    """What cockpit recorded when it made the card: {kind, ticket, key, scope, repos}; empty for a card it did not make."""
+    entry = (_index().get(slug) or {}).get(card)
+    return entry if isinstance(entry, dict) else {}
 
 
 def card_scope(slug: str, card: str) -> str:
@@ -442,7 +449,7 @@ def place_card(slug: str, title: str, lane: str, status: str = "ready", body=Non
             op[field] = value
     card = run_helper("board", {"board": slug, "ops": [op]})["results"][0]
     if kind:
-        remember_card(slug, card, kind, ticket or ticket_of(title), key, scope)
+        remember_card(slug, card, kind, ticket or ticket_of(title), key, scope, repos)
     return card
 
 

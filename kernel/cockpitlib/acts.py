@@ -1171,7 +1171,8 @@ def describe_ticket(pack, ticket) -> dict:
             except (OSError, json.JSONDecodeError):
                 continue
             if isinstance(record, dict) and "number" in record:
-                prs.append(record)
+                prs.append(dict(record, closed=bool(record.get("merged")) or str(record.get("state") or "open").lower() != "open"))
+    prs.sort(key=lambda row: (row["closed"], str(row.get("repo") or ""), str(row.get("number"))))   # by repo, open first
     return {
         "worktrees": trees,
         "slot": slot,
@@ -1295,9 +1296,10 @@ def scan_bumps(pack, runner=None) -> str:
     org = pack["github_org"]
     repos = {}
     errors = []
+    from .pack import shipped
     for repo in pack["repos"]["repos"]:
         name = repo.get("name") or ""
-        if not name:
+        if not name or not shipped(repo):   # tooling, not a product: its bumps are not this flow's
             continue
         try:
             listed = list_prs(org, name, "open", runner=runner)
@@ -1917,8 +1919,11 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
     comments = state.get("new") or state.get("comments") or []
     title = card_title("pr-treat", ticket, pack=pack)
     twin = open_twin(pack["board"], "pr-treat", ticket, f"{repo}#{number}", title)
+    folded = ""
     if twin:
-        raise Conflict(f"already open: card {twin}")
+        if not _at_its_plan(pack, twin):
+            raise Conflict(f"already open: card {twin}")
+        folded, comments = _fold_treat(pack, ticket, repo, number, twin, comments)
     from .ops import worktree_add
     kept = worktree_add(pack, ticket, repo)
     _set_push_mode(pack, ticket, False)
@@ -1939,6 +1944,9 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
         amend(intent["id"], summary=f"amend for {repo}#{number}", created_by=lane)
         amended.append(intent["id"])
     lines = [f"New comments on {repo}#{number}. Keep the checkout. Amend the existing intents. Do not open new ones."]
+    if folded:
+        lines.append(f"Card {folded} was waiting for the human's go on its plan for the earlier of these comments; it is closed "
+                     f"and nothing of it was patched. One plan here covers all {len(comments)} comment(s).")
     if amended:
         lines.append("Amend: " + ", ".join(amended))
     for comment in comments:
@@ -1957,10 +1965,47 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
         handle.write(body + "\n")
     card_id = place_card(pack["board"], title, lane, "ready", body=body, kind="pr-treat", ticket=ticket, key=f"{repo}#{number}",
                          pack=pack, repos=[repo])
+    from .prwatch import seen, treated
+    from .timeutil import iso
     if state.get("new"):
-        from .prwatch import seen
         seen(ticket, repo, number)
-    return {"ok": True, "card_id": card_id, "out": body, "path": path, "amended": amended, "checkout": kept}
+    treated(ticket, repo, number, {"time": iso(), "card": card_id, "lane": lane, "comments": comments,
+                                   **({"supersedes": folded} if folded else {})})
+    if folded:
+        writes = BoardWrites(pack["board"])
+        writes.comment(folded, "cockpit", f"superseded by {card_id}: its comments are planned there")
+        writes.flush()
+    return {"ok": True, "card_id": card_id, "out": body, "path": path, "amended": amended, "checkout": kept,
+            **({"supersedes": folded} if folded else {})}
+
+
+def _at_its_plan(pack, card: str) -> bool:
+    """A treat card still at its plan: blocked for the human, nothing of it in the outbox, no plan ok said."""
+    from .intents import all_intents
+    from .kanban import board_cards
+    from .plangate import said_ok
+    if next((row["status"] for row in board_cards(pack["board"]) if row["id"] == card), "") != "blocked":
+        return False
+    if any(intent.get("card_id") == card for intent in all_intents()):
+        return False
+    return not said_ok(pack, card)
+
+
+def _fold_treat(pack, ticket, repo, number, card, comments) -> tuple:
+    """Close the plan-stage treat card of this PR as superseded and bring its comments to the new one, so one plan reaches
+    the human. (closed card, every comment)."""
+    from .prwatch import treatment_of
+    from .store import log
+    seen_ids = {comment.get("id") for comment in comments if isinstance(comment, dict)}
+    older = [comment for comment in treatment_of(ticket, repo, number, card).get("comments") or []
+             if not (isinstance(comment, dict) and comment.get("id") in seen_ids)]
+    writes = BoardWrites(pack["board"])
+    writes.complete(card, result=f"superseded: {len(comments)} newer comment(s) on {repo}#{number} arrived before the go; "
+                                 "one plan covers all of them on the next treat card")
+    if not writes.flush()[0]:
+        raise Conflict(f"already open: card {card} (it could not be closed)")
+    log(f"TREAT {ticket} {repo}#{number}: {card} superseded, its comments fold into the new card")
+    return card, [*older, *comments]
 
 
 def dismiss_ci(pack, ticket, repo, sha) -> dict:

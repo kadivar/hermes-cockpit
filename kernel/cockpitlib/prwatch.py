@@ -254,6 +254,43 @@ def seen(ticket: str, repo: str, number) -> dict:
     return record
 
 
+def treated(ticket: str, repo: str, number, entry: dict) -> None:
+    """Keep which comments a treat card was made for, so a later batch can fold them into one plan."""
+    path = record_path(ticket, repo, number)
+    record = _read(path)
+    if not record:
+        return
+    record.setdefault("treatments", []).append(entry)
+    _write(path, record)
+
+
+def treatment_of(ticket: str, repo: str, number, card: str) -> dict:
+    found = [row for row in _read(record_path(ticket, repo, number)).get("treatments") or [] if row.get("card") == card]
+    return found[-1] if found else {}
+
+
+def card_prs(pack, card: str, ticket: str) -> list:
+    """A card's own pull requests, open ones first: a bump card the PRs pinned to it; any other card the ticket's PRs of
+    the card's repos (every repo of the ticket when it names none). A merged or closed one carries closed: true."""
+    from .acts import _read, bumps_path
+    from .kanban import card_entry
+    entry = card_entry((pack or {}).get("board") or "", card)
+    known = prs_of(ticket)
+    if entry.get("kind") == "bumps":
+        data = _read(bumps_path()) or {}
+        pinned = [key for key, row in (data.get("started") or {}).items() if isinstance(row, dict) and row.get("card") == card]
+        rows = {f"{row['repo']}#{row['number']}": row for row in known}
+        listed = {f"{name}#{row.get('number')}": dict(row, repo=name) for name, prs in (data.get("repos") or {}).items() for row in prs or []
+                  if isinstance(row, dict)}
+        found = [rows.get(key) or listed.get(key) or {"repo": key.partition("#")[0], "number": key.partition("#")[2]} for key in pinned]
+    else:
+        repos = set(entry.get("repos") or [])
+        found = [row for row in known if not repos or row.get("repo") in repos]
+    for row in found:
+        row["closed"] = bool(row.get("merged")) or str(row.get("state") or "open").lower() != "open"
+    return sorted(found, key=lambda row: (row["closed"], str(row.get("repo") or ""), str(row.get("number") or "")))
+
+
 def prs_of(ticket: str) -> list:
     """Every PR the watch knows for the ticket, for the Tickets page and the Inbox."""
     from .paths import qa

@@ -8913,7 +8913,7 @@ def test_cron_hours_come_from_the_pack(env, pack_file):
     pack = load(pack_file)
     other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
     from cockpitlib.setup import CRON_JOBS, cron_schedule
-    timed = {"standup", "bumps", "export", "morning-digest", "perf-sync"}
+    timed = {"standup", "bumps", "export", "morning-digest", "perf-sync", "advisories"}
     for name, default, _script in CRON_JOBS:
         for hour in (8, 9, 11, 12, 15):
             assert f" {hour} " not in f" {default} "
@@ -12995,3 +12995,289 @@ def test_a_bump_batch_keeps_the_packs_stage_order_and_its_barrier(env, pack_file
         (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "bump_sequence": value}, sort_keys=False), encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_second_batch_of_comments_folds_into_the_treat_card_still_at_its_plan(env, pack_file, monkeypatch):
+    import sqlite3
+    import subprocess
+    from cockpitlib.acts import treat_pr
+    from cockpitlib.errors import Conflict
+    from cockpitlib.kanban import BoardWrites, board_cards, db_path
+    from cockpitlib.outbox import create
+    from cockpitlib.prwatch import record_path
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    name = pack["repos"]["repos"][0]["name"]
+    ticket = f"{pack['jira_project']}-1401"
+    source = env["root"] / "repos" / name
+    if not (source / ".git").exists():
+        source.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(source)], check=True)
+        (source / "README").write_text("hello\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(source), "add", "README"], check=True)
+        subprocess.run(["git", "-C", str(source), "-c", "user.name=Dev", "-c", "user.email=dev@example.test", "commit", "-qm", "init"], check=True)
+
+    def batch(*comments):
+        path = record_path(ticket, name, 8)
+        record = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {"repo": name, "number": 8, "role": "author", "state": "open"}
+        record["new"] = [{"id": index, "body": f"{text} ({pack['name']})"} for index, text in comments]
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        json.dump(record, open(path, "w", encoding="utf-8"))
+
+    def status(card):
+        return next(row["status"] for row in board_cards(pack["board"]) if row["id"] == card)
+
+    batch((1, "rename the helper"), (2, "add a test"))
+    first = treat_pr(pack, ticket, name, 8)["card_id"]
+    writes = BoardWrites(pack["board"])
+    writes.block(first, "patch plan ready: go?", "needs_input")
+    writes.flush()
+    batch((3, "drop the flag"))
+    second = treat_pr(pack, ticket, name, 8)
+    assert second["supersedes"] == first and status(first) == "done"
+    assert "One plan here covers all 3 comment(s)" in second["out"]
+    assert all(f"{text} ({pack['name']})" in second["out"] for text in ("rename the helper", "add a test", "drop the flag"))
+    connection = sqlite3.connect(db_path(pack["board"]))
+    result = connection.execute("select result from tasks where id = ?", (first,)).fetchone()[0]
+    note = connection.execute("select body from task_comments where task_id = ? order by id desc limit 1", (first,)).fetchone()[0]
+    connection.close()
+    assert result.startswith(f"superseded: 1 newer comment(s) on {name}#8") and note == f"superseded by {second['card_id']}: its comments are planned there"
+    treatments = json.load(open(record_path(ticket, name, 8), encoding="utf-8"))["treatments"]
+    assert [row["card"] for row in treatments] == [first, second["card_id"]] and treatments[1]["supersedes"] == first
+    assert [comment["id"] for comment in treatments[1]["comments"]] == [1, 2, 3]
+    # Past its plan, the card keeps running and a new batch waits as before.
+    card = second["card_id"]
+    for past in ("running", "plan ok", "an intent"):
+        writes.block(card, "patch plan ready: go?", "needs_input")
+        writes.flush()
+        if past == "running":
+            writes.unblock(card)
+            writes.flush()
+        if past == "plan ok":
+            writes.comment(card, "human", "human: plan ok")
+            writes.flush()
+        if past == "an intent":
+            connection = sqlite3.connect(db_path(pack["board"]))
+            connection.execute("delete from task_comments where task_id = ? and body = 'human: plan ok'", (card,))
+            connection.commit()
+            connection.close()
+            create(pack, ticket, "pr-comment", card, "reply", {"repo": name, "number": 8, "body": "done in the next push"})
+        batch((4, "one more"))
+        with pytest.raises(Conflict, match=f"already open: card {card}"):
+            treat_pr(pack, ticket, name, 8)
+        assert status(card) != "done"
+    assert _other(pack)["name"] not in json.dumps(treatments)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_bump_scan_reads_only_shipped_repos(env, pack_file, monkeypatch, tmp_path):
+    import shutil
+    import yaml
+    from cockpitlib.acts import scan_bumps, visible_bumps
+    from cockpitlib.errors import PackError
+    from cockpitlib.pack import shipped
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    product, tooling = (repo["name"] for repo in pack["repos"]["repos"][:2])
+    assert all(shipped(repo) for repo in pack["repos"]["repos"])
+    pack["repos"]["repos"][1]["shipped"] = False
+    asked = []
+
+    class Listed:
+        returncode, stderr = 0, ""
+
+        def __init__(self, body):
+            self.stdout = body
+
+    def runner(argv):
+        target = argv[argv.index("--repo") + 1]
+        asked.append(target.rsplit("/", 1)[-1])
+        return Listed(json.dumps([{"number": 3, "title": f"bump {pack['name']}", "headRefName": "dependabot/npm", "headRefOid": "abc",
+                                   "author": {"login": "dependabot"}, "files": []}]))
+
+    assert scan_bumps(pack, runner=runner) == "bumps 1"
+    assert asked == [product] and list(visible_bumps().get("repos", {})) == [product]
+    name = os.path.basename(os.path.dirname(pack_file))
+    copied = tmp_path / "packs" / name
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    raw = yaml.safe_load((copied / "repos.yaml").read_text(encoding="utf-8"))
+    raw["repos"][1]["shipped"] = "no"
+    (copied / "repos.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    with pytest.raises(PackError, match=f"repos.yaml {tooling}: shipped is true or false"):
+        load(str(copied / "pack.yaml"))
+    raw["repos"][1]["shipped"] = False
+    (copied / "repos.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    assert not shipped(load(str(copied / "pack.yaml"))["repos"]["repos"][1])
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_stack_watch_raises_one_row_per_uncovered_production_alert(env, pack_file, monkeypatch, capsys):
+    from cockpitlib.acts import bumps_path, _write
+    from cockpitlib.advisories import sources
+    from cockpitlib.advisories.scan import state
+    from cockpitlib.cli import main
+    from cockpitlib.errors import Conflict
+    from cockpitlib.ops import advisories_scan
+    from cockpitlib.paths import watch_dir
+    from tests.advisory_feeds import feeds, stack
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    made = stack(env["root"], pack)
+    fetch, ids = feeds(pack)
+    monkeypatch.setattr(sources, "http", fetch)
+    told = advisories_scan(pack)
+    named = pack["advisories"]["sources"]
+    assert f"sources ok {len(named)} of {len(named)}" in told
+    record = state()
+    assert sorted(record["sources"]) == sorted(named) and set(_other(pack)["advisories"]["sources"]) - set(named) <= set(sources.NAMES) - set(record["sources"])
+    by_id = {row["id"]: row for row in record["advisories"]}
+    critical = by_id[f"CVE-2026-{len(pack['name'])}001"]      # the OSV entry, under its CVE alias
+    assert critical["alert"] and critical["status"] == "fix-available" and critical["hits"][0]["name"] == made["parser"]
+    dev = by_id[ids["high"]]
+    assert dev["hits"] and not dev["hits"][0]["production"] and not dev["alert"]
+    exploited = by_id.get("CVE-2026-7001")
+    assert (exploited is not None and exploited["exploited"] and exploited["alert"]) is ("kev" in named)
+    assert (any(row["source"] == "hn" and row["status"] == "candidate" for row in record["advisories"])) is ("hn" in named)
+    php = next((row for row in record["advisories"] if row["source"] == "php.net" and row["hits"]), None)
+    assert (php is not None and php["severity"] == "high" and not php["alert"]) is ("php.net" in named)   # bravo raises no row for a high
+    assert json.load(open(os.path.join(watch_dir(), "advisories.json"), encoding="utf-8"))["ok"]
+    # A bump PR that already bumps the package covers it: the fix is in flight, no row.
+    _write(bumps_path(), {"repos": {made["repo"]: [{"number": 31, "title": f"Bump {made['parser']} from 1.2.0 to 1.2.4", "url": "u", "head": "h"}]}})
+    advisories_scan(pack)
+    covered = next(row for row in state()["advisories"] if row["id"] == critical["id"])
+    assert covered["bump_prs"][0]["number"] == 31 and not covered["alert"]
+    _write(bumps_path(), {"repos": {}})
+    advisories_scan(pack)
+    # The page: ack with a note hides the row and keeps it; unack brings it back; one analyst card while it is open.
+    client = _client()
+    assert client.post("/advisory-ack", json={"id": critical["id"], "note": f"patched by hand ({pack['name']})"}).json()["advisory"]["acknowledged"]["note"].endswith(f"({pack['name']})")
+    listed = {row["id"]: row for row in client.get("/advisories").json()["advisories"]}
+    assert not listed[critical["id"]]["alert"] and listed[critical["id"]]["status"] == "acknowledged"
+    advisories_scan(pack)
+    assert next(row for row in state()["advisories"] if row["id"] == critical["id"])["acknowledged"]   # survives a rescan
+    assert client.post("/advisory-unack", json={"id": critical["id"]}).json()["advisory"]["alert"]
+    assert client.post("/advisory-ack", json={"id": "nope"}).status_code == 404
+    assert client.post("/advisory-ack", json={"id": "../x"}).status_code == 400
+    card = client.post("/advisory-card", json={"id": critical["id"]}).json()
+    assert card["ok"] and card["card_id"]
+    assert client.post("/advisory-card", json={"id": critical["id"]}).status_code == 409
+    assert client.post("/advisory-card", json={"id": "OSV-none"}).status_code == 400
+    from cockpitlib.kanban import board_cards
+    row = next(found for found in board_cards(pack["board"]) if found["id"] == card["card_id"])
+    assert row["assignee"].startswith("analyst") and critical["id"] in row["title"]
+    page = client.get("/advisories").json()
+    assert page["manifest"]["components"]["package"] >= 2 and page["sources"]
+    # The command line.
+    assert main(["advisories", "list"]) == 0 and f"ALERT critical" in capsys.readouterr().out
+    assert main(["advisories", "ack", critical["id"], "--note", "seen"]) == 0 and "acknowledged" in capsys.readouterr().out
+    assert main(["advisories", "unack", critical["id"]]) == 0 and "back in the Inbox" in capsys.readouterr().out
+    assert main(["advisories", "ack", "OSV-none"]) == 1
+    assert main(["advisories"]) == 2 and main(["advisories", "scan", "x"]) == 2 and main(["advisories", "ack"]) == 2 and main(["advisories", "list", "x"]) == 2
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    assert main(["advisories", "ack", critical["id"]]) == 2
+    monkeypatch.delenv("COCKPIT_LANE")
+    assert main(["advisories", "scan"]) == 0
+    capsys.readouterr()
+    # A failed source is recorded and the watch stays green; every source failing turns it red.
+    fetch, _ids = feeds(pack, fail=(named[0],))
+    monkeypatch.setattr(sources, "http", fetch)
+    assert f"failed {named[0]}: OSError" in advisories_scan(pack)
+    assert json.load(open(os.path.join(watch_dir(), "advisories.json"), encoding="utf-8"))["ok"]
+    fetch, _ids = feeds(pack, fail=tuple(sources.NAMES))
+    monkeypatch.setattr(sources, "http", fetch)
+    advisories_scan(pack)
+    assert not json.load(open(os.path.join(watch_dir(), "advisories.json"), encoding="utf-8"))["ok"]
+    assert any(row["id"] == critical["id"] for row in state()["advisories"])   # kept while it still hits
+    # A pack without the block: off. A repo that does not ship: not read.
+    assert advisories_scan({**pack, "advisories": None}).startswith("off")
+    from cockpitlib.advisories.manifest import repos
+    pack["repos"]["repos"][0]["shipped"] = False
+    assert made["repo"] not in [name for name, _path in repos(pack)]
+    assert _other(pack)["name"] not in json.dumps(state())
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_advisories_block_and_its_schedule_come_from_the_pack(env, pack_file, tmp_path):
+    import shutil
+    import yaml
+    from cockpitlib.errors import PackError
+    from cockpitlib.setup import cron_schedule
+    pack = load(pack_file)
+    assert cron_schedule(pack, "advisories", "30m") == f"{pack['advisories']['minutes']}m" != cron_schedule(_other(pack), "advisories", "30m")
+    assert cron_schedule({**pack, "advisories": None}, "advisories", "30m") == "30m"
+    name = os.path.basename(os.path.dirname(pack_file))
+    copied = tmp_path / "packs" / name
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    for value, message in (([], "advisories takes sources"), ({"feeds": []}, "advisories takes sources"),
+                           ({"sources": ["mailing-list"]}, "advisories.sources names sources"), ({"sources": []}, "advisories.sources names sources"),
+                           ({"alert": {"critical": "yes"}}, "advisories.alert takes"), ({"alert": {"high_days": -1}}, "advisories.alert takes"),
+                           ({"alert": {"loud": True}}, "advisories.alert takes"), ({"minutes": 1}, "advisories.minutes"), ({"minutes": True}, "advisories.minutes")):
+        (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "advisories": value}, sort_keys=False), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_card_shows_its_own_pull_requests_and_the_ticket_groups_them(env, pack_file, monkeypatch):
+    from cockpitlib.acts import _write, bumps_path, describe_ticket
+    from cockpitlib.kanban import place_card
+    from cockpitlib.kickoff import batch_key
+    from cockpitlib.prwatch import card_prs, record_path
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    mine, other = (repo["name"] for repo in pack["repos"]["repos"][:2])
+    batch = batch_key(pack)
+
+    def watched(ticket, repo, number, **over):
+        path = record_path(ticket, repo, number)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        json.dump({"repo": repo, "number": number, "url": f"https://git.example.test/{repo}/pull/{number}", "state": "open", "merged": False,
+                   "title": f"{pack['name']} {repo} {number}", **over}, open(path, "w", encoding="utf-8"))
+
+    for repo, number, over in ((mine, 11, {}), (mine, 12, {}), (mine, 9, {"merged": True, "state": "closed"}), (other, 21, {})):
+        watched(batch, repo, number, **over)
+    bump = place_card(pack["board"], f"{batch}: bumps on {mine}", "reviewer", "ready", kind="bumps", ticket=batch, key=mine)
+    _write(bumps_path(), {"repos": {mine: [{"number": 13, "title": "bump only listed", "sha": "s"}]},
+                          "started": {f"{mine}#11": {"card": bump, "sha": "s"}, f"{mine}#9": {"card": bump}, f"{mine}#13": {"card": bump},
+                                      f"{mine}#14": {"card": bump}, f"{mine}#12": {"card": "t_other"}, f"{other}#21": {"card": "t_other"}}})
+    shown = card_prs(pack, bump, batch)
+    assert [(row["repo"], str(row["number"]), row["closed"]) for row in shown] == [(mine, "11", False), (mine, "13", False), (mine, "14", False), (mine, "9", True)]
+    ticket = f"{pack['jira_project']}-1501"
+    watched(ticket, mine, 31)
+    watched(ticket, other, 41, merged=True)
+    watched(ticket, other, 42)
+    work = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready", kind="work", ticket=ticket, repos=[other])
+    assert [(row["repo"], row["number"], row["closed"]) for row in card_prs(pack, work, ticket)] == [(other, 42, False), (other, 41, True)]
+    loose = place_card(pack["board"], f"{ticket}: review", "reviewer", "ready")      # no kind recorded: every PR of the ticket
+    assert {row["number"] for row in card_prs(pack, loose, ticket)} == {31, 41, 42}
+    detail = _client().get(f"/card-detail?id={work}").json()
+    assert [row["number"] for row in detail["prs"]] == [42, 41]
+    assert [(row["repo"], row["number"]) for row in describe_ticket(pack, ticket)["prs"]] == sorted([(mine, 31), (other, 42)]) + [(other, 41)]
+    assert _other(pack)["name"] not in json.dumps(detail["prs"])
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_open_ide_finds_the_ticket_of_any_pane_and_says_when_it_has_no_worktree(env, pack_file, monkeypatch):
+    from cockpitlib.outbox import create
+    from cockpitlib import worktree
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    ticket = f"{pack['jira_project']}-1601"
+    repo = pack["repos"]["repos"][0]["name"]
+    made = create(pack, ticket, "jira-comment", "c", "note", {"body": f"hello {pack['name']}"})
+    client = _client()
+    bare = client.post("/open-ide", json={"id": made["id"]}).json()
+    assert bare["out"] == f"{ticket} has no worktree yet: the IDE opens on it once a lane makes one" and bare["worktrees"] == []
+    assert client.post("/open-ide", json={"id": f"{ticket}/099-jira-comment"}).status_code == 404
+    monkeypatch.setattr(worktree, "list_worktrees", lambda name: [{"repo": repo, "path": f"/wt/{name}/{repo}"}] if name == ticket else [])
+    opened = client.post("/open-ide", json={"ticket": ticket}).json()
+    assert opened["path"].endswith(f"ide-{ticket}.json") and json.load(open(opened["path"], encoding="utf-8"))["worktrees"][0]["repo"] == repo
+    other = f"{pack['jira_project']}-1602"
+    filed = client.post("/open-ide", json={"ticket": other, "file": "/x/intent.json"}).json()   # a file opens whatever the worktrees
+    assert json.load(open(filed["path"], encoding="utf-8"))["file"] == "/x/intent.json"
+    assert client.post("/open-ide", json={}).json()["path"].endswith("ide-own.json")

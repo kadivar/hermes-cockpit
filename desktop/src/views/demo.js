@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ChatButton } from './chat.js'
-import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, post, ago, Section } from '../lib/sdk.js'
+import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, post, ago, Section, openIde } from '../lib/sdk.js'
 
 // copy a value to the clipboard with a short confirmation
 const copy = async (text, what) => { try { await CTX.os.writeClipboard(text); host.notify({ kind: 'info', message: `${what} copied` }) } catch (e) { host.notifyError(e, 'copy failed') } }
@@ -81,6 +81,9 @@ export const intentCard = (r) => (r && r.card_id && /^t_[0-9a-f]+$/.test(r.card_
 // (Chat, attached to the best session by itself), `demo` right under it (the Demo card).
 export function TicketTools({ ticket, card, part }) {
   if (!ticket) return null
-  if (part === 'chat') return h('div', { className: 'flex flex-wrap items-center gap-2' }, h(ChatButton, { ticket, card }), h('span', { className: 'text-xs', style: sub }, `${ticket}${card ? ' · ' + card : ''}`))
+  // every pane of a ticket: the chat, Open IDE (the ticket's worktrees; a ticket without one says so), the ticket
+  if (part === 'chat') return h('div', { className: 'flex flex-wrap items-center gap-2' }, h(ChatButton, { ticket, card }),
+    btn('Open IDE', () => openIde({ ticket }), { title: 'the IDE on the ticket\'s worktrees: every repo of this ticket, bound to its slot' }),
+    h('span', { className: 'text-xs', style: sub }, `${ticket}${card ? ' · ' + card : ''}`))
   return h(DemoSection, { ticket })
 }

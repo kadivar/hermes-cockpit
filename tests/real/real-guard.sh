@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Outside pytest: Hermes's own respawn guard on a real board. A PR link a lane writes in a card comment makes
 # check_respawn_guard return active_pr; the same link written by cockpit is defused and does not; cockpit's unguard
-# hands a guarded card to another seat of its kind and back, and the guard lets the card go.
+# hands a guarded card to another seat of its kind and back, and the guard lets the card go. A blocked treat card is
+# closed as superseded with a result.
 # Usage: real-guard.sh <plugin-root> <pack-name> <out-dir>
 set -u
 plugin=$1; name=$2; out=$3
@@ -69,5 +70,13 @@ print("after the handoff -> guard:", guard(card))
 connection = sqlite3.connect(db_path(pack["board"]))
 print("assignee:", connection.execute("select assignee from tasks where id = ?", (card,)).fetchone()[0])
 print("last comment:", connection.execute("select body from task_comments where task_id = ? order by id desc limit 1", (card,)).fetchone()[0][:90])
+connection.close()
+# A treat card still at its plan is closed as superseded: Hermes completes a blocked card given a result.
+planning = place_card(pack["board"], f"{pack['jira_project']}-803: review the PR", "worker-1", "blocked", reason="patch plan ready: go?")
+writes = BoardWrites(pack["board"])
+writes.complete(planning, result="superseded: 1 newer comment(s) arrived before the go")
+print("blocked treat card closed:", writes.flush()[0])
+connection = sqlite3.connect(db_path(pack["board"]))
+print("its status and result:", connection.execute("select status, result from tasks where id = ?", (planning,)).fetchone())
 connection.close()
 PY

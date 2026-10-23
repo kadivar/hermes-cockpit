@@ -187,6 +187,16 @@ ${p.url}`,
   p.merged ? h("span", { style: sub }, " merged") : p.approvals && p.approvals.length ? h("span", { style: { color: "var(--ui-success, #2a9d5c)" } }, " \u{1F44D}") : null,
   p.new_count ? h("span", { className: "ml-1 rounded px-1", style: { background: "var(--ui-warning, #c98a00)", color: "#fff" } }, `${p.new_count} new`) : null
 ))) : null;
+var prList = (prs) => {
+  const open = (prs || []).filter((p) => !p.closed);
+  const shut = (prs || []).filter((p) => p.closed);
+  return open.length || shut.length ? h(
+    "span",
+    { className: "flex flex-wrap items-center gap-1" },
+    prButtons(open),
+    shut.length ? h("details", { className: "text-xs" }, h("summary", { className: "cursor-pointer", style: sub }, `closed (${shut.length})`), prButtons(shut)) : null
+  ) : null;
+};
 var useList = () => useQuery({ queryKey: KEY, queryFn: () => CTX.rest("/list"), refetchInterval: POLL_MS, retry: 1 });
 var thead = (cols, labels) => h("div", { className: "cockpit-head grid items-center gap-2 px-3 py-1 border-b leading-4", style: { gridTemplateColumns: cols, borderColor: stroke } }, ...labels.map((l, i) => h("div", { key: i, className: typeof l === "string" && l.startsWith(">") ? "text-right" : "" }, typeof l === "string" ? l.replace(/^>/, "") : l)));
 var trow = (cols, { key, onClick, selected, title, children }) => h("div", { key, onClick, title, className: "cockpit-row grid items-center gap-2 px-3 py-1.5 text-xs border-b" + (onClick ? " cursor-pointer" : ""), style: { gridTemplateColumns: cols, borderColor: stroke, background: selected ? "var(--ui-bg-selected, rgba(127,127,127,.15))" : "transparent" } }, ...children);
@@ -254,10 +264,10 @@ var gateOf = () => "gatekeeper";
 var endorserOf = (r) => r && r.endorsed && r.endorsed.by || "gatekeeper";
 
 // src/app.js
-import { useState as useState16, useEffect as useEffect11 } from "react";
+import { useState as useState17, useEffect as useEffect11 } from "react";
 
 // src/views/inbox.js
-import { useState as useState9, useEffect as useEffect6 } from "react";
+import { useState as useState10, useEffect as useEffect6 } from "react";
 
 // src/lib/markdown.js
 import { useState as useState2, useEffect as useEffect2, useMemo } from "react";
@@ -976,7 +986,13 @@ var ticketOf = (title) => ((title || "").match(/^\s*([A-Z][A-Z0-9]*(?:-[A-Z0-9]+
 var intentCard = (r) => r && r.card_id && /^t_[0-9a-f]+$/.test(r.card_id) ? r.card_id : void 0;
 function TicketTools({ ticket, card, part }) {
   if (!ticket) return null;
-  if (part === "chat") return h("div", { className: "flex flex-wrap items-center gap-2" }, h(ChatButton, { ticket, card }), h("span", { className: "text-xs", style: sub }, `${ticket}${card ? " \xB7 " + card : ""}`));
+  if (part === "chat") return h(
+    "div",
+    { className: "flex flex-wrap items-center gap-2" },
+    h(ChatButton, { ticket, card }),
+    btn("Open IDE", () => openIde({ ticket }), { title: "the IDE on the ticket's worktrees: every repo of this ticket, bound to its slot" }),
+    h("span", { className: "text-xs", style: sub }, `${ticket}${card ? " \xB7 " + card : ""}`)
+  );
   return h(DemoSection, { ticket });
 }
 
@@ -1474,7 +1490,6 @@ function Detail({ id }) {
         title: r.waits ? "A later stage: it is offered once the stage before it is out" : r.status === "endorsed" ? "Publish this intent now (cockpit publish --id <intent>). You confirm on the next step." : "Needs the gatekeeper's endorsement first (Inbox \u2192 Gate tools \u2192 Sweep now)"
       }, r.chain && r.chain.role === "content" ? r.chain.step1_rebase === false ? `\u2713 Publish both (${r.chain.step1_type}, then ${r.type})` : "\u2713 Publish both (rebase, then change)" : r.type === "pr-review-submit" ? "\u2713 Post as pending review" : "\u2713 Publish") : null,
       canAct ? btn("Copy publish line", copy2, { title: publishLine(r) + "  \u2014 the same thing from your own shell" }) : null,
-      btn("Open IDE", () => openIde({ id: r.id }), { title: "VS Code on the ticket workspace: every repo of this ticket + the rules folder, bound to its slot" }),
       btn("Open intent file", () => openIde({ id: r.id, file: r.path }), { title: r.path }),
       btn("Reveal", () => CTX.os.revealPath(r.path), { title: "show in Finder" }),
       canAct ? h("span", { className: "mx-1", style: sub }, "|") : null,
@@ -1680,9 +1695,154 @@ function Detail({ id }) {
   );
 }
 
+// src/views/advisories.js
+import { useState as useState9 } from "react";
+var DANGER = "var(--ui-danger, #d33)";
+var WARN2 = "var(--ui-warning, #c98a00)";
+var ACCENT = "var(--ui-accent)";
+var QUIET = "var(--ui-text-tertiary)";
+var severityColor = (a) => a.severity === "critical" || a.exploited ? DANGER : a.severity === "high" ? WARN2 : a.severity === "medium" ? ACCENT : QUIET;
+var prodHits = (a) => (a.hits || []).filter((x) => x.production);
+var hitNames = (a, n = 3) => {
+  const hs = [...prodHits(a), ...(a.hits || []).filter((x) => !x.production)].slice(0, n).map((x) => `${x.name}${x.version ? " " + x.version : ""}`);
+  const rest = (a.hits || []).length - hs.length;
+  return hs.join(", ") + (rest > 0 ? ` +${rest}` : "");
+};
+var fixText = (a) => {
+  const f = a.fix || {};
+  return f.time ? `fix ${ago(f.time)} ago` : f.versions && f.versions.length ? `fixed in ${f.versions.join(", ")}` : "";
+};
+var fixLine = (a) => {
+  const f = a.fix || {};
+  return f.time ? `fix expected ${String(f.time).replace("T", " ").slice(0, 16)}${f.versions && f.versions.length ? " \xB7 " + f.versions.join(", ") : ""}` : f.versions && f.versions.length ? `fixed in ${f.versions.join(", ")}` : "no fix known yet";
+};
+var alertable = (a) => Boolean(a && a.alert && !a.acknowledged);
+var advisoryWhat = (a) => {
+  const fx = fixText(a);
+  return `${a.severity || "unknown"} ${a.exploited ? "exploited " : ""}advisory: ${a.title || a.id} \u2014 hits ${hitNames({ ...a, hits: prodHits(a) }, 3) || "none in production"}${fx ? " \xB7 " + fx : ""}`;
+};
+var sourcesHealth = (sources) => Object.entries(sources || {}).map(([n, s]) => s && s.ok ? `${n} ok ${s.checked ? String(s.checked).slice(11, 16) : ""}`.trim() : `${n} failed: ${s && s.error || "no answer"}`).join(" \xB7 ");
+var bumpPill = (p) => h("button", {
+  key: `${p.repo}#${p.number}`,
+  type: "button",
+  title: `${p.repo}#${p.number} \xB7 ${p.title || ""}${p.covers && p.covers.length ? " \xB7 " + p.covers.join(", ") : ""}`,
+  onClick: (e) => {
+    e.stopPropagation();
+    if (p.url) CTX.os.openExternal(p.url);
+  },
+  className: "rounded px-1 text-[0.6875rem] whitespace-nowrap",
+  style: { border: `1px solid ${ACCENT}`, color: ACCENT, background: "rgba(56,139,253,.08)" }
+}, `\u{1F916} #${p.number}`);
+function AdvisoryRow({ a, selected, onClick }) {
+  const color = severityColor(a);
+  return h(
+    "div",
+    { onClick, "data-advisory": a.id, className: "flex items-center gap-2 px-3 py-0.5 border-b text-xs cursor-pointer", style: { borderColor: stroke, background: selected ? "rgba(56,139,253,.10)" : void 0 } },
+    h("span", { className: "rounded px-1 text-[0.6875rem] font-medium whitespace-nowrap", style: { border: `1px solid ${color}`, color } }, a.severity || "unknown"),
+    a.exploited ? h("span", { title: "exploited in the wild" }, "\u26A1") : null,
+    h("span", { className: "whitespace-nowrap", style: sub }, a.status || "candidate"),
+    h("span", { className: "truncate", title: a.title || "" }, h("span", { style: mono }, a.id), " ", a.title || ""),
+    h("span", { className: "truncate", style: sub, title: hitNames(a, 12) }, hitNames({ ...a, hits: prodHits(a) }, 2) || "no production hit"),
+    ...(a.bump_prs || []).map(bumpPill),
+    a.acknowledged ? h("span", { className: "whitespace-nowrap", style: sub, title: a.acknowledged.note || "" }, "ack") : null,
+    h("span", { className: "ml-auto whitespace-nowrap", style: sub }, a.last_seen ? ago(a.last_seen) + " ago" : "")
+  );
+}
+function AdvisoryPanel({ a, onDone }) {
+  const [note, setNote] = useState9("");
+  const [busy, setBusy] = useState9(false);
+  const act = async (path, body, msg) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await post(path, body);
+      host.notify({ kind: "success", title: msg, message: r.out });
+      onDone();
+    } catch (e) {
+      host.notifyError(e, "failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const color = severityColor(a);
+  const hits = a.hits || [];
+  const head = `${a.severity || "unknown"}${a.cvss != null ? " \xB7 cvss " + a.cvss : ""}${a.exploited ? " \xB7 exploited in the wild" : ""}${a.trust === "low" ? " \xB7 low trust" : ""}${a.last_seen ? " \xB7 seen " + ago(a.last_seen) + " ago" : ""}`;
+  const cols = { gridTemplateColumns: "1fr 7rem 9rem 1fr 7rem" };
+  return h(
+    "div",
+    { className: "flex flex-col gap-2 p-3 text-xs" },
+    detailHead(a.id, { text: a.status || "candidate", color }, head),
+    h("div", { className: "font-medium" }, a.title || ""),
+    a.summary ? h("div", { className: "whitespace-pre-wrap" }, a.summary) : h("div", { style: sub }, "(no summary)"),
+    h(
+      "div",
+      { className: "overflow-auto rounded border", style: { borderColor: stroke } },
+      h("div", { className: "cockpit-head grid gap-2 px-2 py-1 border-b", style: { ...cols, borderColor: stroke } }, h("span", null, "component"), h("span", null, "version"), h("span", null, "repo"), h("span", null, "where"), h("span", null, "fixed in")),
+      ...hits.length ? hits.map((x, i) => h(
+        "div",
+        { key: i, className: "grid gap-2 px-2 py-0.5 items-center", style: { ...cols, opacity: x.production ? 1 : 0.7 } },
+        h("span", { className: "truncate", title: `${x.kind || ""} ${x.ecosystem || ""}`.trim() }, x.production ? h("span", { className: "font-medium" }, x.name) : x.name, h("span", { style: sub }, x.production ? " \xB7 production" : " \xB7 dev")),
+        h("span", { style: mono }, x.version || "\u2013", x.version_checked === false ? h("span", { style: sub, title: "matched by name: the version could not be checked" }, " ?") : null),
+        h("span", { className: "truncate", style: mono }, x.repo || ""),
+        h("span", { className: "truncate", style: sub, title: x.where || "" }, x.where || ""),
+        h("span", { style: mono }, x.fixed_in || "\u2013")
+      )) : [h("div", { key: "none", className: "px-2 py-1", style: sub }, "no component of the stack matched (a name-only candidate)")]
+    ),
+    h("div", null, h("span", { style: sub }, "fix: "), fixLine(a)),
+    h(
+      "div",
+      { className: "flex flex-wrap items-center gap-2" },
+      h("span", { style: sub }, "sources: "),
+      (a.via || [a.source]).filter(Boolean).join(", "),
+      a.url ? h("a", { href: a.url, onClick: (e) => {
+        e.preventDefault();
+        CTX.os.openExternal(a.url);
+      }, style: { color: ACCENT } }, "open the advisory") : null
+    ),
+    a.bump_prs && a.bump_prs.length ? h("div", { className: "flex flex-wrap items-center gap-1" }, h("span", { style: sub }, "bump PR(s) in flight: "), ...a.bump_prs.map(bumpPill)) : null,
+    a.acknowledged ? h(
+      "div",
+      { className: "flex flex-col gap-1 rounded border p-2", style: { borderColor: stroke } },
+      h("div", null, h("span", { style: sub }, `acknowledged ${a.acknowledged.time ? ago(a.acknowledged.time) + " ago" : ""}: `), a.acknowledged.note || "(no note)"),
+      h("div", null, btn("Unacknowledge", () => act("/advisory-unack", { id: a.id }, `${a.id}: unacknowledged`), { disabled: busy, title: "an alert comes back to the Inbox" }))
+    ) : h(
+      "div",
+      { className: "flex flex-col gap-1" },
+      h(ClearableTextarea, { value: note, onChange: (e) => setNote(e.target.value), rows: 2, placeholder: "why this is fine, or what was done (kept with the advisory)", className: "rounded border bg-transparent px-1.5 py-1 text-xs", style: { borderColor: stroke } }),
+      h(
+        "div",
+        { className: "flex items-center gap-2" },
+        btn(busy ? "working" : "Acknowledge", () => act("/advisory-ack", { id: a.id, note }, `${a.id} acknowledged`), { accent: true, disabled: busy, title: "the row leaves the Inbox; the Platform tab keeps it with your note" }),
+        h("button", { type: "button", disabled: busy, onClick: () => act("/advisory-card", { id: a.id }, `${a.id}: analyst card made`), className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40", style: { background: ACCENT, color: "#fff" }, title: "an analyst assesses it: reachable in the stack, on production, the fix; the verdict lands as a card comment" }, busy ? "working" : "Make an analyst card"),
+        h("span", { style: sub }, "One card per advisory while it is open.")
+      )
+    )
+  );
+}
+function AdvisoriesTab({ data, onDone }) {
+  const [sel, setSel] = useState9(null);
+  const advs = data && data.advisories || [];
+  const picked = sel ? advs.find((a) => a.id === sel) : null;
+  const comps = Object.entries((data && data.manifest || {}).components || {}).map(([k, n]) => `${n} ${k}`).join(" \xB7 ");
+  return h(
+    "div",
+    { className: "flex min-h-0 flex-1" },
+    h(
+      "div",
+      { className: "flex min-w-0 flex-1 flex-col overflow-auto" },
+      h("div", { className: "px-3 py-1 text-xs border-b", style: { ...sub, borderColor: stroke } }, `${advs.length} advisor${advs.length === 1 ? "y" : "ies"} \xB7 ${data && data.time ? "scanned " + ago(data.time) + " ago" : "never scanned"} \xB7 stack: ${comps || "no manifest yet"} \xB7 ${sourcesHealth(data && data.sources) || "no source has run"}`),
+      ...advs.length ? advs.map((a) => h(AdvisoryRow, { key: a.id, a, selected: sel === a.id, onClick: () => setSel(sel === a.id ? null : a.id) })) : [h("div", { key: "none", className: "p-3 text-xs", style: sub }, "no advisory touches the stack")]
+    ),
+    picked ? h("div", { className: "overflow-auto", style: { width: "34rem", borderLeft: `1px solid ${stroke}` } }, h(AdvisoryPanel, { a: picked, onDone: () => {
+      setSel(null);
+      onDone && onDone();
+    } })) : null
+  );
+}
+
 // src/views/inbox.js
 function FileButtons({ files }) {
-  const [file, setFile] = useState9(null);
+  const [file, setFile] = useState10(null);
   const media = files.filter((f) => f.kind === "image" || f.kind === "video" || f.kind === "pdf");
   const rest = files.filter((f) => !(f.kind === "image" || f.kind === "video" || f.kind === "pdf"));
   const fileBtn = (f) => h("button", {
@@ -1705,7 +1865,7 @@ function CardView({ c }) {
   return h(
     "div",
     { className: "flex flex-col gap-2 text-xs" },
-    h("div", { className: "flex flex-wrap items-center gap-2" }, (c.prs || []).length ? h("span", { className: "flex items-center gap-2" }, h("span", { style: sub }, "PRs:"), prButtons(c.prs)) : null),
+    h("div", { className: "flex flex-wrap items-center gap-2" }, (c.prs || []).length ? h("span", { className: "flex items-center gap-2" }, h("span", { style: sub }, "PRs:"), prList(c.prs)) : null),
     h("div", { className: "flex flex-wrap gap-2", style: sub }, h("span", null, c.status), h("span", null, c.assignee), c.created ? h("span", null, "created " + ago(c.created) + " ago") : null, c.skills ? h("span", null, "skills " + (Array.isArray(c.skills) ? c.skills.join(", ") : c.skills)) : null, c.workspace ? h("span", { style: mono }, c.workspace) : null),
     // the only section open by default: issue · fix · ruled out · changes, in platform words
     h(TicketTools, { ticket: ticketOf(c.title), card: c.id, part: "chat" }),
@@ -1730,9 +1890,9 @@ var credentialAsk = (q) => {
   return { email: m[2], why: (m[3] || "").trim() };
 };
 function CredentialsForm({ c, ask, refresh }) {
-  const [email, setEmail] = useState9(ask.email);
-  const [pw, setPw] = useState9("");
-  const [busy, setBusy] = useState9(false);
+  const [email, setEmail] = useState10(ask.email);
+  const [pw, setPw] = useState10("");
+  const [busy, setBusy] = useState10(false);
   const ok = Boolean(email.trim() && pw);
   const save = async () => {
     if (!ok || busy) return;
@@ -1780,8 +1940,8 @@ var rowsOf = (c) => c.not_ready.map((r) => String(r).replace(/·.*$/, ""));
 var SEND_BACK_GRACE_S = 120;
 var ROW_TONE = { info: "var(--ui-accent)", ok: "var(--ui-success, #2a9d5c)", warn: "var(--ui-warning, #c98a00)", danger: "var(--ui-danger, #d33)" };
 function BlockedCard({ c, refresh }) {
-  const [text, setText] = useState9("");
-  const [busy, setBusy] = useState9(false);
+  const [text, setText] = useState10("");
+  const [busy, setBusy] = useState10(false);
   const cq = useQuery({ queryKey: ["cockpit", "card-detail", c.id], queryFn: () => CTX.rest("/card-detail?id=" + c.id), retry: 0 });
   const send = async (t) => {
     const msg = (t || text).trim();
@@ -1856,7 +2016,7 @@ function BlockedCard({ c, refresh }) {
   );
 }
 function PrDiffPanel({ ticket, pr }) {
-  const [mode, setMode] = useState9("since");
+  const [mode, setMode] = useState10("since");
   const qs = `ticket=${encodeURIComponent(ticket)}&repo=${encodeURIComponent(pr.repo)}&number=${pr.number}&mode=${mode}`;
   const q = useQuery({ queryKey: ["cockpit", "pr-diff", qs], queryFn: () => CTX.rest("/pr-diff?" + qs), staleTime: 6e4, retry: 0 });
   const sr = pr.since_review || {};
@@ -1878,9 +2038,9 @@ function PrDiffPanel({ ticket, pr }) {
   );
 }
 function ReReviewPanel({ ticket, pr, onDone }) {
-  const [note, setNote] = useState9("");
-  const [busy, setBusy] = useState9(false);
-  const [tab, setTab] = useState9("review");
+  const [note, setNote] = useState10("");
+  const [busy, setBusy] = useState10(false);
+  const [tab, setTab] = useState10("review");
   useEffect6(() => {
     setTab("review");
   }, [ticket, pr.repo, pr.number]);
@@ -1973,9 +2133,9 @@ function groupByPr(items) {
   });
 }
 function PrGroupPanel({ g, ticket, goOutbox, onDone }) {
-  const [busy, setBusy] = useState9(false);
-  const [ask, setAsk] = useState9(false);
-  const [rework, setRework] = useState9(false);
+  const [busy, setBusy] = useState10(false);
+  const [ask, setAsk] = useState10(false);
+  const [rework, setRework] = useState10(false);
   const members = [...g.members].sort((a, b) => (a.row.order ?? 99) - (b.row.order ?? 99));
   const ready = members.filter((x) => x.action === "publish" && x.row.status === "endorsed" && !x.row.stale_head);
   const publishAll = async () => {
@@ -2027,7 +2187,7 @@ function PrGroupPanel({ g, ticket, goOutbox, onDone }) {
 }
 var stillOpen = (r) => OPEN.has(r.status) || r.status === "published" && (r.type === "push-branch" || r.type === "pr-patch-apply") && r.ci && (r.ci.state === "running" || r.ci.state === "failed" && !r.ci.handled);
 var DAY = 864e5;
-var GROUPS = [["flight", "In flight", "at the gate or in the pipeline: the gatekeeper's, a lane's, or publishing with the row it follows \u2014 not yours yet"], ["published", "Published today", "what left the machine in the last 24 h; search for older ones"], ["dropped", "Dropped", ""]];
+var GROUPS = [["flight", "In flight", "at the gate or in the pipeline: the gatekeeper's, a lane's, or publishing with the row it follows \u2014 not yours yet"], ["advisories", "Advisories", "every advisory the stack watch knows, the backlog included \u2014 the alerts are your rows above; a \u{1F916} pill means a bump PR already covers it"], ["published", "Published today", "what left the machine in the last 24 h; search for older ones"], ["dropped", "Dropped", ""]];
 function itemRow(it, selected, onClick, compact) {
   const r = it.row || it.group && it.group.members[0].row || null;
   const kind = it.group ? it.group.members.map((x) => x.row.type).filter((v, k, a) => a.indexOf(v) === k).join(" + ") : it.card ? `card \xB7 ${it.card.assignee}` : it.rereview ? "pr-review" : it.watcher ? "watcher" : it.bumps ? "dependency" : r ? r.type : "";
@@ -2043,9 +2203,9 @@ function itemRow(it, selected, onClick, compact) {
   ], compact) });
 }
 function BumpsPanel({ repo, prs, onDone, release }) {
-  const [chosen, setChosen] = useState9(prs.map((p) => p.number));
-  const [note, setNote] = useState9("");
-  const [busy, setBusy] = useState9(false);
+  const [chosen, setChosen] = useState10(prs.map((p) => p.number));
+  const [note, setNote] = useState10("");
+  const [busy, setBusy] = useState10(false);
   const act = async (path, body, msg) => {
     setBusy(true);
     try {
@@ -2086,8 +2246,8 @@ ${p.url}`, className: "rounded border px-2 py-0.5 text-xs whitespace-nowrap", st
   );
 }
 function StandupPanel({ d, onDone }) {
-  const [text, setText] = useState9(d.note || d.draft || "");
-  const [busy, setBusy] = useState9(false);
+  const [text, setText] = useState10(d.note || d.draft || "");
+  const [busy, setBusy] = useState10(false);
   useEffect6(() => {
     setText(d.note || d.draft || "");
   }, [d.day, d.drafted_at, d.note, d.draft]);
@@ -2119,8 +2279,8 @@ function StandupPanel({ d, onDone }) {
   );
 }
 function RefusalPanel({ r, onDone }) {
-  const [note, setNote] = useState9("");
-  const [busy, setBusy] = useState9(false);
+  const [note, setNote] = useState10("");
+  const [busy, setBusy] = useState10(false);
   const act = async (path, msg) => {
     setBusy(true);
     try {
@@ -2149,7 +2309,7 @@ function RefusalPanel({ r, onDone }) {
   );
 }
 function PrivilegedPanel({ row, onDone }) {
-  const [busy, setBusy] = useState9(false);
+  const [busy, setBusy] = useState10(false);
   const act = async (path) => {
     if (busy) return;
     setBusy(true);
@@ -2180,17 +2340,18 @@ function Inbox({ rows, refresh, openAll }) {
   const q = useQuery({ queryKey: ["cockpit", "needs-you"], queryFn: () => CTX.rest("/needs-you"), refetchInterval: POLL_MS, retry: 1 });
   const bq = useQuery({ queryKey: ["cockpit", "bumps"], queryFn: () => CTX.rest("/bumps"), refetchInterval: POLL_MS * 6, retry: 0 });
   const rfq = useQuery({ queryKey: ["cockpit", "refusals"], queryFn: () => CTX.rest("/refusals"), refetchInterval: POLL_MS * 2, retry: 0 });
+  const aq = useQuery({ queryKey: ["cockpit", "advisories"], queryFn: () => CTX.rest("/advisories"), refetchInterval: POLL_MS * 6, retry: 0 });
   const stq = useQuery({ queryKey: ["cockpit", "standup"], queryFn: () => CTX.rest("/standup"), refetchInterval: POLL_MS * 6, retry: 0 });
   const sq = useQuery({ queryKey: ["cockpit", "sweep-state"], queryFn: () => CTX.rest("/sweep-state"), refetchInterval: POLL_MS, retry: 1 });
   const sweep = sq.data;
-  const [sel, setSel] = useState9(null);
-  const [open, setOpenRaw] = useState9(() => openAll ? { flight: true, published: true, dropped: true } : CTX.storage.get("groups1", {}));
+  const [sel, setSel] = useState10(null);
+  const [open, setOpenRaw] = useState10(() => openAll ? { flight: true, advisories: true, published: true, dropped: true } : CTX.storage.get("groups1", {}));
   const setOpen = (g, v) => {
     const n = { ...open, [g]: v };
     setOpenRaw(n);
     CTX.storage.set("groups1", n);
   };
-  const [search, setSearch] = useState9("");
+  const [search, setSearch] = useState10("");
   const cards = q.data && q.data.cards || [];
   const items = [];
   for (const c of cards.filter((x) => (x.status === "blocked" || x.status === "triage") && !(notReady(x) && !x.parked && Date.now() / 1e3 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: "b" + c.id, icon: "\u2753", ticket: c.ticket || "", what: `${c.assignee}${c.status === "triage" ? " (asked twice)" : ""} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, " ").slice(0, 140)}`, action: notReady(c) ? "send back" : credentialAsk(c.question) ? "staging login" : "answer", ts: c.created_at ? new Date(c.created_at * 1e3).toISOString() : null, color: "var(--ui-warning, #c98a00)", card: c });
@@ -2258,6 +2419,7 @@ function Inbox({ rows, refresh, openAll }) {
     if (!prs || !prs.length) continue;
     items.push({ key: "bumpheld" + repo, icon: "\u{1F4E6}", ticket: "bumps", what: `${repo}: ${prs.length} bump PR(s) in progress \u2014 release returns them to the candidates`, action: "release bumps", ts: bq.data.time, color: "var(--ui-accent)", bumps: { repo, prs, release: true } });
   }
+  for (const a of (aq.data && aq.data.advisories || []).filter(alertable)) items.push({ key: "adv" + a.id, icon: "\u{1F6E1}", ticket: "platform", what: advisoryWhat(a), action: "advisory", ts: a.last_seen, color: severityColor(a), advisory: a });
   for (const w of (q.data && q.data.watchers || []).filter((w2) => !w2.ok)) items.push({ key: "w" + w.name, icon: "\u26A0", ticket: "platform", what: `watcher ${w.name}: ${w.reason || "is not running properly"} \u2014 ${w.fails} failure(s) in a row, last success ${w.last_ok ? ago(w.last_ok) + " ago" : "never"}`, action: "fix watcher", ts: w.last_error || w.last_ok, color: "var(--ui-danger, #d33)", watcher: w });
   const yours = new Set(items.flatMap((it) => it.group ? it.group.members.map((x) => x.row.id) : it.intent ? [it.intent] : []));
   const digestOrder = (a, b) => (a.type === "ticket-done" ? 0 : 1) - (b.type === "ticket-done" ? 0 : 1) || (a.digest_no || 999) - (b.digest_no || 999) || a.id.localeCompare(b.id);
@@ -2267,8 +2429,9 @@ function Inbox({ rows, refresh, openAll }) {
   const needle = search.trim().toLowerCase();
   const shown = needle ? published.filter((r) => `${r.ticket} ${r.type} ${r.target} ${r.id}`.toLowerCase().includes(needle)) : published.filter((r) => Date.now() - new Date(leftAt(r)).getTime() < DAY);
   const dropped = rows.filter((r) => !yours.has(r.id) && r.status === "dropped").sort((a, b) => leftAt(b).localeCompare(leftAt(a)));
-  const groupRows = { flight, published: shown, dropped };
-  const counts = { flight: flight.length, published: needle ? `${shown.length} of ${published.length}` : `${shown.length} today \xB7 ${published.length} in all`, dropped: dropped.length };
+  const advs = aq.data && aq.data.advisories || [];
+  const groupRows = { flight, advisories: advs, published: shown, dropped };
+  const counts = { flight: flight.length, advisories: advs.length, published: needle ? `${shown.length} of ${published.length}` : `${shown.length} today \xB7 ${published.length} in all`, dropped: dropped.length };
   const openIntent = (id) => setSel(sel && sel.intent === id ? null : { key: "o" + id, intent: id });
   for (const p of q.data && q.data.plugins || []) items.push({ key: "pl" + p.plugin + p.id, icon: p.icon || "\u2022", ticket: p.plugin, what: p.what, action: p.action_label || "open", ts: p.at ? new Date(p.at * 1e3).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || "" });
   for (const p of q.data && q.data.privileged || []) items.push({ key: "priv" + (p.card || p.reason), icon: "\u{1F511}", ticket: p.card || "login", what: p.reason || "privileged login", action: "approve or deny", ts: null, color: "var(--ui-warning, #c98a00)", privileged: p });
@@ -2277,7 +2440,7 @@ function Inbox({ rows, refresh, openAll }) {
       if (it.href) host.navigate(it.href);
       return;
     }
-    if (it.card || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged) setSel(sel && sel.key === it.key ? null : it);
+    if (it.card || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged || it.advisory) setSel(sel && sel.key === it.key ? null : it);
     else openIntent(it.intent);
   };
   const header = (k, title, hint) => h(
@@ -2289,7 +2452,11 @@ function Inbox({ rows, refresh, openAll }) {
     k === "published" && open[k] ? h("input", { value: search, onClick: (e) => e.stopPropagation(), onChange: (e) => setSearch(e.target.value), placeholder: "search all published: ticket, type, target", className: "ml-auto w-64 rounded border bg-transparent px-1.5 py-0.5", style: { borderColor: stroke } }) : null
   );
   const compact = Boolean(sel);
-  const gate = GROUPS.flatMap(([k, title, hint]) => [header(k, title, hint), ...open[k] ? groupRows[k].map((r) => h(Row, { key: "o" + r.id, r, selected: sel && sel.intent === r.id, onSelect: openIntent, compact })) : []]);
+  const pickAdvisory = (a) => {
+    const it = { key: "adv" + a.id, advisory: a };
+    setSel(sel && sel.key === it.key ? null : it);
+  };
+  const gate = GROUPS.flatMap(([k, title, hint]) => [header(k, title, hint), ...open[k] ? k === "advisories" ? groupRows[k].map((a) => h(AdvisoryRow, { key: "adv" + a.id, a, selected: sel && sel.key === "adv" + a.id, onClick: () => pickAdvisory(a) })) : groupRows[k].map((r) => h(Row, { key: "o" + r.id, r, selected: sel && sel.intent === r.id, onSelect: openIntent, compact })) : []]);
   return h(
     "div",
     { className: "flex min-h-0 flex-1 flex-col" },
@@ -2332,7 +2499,11 @@ function Inbox({ rows, refresh, openAll }) {
       } }) : sel && sel.rereview ? h(ReReviewPanel, { ticket: sel.rereview.ticket, pr: sel.rereview.pr, onDone: () => {
         refresh();
         setSel(null);
-      } }) : sel && sel.watcher ? h(WatcherPanel, { w: sel.watcher }) : sel && sel.privileged ? h(PrivilegedPanel, { row: sel.privileged, onDone: () => {
+      } }) : sel && sel.watcher ? h(WatcherPanel, { w: sel.watcher }) : sel && sel.advisory ? h(AdvisoryPanel, { a: sel.advisory, onDone: () => {
+        aq.refetch && aq.refetch();
+        refresh();
+        setSel(null);
+      } }) : sel && sel.privileged ? h(PrivilegedPanel, { row: sel.privileged, onDone: () => {
         q.refetch && q.refetch();
         refresh();
         setSel(null);
@@ -2369,7 +2540,7 @@ function WatcherPanel({ w }) {
 }
 
 // src/views/tickets.js
-import { useState as useState10, useEffect as useEffect7 } from "react";
+import { useState as useState11, useEffect as useEffect7 } from "react";
 function PlanView({ path, sections }) {
   const q = useQuery({ queryKey: ["cockpit", "plan", path], queryFn: () => CTX.rest("/qa-file?path=" + encodeURIComponent(path)), refetchInterval: 2e4, retry: 1 });
   if (q.isLoading) return h("div", { className: "text-xs", style: sub }, "loading");
@@ -2387,13 +2558,13 @@ var TICKET_COLS = "9rem 6rem 8rem 5rem 5.5rem 1fr 4rem 7rem 4rem";
 var phaseColor = (p) => p === "blocked" ? "var(--ui-danger, #d33)" : p === "running" || p === "in review" ? "var(--ui-accent)" : p === "at the gate" ? "var(--ui-success, #2a9d5c)" : p === "manual session" ? "var(--ui-warning, #c98a00)" : p.startsWith("done (unpushed") ? "var(--ui-warning, #c98a00)" : "var(--ui-text-tertiary)";
 function TicketDetail({ ticket, refresh }) {
   const q = useQuery({ queryKey: ["cockpit", "ticket", ticket], queryFn: () => CTX.rest("/ticket?ticket=" + encodeURIComponent(ticket)), refetchInterval: 15e3, retry: 1 });
-  const [tab, setTab] = useState10("overview");
-  const [ask, setAsk] = useState10(null);
-  const [force, setForce] = useState10(false);
-  const [busy, setBusy] = useState10(false);
-  const [note, setNote] = useState10("");
-  const [slot, setSlot] = useState10("auto");
-  const [cardId, setCardId] = useState10(null);
+  const [tab, setTab] = useState11("overview");
+  const [ask, setAsk] = useState11(null);
+  const [force, setForce] = useState11(false);
+  const [busy, setBusy] = useState11(false);
+  const [note, setNote] = useState11("");
+  const [slot, setSlot] = useState11("auto");
+  const [cardId, setCardId] = useState11(null);
   const cq = useQuery({ queryKey: ["cockpit", "card-detail", cardId], queryFn: () => CTX.rest("/card-detail?id=" + cardId), enabled: Boolean(cardId), retry: 0 });
   useEffect7(() => {
     setTab("overview");
@@ -2424,7 +2595,7 @@ function TicketDetail({ ticket, refresh }) {
     { className: "flex h-full flex-col gap-3 overflow-auto p-3" },
     detailHead(t.ticket, { text: halted ? "HALTED" : t.phase, color: halted ? "var(--ui-danger, #d33)" : phaseColor(t.phase) }, (halted ? `halted ${ago(halted.time)} ago${halted.note ? " \xB7 " + halted.note : ""} \xB7 ` : "") + (t.slot ? `slot ${t.slot.slot} \xB7 ${t.slot.owner.replace("lane:", "")}` : "no slot")),
     t.summary || t.plan_line ? h("div", { className: "text-xs", style: sub }, [t.summary, t.plan_line].filter(Boolean).join(" \xB7 ")) : null,
-    (t.prs || []).length ? h("div", { className: "flex items-center gap-2 text-xs" }, h("span", { style: sub }, "PRs:"), prButtons(t.prs)) : null,
+    (t.prs || []).length ? h("div", { className: "flex items-center gap-2 text-xs" }, h("span", { style: sub }, "PRs:"), prList(t.prs)) : null,
     h(
       "div",
       { className: "flex flex-wrap items-center gap-1.5" },
@@ -2498,8 +2669,8 @@ function TicketDetail({ ticket, refresh }) {
 function Tickets() {
   const q = useQuery({ queryKey: ["cockpit", "tickets"], queryFn: () => CTX.rest("/tickets"), refetchInterval: 3e4, retry: 1 });
   const qc = useQueryClient();
-  const [selected, setSelected] = useState10(null);
-  const [showAll, setShowAll] = useState10(false);
+  const [selected, setSelected] = useState11(null);
+  const [showAll, setShowAll] = useState11(false);
   if (q.isLoading) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
   if (q.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error));
   const all = q.data.tickets || [];
@@ -2532,13 +2703,13 @@ function Tickets() {
 }
 
 // src/views/live.js
-import { useState as useState11, useEffect as useEffect8 } from "react";
+import { useState as useState12, useEffect as useEffect8 } from "react";
 var LIVE_COLS = "1rem 5.5rem 1fr 4rem";
 var ENTRY_COLOR = { prompt: "var(--ui-accent)", text: "var(--ui-text-primary, inherit)", tool_use: "var(--ui-text-secondary)", tool_result: "var(--ui-text-tertiary)", thinking: "var(--ui-text-quaternary)", result: "var(--ui-success, #2a9d5c)", system: "var(--ui-text-quaternary)" };
 var errText = (e) => String(e && (e.detail || e.message) || e || "request failed").slice(0, 300);
 var StreamError = ({ err }) => err ? h("span", { className: "truncate", style: { color: "var(--ui-danger, #d33)", maxWidth: "60%" }, title: err }, "\u26A0 backend error, retrying: " + err) : null;
 function TranscriptEntry({ e, showThinking }) {
-  const [open, setOpen] = useState11(false);
+  const [open, setOpen] = useState12(false);
   if (e.kind === "thinking" && !showThinking) return null;
   const lane = e.src === "hermes" && e.who ? e.who + " " : e.src === "claude" && e.who === "advisor" ? "advisor " : "";
   const head = lane + (e.kind === "prompt" ? "\u203A prompt" : e.kind === "text" ? "\u25C6 " + (e.model ? e.model.replace("claude-", "") : "says") : e.kind === "tool_use" ? "\u2699 " + (e.name || "tool") : e.kind === "tool_result" ? (e.error ? "\u2717 " : "\u21B3 ") + (e.name || "result") : e.kind === "result" ? "\u25A0 result" : e.kind === "thinking" ? "\u2234 thinking" : "\xB7 " + e.kind);
@@ -2554,12 +2725,12 @@ function TranscriptEntry({ e, showThinking }) {
   );
 }
 function Transcript({ path }) {
-  const [err, setErr] = useState11("");
-  const [entries, setEntries] = useState11([]);
-  const [off, setOff] = useState11(-1);
-  const [running, setRunning] = useState11(false);
-  const [follow, setFollow] = useState11(true);
-  const [showThinking, setShowThinking] = useState11(false);
+  const [err, setErr] = useState12("");
+  const [entries, setEntries] = useState12([]);
+  const [off, setOff] = useState12(-1);
+  const [running, setRunning] = useState12(false);
+  const [follow, setFollow] = useState12(true);
+  const [showThinking, setShowThinking] = useState12(false);
   const boxRef = { current: null };
   useEffect8(() => {
     setEntries([]);
@@ -2622,11 +2793,11 @@ function Transcript({ path }) {
   );
 }
 function LaneStream({ card }) {
-  const [err, setErr] = useState11("");
-  const [entries, setEntries] = useState11([]);
-  const [last, setLast] = useState11("");
-  const [running, setRunning] = useState11(false);
-  const [follow, setFollow] = useState11(true);
+  const [err, setErr] = useState12("");
+  const [entries, setEntries] = useState12([]);
+  const [last, setLast] = useState12("");
+  const [running, setRunning] = useState12(false);
+  const [follow, setFollow] = useState12(true);
   const boxRef = { current: null };
   useEffect8(() => {
     setEntries([]);
@@ -2680,11 +2851,11 @@ function LaneStream({ card }) {
   );
 }
 function LaneLog({ path }) {
-  const [err, setErr] = useState11("");
-  const [text, setText] = useState11("");
-  const [off, setOff] = useState11(-1);
-  const [running, setRunning] = useState11(true);
-  const [follow, setFollow] = useState11(true);
+  const [err, setErr] = useState12("");
+  const [text, setText] = useState12("");
+  const [off, setOff] = useState12(-1);
+  const [running, setRunning] = useState12(true);
+  const [follow, setFollow] = useState12(true);
   const boxRef = { current: null };
   useEffect8(() => {
     setText("");
@@ -2732,12 +2903,12 @@ function LaneLog({ path }) {
   );
 }
 function JobStream({ ticket }) {
-  const [err, setErr] = useState11("");
-  const [entries, setEntries] = useState11([]);
-  const [last, setLast] = useState11("");
-  const [running, setRunning] = useState11(false);
-  const [follow, setFollow] = useState11(true);
-  const [who, setWho] = useState11("all");
+  const [err, setErr] = useState12("");
+  const [entries, setEntries] = useState12([]);
+  const [last, setLast] = useState12("");
+  const [running, setRunning] = useState12(false);
+  const [follow, setFollow] = useState12(true);
+  const [who, setWho] = useState12("all");
   const boxRef = { current: null };
   useEffect8(() => {
     setEntries([]);
@@ -2808,13 +2979,13 @@ function JobStream({ ticket }) {
   );
 }
 function Live() {
-  const [sub2, setSub2] = useState11("all");
-  const [scope, setScope] = useState11("pipeline");
+  const [sub2, setSub2] = useState12("all");
+  const [scope, setScope] = useState12("pipeline");
   const jobs = useQuery({ queryKey: ["cockpit", "jobs"], queryFn: () => CTX.rest("/jobs"), refetchInterval: 1e4, retry: 1 });
   const lanes = useQuery({ queryKey: ["cockpit", "lane-runs"], queryFn: () => CTX.rest("/lane-runs"), refetchInterval: 5e3, retry: 1, enabled: sub2 === "hermes" });
   const cc = useQuery({ queryKey: ["cockpit", "coding-sessions", scope], queryFn: () => CTX.rest("/coding-sessions?scope=" + scope), refetchInterval: 5e3, retry: 1, enabled: sub2 === "claude" });
-  const [job, setJob] = useState11("all");
-  const [sel, setSel] = useState11(null);
+  const [job, setJob] = useState12("all");
+  const [sel, setSel] = useState12(null);
   const jobList = jobs.data && jobs.data.jobs || [];
   const activeJob = job;
   const dot = (on) => h("span", { style: { color: on ? "var(--ui-success, #2a9d5c)" : "var(--ui-text-quaternary)" } }, on ? "\u25CF" : "\u25CB");
@@ -2860,7 +3031,7 @@ function Live() {
   ));
 }
 function LaneDetail({ sel }) {
-  const [raw, setRaw] = useState11(false);
+  const [raw, setRaw] = useState12(false);
   if (sel.kind !== "lane") return h(
     "div",
     { className: "min-w-0 flex-1 flex flex-col gap-2 p-3", style: { minHeight: 0 } },
@@ -2877,15 +3048,15 @@ function LaneDetail({ sel }) {
 }
 
 // src/views/usage.js
-import { useState as useState12 } from "react";
+import { useState as useState13 } from "react";
 var fmtN = (n) => n >= 1e9 ? (n / 1e9).toFixed(2) + "B" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e8 ? 0 : n >= 1e7 ? 1 : 2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n || 0);
 var fmt$ = (c) => c ? "$" + c.toFixed(2) : "\u2013";
 var USAGE_COLS = "1fr 4rem 5rem 5rem 5rem 5.5rem 5rem 5.5rem 4.5rem";
 var PERIOD_LABEL = { today: "today", week: "last 7 days", month: "last 30 days", all: "all time" };
 function Usage() {
-  const [period, setPeriod] = useState12("week");
-  const [by, setBy] = useState12("who");
-  const [stackOnly, setStackOnlyRaw] = useState12(() => CTX.storage.get("usageStackOnly", true));
+  const [period, setPeriod] = useState13("week");
+  const [by, setBy] = useState13("who");
+  const [stackOnly, setStackOnlyRaw] = useState13(() => CTX.storage.get("usageStackOnly", true));
   const setStackOnly = (v) => {
     setStackOnlyRaw(v);
     CTX.storage.set("usageStackOnly", v);
@@ -2971,14 +3142,14 @@ function Usage() {
 }
 
 // src/views/settings.js
-import { useState as useState13 } from "react";
+import { useState as useState14 } from "react";
 var SEATS = [["slots", "Agent slots", "a worker and a tester per slot (the slot stacks exist for three)"], ["intake", "Intake seats", "Dev kickoffs: intake reproduces and proposes"], ["reviewer", "Reviewer seats", "Review and Bump"], ["analyst", "Analyst seats", "Question"]];
 var num = (v) => v === "" || v == null ? "" : Number(v);
 function Settings() {
   const q = useQuery({ queryKey: ["cockpit", "settings"], queryFn: () => CTX.rest("/settings"), refetchInterval: (d2) => d2 && d2.apply && d2.apply.running ? 2e3 : 2e4, retry: 1 });
   const qc = useQueryClient();
-  const [edit, setForm] = useState13(null);
-  const [busy, setBusy] = useState13(false);
+  const [edit, setForm] = useState14(null);
+  const [busy, setBusy] = useState14(false);
   if (q.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error));
   if (q.isLoading || !q.data) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
   const d = q.data;
@@ -3047,7 +3218,7 @@ function Settings() {
 }
 
 // src/views/platform.js
-import { useState as useState14, useEffect as useEffect9, useMemo as useMemo3, useRef as useRef2 } from "react";
+import { useState as useState15, useEffect as useEffect9, useMemo as useMemo3, useRef as useRef2 } from "react";
 var RANGE_LABEL = { 1: "24 h", 7: "1 week", 14: "2 weeks", 30: "1 month" };
 function changeLabel(c) {
   if (c && typeof c.verdict === "string" && String(c.verdict).trim()) return c.verdict;
@@ -3070,8 +3241,8 @@ function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
   const q = useQuery({ queryKey: ["cockpit", "platform-change", repo, number], queryFn: () => CTX.rest(`/platform-change?repo=${encodeURIComponent(repo)}&number=${number}`), retry: 0 });
   const c = q.data;
   const verdictText = c && typeof c.verdict === "string" ? c.verdict : "";
-  const [text, setText] = useState14(verdictText);
-  const [busy, setBusy] = useState14(false);
+  const [text, setText] = useState15(verdictText);
+  const [busy, setBusy] = useState15(false);
   useEffect9(() => {
     const k = (e) => {
       if (e.key === "Escape") onClose();
@@ -3178,8 +3349,8 @@ function layoutMap(nodes) {
 }
 function MapGraph({ nodes, byId, counts, inherited, onPick, picked }) {
   const { W, H, pos } = useMemo3(() => layoutMap(nodes), [nodes]);
-  const [hover, setHover] = useState14(null);
-  const [vb, setVb] = useState14({ x: 0, y: 0, w: W, h: H });
+  const [hover, setHover] = useState15(null);
+  const [vb, setVb] = useState15({ x: 0, y: 0, w: W, h: H });
   const drag = useRef2(null);
   const unseen = (id) => ((counts[id] || {}).unseen || 0) + ((inherited[id] || {}).unseen || 0);
   const total = (id) => ((counts[id] || {}).total || 0) + ((inherited[id] || {}).total || 0);
@@ -3307,7 +3478,7 @@ function MapPopover({ node, byId, changes, onDetails, onClose, onOpenChange, onR
   );
 }
 function AnchorsCard({ node, root, days, base = "the base branch" }) {
-  const [tab, setTab] = useState14("anchors");
+  const [tab, setTab] = useState15("anchors");
   return h(
     "div",
     { className: "flex flex-col gap-2" },
@@ -3329,7 +3500,7 @@ function NodeDiff({ id, days, base = "the base branch" }) {
 }
 function Platform() {
   const qc = useQueryClient();
-  const [days, setDaysRaw] = useState14(() => {
+  const [days, setDaysRaw] = useState15(() => {
     try {
       return Number(CTX.storage.get("platformDays", 1)) || 1;
     } catch (e) {
@@ -3344,12 +3515,13 @@ function Platform() {
     }
   };
   const q = useQuery({ queryKey: ["cockpit", "platform", days], queryFn: () => CTX.rest("/platform?days=" + days), refetchInterval: 3e4, retry: 1 });
-  const [sel, setSel] = useState14(null);
-  const [picked, setPicked] = useState14(null);
-  const [mode, setMode] = useState14("tree");
-  const [showAll, setShowAll] = useState14(false);
-  const [openChange, setOpenChange] = useState14(null);
-  const [busy, setBusy] = useState14(false);
+  const aq = useQuery({ queryKey: ["cockpit", "advisories"], queryFn: () => CTX.rest("/advisories"), refetchInterval: 18e4, retry: 0 });
+  const [sel, setSel] = useState15(null);
+  const [picked, setPicked] = useState15(null);
+  const [mode, setMode] = useState15("tree");
+  const [showAll, setShowAll] = useState15(false);
+  const [openChange, setOpenChange] = useState15(null);
+  const [busy, setBusy] = useState15(false);
   useEffect9(() => {
     const k = (e) => {
       if (e.key === "Escape" && !window.__cockpitModalOpen && picked) setPicked(null);
@@ -3357,7 +3529,7 @@ function Platform() {
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [picked]);
-  const [collapsed, setCollapsed] = useState14(() => {
+  const [collapsed, setCollapsed] = useState15(() => {
     try {
       return new Set(CTX.storage.get("platformCollapsed", []));
     } catch (e) {
@@ -3493,7 +3665,7 @@ function Platform() {
     h(
       "div",
       { className: "flex items-center gap-2 px-3 py-1.5 text-xs", style: { borderBottom: `1px solid ${stroke}` } },
-      h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(mode, "tree", "Map", setMode), seg(mode, "feed", `Feed \xB7 ${unseenN} unread`, setMode)),
+      h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(mode, "tree", "Map", setMode), seg(mode, "feed", `Feed \xB7 ${unseenN} unread`, setMode), seg(mode, "advisories", `Advisories \xB7 ${(aq.data && aq.data.advisories || []).filter((a) => a.alert && !a.acknowledged).length} alert(s)`, setMode)),
       h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke }, title: "window for badges, the feed and each node's changes" }, ...[1, 7, 14, 30].map((v) => seg(days, v, RANGE_LABEL[v], setDays))),
       mode === "feed" ? h("label", { className: "flex items-center gap-1 cursor-pointer" }, h("input", { type: "checkbox", checked: showAll, onChange: (e) => setShowAll(e.target.checked) }), "include skipped") : null,
       h("span", { className: "ml-auto", style: sub }, lastScan ? `last scan ${ago(lastScan)} ago \xB7 map built ${d.map.built ? ago(d.map.built) + " ago" : "never"}` : "never scanned"),
@@ -3518,7 +3690,7 @@ function Platform() {
         }
       })
     ),
-    h(
+    mode === "advisories" ? h(AdvisoriesTab, { data: aq.data, onDone: () => aq.refetch && aq.refetch() }) : h(
       "div",
       { className: "flex min-h-0 flex-1" },
       h("div", { className: "overflow-auto p-2", style: { width: "22rem", minWidth: "18rem", borderRight: `1px solid ${stroke}` } }, nodes.length ? tree : h("div", { className: "text-xs", style: sub }, d.hint || "no platform map yet. Ask the platform-map skill to write platform/map.yaml, then Scan now")),
@@ -3545,7 +3717,7 @@ function Platform() {
 }
 
 // src/views/board.js
-import { useState as useState15, useEffect as useEffect10, useMemo as useMemo4, useRef as useRef3 } from "react";
+import { useState as useState16, useEffect as useEffect10, useMemo as useMemo4, useRef as useRef3 } from "react";
 var TONE = { triage: "var(--ui-text-tertiary)", todo: "var(--ui-text-secondary)", ready: "#60a5fa", claimed: "#34d399", in_progress: "#34d399", running: "#34d399", review: "#fbbf24", blocked: "#f87171", done: "var(--ui-text-tertiary)", archived: "var(--ui-text-quaternary)", cancelled: "var(--ui-text-quaternary)" };
 var tone = (status) => TONE[status] || "var(--ui-text-secondary)";
 var STATUS_LABEL = { in_progress: "in progress" };
@@ -3565,8 +3737,8 @@ var initials = (name) => {
   const p = String(name || "").trim().split(/[\s_\-./]+/).filter(Boolean);
   return `${(p[0] || "?")[0]}${p[1] ? p[1][0] : ""}`.toUpperCase();
 };
-var WARN2 = "var(--ui-warning, #c98a00)";
-var DANGER = "var(--ui-danger, #d33)";
+var WARN3 = "var(--ui-warning, #c98a00)";
+var DANGER2 = "var(--ui-danger, #d33)";
 var NONE = [];
 var ts = (iso) => iso ? new Date(iso).getTime() : 0;
 var bareTitle = (c) => {
@@ -3582,7 +3754,7 @@ var elapsed = (iso) => {
   return s < 60 ? `${Math.round(s)}s` : s < 3600 ? `${Math.round(s / 60)}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`;
 };
 function useTick(on) {
-  const [, force] = useState15(0);
+  const [, force] = useState16(0);
   useEffect10(() => {
     if (!on) return;
     const id = window.setInterval(() => force((n) => n + 1), 5e3);
@@ -3591,7 +3763,7 @@ function useTick(on) {
 }
 function useLeaving(cards) {
   const prev = useRef3(/* @__PURE__ */ new Map());
-  const [ghosts, setGhosts] = useState15([]);
+  const [ghosts, setGhosts] = useState16([]);
   useEffect10(() => {
     const now = new Map(cards.map((c) => [c.id, c]));
     const gone = [...prev.current.values()].filter((c) => !now.has(c.id));
@@ -3627,8 +3799,8 @@ function Card({ c, column, selected, onOpen, leaving }) {
     arc && !selected ? h("span", { "aria-hidden": true, className: "cockpit-kb-arc" + (arc === "stale" ? " stale" : "") }) : null,
     h("div", { className: "flex items-center gap-1.5 min-w-0" }, ticketChip(c.ticket), flowPill(c.flow), column.statuses.length > 1 ? h("span", { className: "cockpit-kb-sub", style: { color: t } }, statusLabel(c.status)) : null, h("span", { className: "ml-auto cockpit-kb-age" }, c.created ? ago(c.created) : "")),
     h("div", { className: "cockpit-kb-title" }, bareTitle(c)),
-    c.status === "blocked" && c.question ? h("div", { className: "cockpit-kb-sum", style: { color: WARN2 } }, c.question) : null,
-    c.error ? h("div", { className: "cockpit-kb-line", style: { color: DANGER } }, c.error) : null,
+    c.status === "blocked" && c.question ? h("div", { className: "cockpit-kb-sum", style: { color: WARN3 } }, c.question) : null,
+    c.error ? h("div", { className: "cockpit-kb-line", style: { color: DANGER2 } }, c.error) : null,
     last ? h("div", { className: "cockpit-kb-line", style: sub }, `${c.last_comment.author}: ${last}`) : null,
     h(
       "div",
@@ -3672,7 +3844,7 @@ var stackByTicket = (cards) => {
 };
 function Stack({ s, title, column, selected, onOpen, leaving }) {
   const holds = s.cards.some((c) => c.id === selected);
-  const [open, setOpen] = useState15(false);
+  const [open, setOpen] = useState16(false);
   const top = s.cards[0];
   const lanes = [...new Set(s.cards.map((c) => c.lane).filter(Boolean))];
   const t = tone("done");
@@ -3697,7 +3869,7 @@ function Stack({ s, title, column, selected, onOpen, leaving }) {
 }
 var Unit = ({ u, titles, column, selected, onOpen, leaving }) => u.stack ? h(Stack, { s: u, title: (titles || {})[u.ticket], column, selected, onOpen, leaving }) : h(Card, { c: u, column, selected: !leaving && u.id === selected, onOpen, leaving });
 function Column({ column, cards, activity, titles, selected, onOpen }) {
-  const [showDone, setShowDone] = useState15(false);
+  const [showDone, setShowDone] = useState16(false);
   const { recent, hidden } = column.closed ? splitDone(cards, activity) : { recent: cards, hidden: NONE };
   const visible = !column.closed || showDone ? cards : recent;
   const shown = useMemo4(() => column.closed ? stackByTicket(visible) : visible, [column.closed, visible]);
@@ -3747,14 +3919,14 @@ function CardPane({ card, refresh }) {
     h(
       "div",
       { className: "min-h-0 flex-1 " + (blocked ? "flex flex-col" : "overflow-auto") },
-      blocked ? h(BlockedCard, { c: { ...card, assignee: card.lane }, refresh }) : cq.data ? h(CardView, { c: cq.data }) : cq.error ? h("div", { className: "text-xs", style: { color: DANGER } }, String(cq.error.message || cq.error)) : h("div", { className: "text-xs", style: sub }, "loading the card")
+      blocked ? h(BlockedCard, { c: { ...card, assignee: card.lane }, refresh }) : cq.data ? h(CardView, { c: cq.data }) : cq.error ? h("div", { className: "text-xs", style: { color: DANGER2 } }, String(cq.error.message || cq.error)) : h("div", { className: "text-xs", style: sub }, "loading the card")
     )
   );
 }
 function Board() {
   const q = useQuery({ queryKey: ["cockpit", "board"], queryFn: () => CTX.rest("/board"), refetchInterval: 5e3, retry: 1 });
   const qc = useQueryClient();
-  const [lanes, setLanesRaw] = useState15(() => {
+  const [lanes, setLanesRaw] = useState16(() => {
     const v = CTX.storage.get("boardLanes", []);
     return Array.isArray(v) ? v : [];
   });
@@ -3762,8 +3934,8 @@ function Board() {
     setLanesRaw(v);
     CTX.storage.set("boardLanes", v);
   };
-  const [text, setText] = useState15("");
-  const [selected, setSelected] = useState15(null);
+  const [text, setText] = useState16("");
+  const [selected, setSelected] = useState16(null);
   const cards = q.data && q.data.cards || [];
   const allLanes = useMemo4(() => [.../* @__PURE__ */ new Set([...q.data && q.data.lanes || [], ...lanes])].sort(), [q.data, lanes]);
   const needle = text.trim().toLowerCase();
@@ -3794,7 +3966,7 @@ function Board() {
     lanes.length ? btn("all lanes", () => setLanes([]), { title: "clear the lane filter" }) : null,
     h("input", { value: text, onChange: (e) => setText(e.target.value), placeholder: "filter: ticket, title, lane, question", className: "cockpit-kb-input ml-auto rounded border bg-transparent px-1.5 py-0.5 text-xs", style: { borderColor: stroke } })
   );
-  const strip = q.error && !q.data ? h("div", { className: "p-3 text-xs", style: { color: DANGER } }, String(q.error.message || q.error)) : !q.data ? h("div", { className: "p-6 text-center text-xs", style: sub }, "loading the board") : h("div", { className: "cockpit-kb-lanes" }, ...byColumn.map(([col, cs]) => h(Column, { key: col.id, column: col, cards: cs, activity: q.data && q.data.ticket_activity, titles: q.data && q.data.ticket_titles, selected, onOpen: (id) => setSelected(id === selected ? null : id) })));
+  const strip = q.error && !q.data ? h("div", { className: "p-3 text-xs", style: { color: DANGER2 } }, String(q.error.message || q.error)) : !q.data ? h("div", { className: "p-6 text-center text-xs", style: sub }, "loading the board") : h("div", { className: "cockpit-kb-lanes" }, ...byColumn.map(([col, cs]) => h(Column, { key: col.id, column: col, cards: cs, activity: q.data && q.data.ticket_activity, titles: q.data && q.data.ticket_titles, selected, onOpen: (id) => setSelected(id === selected ? null : id) })));
   return h(
     "div",
     { className: "cockpit-kb flex min-h-0 flex-1" },
@@ -3836,16 +4008,16 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
   const info = useRepoInfo();
   const REPOS = info.repos || [];
   const PROJECT = info.project;
-  const [ticket, setTicket] = useState16("");
-  const [prompt, setPrompt] = useState16("");
-  const [files, setFiles] = useState16([]);
-  const [busy, setBusy] = useState16(false);
-  const [mode, setMode] = useState16(initialMode);
-  const [pickedEnv, setEnv] = useState16("");
-  const [chrome, setChrome] = useState16(false);
+  const [ticket, setTicket] = useState17("");
+  const [prompt, setPrompt] = useState17("");
+  const [files, setFiles] = useState17([]);
+  const [busy, setBusy] = useState17(false);
+  const [mode, setMode] = useState17(initialMode);
+  const [pickedEnv, setEnv] = useState17("");
+  const [chrome, setChrome] = useState17(false);
   const scq = useQuery({ queryKey: ["cockpit", "shared-chrome"], queryFn: () => CTX.rest("/shared-chrome"), refetchInterval: POLL_MS * 2, retry: 0 });
   const lent = scq.data && scq.data.ticket ? scq.data : null;
-  const [repos, setRepos] = useState16([]);
+  const [repos, setRepos] = useState17([]);
   const qc = useQueryClient();
   const key = ticket.trim().toUpperCase();
   const mq = useQuery({ queryKey: ["cockpit", "kickoff-modes"], queryFn: () => CTX.rest("/kickoff-modes"), staleTime: POLL_MS * 6, retry: 0 });
@@ -3905,7 +4077,7 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
 }
 function OutboxPage({ initialView, openGroups } = {}) {
   const q = useList();
-  const [view, setViewRaw] = useState16(() => {
+  const [view, setViewRaw] = useState17(() => {
     const v = initialView ?? CTX.storage.get("view3", "inbox");
     return v === "outbox" ? "inbox" : v;
   });
@@ -3913,8 +4085,8 @@ function OutboxPage({ initialView, openGroups } = {}) {
     setViewRaw(v);
     CTX.storage.set("view3", v);
   };
-  const [kick, setKick] = useState16(false);
-  const [tools, setTools] = useState16(false);
+  const [kick, setKick] = useState17(false);
+  const [tools, setTools] = useState17(false);
   const qc = useQueryClient();
   const allRows = q.data && q.data.rows || [];
   const refresh = () => qc.invalidateQueries({ queryKey: ["cockpit"] });

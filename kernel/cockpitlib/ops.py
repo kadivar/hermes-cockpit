@@ -119,6 +119,29 @@ def bumps_scan(pack):
     return _finish("bumps", _once(lambda: scan_bumps(pack)))
 
 
+def advisories_scan(pack, fetch=None) -> str:
+    """The stack watch: off without the pack's advisories block; red only when every source failed. A new alert is
+    announced once (notify.advisory)."""
+    from .advisories.scan import config, run
+    from .notify import notify
+    if not config(pack):
+        _health("advisories", "off: the pack has no advisories block")
+        return "off: the pack has no advisories block"
+    result = run(pack, fetch=fetch)
+    output = result["output"]
+    for line in result["new"]:
+        notify(pack, "advisory", line.split(":", 1)[0].replace("NEW ALERT ", ""), line + "\n", ticket="")
+    sources = output["sources"]
+    failed = [f"{name}: {row['error']}" for name, row in sources.items() if not row["ok"]]
+    message = (f"advisories {len(output['advisories'])} · alerts {sum(1 for row in output['advisories'] if row['alert'])} · "
+               f"sources ok {len(sources) - len(failed)} of {len(sources)}" + (f" · failed {'; '.join(failed)}" if failed else ""))
+    if result["failed"]:
+        _health_hold("advisories", "every advisory source failed: " + "; ".join(failed))
+        return message
+    _health("advisories", message)
+    return message
+
+
 def _stamp(text: str):
     """An ISO moment named in the text. None when the text has no moment."""
     import datetime

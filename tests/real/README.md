@@ -11,7 +11,7 @@ temporary homes, for both fixture packs. Run them at every milestone and put the
 | `real-plugins.sh` | each seat links cockpit and would load its `register()` hooks |
 | `real-seat-hooks.sh` (`seat-hooks.py`, `seat-pretool.py`) | inside Hermes: the hooks cockpit registers, and `git status` allowed / `git push` and a refused host blocked through Hermes's own pre-tool dispatch |
 | `real-api.sh` | the plugin API on a real board: cards, blocks, the loop guard's triage, answers, idempotent create |
-| `real-guard.sh` | Hermes's respawn guard: a lane's PR link holds a card (`active_pr`), cockpit's own comment is defused, unguard's handoff lets the card go |
+| `real-guard.sh` | Hermes's respawn guard: a lane's PR link holds a card (`active_pr`), cockpit's own comment is defused, unguard's handoff lets the card go; a blocked treat card closes as superseded |
 | `real-push.sh` | the CLI writes, endorses and publishes a push to a local bare remote |
 | `real-extras.sh` | Hermes's own view of each home's extra plugins, provider plugins and skills |
 | `real-migrate.sh` | the migrator's plan, apply, verify and rollback on a real home |

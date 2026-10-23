@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, ago, fmtDur, post, openIde, openFile, trow, SplitList, detailHead, tabs, Section, prButtons } from '../lib/sdk.js'
+import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, ago, fmtDur, post, openIde, openFile, trow, SplitList, detailHead, tabs, Section, prList } from '../lib/sdk.js'
 import { RichMd } from '../lib/markdown.js'
 import { DiffPanel } from '../lib/diff.js'
 import { Evidence } from './qa.js'
@@ -37,7 +37,7 @@ function TicketDetail({ ticket, refresh }) {
   return h('div', { className: 'flex h-full flex-col gap-3 overflow-auto p-3' },
     detailHead(t.ticket, { text: halted ? 'HALTED' : t.phase, color: halted ? 'var(--ui-danger, #d33)' : phaseColor(t.phase) }, (halted ? `halted ${ago(halted.time)} ago${halted.note ? ' · ' + halted.note : ''} · ` : '') + (t.slot ? `slot ${t.slot.slot} · ${t.slot.owner.replace('lane:', '')}` : 'no slot')),
     t.summary || t.plan_line ? h('div', { className: 'text-xs', style: sub }, [t.summary, t.plan_line].filter(Boolean).join(' · ')) : null,
-    (t.prs || []).length ? h('div', { className: 'flex items-center gap-2 text-xs' }, h('span', { style: sub }, 'PRs:'), prButtons(t.prs)) : null,
+    (t.prs || []).length ? h('div', { className: 'flex items-center gap-2 text-xs' }, h('span', { style: sub }, 'PRs:'), prList(t.prs)) : null,
     h('div', { className: 'flex flex-wrap items-center gap-1.5' },
       (t.worktrees || []).length ? btn('Open IDE', () => openIde({ ticket: t.ticket }), { accent: true, title: 'VS Code on the ticket workspace' }) : null,
       !human ? h('span', { className: 'flex items-center gap-1' }, btn('Manual session', () => setAsk(ask === 'session' ? null : 'session'), { title: 'take a slot yourself: stack + worktrees + own Chrome + VS Code; the lanes keep off it' })) : null,

@@ -13,7 +13,8 @@ KNOWN = {
     "seats", "budget", "shared_chrome_hours", "skills_dir", "providers", "roles",
     "slot_provider", "finding_labels", "agent",
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
-    "hours", "standup_hour", "grooming", "bump_sequence", "runtime", "slot_browser", "dev_servers", "records_dir", "seat_config",
+    "hours", "standup_hour", "grooming", "bump_sequence", "advisories", "runtime", "slot_browser", "dev_servers", "records_dir",
+    "seat_config",
     "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
     "tracker", "forge", "outbox", "watchers", "perf", "export", "environments", "capacity", "prompts", "advisor", "awake",
 }
@@ -93,6 +94,7 @@ def load(path: str) -> dict:
     data["skills_dir"] = _skills(data)
     _grooming(data)
     _bump_sequence(data)
+    _advisories(data)
     _hours(data)
     _runtime(data)
     _records_dir(data)
@@ -596,6 +598,29 @@ def _bump_sequence(data) -> None:
     data["bump_sequence"] = {"stages": stages, "barrier": barrier}
 
 
+def _advisories(data) -> None:
+    """advisories: the stack watch. {sources: [names from the registry], alert: {critical, exploited, patch_scheduled,
+    high_days}, minutes}. Without the block the watch is off."""
+    from .advisories.match import ALERT
+    from .advisories.sources import NAMES
+    raw = data.get("advisories")
+    if raw is None:
+        return
+    if not isinstance(raw, dict) or set(raw) - {"sources", "alert", "minutes"}:
+        raise PackError("advisories takes sources, alert and minutes")
+    named = raw.get("sources")
+    if named is not None and (not isinstance(named, list) or not named or any(name not in NAMES for name in named)):
+        raise PackError(f"advisories.sources names sources from {', '.join(NAMES)}")
+    alert = raw.get("alert") or {}
+    if not isinstance(alert, dict) or set(alert) - set(ALERT) \
+            or any(not isinstance(alert[key], bool) for key in ("critical", "exploited", "patch_scheduled") if key in alert) \
+            or ("high_days" in alert and (isinstance(alert["high_days"], bool) or not isinstance(alert["high_days"], int) or alert["high_days"] < 0)):
+        raise PackError("advisories.alert takes critical, exploited, patch_scheduled (true or false) and high_days (days, 0 for never)")
+    minutes = raw.get("minutes")
+    if minutes is not None and (isinstance(minutes, bool) or not isinstance(minutes, int) or not 5 <= minutes <= 1440):
+        raise PackError("advisories.minutes is how often the watch runs, 5 to 1440")
+
+
 def _fixture(data) -> bool:
     return os.path.basename(os.path.dirname(data["_dir"])) == "packs"
 
@@ -770,9 +795,14 @@ def agent_launch(pack) -> dict:
     return {"home": home, "add_dirs": add_dirs, "args": args, "router": router_path}
 
 
+def shipped(repo) -> bool:
+    """A repo that ships to customers (repos.yaml shipped, default true): the bump scan and the advisories read it."""
+    return repo.get("shipped", True) is not False
+
+
 def _repo_setup(data, repo) -> None:
     """A repo's worktree setup: copy (paths from the repo), hooks_path, worktree_files ({source beside the pack,
-    target in the checkout}), after_add (commands run in the new checkout), and branch_suffix_when_held."""
+    target in the checkout}), after_add (commands run in the new checkout), branch_suffix_when_held, and shipped."""
     if not isinstance(repo, dict):
         return
     label = f"repos.yaml {repo.get('name')}"
@@ -783,6 +813,8 @@ def _repo_setup(data, repo) -> None:
         raise PackError(f"{label}: hooks_path is a folder")
     if "branch_suffix_when_held" in repo and (not isinstance(repo["branch_suffix_when_held"], str) or not repo["branch_suffix_when_held"]):
         raise PackError(f"{label}: branch_suffix_when_held is a suffix")
+    if "shipped" in repo and not isinstance(repo["shipped"], bool):
+        raise PackError(f"{label}: shipped is true or false (false: not a product, its bumps and advisories are not read)")
     files = [] if repo.get("worktree_files") is None else repo["worktree_files"]
     if not isinstance(files, list):
         raise PackError(f"{label}: worktree_files lists {{source, target}}")

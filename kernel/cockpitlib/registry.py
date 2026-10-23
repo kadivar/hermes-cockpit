@@ -22,6 +22,7 @@ CARD_KINDS = {
     "bumps": {"title": "{ticket}: bumps on {repo}", "flow": "bumps", "role": "reviewer"},
     "ci": {"title": "{ticket}: diagnose CI {sha}", "flow": "ci-watch", "role": "analyst"},
     "base": {"title": "{ticket}: base change {change}", "flow": "platform", "role": "analyst"},
+    "advisory": {"title": "{ticket}: assess advisory {change}", "flow": "platform", "role": "analyst"},
     "work": {"title": "{ticket}: work", "flow": "card", "role": "worker"},
     "sweep": {"title": "{ticket}: sweep the outbox", "flow": "sweep", "role": "gatekeeper"},
 }

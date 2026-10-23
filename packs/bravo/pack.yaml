@@ -30,6 +30,10 @@ bump_sequence:
     - {name: owner, intent: pr-edit, field: assignee}
     - {name: move, intent: jira-transition, after: [owner, title]}
   barrier: title
+advisories:
+  sources: [osv, php.net, nginx, hn]
+  alert: {exploited: false, high_days: 0}
+  minutes: 45
 standup_hour: 8
 working_days: [0, 1, 2, 3]
 hours:

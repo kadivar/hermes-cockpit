@@ -49,6 +49,7 @@ const entry = [
   `export { ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS } from ${JSON.stringify(src('views/outbox.js'))}`,
   `export { TerminalModal } from ${JSON.stringify(src('views/chat.js'))}`,
   `export { ChangeModal, MapPopover, changeLabel, fileOf } from ${JSON.stringify(src('views/platform.js'))}`,
+  `export { AdvisoryPanel, AdvisoriesTab } from ${JSON.stringify(src('views/advisories.js'))}`,
   `export { calls } from ${JSON.stringify(path.join(here, 'sdk-stub.js'))}`,
   `export { post } from ${JSON.stringify(src('lib/sdk.js'))}`,
 ].join('\n')
@@ -72,7 +73,7 @@ const ctx = {
   registerMany(items) { this.registered.push(...items) },
 }
 const mod = await import(pathToFileURL(outfile).href)
-const { OutboxPage, KickoffForm, DemoSection, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, Usage, Settings, Tickets, credentialAsk, calls } = mod
+const { OutboxPage, KickoffForm, DemoSection, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, Usage, Settings, Tickets, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab } = mod
 mod.plugin.register(ctx)
 const chip = ctx.registered.find((x) => x.id === 'chip')
 
@@ -513,7 +514,7 @@ bug('outbox: a ticket-done awaiting your ack does not read "waiting for gatekeep
 
 // ================= The gate under the to-do =================
 const groupHeads = (html) => all(parse(html), (n) => /^cockpit-group\b/.test(cls(n))).map((n) => text(n).replace(/\s+/g, ' ').trim())
-test('gate: under your rows, three collapsed groups with counts — In flight (the gate\'s and the pipeline\'s), Published today, Dropped; closed by default, nothing of theirs renders', () => {
+test('gate: under your rows, four collapsed groups with counts — In flight (the gate\'s and the pipeline\'s), Advisories, Published today, Dropped; closed by default, nothing of theirs renders', () => {
   const rows = [intent({ ticket: 'TASK-401', status: 'endorsed', endorsed: endorsed() }), intent({ ticket: 'TASK-402', status: 'pending' }),
     intent({ ticket: 'TASK-403', status: 'held', hold: { waits: 'lane', reason: 'tests first', time: ago(5) } }), intent({ ticket: 'TASK-404', status: 'returned' }),
     intent({ ticket: 'TASK-405', status: 'published', receipt: { time: ago(60), url: 'u' } }), intent({ ticket: 'TASK-406', status: 'published', receipt: { time: ago(3000), url: 'u' } }),
@@ -521,7 +522,7 @@ test('gate: under your rows, three collapsed groups with counts — In flight (t
   setFx({ list: { counts: {}, rows }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false } })
   const html = render(createElement(OutboxPage, { initialView: 'inbox' }))
   const heads = groupHeads(html)
-  assert.ok(/^▸In flight · 4/.test(heads[0]) && /^▸Published today · 1 today · 2 in all/.test(heads[1]) && /^▸Dropped · 1/.test(heads[2]), heads.join(' | '))
+  assert.ok(/^▸In flight · 4/.test(heads[0]) && /^▸Advisories · 0/.test(heads[1]) && /^▸Published today · 1 today · 2 in all/.test(heads[2]) && /^▸Dropped · 1/.test(heads[3]), heads.join(' | '))
   assert.deepEqual(table(html).rows.map((r) => r[0].text), ['TASK-401'], 'only your row renders while the groups are closed')
   const open = table(render(createElement(OutboxPage, { initialView: 'inbox', openGroups: true }))).rows.map((r) => [r[0].text, r[1].text])
   assert.deepEqual(open, [['TASK-401', '✓ publish'], ['TASK-402', '· waiting for gatekeeper'], ['TASK-403', '⏸ held'], ['TASK-404', '↩ back in the pipeline'], ['TASK-408', '↗ published'], ['TASK-405', '↗ published'], ['TASK-407', 'dropped']])
@@ -539,7 +540,7 @@ test('gate: a row of yours appears once — a published intent with new PR comme
   const html = render(createElement(OutboxPage, { initialView: 'inbox', openGroups: true }))
   const t = table(html)
   assert.deepEqual(t.rows.map((r) => [r[0].text, r[1].text]), [['TASK-410', '💬 treat comments']])
-  assert.ok(/^▸Published today · 0 today · 0 in all/.test(groupHeads(html)[1]) || /Published today · 0 today · 0 in all/.test(groupHeads(html)[1]), groupHeads(html)[1])
+  assert.ok(/Published today · 0 today · 0 in all/.test(groupHeads(html)[2]), groupHeads(html)[2])
   assert.ok(all(parse(html), (n) => /^cockpit-footer\b/.test(cls(n))).length === 1, 'the gate is not the list footer')
 })
 test('gate: a pane open narrows the list to ticket · status · target · type; closed, every column is back', () => {
@@ -607,6 +608,14 @@ const assertToolsOrder = (html, where) => {
   assert.ok(chat >= 0 && brief >= 0 && demo >= 0, `${where}: chat ${chat}, Brief ${brief}, demo ${demo}`)
   assert.ok(chat < brief && brief < demo, `${where}: expected chat < Brief < Demo, got ${chat} / ${brief} / ${demo}`)
 }
+test('detail: every pane of a ticket has one Open IDE beside the chat (outbox detail, blocked card, re-review panel, decision)', () => {
+  const one = (html, where) => { assert.equal(buttons(html, 'Open IDE').length, 1, where); assert.ok(html.indexOf('Chat') < html.indexOf('Open IDE'), `${where}: Open IDE before the chat`) }
+  one(detail(full()), 'outbox Detail')
+  setFx({ demo: DEMO, 'card-detail': { id: 'c-1', title: 'TASK-700 intake plan', status: 'blocked', assignee: 'intake', attachments: { docs: [], dirs: [], files: [], brief: '<p>b</p>' }, body_html: '', comments: [], events: [], prs: [] } })
+  one(render(createElement(BlockedCard, { c: card(), refresh() {} })), 'Inbox blocked card')
+  setFx({ demo: DEMO })
+  one(render(createElement(ReReviewPanel, { ticket: 'TASK-900', pr: revPr({ re_requested: true }), onDone() {} })), 'Inbox re-review panel')
+})
 test('detail: TicketTools chat sits above the Brief, the Demo right under it (outbox detail, blocked card, re-review panel)', () => {
   assertToolsOrder(detail(full()), 'outbox Detail')
   setFx({ demo: DEMO, 'card-detail': { id: 'c-1', title: 'TASK-700 intake plan', status: 'blocked', assignee: 'intake', attachments: { docs: [], dirs: [], files: [], brief: '<p>b</p>' }, body_html: '', comments: [], events: [], prs: [] } })
@@ -706,6 +715,60 @@ test('diff: a worktree\'s uncommitted changes (no intent) are the patch under re
   }
   assert.deepEqual(unc(null), { label: 'patch', open: [true] })
   assert.deepEqual(unc('TASK-1/004-pr-patch-apply'), { label: 'intent', open: [false] })
+})
+
+// ================= Advisories =================
+const advisory = (over = {}) => ({ id: 'OSV-aaaa-bbbb-cccc', title: 'prototype pollution in a parser', severity: 'critical', status: 'fix-available', trust: 'high', exploited: false, alert: true, acknowledged: null, last_seen: ago(10),
+  hits: [{ kind: 'package', ecosystem: 'npm', name: 'tiny-parser', version: '1.2.0', repo: 'repo-api', where: 'package-lock.json:9', production: true, fixed_in: '1.2.4', version_checked: true }],
+  fix: { time: null, versions: ['1.2.4'] }, via: ['osv'], url: 'https://osv.example/OSV-aaaa-bbbb-cccc', summary: 'prototype pollution — critical — hits: repo-api tiny-parser 1.2.0 — fixed in 1.2.4', bump_prs: [], ...over })
+test('advisories: an alert is an Inbox row (danger for a critical); an acknowledged one or the backlog is not', () => {
+  const rows = (advs) => { setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false }, advisories: { advisories: advs, sources: {} } })
+    return table(render(createElement(OutboxPage, { initialView: 'inbox' }))).rows.map(([tk, a, w]) => ({ ticket: tk.text, action: a.text.replace(/^\S*\s/, ''), color: a.color, what: w.text })) }
+  const one = rows([advisory()])
+  assert.deepEqual(one.map((r) => [r.ticket, r.action, r.color]), [['platform', 'advisory', DANGER]])
+  assert.match(one[0].what, /^critical advisory: prototype pollution in a parser — hits tiny-parser 1\.2\.0 · fixed in 1\.2\.4/)
+  assert.deepEqual(rows([advisory({ acknowledged: { time: ago(5), note: 'not reachable' } }), advisory({ id: 'CVE-2026-1', alert: false, severity: 'medium' })]), [])
+})
+test('advisories: the Inbox footer has an Advisories group with every advisory, the backlog included', () => {
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false },
+    advisories: { advisories: [advisory(), advisory({ id: 'CVE-2026-1', alert: false, severity: 'medium', bump_prs: [{ repo: 'repo-api', number: 31, covers: ['tiny-parser'] }] })], sources: {} } })
+  const closed = render(createElement(OutboxPage, { initialView: 'inbox' }))
+  assert.ok(groupHeads(closed).some((g) => /^▸Advisories · 2/.test(g)), groupHeads(closed).join(' | '))
+  const open = render(createElement(OutboxPage, { initialView: 'inbox', openGroups: true }))
+  assert.equal(all(parse(open), (n) => n.attrs && n.attrs['data-advisory']).length, 2)
+  assert.match(open, /🤖 #31/)
+})
+test('advisories: the pane acknowledges with a note or makes an analyst card; an acknowledged one offers Unacknowledge', () => {
+  const fresh = render(createElement(AdvisoryPanel, { a: advisory(), onDone() {} }))
+  assert.equal(buttons(fresh, 'Acknowledge').length, 1)
+  assert.equal(buttons(fresh, 'Make an analyst card').length, 1)
+  assert.match(fresh, /tiny-parser/)
+  assert.match(fresh, /fixed in 1\.2\.4/)
+  const acked = render(createElement(AdvisoryPanel, { a: advisory({ acknowledged: { time: ago(5), note: 'not reachable here' } }), onDone() {} }))
+  assert.equal(buttons(acked, 'Unacknowledge').length, 1)
+  assert.equal(buttons(acked, 'Acknowledge').length, 0)
+  assert.match(acked, /not reachable here/)
+})
+test('advisories: the Platform tab lists every advisory with the sources\' health; its seg counts the open alerts', () => {
+  const data = { time: ago(3), advisories: [advisory(), advisory({ id: 'CVE-2026-2', alert: false, acknowledged: { time: ago(1), note: 'ok' } })],
+    sources: { osv: { ok: true, checked: '2026-10-23T09:30:00+00:00' }, kev: { ok: false, error: 'timeout' } }, manifest: { components: { package: 12, runtime: 2 } } }
+  const tab = render(createElement(AdvisoriesTab, { data, onDone() {} }))
+  assert.equal(all(parse(tab), (n) => n.attrs && n.attrs['data-advisory']).length, 2)
+  assert.match(tab, /osv ok 09:30 · kev failed: timeout/)
+  assert.match(tab, /12 package · 2 runtime/)
+  setFx({ advisories: data })
+  const page = render(createElement(OutboxPage, { initialView: 'platform' }))
+  assert.equal(buttons(page, 'Advisories · 1 alert(s)').length, 1)
+})
+
+test('card: the pane lists the card\'s own open PRs; merged and closed ones sit under a collapsed "closed" line', () => {
+  const pr = (number, over = {}) => ({ repo: 'repo-api', number, url: 'https://git.acme.test/acme/repo-api/pull/' + number, title: 'bump', state: 'open', merged: false, closed: false, ...over })
+  setFx({ demo: DEMO, 'card-detail': { id: 'c-1', title: 'TASK-700 bumps on repo-api', status: 'blocked', assignee: 'reviewer', attachments: { docs: [], dirs: [], files: [], brief: null }, body_html: '', comments: [], events: [],
+    prs: [pr(11), pr(9, { merged: true, closed: true })] } })
+  const html = render(createElement(BlockedCard, { c: card({ assignee: 'reviewer', title: 'TASK-700 bumps on repo-api' }), refresh() {} }))
+  assert.equal(buttons(html, 'repo-api #11 ↗').length, 1)
+  assert.match(html, /<details[^>]*><summary[^>]*>closed \(1\)<\/summary>/)
+  assert.ok(html.indexOf('repo-api #11') < html.indexOf('closed (1)'), 'the open PR comes first')
 })
 
 // ================= Platform =================

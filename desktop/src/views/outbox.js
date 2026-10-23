@@ -230,7 +230,6 @@ function Detail({ id }) {
         style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' },
         title: r.waits ? 'A later stage: it is offered once the stage before it is out' : r.status === 'endorsed' ? 'Publish this intent now (cockpit publish --id <intent>). You confirm on the next step.' : 'Needs the gatekeeper\'s endorsement first (Inbox → Gate tools → Sweep now)' }, r.chain && r.chain.role === 'content' ? (r.chain.step1_rebase === false ? `✓ Publish both (${r.chain.step1_type}, then ${r.type})` : '✓ Publish both (rebase, then change)') : r.type === 'pr-review-submit' ? '✓ Post as pending review' : '✓ Publish') : null,
       canAct ? btn('Copy publish line', copy, { title: publishLine(r) + '  — the same thing from your own shell' }) : null,
-      btn('Open IDE', () => openIde({ id: r.id }), { title: 'VS Code on the ticket workspace: every repo of this ticket + the rules folder, bound to its slot' }),
       btn('Open intent file', () => openIde({ id: r.id, file: r.path }), { title: r.path }),
       btn('Reveal', () => CTX.os.revealPath(r.path), { title: 'show in Finder' }),
       canAct ? h('span', { className: 'mx-1', style: sub }, '|') : null,

@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from 'react'
 import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, seg, ago, post, closeBtn, Pane, detailHead, BriefGrid, Section } from '../lib/sdk.js'
 import { RichMd } from '../lib/markdown.js'
 import { DiffView } from '../lib/diff.js'
+import { AdvisoriesTab } from './advisories.js'
 
 // ---------- Platform: the map of what the platform does (areas → features, cross-cutting components) and what landed on the base branch per node ----------
 const RANGE_LABEL = { 1: '24 h', 7: '1 week', 14: '2 weeks', 30: '1 month' }
@@ -156,6 +157,7 @@ function Platform() {
   const qc = useQueryClient()
   const [days, setDaysRaw] = useState(() => { try { return Number(CTX.storage.get('platformDays', 1)) || 1 } catch (e) { return 1 } }); const setDays = (v) => { setDaysRaw(v); try { CTX.storage.set('platformDays', v) } catch (e) {} }
   const q = useQuery({ queryKey: ['cockpit', 'platform', days], queryFn: () => CTX.rest('/platform?days=' + days), refetchInterval: 30000, retry: 1 })
+  const aq = useQuery({ queryKey: ['cockpit', 'advisories'], queryFn: () => CTX.rest('/advisories'), refetchInterval: 180000, retry: 0 })
   const [sel, setSel] = useState(null); const [picked, setPicked] = useState(null); const [mode, setMode] = useState('tree'); const [showAll, setShowAll] = useState(false); const [openChange, setOpenChange] = useState(null); const [busy, setBusy] = useState(false)
   useEffect(() => { const k = (e) => { if (e.key === 'Escape' && !window.__cockpitModalOpen && picked) setPicked(null) }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [picked])
   const [collapsed, setCollapsed] = useState(() => { try { return new Set(CTX.storage.get('platformCollapsed', [])) } catch (e) { return new Set() } })
@@ -208,13 +210,13 @@ function Platform() {
   const lastScan = Object.values(d.state || {}).map((s) => s.last_scan).filter(Boolean).sort().pop()
   return h('div', { className: 'flex min-h-0 flex-1 flex-col' },
     h('div', { className: 'flex items-center gap-2 px-3 py-1.5 text-xs', style: { borderBottom: `1px solid ${stroke}` } },
-      h('div', { className: 'flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, seg(mode, 'tree', 'Map', setMode), seg(mode, 'feed', `Feed · ${unseenN} unread`, setMode)),
+      h('div', { className: 'flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, seg(mode, 'tree', 'Map', setMode), seg(mode, 'feed', `Feed · ${unseenN} unread`, setMode), seg(mode, 'advisories', `Advisories · ${((aq.data && aq.data.advisories) || []).filter((a) => a.alert && !a.acknowledged).length} alert(s)`, setMode)),
       h('div', { className: 'flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke }, title: 'window for badges, the feed and each node\'s changes' }, ...[1, 7, 14, 30].map((v) => seg(days, v, RANGE_LABEL[v], setDays))),
       mode === 'feed' ? h('label', { className: 'flex items-center gap-1 cursor-pointer' }, h('input', { type: 'checkbox', checked: showAll, onChange: (e) => setShowAll(e.target.checked) }), 'include skipped') : null,
       h('span', { className: 'ml-auto', style: sub }, lastScan ? `last scan ${ago(lastScan)} ago · map built ${d.map.built ? ago(d.map.built) + ' ago' : 'never'}` : 'never scanned'),
       btn(busy ? 'scanning…' : 'Scan now', async () => { setBusy(true); try { const r = await post('/platform-scan', { days: 7 }); host.notify({ kind: 'info', title: `${r.base || base} scan`, message: (r.out || '').slice(-600) }); refresh() } catch (e) { host.notifyError(e, 'scan failed') } finally { setBusy(false) } }, { title: `reads of merged pull requests on ${base}; an analyst card for the ones that need a verdict` }),
       btn('Mark all seen', async () => { try { await post('/platform-seen', { all: true }); refresh() } catch (e) { host.notifyError(e, 'failed') } })),
-    h('div', { className: 'flex min-h-0 flex-1' },
+    mode === 'advisories' ? h(AdvisoriesTab, { data: aq.data, onDone: () => aq.refetch && aq.refetch() }) : h('div', { className: 'flex min-h-0 flex-1' },
       h('div', { className: 'overflow-auto p-2', style: { width: '22rem', minWidth: '18rem', borderRight: `1px solid ${stroke}` } }, nodes.length ? tree : h('div', { className: 'text-xs', style: sub }, d.hint || 'no platform map yet. Ask the platform-map skill to write platform/map.yaml, then Scan now')),
       mode === 'feed' ? h(Pane, { onClose: () => setMode('tree') }, feed) : node ? h(Pane, { onClose: () => setSel(null) }, detail) : canvas),
     openChange ? h(ChangeModal, { repo: openChange.repo, number: openChange.number, byId, onClose: () => setOpenChange(null), onSeen: async () => { try { await post('/platform-seen', openChange); qc.invalidateQueries({ queryKey: ['cockpit', 'platform-change', openChange.repo, openChange.number] }); refresh() } catch (e) { host.notifyError(e, 'failed') } }, onUnseen: async () => { try { await post('/platform-unseen', openChange); qc.invalidateQueries({ queryKey: ['cockpit', 'platform-change', openChange.repo, openChange.number] }); refresh() } catch (e) { host.notifyError(e, 'undo seen failed') } } }) : null)

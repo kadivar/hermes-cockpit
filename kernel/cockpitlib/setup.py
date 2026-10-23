@@ -23,6 +23,7 @@ CRON_JOBS = (
     ("export", "0 0 * * 5", "export.sh"),
     ("morning-digest", "0 0 * * 1-5", "morning-digest.sh"),
     ("perf-sync", "0 0 * * 1-5", "perf-sync.sh"),
+    ("advisories", "30m", "advisories.sh"),
 )
 
 
@@ -76,6 +77,8 @@ def cron_create_argv(hermes: str, pack, name: str, schedule: str, script: str) -
 
 def cron_schedule(pack, name: str, default: str) -> str:
     """Hours and working days come from the pack. The kernel does not hardcode an adopter hour."""
+    if name == "advisories" and ((pack or {}).get("advisories") or {}).get("minutes"):
+        return f"{pack['advisories']['minutes']}m"
     hours = (pack or {}).get("hours") or {}
     hour = None
     for key in (name, *HOUR_KEYS.get(name, ())):

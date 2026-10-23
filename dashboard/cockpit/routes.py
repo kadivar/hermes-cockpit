@@ -238,12 +238,14 @@ def _card_detail(pack, card_id):
             skills = json.loads(skills)
         except json.JSONDecodeError:
             skills = task.get("skills")
+    from cockpitlib.kanban import ticket_of
+    from cockpitlib.prwatch import card_prs
     return {
         "id": task.get("id") or card_id,
         "title": task.get("title") or "",
         "status": task.get("status") or "",
         "assignee": task.get("assignee") or "",
-        "prs": [],
+        "prs": card_prs(pack, card_id, ticket_of(task.get("title") or "")),
         "created": _iso(task.get("created_at")),
         "body_html": _plain_html(task.get("body") or ""),
         "result_html": _plain_html(task.get("result") or "") if task.get("result") else "",
@@ -505,12 +507,25 @@ def mount(router):
 
     @router.post("/open-ide")
     def open_ide(body: dict):
+        """The IDE on a ticket's worktrees, from any pane of the ticket (an intent's pane names the intent). A ticket with
+        no worktree yet says so."""
         pack = _guard()
         ticket = body.get("ticket") or ""
-        record = {"ticket": ticket, "org": pack["github_org"], "repos": _repos(pack)}
+        if not ticket and body.get("id"):
+            from cockpitlib.intents import load
+            try:
+                ticket = load(str(body["id"])).get("ticket") or ""
+            except (FileNotFoundError, ValueError) as exc:
+                raise HTTPException(404, f"no intent {body['id']}") from exc
+        from cockpitlib.worktree import list_worktrees
+        trees = list_worktrees(ticket) if ticket else []
+        if ticket and not trees and not body.get("file"):
+            return {"ok": True, "out": f"{ticket} has no worktree yet: the IDE opens on it once a lane makes one", "path": "", "worktrees": []}
+        record = {"ticket": ticket, "org": pack["github_org"], "repos": _repos(pack), "worktrees": trees,
+                  **({"file": str(body["file"])} if body.get("file") else {})}
         path = os.path.join(platform_dir(), f"ide-{ticket or 'own'}.json")
         _write(path, record)
-        return {"ok": True, "out": path, "path": path}
+        return {"ok": True, "out": path, "path": path, "worktrees": trees}
 
     @router.post("/open-file")
     def open_file(body: dict):
@@ -596,6 +611,43 @@ def mount(router):
         pack = _guard()
         from cockpitlib.acts import treat_pr
         return _act(lambda: treat_pr(pack, body.get("ticket") or "", body.get("repo") or "", body.get("number") or 0, body.get("note") or ""))
+
+    @router.get("/advisories")
+    def advisories():
+        """The stack watch's record: every advisory, the sources' health, and the manifest's size."""
+        _guard()
+        from cockpitlib.advisories import manifest_path
+        from cockpitlib.advisories.manifest import counts
+        from cockpitlib.advisories.scan import state
+        from cockpitlib.store import read_json
+        manifest = read_json(manifest_path()) or {}
+        return {**state(), "manifest": {"time": manifest.get("time"), "components": counts(manifest)}}
+
+    @router.post("/advisory-ack")
+    def advisory_ack(body: dict):
+        """Acknowledge with a note: the row leaves the Inbox; the Platform tab keeps it with the note."""
+        return _advisory_ack(body, True)
+
+    @router.post("/advisory-unack")
+    def advisory_unack(body: dict):
+        return _advisory_ack(body, False)
+
+    def _advisory_ack(body, on):
+        pack = _guard()
+        from cockpitlib.advisories.card import checked
+        from cockpitlib.advisories.scan import ack
+        advisory_id = _act(lambda: checked(body.get("id")))
+        hit = ack(pack, advisory_id, str(body.get("note") or "").strip(), on=on)
+        if not hit:
+            raise HTTPException(404, f"no advisory {advisory_id}")
+        return {"ok": True, "out": f"{hit['id']}: {'acknowledged' if on else 'unacknowledged'}", "advisory": hit}
+
+    @router.post("/advisory-card")
+    def advisory_card(body: dict):
+        """An analyst card to assess one advisory; 409 while one is open."""
+        pack = _guard()
+        from cockpitlib.advisories.card import make
+        return _act(lambda: make(pack, body.get("id")))
 
     @router.post("/pr-forget")
     def pr_forget(body: dict):
