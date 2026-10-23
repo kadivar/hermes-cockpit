@@ -530,8 +530,6 @@ def mount(router):
         if ticket and not trees and not body.get("file"):
             return {"ok": True, "out": f"{ticket} has no worktree yet: the IDE opens on it once a lane makes one", "path": "", "worktrees": []}
         file = str(body["file"]) if body.get("file") else ""
-        if file:
-            _under(qa(), outbox())(file.split(":")[0])
         try:
             out = ide_open(pack, ticket, file=file, worktrees=trees)
         except CockpitError as exc:

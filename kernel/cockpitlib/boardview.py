@@ -83,7 +83,8 @@ def _block_payloads(connection, card_id: str, tables) -> list:
 def board(pack, include_done_days: int = 2) -> dict:
     """Open cards and the done ones of the last days; counts by status; the lanes; when each done card's ticket was
     last active and its tracker title, so the page can keep a recently active ticket's cards in view."""
-    from .kanban import block_reason, card_flow, skills_of, ticket_of
+    from .kanban import block_reason, board_cards, card_flow, skills_of, ticket_of
+    flows = {card["id"]: card["flow"] for card in board_cards((pack or {}).get("board") or "", pack)}
     connection = _connect(pack)
     cards = []
     if connection is not None:
@@ -116,7 +117,7 @@ def board(pack, include_done_days: int = 2) -> dict:
                     "status": status,
                     "lane": task.get("assignee") or "",
                     "ticket": ticket,
-                    "flow": card_flow(title) if ticket else "",
+                    "flow": flows.get(card_id) or (card_flow(title) if ticket else ""),
                     "created": _iso(task.get("created_at")),
                     "started": _iso(task.get("started_at")),
                     "completed": _iso(task.get("completed_at")),
