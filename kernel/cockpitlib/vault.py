@@ -400,7 +400,7 @@ def store_login(origin: str, email: str, password: str = "", org: str = "", otp=
     for owner in owners:
         place(owner, origin, email, item.get("secret") or "", seed, kind="lane" if owner == lane else "shared")
     from .scrub import rebuild
-    rebuild()
+    rebuild(learned=[value for value in (item.get("secret") or "", str(item.get("otp") or "").split("|", 1)[0]) if value])   # indexed now: the private key may be elsewhere
     if not owners and not privileged and not lent:
         return "vault stored for the human: no lane owns this login"
     return "vault stored"

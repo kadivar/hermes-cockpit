@@ -72,8 +72,10 @@ def _gpg_mtime() -> float:
     return max((os.path.getmtime(path) for path in paths if os.path.isfile(path)), default=0.0)
 
 
-def _gpg_source(salt: str, previous: dict) -> dict:
-    """Cockpit's own vault. While the private key is locked, the last readable hashes stay and the source is marked."""
+def _gpg_source(salt: str, previous: dict, learned=()) -> dict:
+    """Cockpit's own vault. While the private key is locked the vault cannot be read back, so the index keeps the last
+    readable hashes and learns a secret at the moment cockpit stores it (`learned`: the plaintext values just written, the
+    only way a value enters that vault). A change nobody taught it marks the source locked."""
     from .errors import CockpitError
     from .vault import _items, sealed_to
     mtime = _gpg_mtime()
@@ -83,6 +85,10 @@ def _gpg_source(salt: str, previous: dict) -> dict:
         items = _items()
     except CockpitError:
         kept = dict(previous or {"entries": []})
+        fresh = [_entry(salt, value) for value in learned if len(str(value or "")) >= MIN_LEN]
+        if fresh:
+            entries = list(kept.get("entries") or []) + [entry for entry in fresh if entry not in (kept.get("entries") or [])]
+            return {"source": "gpg", "mtime": mtime, "entries": entries, "locked": False}
         kept.update({"source": "gpg", "locked": True, "mtime_now": mtime})
         return kept
     entries = []
@@ -102,12 +108,13 @@ def load() -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def rebuild(previous=None) -> dict:
-    """Write the index again from every store. Called after a secret is stored, restored, or imported."""
+def rebuild(previous=None, learned=()) -> dict:
+    """Write the index again from every store. Called after a secret is stored, restored, or imported; `learned` carries the
+    values just stored in cockpit's own vault, for a machine whose private key is elsewhere."""
     previous = load() if previous is None else previous
     salt = previous.get("salt") or secrets.token_hex(16)
     old_gpg = next((source for source in previous.get("sources") or [] if source.get("source") == "gpg"), {})
-    sources = [*_seat_sources(salt), _gpg_source(salt, old_gpg)]
+    sources = [*_seat_sources(salt), _gpg_source(salt, old_gpg, learned)]
     index = {"salt": salt, "min_len": MIN_LEN, "built": int(time.time()), "sources": sources}
     path = index_path()
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
