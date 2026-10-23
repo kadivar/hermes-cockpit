@@ -113,6 +113,41 @@ def iso_of(stamp: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(stamp))
 
 
+def _epoch(value) -> float:
+    """A time as seconds: a number, or the ISO text an earlier pipeline's records kept."""
+    if value in (None, "", False):
+        return 0.0
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return _stamp(value)
+
+
+def _yes(value) -> bool:
+    """A flag as a bool: an earlier pipeline kept "" and "yes" where a bool goes."""
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "ready")
+    return bool(value)
+
+
+def normal(record: dict) -> dict:
+    """A PR record with the field shapes the pages read, whatever pipeline wrote it: times as seconds, flags as bools,
+    the thread and since-review summaries as dicts."""
+    out = dict(record)
+    out["last_activity"] = _epoch(record.get("last_activity")) or None
+    out["rereview_ready"] = _yes(record.get("rereview_ready"))
+    out["re_requested"] = _yes(record.get("re_requested"))
+    out["merged"] = bool(record.get("merged"))
+    for key in ("my_threads", "since_review"):
+        if not isinstance(out.get(key), dict):
+            out[key] = {}
+    for key in ("approvals", "new", "replies"):
+        if not isinstance(out.get(key), list):
+            out[key] = []
+    out["new_count"] = int(record.get("new_count") or len(out["new"]))
+    return out
+
+
 def read(pack, forge, ticket: str, repo: str, number, now: float) -> dict:
     """Read one PR and merge it into its record."""
     path = record_path(ticket, repo, number)
@@ -152,7 +187,7 @@ def read(pack, forge, ticket: str, repo: str, number, now: float) -> dict:
     activity = max([_stamp(row["at"]) for row in comments if row["at"]] or [0])
     if previous and record["head_sha"] != previous.get("head_sha"):
         activity = max(activity, now)   # a push is activity too, and the forge gives no time for it here
-    record["last_activity"] = max(activity, float(previous.get("last_activity") or 0))
+    record["last_activity"] = max(activity, _epoch(previous.get("last_activity")))
     record["since_review"] = {"commits": 1 if record["reviewed_sha"] and record["head_sha"] != record["reviewed_sha"] else 0}
     _write(path, record)
     return record
@@ -167,7 +202,7 @@ def _rereview(pack, record, now: float) -> str:
     threads = record.get("my_threads") or {}
     answered = (threads.get("total") and threads.get("resolved") == threads.get("total")) or record["head_sha"] != record["reviewed_sha"] \
         or record.get("re_requested")
-    record["rereview_ready"] = bool(answered) and now - float(record.get("last_activity") or 0) >= QUIET_SECONDS
+    record["rereview_ready"] = bool(answered) and now - _epoch(record.get("last_activity")) >= QUIET_SECONDS
     done = record.get("rereview") or {}
     if not record["rereview_ready"] or done.get("head") == record["head_sha"]:
         return ""
@@ -299,6 +334,7 @@ def prs_of(ticket: str) -> list:
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         record = _read(os.path.join(folder, name)) if name.endswith(".json") else {}
         if record.get("number") and record.get("repo"):
+            record = normal(record)
             found.append({key: record.get(key) for key in ("repo", "number", "url", "state", "merged", "head", "title", "role", "base",
                                                              "approvals", "new_count", "my_threads", "my_review_state", "since_review",
                                                              "re_requested", "last_activity", "rereview", "rereview_ready", "replies")})

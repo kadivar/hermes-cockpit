@@ -667,9 +667,20 @@ def _providers(data) -> None:
     coding.setdefault("display_name", "Chat")
     if "chat" in providers:
         chat = providers["chat"]
-        argv = chat.get("command") if isinstance(chat, dict) else None
-        if not isinstance(argv, list) or len(argv) == 0 or not all(isinstance(part, str) and part for part in argv):
-            raise PackError("providers.chat.command must be a list of strings")
+        if not isinstance(chat, dict):
+            raise PackError("providers.chat must be a mapping")
+        for key in ("command", "resume", "fork"):
+            argv = chat.get(key)
+            if argv is None and key != "command":
+                continue
+            if not isinstance(argv, list) or len(argv) == 0 or not all(isinstance(part, str) and part for part in argv):
+                raise PackError(f"providers.chat.{key} must be a list of strings")
+        glob_text = chat.get("session_glob")
+        if glob_text is not None and (not isinstance(glob_text, str) or "{session}" not in glob_text):
+            raise PackError("providers.chat.session_glob must name {session}")
+        unknown = [key for key in chat if key not in ("command", "resume", "fork", "session_glob", "display_name")]
+        if unknown:
+            raise PackError(f"providers.chat: unknown key {unknown[0]}")
     roles = data["roles"]
     if not isinstance(roles, dict):
         raise PackError("roles must be a mapping")

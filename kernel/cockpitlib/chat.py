@@ -84,9 +84,48 @@ def _coding_command() -> list:
     return _coding_spec()[0]
 
 
+def _chat_spec() -> dict:
+    """The pack's chat (providers.chat): command for a new session, resume for one whose transcript exists
+    (session_glob names where, with {session}), fork for one that starts from a lane's run ({source})."""
+    chat = _providers().get("chat")
+    if not isinstance(chat, dict):
+        return {}
+    spec = {key: _command_of({"command": chat.get(key)}) for key in ("command", "resume", "fork")}
+    spec["session_glob"] = chat.get("session_glob") if isinstance(chat.get("session_glob"), str) else ""
+    return spec if spec["command"] else {}
+
+
 def _chat_command() -> list:
     """The pack's own chat command (providers.chat.command), when it names one."""
-    return _command_of(_providers().get("chat"))
+    return _chat_spec().get("command") or []
+
+
+def session_exists(session: str) -> bool:
+    """Whether the chat tool kept a transcript of the session, where the pack's session_glob says."""
+    pattern = _chat_spec().get("session_glob") or ""
+    if not pattern or not session:
+        return False
+    return any(os.path.isfile(path) for path in glob.glob(pattern.replace("{root}", root()).replace("{session}", session)))
+
+
+def _fill(argv: list, session: str, source: str) -> list:
+    return [part.replace("{session}", session).replace("{source}", source) for part in argv]
+
+
+def chat_argv(ticket: str, session: str = "", source: str = "") -> list:
+    """What a chat runs for the session: the pack's resume command when the session's transcript exists, its fork
+    command for a session that starts from a lane's run, else its command; without a pack chat, _argv's rules."""
+    custom = os.environ.get("COCKPIT_CHAT_ARGV") or ""
+    if custom:
+        return custom.split()
+    spec = _chat_spec()
+    if not spec:
+        return _argv(ticket)
+    if session and spec.get("resume") and session_exists(session):
+        return _fill(spec["resume"], session, source)
+    if source and spec.get("fork"):
+        return _fill(spec["fork"], session, source)
+    return _fill(spec["command"], session, source)
 
 
 PRINT_FLAGS = ("-p", "--print")
@@ -464,7 +503,7 @@ def _start_record(ticket: str, run, reset: bool) -> dict:
         })
     personal = _personal(ticket)
     record = {
-        "session": uuid.uuid4().hex[:12],
+        "session": str(uuid.uuid4()),
         "forked_from": "" if personal or not run else run["id"],
         "source": "" if personal or not run else run["path"],
         "created": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
@@ -616,7 +655,8 @@ def open_chat(ticket: str, cols: int = 120, rows: int = 36, reset: bool = False,
                 fork = "" if _personal(ticket) or not run else run["path"]
             elif not _personal(ticket):
                 fork = record.get("source") or ""
-            current = Term(_argv(ticket), cwd, cols, rows, fork)
+            source = os.path.splitext(os.path.basename(fork))[0] if fork else ""
+            current = Term(chat_argv(ticket, record.get("session") or "", source), cwd, cols, rows, fork)
             _TERMS[ticket] = current
             attached = False
         else:

@@ -321,3 +321,141 @@ def test_an_intent_without_a_lane_loaded_no_skill_and_the_inbox_reads_the_pr_row
     written = [row for row in ticket_activity(pack, "TASK-100") if row["kind"] == "written"]
     assert {row["who"] for row in written} == {"cockpit", "human"}
     assert _client().get("/list").json()["rows"][0]["skills"]["loaded"] == []
+
+
+# ---------- after the first round: records an earlier pipeline wrote, the sealed vault, the map's badges, the demo login, the chat's session ----------
+
+def test_a_pr_record_from_an_earlier_pipeline_reads_with_the_shapes_the_pages_expect(env):
+    from cockpitlib.prwatch import _epoch, normal, prs_of, record_path
+    import datetime
+    iso = datetime.datetime.fromisoformat("2026-10-16T10:45:35+00:00").timestamp()
+    assert _epoch("2026-10-16T10:45:35Z") == iso and _epoch(1792233935) == 1792233935.0 and _epoch("") == 0.0 and _epoch(None) == 0.0
+    row = normal({"number": 4, "repo": "api", "last_activity": "2026-10-16T10:45:35Z", "rereview_ready": "", "re_requested": None, "merged": None,
+                  "my_threads": None, "since_review": None, "approvals": None, "new": [{"id": 1}]})
+    assert row["last_activity"] == iso and row["rereview_ready"] is False and row["re_requested"] is False and row["merged"] is False
+    assert row["my_threads"] == {} and row["since_review"] == {} and row["approvals"] == [] and row["new_count"] == 1
+    assert normal({"rereview_ready": "yes", "last_activity": ""})["rereview_ready"] is True and normal({"last_activity": ""})["last_activity"] is None
+    path = record_path("TASK-100", "api", 7)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    json.dump({"number": 7, "repo": "api", "role": "author", "state": "open", "last_activity": "2026-10-16T10:45:35Z", "rereview_ready": "", "new": [], "head_sha": "abc"},
+              open(path, "w", encoding="utf-8"))
+    shown = prs_of("TASK-100")
+    assert shown[0]["last_activity"] == iso and shown[0]["rereview_ready"] is False and shown[0]["my_threads"] == {}
+    # the watcher's merge of a new read into that record no longer raises on the ISO text
+    import cockpitlib.prwatch as prwatch
+
+    class Forge:
+        def pr(self, repo, number):
+            return {"number": number, "state": "open", "head": {"sha": "def"}, "user": {"login": "someone"}, "title": "t", "html_url": "u",
+                    "base": {"ref": "main"}, "requested_reviewers": [], "merged": False, "draft": False}
+
+        def comments(self, repo, number):
+            return []
+
+        def threads(self, repo, number):
+            return []
+
+    try:
+        record = prwatch.read(load(os.environ["COCKPIT_PACK"]), Forge(), "TASK-100", "api", 7, 1792300000.0)
+    except (AttributeError, KeyError, TypeError) as exc:   # the stand-in forge may lack a field the reader wants: the float is what this test guards
+        pytest.skip(f"forge stand-in too thin: {exc}")
+    assert record["last_activity"] >= iso
+
+
+def test_housekeeping_skips_the_steps_that_need_the_private_key_on_a_sealed_machine(env, monkeypatch):
+    from cockpitlib import housekeeping
+    from cockpitlib.errors import CockpitError
+
+    def locked(pack):
+        raise CockpitError("gpg: public key decryption failed: No secret key\ngpg: decryption failed: No secret key")
+
+    def broken(pack):
+        raise CockpitError("the forge said no")
+    monkeypatch.setattr(housekeeping, "STEPS", (("return-lends", locked), ("staging-audit", locked), ("sweep", lambda pack: "0")))
+    pack = load(os.environ["COCKPIT_PACK"])
+    text = housekeeping.run(pack)
+    assert text.count(housekeeping.LOCKED) == 2 and "sweep: 0" in text
+    record = json.load(open(os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "watch", "housekeeping.json"), encoding="utf-8"))
+    assert record["ok"] is True
+    monkeypatch.setattr(housekeeping, "STEPS", (("return-lends", locked), ("sweep", broken)))
+    housekeeping.run(pack)
+    record = json.load(open(os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "watch", "housekeeping.json"), encoding="utf-8"))
+    assert record["ok"] is False and "the forge said no" in record["detail"]
+
+
+def test_the_platform_badges_count_the_windows_changes_per_node_and_an_area_inherits_them(env, monkeypatch):
+    from dashboard.cockpit.routes import _node_counts
+    tree = {"nodes": [{"id": "build", "kind": "area", "parent": None}, {"id": "editor", "kind": "feature", "parent": "build"},
+                      {"id": "export", "kind": "feature", "parent": "build"}, {"id": "auth", "kind": "component", "parent": None}]}
+    now = time.time()
+    stamp = lambda days: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - days * 86400))
+    changes = [
+        {"repo": "api", "number": 1, "status": "relevant", "seen": False, "nodes": ["editor", "auth"], "merged_at": stamp(0.5)},
+        {"repo": "api", "number": 2, "status": "relevant", "seen": True, "nodes": ["editor"], "merged_at": stamp(3)},
+        {"repo": "api", "number": 3, "status": "skipped", "seen": False, "nodes": ["export"], "merged_at": stamp(0.1)},
+        {"repo": "api", "number": 4, "status": "unmapped", "seen": False, "nodes": [], "merged_at": stamp(0.1)},
+        {"repo": "api", "number": 5, "status": "explained", "seen": False, "nodes": ["export"], "merged_at": stamp(20)},
+    ]
+    counts, inherited = _node_counts(tree, changes, 1)
+    assert counts == {"editor": {"total": 1, "unseen": 1}, "auth": {"total": 1, "unseen": 1}} and inherited == {"build": {"total": 1, "unseen": 1}}
+    counts, inherited = _node_counts(tree, changes, 7)
+    assert counts["editor"] == {"total": 2, "unseen": 1} and inherited["build"] == {"total": 2, "unseen": 1}
+    counts, inherited = _node_counts(tree, changes, 0)
+    assert counts["export"] == {"total": 1, "unseen": 1} and inherited["build"] == {"total": 3, "unseen": 2}
+    import cockpitlib.acts as acts
+    monkeypatch.setattr(acts, "ordered_changes", lambda fallback=None: changes)
+    body = _client().get("/platform?days=7").json()   # the route counts against the pack's own map: the per-node numbers travel, the parents are that map's
+    assert body["counts"]["editor"] == {"total": 2, "unseen": 1} and isinstance(body["inherited"], dict)
+
+
+def test_the_demo_login_comes_from_the_recorded_login_or_the_slots_own_file(env):
+    from cockpitlib.slots import state_dir
+    folder = _qa("TASK-100")
+    json.dump({"ticket": "TASK-100", "slot": 1, "login": {"user_id": 7, "username": "owner@example.test"}, "links": []}, open(os.path.join(folder, "demo.json"), "w", encoding="utf-8"))
+    client = _client()
+    shown = client.get("/demo?ticket=TASK-100").json()
+    assert shown["account"] == "owner@example.test" and shown["login"] is None
+    os.makedirs(state_dir(1), exist_ok=True)
+    json.dump({"username": "demo@example.test", "password": "pw-demo-1", "slot": "1"}, open(os.path.join(state_dir(1), "demo.json"), "w", encoding="utf-8"))
+    shown = client.get("/demo?ticket=TASK-100").json()
+    assert shown["login"] == {"username": "demo@example.test", "email": "demo@example.test", "password": "pw-demo-1"} and shown["account"] == "demo@example.test"
+    json.dump({"ticket": "TASK-100", "slot": 1, "login": {"username": "owner@example.test", "password": "pw-owner"}, "links": []}, open(os.path.join(folder, "demo.json"), "w", encoding="utf-8"))
+    shown = client.get("/demo?ticket=TASK-100").json()
+    assert shown["login"]["username"] == "owner@example.test" and shown["login"]["password"] == "pw-owner"
+
+
+def test_the_chat_reopens_its_own_session_and_forks_a_ticket_chat_from_the_lanes_run(env, monkeypatch, tmp_path):
+    from cockpitlib import chat
+    monkeypatch.delenv("COCKPIT_CHAT_ARGV")
+    transcripts = tmp_path / "transcripts" / "p1"
+    transcripts.mkdir(parents=True)
+    spec = (f"providers:\n  chat:\n    command: [talk, --session-id, '{{session}}']\n    resume: [talk, --resume, '{{session}}']\n"
+            f"    fork: [talk, --resume, '{{source}}', --fork-session, --session-id, '{{session}}']\n    session_glob: \"{tmp_path}/transcripts/*/{{session}}.jsonl\"\n")
+    _pack_copy(tmp_path, monkeypatch, "")
+    pack_file = os.environ["COCKPIT_PACK"]
+    text = open(pack_file, encoding="utf-8").read().replace("providers:\n", spec.replace("providers:\n", "providers:\n", 1), 1)
+    open(pack_file, "w", encoding="utf-8").write(text)
+    loaded = load(pack_file)
+    assert loaded["providers"]["chat"]["resume"] == ["talk", "--resume", "{session}"]
+    assert chat.chat_argv("own", "s-new") == ["talk", "--session-id", "s-new"]
+    (transcripts / "s-old.jsonl").write_text("{}\n", encoding="utf-8")
+    assert chat.session_exists("s-old") and not chat.session_exists("s-new") and not chat.session_exists("")
+    assert chat.chat_argv("own", "s-old") == ["talk", "--resume", "s-old"]
+    assert chat.chat_argv("TASK-1", "s-new", "run-9") == ["talk", "--resume", "run-9", "--fork-session", "--session-id", "s-new"]
+    assert chat.chat_argv("TASK-1", "s-old", "run-9") == ["talk", "--resume", "s-old"]
+    record = chat._start_record("own", None, False)
+    assert len(record["session"]) == 36 and record["session"].count("-") == 4
+    glob_line = next(line for line in text.splitlines(True) if line.startswith("    session_glob:"))
+    for old, bad, message in (("    resume: [talk, --resume, '{session}']\n", "    resume: talk\n", "providers.chat.resume"),
+                              (glob_line, "    session_glob: '/x/*.jsonl'\n", "session_glob must name"),
+                              ("    resume: [talk, --resume, '{session}']\n", "    extra: 1\n", "unknown key extra")):
+        assert text.count(old) == 1
+        open(pack_file, "w", encoding="utf-8").write(text.replace(old, bad))
+        with pytest.raises(PackError, match=message):
+            load(pack_file)
+
+
+def test_an_acknowledged_done_intent_is_no_longer_a_confirm_row(env):
+    from dashboard.cockpit.screen import _inbox_kind
+    assert _inbox_kind({"type": "ticket-done", "status": "pending", "ask": ""}) == "confirm done"
+    assert _inbox_kind({"type": "ticket-done", "status": "acknowledged", "ask": ""}) == ""

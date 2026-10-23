@@ -141,15 +141,20 @@ The Chat button runs `providers.chat.command` when the pack names one, in the ti
 ```yaml
 providers:
   chat:
-    command: [claude]
+    command: [claude, --session-id, "{session}"]                               # a new session; cockpit names the session
+    resume: [claude, --resume, "{session}"]                                    # the session whose transcript exists
+    fork: [claude, --resume, "{source}", --fork-session, --session-id, "{session}"]   # a ticket chat started from a lane's run
+    session_glob: "/Users/me/.claude/projects/*/{session}.jsonl"               # where the tool keeps a session's transcript
 ide:
   command: [bin/ide, open, "{ticket}"]        # the Open IDE button on a ticket; a relative first word is a file in the pack folder
   file_command: [bin/ide, file, "{path}"]     # a file link in a pane; {workspace} and {root} are filled in too
 ```
 
+`resume`, `fork` and `session_glob` are optional: with them a chat reopens on its own session (the personal chat keeps one session; a ticket chat keeps one per ticket until the flow ends), and a ticket chat without a session yet starts from the lane's latest run. The Desktop shows the chat in a real terminal.
+
 Open IDE records the request in `platform/ide-<ticket>.json` and runs `ide.command` detached; without the key it only records. `cockpit ide open <ticket> [--file <path>]` and `cockpit ide file <path>` do the same from a shell.
 
-The Board shows every open card and the done ones of the last two days (`/board?include_done_days=`). A card's Brief is the newest comment's `Brief` heading, else the card's, else the ticket plan's (a `## Brief` section, or a `### Brief` nested under a heading that names the ticket). The QA page reads `qa/<ticket>/test_run_NNN/test-results.md` (a Summary table with a verdict column) and the `evidences/` folder. The Usage page reads every seat's `state.db` and the coding tool's transcripts named by `providers.coding.transcript_glob`, booked per day; `{ticket}` in that glob is how a transcript is tied to its ticket.
+The Platform page's node badges count the changes of the chosen window (`/platform?days=`) that touch each node and how many are unread; an area carries its features' numbers. The Board shows every open card and the done ones of the last two days (`/board?include_done_days=`). A card's Brief is the newest comment's `Brief` heading, else the card's, else the ticket plan's (a `## Brief` section, or a `### Brief` nested under a heading that names the ticket). The QA page reads `qa/<ticket>/test_run_NNN/test-results.md` (a Summary table with a verdict column) and the `evidences/` folder. The Usage page reads every seat's `state.db` and the coding tool's transcripts named by `providers.coding.transcript_glob`, booked per day; `{ticket}` in that glob is how a transcript is tied to its ticket.
 
 ## Plugins beside cockpit
 

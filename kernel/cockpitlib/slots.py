@@ -178,16 +178,21 @@ def write_slot_secret(slot: int, secret) -> str:
 
 
 def read_slot_secret(slot: int) -> dict:
-    path = _slot_secret_path(slot)
-    if not os.path.isfile(path):
-        return {}
-    try:
-        loaded = json.load(open(path, encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    if not isinstance(loaded, dict):
-        return {}
-    return loaded
+    """The slot's demo login: data/login.json, else the login.json or demo.json the pack's login command keeps in the
+    slot's state folder. {username, email, password} plus whatever else the file says."""
+    folder = state_dir(int(slot or 1))
+    for path in (_slot_secret_path(slot), os.path.join(folder, "login.json"), os.path.join(folder, "demo.json")):
+        if not os.path.isfile(path):
+            continue
+        try:
+            loaded = json.load(open(path, encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(loaded, dict):
+            continue
+        name = loaded.get("username") or loaded.get("email") or loaded.get("user") or ""
+        return {**loaded, "username": name, "email": loaded.get("email") or name}
+    return {}
 
 
 def read_ticket(slot: int) -> str:

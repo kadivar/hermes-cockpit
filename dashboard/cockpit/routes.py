@@ -125,6 +125,34 @@ def _act(fn):
         raise HTTPException(status, str(exc)) from exc
 
 
+def _node_counts(tree, changes, days) -> tuple:
+    """({node: {total, unseen}}, {parent: {total, unseen}}) over the changes merged in the last `days` days (0: all),
+    skipped ones left out. A parent inherits its children's numbers."""
+    from cockpitlib.prwatch import _stamp
+    cutoff = time.time() - days * 86400 if days and days > 0 else 0
+    counts = {}
+    for change in changes:
+        if change.get("status") == "skipped":
+            continue
+        if cutoff and _stamp(str(change.get("merged_at") or "")) < cutoff:
+            continue
+        for node in change.get("nodes") or []:
+            slot = counts.setdefault(str(node), {"total": 0, "unseen": 0})
+            slot["total"] += 1
+            if not change.get("seen"):
+                slot["unseen"] += 1
+    inherited = {}
+    nodes = (tree or {}).get("nodes") or []
+    for node in nodes:
+        parent = node.get("parent")
+        own = counts.get(node.get("id"))
+        if parent and own:
+            slot = inherited.setdefault(str(parent), {"total": 0, "unseen": 0})
+            slot["total"] += own["total"]
+            slot["unseen"] += own["unseen"]
+    return counts, inherited
+
+
 def _platform_tree(pack):
     from cockpitlib.mapbuild import MISSING, MapError, compiled_tree
     try:
@@ -550,17 +578,21 @@ def mount(router):
         return {"ok": True, "path": path, "out": out or path}
 
     @router.get("/platform")
-    def platform():
+    def platform(days: int = 1):
+        """The map with, per node, how many changes of the window touch it and how many are unread (an area carries
+        its features' numbers as inherited), the changes themselves, and the base state."""
         pack = _guard()
         path = os.path.join(platform_dir(), "map.json")
         stored = _read(path) or {}
         tree, hint = _platform_tree(pack)
         state = stored.get("state") if isinstance(stored.get("state"), dict) else {}
-        counts = stored.get("counts") if isinstance(stored.get("counts"), dict) else {}
-        inherited = stored.get("inherited") if isinstance(stored.get("inherited"), dict) else {}
         from cockpitlib.acts import ordered_changes
         fallback = stored.get("changes") if isinstance(stored.get("changes"), list) else []
         changes = ordered_changes(fallback)
+        counts, inherited = _node_counts(tree, changes, days)
+        if not counts and isinstance(stored.get("counts"), dict):
+            counts = stored["counts"]
+            inherited = stored.get("inherited") if isinstance(stored.get("inherited"), dict) else {}
         return {
             "root": stored.get("root") or pack["name"],
             "map": tree,
@@ -1104,7 +1136,8 @@ def mount(router):
             record = {}
         for key in ("password", "secret", "otp", "seed"):
             record.pop(key, None)
-        account = record.get("account") or ""
+        recorded_login = record.get("login") if isinstance(record.get("login"), dict) else {}
+        account = record.get("account") or recorded_login.get("username") or recorded_login.get("email") or ""
         origins = _staging(pack)["origins"]
         recorded = record.get("up")
         if isinstance(recorded, dict):
@@ -1118,10 +1151,14 @@ def mount(router):
             from cockpitlib.vault import human_secret
             secret = human_secret(origin, account)
         slot = record.get("slot") or (1 if path and os.path.isfile(path) else None)
-        if not secret and account:
+        if not secret and recorded_login.get("password"):
+            secret = str(recorded_login["password"])
+        if not secret:
             from cockpitlib.slots import read_slot_secret
-            stored = read_slot_secret(slot or 1)
-            secret = stored.get("password") or ""
+            stored = read_slot_secret(slot or 1)   # the login the pack's login command set on the slot's own data copy
+            if stored.get("password"):
+                account = stored.get("username") or account
+                secret = stored.get("password") or ""
         login = None
         if account and secret:
             login = {"username": account, "email": account, "password": secret}

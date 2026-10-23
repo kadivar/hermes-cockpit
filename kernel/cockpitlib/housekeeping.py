@@ -838,6 +838,16 @@ STEPS = (
 )
 
 
+LOCKED = "skipped: the vault's private key is not on this machine"
+
+
+def _locked(exc) -> bool:
+    """A step that needed to open a vault entry on a machine that holds only the public key. That is the sealed
+    install, not a fault: the step waits for the machine with the key."""
+    text = str(exc).lower()
+    return "no secret key" in text or "decryption failed" in text
+
+
 def run(pack) -> str:
     lines = []
     failed = False
@@ -845,6 +855,9 @@ def run(pack) -> str:
         try:
             lines.append(f"{name}: {step(pack)}")
         except Exception as exc:
+            if _locked(exc):
+                lines.append(f"{name}: {LOCKED}")
+                continue
             failed = True
             lines.append(f"{name}: {exc}")
     detail = "; ".join(lines)

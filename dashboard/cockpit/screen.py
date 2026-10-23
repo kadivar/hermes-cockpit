@@ -80,7 +80,7 @@ def _inbox(intents) -> list:
 
 def _inbox_kind(row) -> str:
     status = row["status"]
-    if row["type"] == "ticket-done" and status in ("pending", "endorsed", "acknowledged"):
+    if row["type"] == "ticket-done" and status in ("pending", "endorsed"):
         return "confirm done"
     if status == "endorsed":
         return "publish"

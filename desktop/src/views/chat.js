@@ -1,74 +1,82 @@
-import { useState, useEffect, useRef } from 'react'
-import { useQuery, CTX, h, sub, mono, stroke, btn, ago, post } from '../lib/sdk.js'
+import { useState, useEffect, useRef, useMemo } from 'react'
+import { useQuery, CTX, h, sub, mono, stroke, btn, ago, post, SandboxedFrame } from '../lib/sdk.js'
 
-function stripAnsi(text) {
-  return String(text || '').replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '').replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, '')
-}
-function keyOf(event) {
-  if (event.key === 'Enter') return '\r'
-  if (event.key === 'Backspace') return '\x7f'
-  if (event.key === 'Tab') return '\t'
-  if (event.key === 'ArrowUp') return '\x1b[A'
-  if (event.key === 'ArrowDown') return '\x1b[B'
-  if (event.key === 'ArrowRight') return '\x1b[C'
-  if (event.key === 'ArrowLeft') return '\x1b[D'
-  if (event.key.length === 1) return event.key
-  return ''
-}
+let termSeq = 0
 
-// ---------- chat with the ticket's coding tool: a terminal in a modal, one persistent session per ticket ----------
+// ---------- chat with the ticket's coding tool: a real terminal (xterm in a sandboxed frame) on the pty the backend holds,
+// one persistent session per ticket; the frame and the page talk over postMessage, the page and the backend over the chat routes ----------
 function TerminalModal({ ticket, from, card, onClose }) {
   useEffect(() => { window.__cockpitModalOpen = true; return () => { window.__cockpitModalOpen = false } }, [])
-  const [state, setState] = useState({ phase: 'opening' }); const [confirmReset, setConfirmReset] = useState(false); const [screen, setScreen] = useState('')
-  const off = useRef(0); const box = useRef(null)
+  const [id] = useState(() => 'tm' + (++termSeq)); const frame = useRef(null)
+  const [state, setState] = useState({ phase: 'opening' }); const [confirmReset, setConfirmReset] = useState(false)
+  const off = useRef(0); const ready = useRef(false); const size = useRef(null)   // the frame's last measured cols/rows
+  const send = (msg) => { const w = frame.current && frame.current.contentWindow; if (w) w.postMessage(Object.assign({ cockpitTerm: id }, msg), '*') }
   const open = async (reset) => {
     setState({ phase: 'opening' })
     try {
-      const r = await post('/chat-open', { ticket, from: from || undefined, card: card || undefined, reset: Boolean(reset), cols: 120, rows: 36 })
+      const sz = size.current || { cols: 120, rows: 36 }
+      const r = await post('/chat-open', { ticket, from: from || undefined, card: card || undefined, reset: Boolean(reset), cols: sz.cols, rows: sz.rows })
       off.current = r.offset || 0
-      setScreen(stripAnsi(r.text || ''))
       setState({ phase: 'open', ...r })
+      if (ready.current) send({ type: 'data', b64: r.replay || '', clear: true })
+      if (size.current) { try { await post('/chat-resize', { ticket, cols: size.current.cols, rows: size.current.rows }) } catch (err) {} }   // the frame may have measured itself before the pty existed
     } catch (e) { setState({ phase: 'error', error: String(e.message || e) }) }
   }
   useEffect(() => { open(false) }, [ticket])
-  useEffect(() => {
+  useEffect(() => {   // frame → page: ready, keystrokes, size
+    const onMsg = async (e) => {
+      const d = e.data || {}; if (d.cockpitTerm !== id) return
+      if (d.type === 'ready') { ready.current = true; if (state.phase === 'open') { const r = await CTX.rest(`/chat-read?ticket=${encodeURIComponent(ticket)}&offset=0`); off.current = r.offset; send({ type: 'data', b64: r.data || '', clear: true }) } }
+      else if (d.type === 'input') { try { await post('/chat-write', { ticket, data: d.b64 }) } catch (err) { setState((s) => ({ ...s, phase: 'error', error: String(err.message || err) })) } }
+      else if (d.type === 'resize') { size.current = { cols: d.cols, rows: d.rows }; try { await post('/chat-resize', { ticket, cols: d.cols, rows: d.rows }) } catch (err) {} }
+    }
+    window.addEventListener('message', onMsg); return () => window.removeEventListener('message', onMsg)
+  }, [id, ticket, state.phase])
+  useEffect(() => {   // page → frame: the pty's new bytes, polled while the modal is open
     if (state.phase !== 'open') return
     let stop = false
     const tick = async () => {
       if (stop) return
       try {
-        const r = await CTX.rest(`/chat-read?ticket=${encodeURIComponent(ticket)}&offset=${off.current}`)
-        if (stop) return
-        if (r.text) { off.current = r.offset; setScreen((prev) => (prev + stripAnsi(r.text)).slice(-200000)) }
-        if (r.gone || r.alive === false) { setState((s) => ({ ...s, phase: 'ended' })); return }
+        const r = await CTX.rest(`/chat-read?ticket=${encodeURIComponent(ticket)}&offset=${off.current}`); if (stop) return
+        if (r.gone) { setState((s) => ({ ...s, phase: 'ended' })); return }
+        if (r.data) { off.current = r.offset; if (ready.current) send({ type: 'data', b64: r.data }) }
+        if (!r.alive) { setState((s) => ({ ...s, phase: 'ended' })); return }
       } catch (e) {}
       setTimeout(tick, 120)
     }
-    tick()
-    return () => { stop = true }
+    tick(); return () => { stop = true }
   }, [state.phase, ticket])
-  useEffect(() => { if (box.current) box.current.scrollTop = box.current.scrollHeight }, [screen])
-  const onKey = async (event) => {
-    const text = keyOf(event)
-    if (!text) return
-    event.preventDefault()
-    try { await post('/chat-write', { ticket, text }) } catch (err) { setState((s) => ({ ...s, phase: 'error', error: String(err.message || err) })) }
-  }
   useEffect(() => { const k = (e) => { if (e.key === 'Escape' && e.target === document.body) onClose() }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [])
+  const page = `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css"><style>html,body{margin:0;height:100%;background:#0d1117;overflow:hidden}#t{position:absolute;inset:0;padding:6px}</style></head><body><div id="t"></div>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"></script><script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js"></script>
+<script>
+const ID = ${JSON.stringify(id)}; const post = (m) => parent.postMessage(Object.assign({ cockpitTerm: ID }, m), '*');
+const enc = (s) => { const b = new TextEncoder().encode(s); let x = ''; for (const c of b) x += String.fromCharCode(c); return btoa(x) };
+const dec = (b64) => { const bin = atob(b64); const a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return a };
+const term = new Terminal({ cursorBlink: true, fontSize: 13, fontFamily: 'Menlo, ui-monospace, monospace', theme: { background: '#0d1117', foreground: '#d0d7de', cursor: '#58a6ff' }, scrollback: 20000, allowProposedApi: true });
+const fit = new FitAddon.FitAddon(); term.loadAddon(fit); term.open(document.getElementById('t')); fit.fit(); term.focus();
+term.onData((d) => post({ type: 'input', b64: enc(d) }));
+const sendSize = () => post({ type: 'resize', cols: term.cols, rows: term.rows });
+new ResizeObserver(() => { try { fit.fit(); sendSize() } catch (e) {} }).observe(document.getElementById('t'));
+window.addEventListener('message', (e) => { const d = e.data || {}; if (d.cockpitTerm !== ID) return; if (d.type === 'data') { if (d.clear) term.reset(); term.write(dec(d.b64)) } if (d.type === 'focus') term.focus() });
+post({ type: 'ready' }); sendSize();
+</script></body></html>`
+  const src = useMemo(() => 'data:text/html;charset=utf-8,' + encodeURIComponent(page), [id])
   const st = state
   return h('div', { onClick: onClose, style: { position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,.72)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2vh 2vw' } },
-    h('div', { onClick: (e) => { e.stopPropagation(); if (box.current) box.current.focus() }, className: 'rounded-lg border flex flex-col', style: { borderColor: stroke, background: '#0d1117', width: '96vw', height: '96vh', overflow: 'hidden' } },
+    h('div', { onClick: (e) => { e.stopPropagation(); send({ type: 'focus' }) }, className: 'rounded-lg border flex flex-col', style: { borderColor: stroke, background: '#0d1117', width: '96vw', height: '96vh', overflow: 'hidden' } },
       h('div', { className: 'flex items-center gap-2 px-3 py-1.5 text-xs', style: { borderBottom: `1px solid ${stroke}`, background: 'var(--ui-bg-elevated, #1e1e1e)' } },
         h('span', { className: 'font-medium' }, ticket === 'own' ? 'coding tool · yours' : `${ticket} · coding tool`),
         st.session ? h('span', { style: mono, title: 'your session for this ticket; it persists until the flow ends' }, st.session.slice(0, 8)) : null,
-        st.cwd ? h('span', { style: { ...mono, ...sub }, title: st.cwd }, st.cwd) : null,
-        st.phase === 'open' ? h('span', { style: { color: st.alive ? 'var(--ui-success, #2a9d5c)' : 'var(--ui-warning, #c98a00)' } }, st.attached ? '● re-attached' : '● started') : st.phase === 'ended' ? h('span', { style: { color: 'var(--ui-warning, #c98a00)' } }, 'the process ended · open again to resume') : st.phase === 'error' ? h('span', { style: { color: 'var(--ui-danger, #d33)' } }, st.error) : h('span', { style: sub }, 'opening…'),
+        st.forked_from ? h('span', { style: sub }, `forked from the run ${st.forked_from.slice(0, 8)}`) : st.cwd ? h('span', { style: { ...mono, ...sub }, title: st.cwd }, st.cwd) : null,
+        st.phase === 'open' ? h('span', { style: { color: st.alive ? 'var(--ui-success, #2a9d5c)' : 'var(--ui-warning, #c98a00)' } }, st.attached ? '● re-attached' : '● started') : st.phase === 'ended' ? h('span', { style: { color: 'var(--ui-warning, #c98a00)' } }, 'the process ended · open again to resume') : st.phase === 'error' ? h('span', { style: { color: 'var(--ui-danger, #d33)' } }, st.error) : h('span', { style: sub }, 'opening'),
         h('span', { className: 'ml-auto flex items-center gap-1' },
           st.phase === 'ended' ? btn('Resume', () => open(false), { accent: true }) : null,
-          confirmReset ? h('span', { className: 'flex items-center gap-1' }, h('span', { style: { color: 'var(--ui-warning, #c98a00)' } }, 'start a new chat from the latest run? this one stays on disk'), btn('Yes', () => { setConfirmReset(false); open(true) }, { danger: true }), btn('No', () => setConfirmReset(false))) : btn('Start over from latest run', () => setConfirmReset(true), { title: 'fork a new chat from the most recent lane run; the current chat is kept in qa/<ticket>/chat.json under previous' }),
+          confirmReset ? h('span', { className: 'flex items-center gap-1' }, h('span', { style: { color: 'var(--ui-warning, #c98a00)' } }, 'start a new chat from the latest run? this one stays on disk'), btn('Yes', () => { setConfirmReset(false); open(true) }, { danger: true }), btn('No', () => setConfirmReset(false))) : btn('Start over from latest run', () => setConfirmReset(true), { title: 'fork a fresh chat from the latest run of this ticket; the current conversation stays on disk' }),
           btn('End process', async () => { try { await post('/chat-end', { ticket }); setState((s) => ({ ...s, phase: 'ended' })) } catch (e) {} }, { title: 'stop the terminal process; the conversation stays and resumes next time' }),
           btn('✕ close', onClose, { title: 'hide the terminal; the chat keeps running' }))),
-      h('pre', { ref: box, tabIndex: 0, autoFocus: true, onKeyDown: onKey, className: 'm-0 flex-1 overflow-auto p-2 outline-none', style: { ...mono, whiteSpace: 'pre-wrap', background: '#0d1117', color: '#d0d7de', minHeight: 0 }, title: 'type here; this is a shell in ' + (st.cwd || 'the workspace') }, screen || ' ')))
+      h('div', { style: { flex: 1, minHeight: 0 } }, h(SandboxedFrame, { ref: frame, src, title: 'chat ' + ticket, style: { width: '100%', height: '100%', border: 0, display: 'block' } }))))
 }
 // a button that opens the ticket's coding chat; shows whether one exists already
 function ChatButton({ ticket, from, card, label }) {
