@@ -259,6 +259,9 @@ def test_a_secret_stored_without_the_private_key_is_scrubbed_and_the_vault_is_no
     assert vault.store_login("https://app.example.test", "second@example.test", "another-secret-value-99", privileged=True, pack=pack).startswith("vault stored")
     assert scrub.spans("another-secret-value-99") != [] and scrub.spans("kept-off-the-page-4242") != []
     assert not any("vault locked" in line for line in doctor_run(pack))
-    os.utime(vault._blob_path(), None)                                        # a change the index was not taught: locked again
+    os.utime(vault._blob_path(), None)                                        # a change the index was not taught (a restore): locked
     scrub.rebuild()
     assert scrub.locked() is True
+    assert vault.store_login("https://app.example.test", "third@example.test", "stored-after-the-restore-7", privileged=True, pack=pack).startswith("vault stored")
+    assert scrub.locked() is True and scrub.spans("stored-after-the-restore-7") != []   # the new value is indexed; the lock stays until the vault is read in full
+    assert any("vault locked" in line for line in doctor_run(pack))

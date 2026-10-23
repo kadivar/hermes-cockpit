@@ -79,6 +79,8 @@ def cron_schedule(pack, name: str, default: str) -> str:
     """Hours and working days come from the pack. The kernel does not hardcode an adopter hour."""
     if name == "advisories" and ((pack or {}).get("advisories") or {}).get("minutes"):
         return f"{pack['advisories']['minutes']}m"
+    if name == "slot-gc" and ((pack or {}).get("slots") or {}).get("gc_minutes"):   # how soon a finished ticket's slot is freed
+        return f"{pack['slots']['gc_minutes']}m"
     hours = (pack or {}).get("hours") or {}
     hour = None
     for key in (name, *HOUR_KEYS.get(name, ())):

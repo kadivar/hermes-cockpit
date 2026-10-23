@@ -88,6 +88,8 @@ def _gpg_source(salt: str, previous: dict, learned=()) -> dict:
         fresh = [_entry(salt, value) for value in learned if len(str(value or "")) >= MIN_LEN]
         if fresh:
             entries = list(kept.get("entries") or []) + [entry for entry in fresh if entry not in (kept.get("entries") or [])]
+            if kept.get("locked"):   # something entered the vault untaught before this write (a restore): the index stays behind, and says so
+                return {**kept, "source": "gpg", "entries": entries, "locked": True, "mtime_now": mtime}
             return {"source": "gpg", "mtime": mtime, "entries": entries, "locked": False}
         kept.update({"source": "gpg", "locked": True, "mtime_now": mtime})
         return kept
