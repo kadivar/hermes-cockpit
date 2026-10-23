@@ -82,6 +82,7 @@
      "ok": true
     },
     "stale_head": null,
+    "waits": null,
     "order": 0
    },
    {
@@ -120,6 +121,7 @@
      "ok": true
     },
     "stale_head": null,
+    "waits": null,
     "order": 0,
     "endorsed": null
    }

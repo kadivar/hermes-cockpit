@@ -11441,7 +11441,7 @@ def test_bump_grooming_follows_the_published_intents_and_the_batch_has_the_packs
     from cockpitlib.kickoff import batch_key
     from cockpitlib.outbox import create
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
-    pack = load(pack_file)
+    pack = {**load(pack_file), "bump_sequence": None}   # the stages' order is its own test: here every act is filed alone
     repo = pack["repos"]["repos"][0]["name"]
     key = batch_key(pack, now=1_792_000_000)
     assert key != batch_key(_other(pack), now=1_792_000_000) and key.startswith(pack["jira_project"] + "-")
@@ -12783,5 +12783,215 @@ def test_the_machine_is_held_awake_only_while_a_lane_card_runs(env, pack_file, m
     raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
     for value, message in (({"cmd": ["x"]}, "awake takes command"), ({"command": "x"}, "awake.command must be a command")):
         (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "awake": value}, sort_keys=False), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_sequence_offers_and_publishes_one_stage_at_a_time(env, pack_file, monkeypatch, jira, capsys):
+    from cockpitlib.cli import main
+    from cockpitlib.ciwatch import record_path
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.gate import _auto_refusal, digest
+    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.outbox import amend, create, drop, endorse, relink
+    from cockpitlib.publish import execute
+    from cockpitlib.sequence import waits
+    from tests import fakegh
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    org, repo = pack["github_org"], pack["repos"]["repos"][0]["name"]
+    ticket = f"{pack['jira_project']}-1201"
+    fakegh.setup(me=pack["forge"]["human_login"], repos=[f"{org}/{repo}"])
+    fakegh.pull(f"{org}/{repo}", 5, f"bump/{pack['name']}", "a" * 40, title=f"bump {pack['name']}")
+
+    def ready(kind, payload):
+        return endorse(create(pack, ticket, kind, "c", kind, payload)["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
+
+    with pytest.raises(CockpitError, match=re.escape("a title with {key} needs --issue-from")):
+        create(pack, ticket, "pr-edit", "c", "x", {"repo": repo, "number": 5, "title_append": "[{key}]"})
+    with pytest.raises(CockpitError, match="--waits-for: no intent"):
+        create(pack, ticket, "pr-edit", "c", "x", {"repo": repo, "number": 5, "add_labels": ["x"], "waits_for": f"{ticket}/099-jira-create"})
+    made = ready("jira-create", {"summary": f"bump {pack['name']}"})
+    retarget = ready("pr-edit", {"repo": repo, "number": 5, "title_append": "[{key}]", "issue_from": made["id"], "waits_for": made["id"]})
+    labels = ready("pr-edit", {"repo": repo, "number": 5, "add_labels": [f"{pack['name']}-deps"], "waits_for": retarget["id"]})
+    assert retarget["payload"]["after"] == "" and labels["payload"]["waits_for"] == retarget["id"]
+    assert [row["id"] for row in digest()] == [made["id"]]                       # only the first stage is offered
+    with pytest.raises(CockpitError, match=re.escape(f"waits for {made['id']} (jira-create), which is endorsed: publish that stage first")):
+        execute(load_intent(retarget["id"]), pack=pack)
+    assert execute(load_intent(made["id"]), pack=pack)["ok"]
+    assert [row["id"] for row in digest()] == [retarget["id"]]
+    assert waits(load_intent(labels["id"]), pack) == {"id": retarget["id"], "type": "pr-edit", "status": "endorsed"}
+    assert execute(load_intent(retarget["id"]), pack=pack)["ok"]
+    key = load_intent(made["id"])["receipt_steps"]["key"]["value"]
+    assert fakegh.state()["repos"][f"{org}/{repo}"]["pulls"]["5"]["title"] == f"bump {pack['name']} [{key}]"
+    assert execute(load_intent(labels["id"]), pack=pack)["ok"] and not digest()
+    # Relink: an open intent joins a sequence after the fact; the endorsement stays and a pairing goes.
+    first = ready("pr-edit", {"repo": repo, "number": 5, "add_labels": ["one"]})
+    second = ready("pr-edit", {"repo": repo, "number": 5, "add_labels": ["two"]})
+    paired = load_intent(second["id"])
+    paired["payload"]["after"] = first["id"]
+    save(paired)
+    moved = relink(second["id"], first["id"])
+    assert moved["status"] == "endorsed" and moved["endorsement"] and moved["payload"]["after"] == ""
+    assert moved["history"][-1]["event"] == f"relinked: waits for {first['id']} (was paired after {first['id']})"
+    again = relink(second["id"], first["id"])
+    assert again["history"][-1]["event"].endswith(f"(was waiting for {first['id']})")
+    for wid, message in ((second["id"], "would close a loop"), (first["id"], "would close a loop")):
+        with pytest.raises(CockpitError, match=message):
+            relink(first["id"] if wid == second["id"] else first["id"], wid)
+    with pytest.raises(CockpitError, match="would close a loop"):
+        amend(first["id"], payload={"waits_for": second["id"]}, pack=pack)
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    with pytest.raises(CockpitError, match="relink is the human's"):
+        relink(second["id"], first["id"])
+    monkeypatch.setenv("COCKPIT_LANE", "gatekeeper")
+    assert relink(second["id"], first["id"])["history"][-1]["by"] == "gatekeeper"
+    monkeypatch.delenv("COCKPIT_LANE")
+    with pytest.raises(CockpitError, match="only an open intent waits"):
+        relink(labels["id"], first["id"])
+    assert "it holds" not in _auto_refusal(pack, load_intent(second["id"])) and "waits for" in _auto_refusal(pack, load_intent(second["id"]))
+    # A dropped stage before breaks the sequence: the human decides; a dropped intent is never named.
+    drop(first["id"])
+    assert waits(load_intent(second["id"]))["status"] == "dropped"
+    with pytest.raises(CockpitError, match="is dropped; name the stage"):
+        create(pack, ticket, "pr-edit", "c", "x", {"repo": repo, "number": 5, "add_labels": ["x"], "waits_for": first["id"]})
+    gone = load_intent(second["id"])
+    gone["payload"]["waits_for"] = f"{ticket}/098-pr-edit"
+    assert waits(gone)["status"] == "missing"
+    # An approval in a sequence also waits for green CI at its commit.
+    sha = "c" * 40
+    approve = {"id": f"{ticket}/097-pr-review-submit", "type": "pr-review-submit", "status": "endorsed", "ticket": ticket,
+               "payload": {"repo": repo, "number": 5, "sha": sha, "event": "APPROVE", "waits_for": made["id"]}}
+    assert waits(approve, pack) == {"id": "CI", "type": "ci", "status": "not seen yet"}
+    path = record_path(ticket, repo, sha)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    for state, expected in (("running", {"id": "CI", "type": "ci", "status": "running"}), ("success", None), ("none", None)):
+        json.dump({"state": state, "sha": sha, "repo": repo}, open(path, "w", encoding="utf-8"))
+        assert waits(approve, pack) == expected
+    json.dump({"state": "failed", "sha": sha, "repo": repo}, open(path, "w", encoding="utf-8"))
+    assert waits({**approve, "payload": {**approve["payload"], "waits_for": ""}}, pack) is None   # not a stage: the live check at publish decides
+    assert waits({**approve, "status": "published"}, pack) is None
+    from cockpitlib.sequence import said
+    assert "CI at its commit is failed" in said(approve, waits(approve, pack))
+    # The command line and the page.
+    third = ready("pr-edit", {"repo": repo, "number": 5, "add_labels": ["three"]})
+    orphan = ready("pr-edit", {"repo": repo, "number": 5, "add_labels": ["orphan"]})
+    stray = load_intent(orphan["id"])
+    stray["payload"]["waits_for"] = f"{ticket}/097-pr-edit"            # its own stage before was never written
+    save(stray)
+    assert relink(third["id"], orphan["id"])["payload"]["waits_for"] == orphan["id"]
+    assert main(["outbox", "relink", third["id"], "--waits-for", made["id"]]) == 0
+    assert "that stage is out, so it is offered now" in capsys.readouterr().out
+    assert main(["outbox", "relink", third["id"], "--waits-for", second["id"]]) == 0
+    assert "offered once it is out (endorsed now)" in capsys.readouterr().out
+    assert main(["outbox", "relink", third["id"]]) == 2
+    listed = {row["id"]: row for row in _client().get("/list").json()["rows"]}
+    assert listed[third["id"]]["waits"] == {"id": second["id"], "type": "pr-edit", "status": "endorsed"}
+    assert listed[made["id"]]["waits"] is None
+    assert _other(pack)["name"] not in json.dumps(listed[third["id"]])
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_bump_batch_keeps_the_packs_stage_order_and_its_barrier(env, pack_file, monkeypatch, tmp_path):
+    import shutil
+    import yaml
+    from cockpitlib.errors import CockpitError, PackError
+    from cockpitlib.intents import load as load_intent, next_seq, save
+    from cockpitlib.kickoff import batch_key
+    from cockpitlib.outbox import create, relink
+    from cockpitlib.sequence import is_batch, said, waits
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    sequence = pack["bump_sequence"]
+    assert sequence != _other(pack)["bump_sequence"]
+    ticket, repo = batch_key(pack), pack["repos"]["repos"][0]["name"]
+    assert is_batch(pack, ticket) and not is_batch(pack, f"{pack['jira_project']}-1301") and not is_batch(_other(pack), ticket)
+    values = {"base": "main", "title_append": "[deps]", "add_labels": ["deps"], "assignee": "me", "labels": ["deps"]}
+
+    def payload_for(stage, number):
+        pr = {"repo": repo, "number": number}
+        return {"jira-create": {"summary": f"bump {number}"}, "jira-transition": {"to": "In Review", "issue": ticket},
+                "push-branch": {"repo": repo, "branch": f"bump/{number}", "sha": "a" * 40},
+                "pr-review-submit": {**pr, "sha": "a" * 40, "event": stage["event"] or "COMMENT"},
+                "pr-edit": {**pr, stage["fields"][0]: values[stage["fields"][0]]} if stage["fields"] else pr}[stage["intent"]]
+
+    def put(stage, number, waits_for="", status="pending", **over):
+        iid = f"{ticket}/{next_seq(ticket)}-{stage['intent']}"
+        save({"id": iid, "type": stage["intent"], "ticket": ticket, "status": status,
+              "payload": {**payload_for(stage, number), "waits_for": waits_for, **over}})
+        return iid
+
+    names = [stage["name"] for stage in sequence["stages"]]
+    limit = names.index(sequence["barrier"])
+    filed = {}
+    for number in (7, 8):
+        previous = ""
+        for stage in sequence["stages"]:
+            previous = filed[(number, stage["name"])] = put(stage, number, previous)
+    after = sequence["stages"][limit + 1]
+    late = load_intent(filed[(7, after["name"])])
+    for stage in sequence["stages"][:limit + 1]:                     # PR 7 is through the barrier; PR 8 is not
+        done = load_intent(filed[(7, stage["name"])])
+        done["status"] = "published"
+        save(done)
+    wait = waits(late, pack)
+    assert wait["type"] == "batch" and f"of the {repo} batch up to {sequence['barrier']} not out yet" in wait["status"]
+    assert "is past the batch barrier" in said(late, wait)
+    pre = [filed[(8, stage["name"])] for stage in sequence["stages"][:limit + 1]
+           if (load_intent(filed[(8, stage["name"])])["payload"]).get("repo") == repo]
+    for index, iid in enumerate(pre):                                 # one published, the rest dropped: the batch is through
+        row = load_intent(iid)
+        row["status"] = "published" if index == 0 else "dropped"
+        save(row)
+    assert (waits(load_intent(filed[(7, after["name"])]), pack) or {}).get("type") != "batch"   # an approval still waits for CI
+    assert waits(load_intent(filed[(7, names[0])]), pack) is None    # a stage up to the barrier never waits for the batch
+    for row in pre:                                                    # PR 8 not through again: a ticket that is no batch has no barrier
+        back = load_intent(row)
+        back["status"] = "pending"
+        save(back)
+    assert waits(late, pack)["type"] == "batch" and (waits({**late, "ticket": f"{pack['jira_project']}-1302"}, pack) or {}).get("type") != "batch"
+    assert (waits(load_intent(filed[(8, names[0])]), pack) or {}).get("type") != "batch"   # an open stage up to the barrier
+    # Writing a stage: it names the stage before it, on the same PR, and does one stage only.
+    edits = [stage for stage in sequence["stages"] if stage["intent"] == "pr-edit" and stage["after"]]
+    stage = edits[0]
+    with pytest.raises(CockpitError, match=f"the {stage['name']} stage needs --waits-for"):
+        create(pack, ticket, "pr-edit", "c", "x", payload_for(stage, 9))
+    wrong = next(found for found in sequence["stages"] if found["name"] not in stage["after"] and found["name"] != stage["name"])
+    with pytest.raises(CockpitError, match=f"the {stage['name']} stage waits for a {' or '.join(stage['after'])} stage"):
+        create(pack, ticket, "pr-edit", "c", "x", {**payload_for(stage, 9), "waits_for": put(wrong, 9)})
+    before = next(found for found in sequence["stages"] if found["name"] == stage["after"][0])
+    with pytest.raises(CockpitError, match="is another PR's stage"):
+        create(pack, ticket, "pr-edit", "c", "x", {**payload_for(stage, 9), "waits_for": put(before, 10, repo=f"{repo}-other")})
+    made = create(pack, ticket, "pr-edit", "c", "x", {**payload_for(stage, 9), "waits_for": put(before, 9)})
+    assert made["payload"]["waits_for"]
+    both = {**payload_for(edits[0], 9), **payload_for(edits[1], 9)} if len(edits) > 1 else None
+    if both is None:
+        both = {**payload_for(stage, 9), **{field: values[field] for found in sequence["stages"] if found["intent"] == "pr-edit"
+                                           for field in found["fields"][:1]}}
+    with pytest.raises(CockpitError, match="are separate stages"):
+        create(pack, ticket, "pr-edit", "c", "x", {**both, "waits_for": put(before, 9)})
+    assert create(pack, f"{pack['jira_project']}-1303", "pr-edit", "c", "x", payload_for(stage, 9))["status"] in ("pending", "held")
+    with pytest.raises(CockpitError, match="waits for a"):
+        relink(made["id"], put(wrong, 9), pack=pack)
+    from cockpitlib.acts import kickoff_text
+    told = kickoff_text(pack, ticket, "bumps", "")
+    assert " → ".join(names[:limit + 1]) + " → [the repo's whole batch] → " in told and kickoff_text(pack, ticket, "intake", "").count("→") == 0
+    # The pack's grammar.
+    name = os.path.basename(os.path.dirname(pack_file))
+    copied = tmp_path / "packs" / name
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    one = {"name": "a", "intent": "push-branch"}
+    for value, message in (([], "bump_sequence takes stages"), ({"stages": []}, "bump_sequence takes stages"),
+                           ({"stages": [{"name": "a", "intent": "deploy"}]}, "with an intent type"),
+                           ({"stages": [{**one, "field": "nope"}]}, "field names payload fields"),
+                           ({"stages": [{**one, "event": "MERGE"}]}, "event is one of"),
+                           ({"stages": [one, {"name": "b", "intent": "pr-edit", "after": "z"}]}, "after names earlier stages"),
+                           ({"stages": [one, one]}, "is named twice"),
+                           ({"stages": [one], "barrier": "z"}, "barrier z is not a stage")):
+        (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "bump_sequence": value}, sort_keys=False), encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))

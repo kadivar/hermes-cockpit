@@ -28,7 +28,8 @@
     "summary",
     "target",
     "ticket",
-    "type"
+    "type",
+    "waits"
   ],
   "optional": [
     "chain"

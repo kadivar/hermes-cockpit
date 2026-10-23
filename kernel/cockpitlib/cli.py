@@ -223,7 +223,7 @@ OUTBOX_USAGE = ("cockpit outbox new <ticket> <type> --card <id> --summary <text>
                 "[--waits lane] [--rework <text> [--chain]] [--ask <question> --option <answer>...] | return <id> --instruction <text> "
                 "[--assignee <lane>] [--evidence <path>]... [--no-chain] | drop <id> [--note <text>] | verify <id> | ack <id> | digest | "
                 "reconcile [<ticket>] | sweep | rework <ticket> --instruction <text> [--repo <repo>] [--evidence <path>]... | "
-                "chain <ticket> <after-card> --instruction <text> [--repo <repo>]")
+                "chain <ticket> <after-card> --instruction <text> [--repo <repo>] | relink <id> --waits-for <id>")
 OUTBOX_VALUES = {"--card", "--summary", "--risk", "--evidence", "--reason", "--waits", "--rework", "--ask", "--option",
                  "--instruction", "--assignee", "--note"}
 OUTBOX_REPEATS = {"--evidence", "--attach", "--option"}
@@ -231,7 +231,7 @@ OUTBOX_SWITCHES = {"--top-level", "--chain", "--no-chain"}
 # flags each action takes besides the payload flags of new and amend
 ACTION_FLAGS = {"hold": {"--reason", "--waits", "--rework", "--ask", "--option", "--chain"},
                 "return": {"--instruction", "--assignee", "--evidence", "--no-chain"}, "drop": {"--note"},
-                "rework": {"--instruction", "--repo", "--evidence"}, "chain": {"--instruction", "--repo"}}
+                "rework": {"--instruction", "--repo", "--evidence"}, "chain": {"--instruction", "--repo"}, "relink": {"--waits-for"}}
 
 
 def _payload_flags():
@@ -293,7 +293,7 @@ def cmd_outbox(argv) -> int:
         return 2
     bounds = {"new": (2, 2), "amend": (1, 1), "list": (0, 1), "show": (1, 1), "endorse": (2, 3), "hold": (1, 2),
               "drop": (1, 2), "verify": (1, 1), "ack": (1, 1), "return": (1, 1), "digest": (0, 0), "reconcile": (0, 1),
-              "sweep": (0, 0), "rework": (1, 1), "chain": (2, 2)}
+              "sweep": (0, 0), "rework": (1, 1), "chain": (2, 2), "relink": (1, 1)}
     if action not in bounds:
         _header("invalid value", OUTBOX_USAGE)
         return 2
@@ -393,7 +393,7 @@ def cmd_outbox(argv) -> int:
         return 0
     if action == "digest":
         from .gate import digest
-        for row in digest():
+        for row in digest(data):
             intent = load(row["id"])
             print(f"{row['number']:<3} {intent['ticket']:<12} {intent['type']:<17} {intent['status']:<9} {row['id']}")
         print("Reply: cockpit reply 'publish all' | 'publish 1-3' | 'hold 4: <why>' | 'drop 5' | 'open 2'")
@@ -406,6 +406,17 @@ def cmd_outbox(argv) -> int:
         from .gate import request_sweep
         request_sweep(lane)
         print("sweep requested: the next housekeeping run starts the gatekeeper")
+        return 0
+    if action == "relink":
+        if "--waits-for" not in found:
+            _header("relink needs --waits-for", OUTBOX_USAGE)
+            return 2
+        from .outbox import relink
+        from .sequence import waits
+        intent = relink(words[0], found["--waits-for"], pack=data)
+        wait = waits(intent, data)
+        print(f"{intent['id']} waits for {intent['payload']['waits_for']}: "
+              + (f"offered once it is out ({wait['status']} now)" if wait else "that stage is out, so it is offered now"))
         return 0
     if action == "drop":
         from .outbox import human_gate
@@ -464,7 +475,7 @@ def cmd_publish(argv) -> int:
     pack = _pack()
     if every:
         from .gate import digest
-        rows = [load(row["id"]) for row in digest()]
+        rows = [load(row["id"]) for row in digest(pack)]
         rows = [row for row in rows if row["status"] == "endorsed" and row["type"] not in ("ticket-done", "infra-note")]
         receipts = publish_all(rows, forge_for(pack), {row["id"]: row["id"] for row in rows}, pack=pack)
         for row, receipt in zip(rows, receipts):

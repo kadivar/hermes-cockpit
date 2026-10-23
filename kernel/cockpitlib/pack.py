@@ -13,7 +13,7 @@ KNOWN = {
     "seats", "budget", "shared_chrome_hours", "skills_dir", "providers", "roles",
     "slot_provider", "finding_labels", "agent",
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
-    "hours", "standup_hour", "grooming", "runtime", "slot_browser", "dev_servers", "records_dir", "seat_config",
+    "hours", "standup_hour", "grooming", "bump_sequence", "runtime", "slot_browser", "dev_servers", "records_dir", "seat_config",
     "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
     "tracker", "forge", "outbox", "watchers", "perf", "export", "environments", "capacity", "prompts", "advisor", "awake",
 }
@@ -92,6 +92,7 @@ def load(path: str) -> dict:
     _ticket_pattern(data)
     data["skills_dir"] = _skills(data)
     _grooming(data)
+    _bump_sequence(data)
     _hours(data)
     _runtime(data)
     _records_dir(data)
@@ -557,6 +558,42 @@ def _grooming(data) -> None:
         rules.append({"name": item["name"].strip(), "intent": item["intent"], "field": item.get("field") or "", "event": item.get("event") or ""})
     data["grooming"] = names
     data["grooming_rules"] = rules
+
+
+def _bump_sequence(data) -> None:
+    """bump_sequence: the order a bump batch's acts reach the forge and tracker, one stage at a time per PR.
+    {stages: [{name, intent, field, event, after}], barrier: <stage name>}. A stage is the intent type that performs it
+    (a pr-edit stage names the payload fields that make it, an approval its review event); each stage waits for the one
+    before it, or for one of `after`. The stages after the barrier wait until every PR of the repo's batch is through it."""
+    from .intents import EVENTS, FIELDS, TYPES
+    raw = data.get("bump_sequence")
+    if raw is None:
+        return
+    if not isinstance(raw, dict) or set(raw) - {"stages", "barrier"} or not isinstance(raw.get("stages"), list) or not raw["stages"]:
+        raise PackError("bump_sequence takes stages: [{name, intent, field, event, after}] and barrier: <stage>")
+    stages = []
+    for item in raw["stages"]:
+        if not isinstance(item, dict) or set(item) - {"name", "intent", "field", "event", "after"} or not str(item.get("name") or "").strip() \
+                or item.get("intent") not in TYPES:
+            raise PackError("bump_sequence stage: {name, intent, field, event, after} with an intent type")
+        fields = item.get("field") or []
+        fields = [fields] if isinstance(fields, str) else fields
+        if not isinstance(fields, list) or any(field not in FIELDS for field in fields):
+            raise PackError(f"bump_sequence stage {item['name']}: field names payload fields")
+        if item.get("event") and item["event"] not in EVENTS:
+            raise PackError(f"bump_sequence stage {item['name']}: event is one of {', '.join(EVENTS)}")
+        known = [stage["name"] for stage in stages]
+        after = item.get("after") or ([known[-1]] if known else [])
+        after = [after] if isinstance(after, str) else after
+        if not isinstance(after, list) or any(name not in known for name in after):
+            raise PackError(f"bump_sequence stage {item['name']}: after names earlier stages")
+        if item["name"] in known:
+            raise PackError(f"bump_sequence stage {item['name']} is named twice")
+        stages.append({"name": item["name"], "intent": item["intent"], "fields": fields, "event": item.get("event") or "", "after": after})
+    barrier = raw.get("barrier") or ""
+    if barrier and barrier not in [stage["name"] for stage in stages]:
+        raise PackError(f"bump_sequence barrier {barrier} is not a stage")
+    data["bump_sequence"] = {"stages": stages, "barrier": barrier}
 
 
 def _fixture(data) -> bool:

@@ -148,6 +148,7 @@ def list_intents():
     from cockpitlib.gate import numbers
     from cockpitlib.prwatch import prs_of
     from cockpitlib.intents import all_intents
+    from cockpitlib.sequence import waits
     rows = []
     counts = {}
     numbered = numbers()
@@ -183,6 +184,7 @@ def list_intents():
             "files": _files(payload),
             "skills": _skills(pack, item),
             "stale_head": _stale_head(item),
+            "waits": waits(item, pack),
         })
     return {"name": pack["name"], "intents": [row["id"] for row in rows], "counts": counts, "rows": _with_chain(rows)}
 

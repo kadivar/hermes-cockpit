@@ -26,6 +26,14 @@ grooming:
   - {name: labels, intent: pr-edit, field: add_labels}
   - {name: approval, intent: pr-review-submit, event: APPROVE}
   - ticket
+bump_sequence:
+  stages:
+    - {name: ticket, intent: jira-create}
+    - {name: retarget, intent: pr-edit, field: [base, title_append]}
+    - {name: push, intent: push-branch}
+    - {name: approve, intent: pr-review-submit, event: APPROVE}
+    - {name: labels, intent: pr-edit, field: add_labels}
+  barrier: push
 standup_hour: 11
 working_days: [0, 1, 2, 3, 4]
 hours:

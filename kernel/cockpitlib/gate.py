@@ -264,10 +264,13 @@ STATUS_ORDER = {"endorsed": 0, "posted": 0, "pending": 1, "held": 2, "returned":
 RISK_ORDER = {"low": 0, "medium": 1, "high": 2}
 
 
-def digest() -> list:
+def digest(pack=None) -> list:
     """Number the open intents: what may leave first, then each ticket in publish order. A rebase step that a content
-    push follows publishes with it and gets no number of its own."""
+    push follows publishes with it and gets no number of its own; an endorsed stage whose stage before is not out yet is
+    not numbered (one reply never sends two stages of one sequence)."""
+    from .sequence import waits
     rows = [row for row in all_intents() if row.get("status") in OPEN_STATUSES]
+    rows = [row for row in rows if not (row["status"] == "endorsed" and waits(row, pack))]   # a later stage is not offered yet
     followed = {(row.get("payload") or {}).get("after") for row in rows}
     rows = [row for row in rows if not ((row.get("payload") or {}).get("rebase_only") and row["id"] in followed)]
     rows.sort(key=lambda row: (STATUS_ORDER.get(row["status"], 9), row["ticket"], ORDER.get(row["type"], 99),
@@ -468,6 +471,10 @@ def _auto_refusal(pack, intent) -> str:
     payload = intent.get("payload") or {}
     if intent["type"] == "pr-review-submit" and (payload.get("event") == "APPROVE" or intent.get("status") == "posted"):
         return "an approval or a review's verdict is the human's"
+    from .sequence import said, waits
+    wait = waits(intent, pack)
+    if wait:
+        return said(intent, wait)
     if intent["type"] in PUSHES:
         from .gitpush import repo_entry
         target = payload.get("publish_as") or payload.get("branch") or ""

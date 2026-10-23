@@ -145,12 +145,15 @@ def _pr_edit(pack, intent, forge, dry_run):
     prefix = f"repos/{forge.repo(repo)}"
     current = forge.pr(repo, number)
     patch, want, out = {}, {}, []
+    def keyed(text: str) -> str:   # {key}: the ticket the --issue-from create made, once it is out
+        return text.replace("{key}", _issue_of(intent)) if "{key}" in text else text
     for field in ("base", "title"):
         if payload.get(field):
-            patch[field] = payload[field]
+            patch[field] = keyed(payload[field])
     if payload.get("title_append"):
         title = current.get("title") or ""
-        patch["title"] = title if payload["title_append"] in title else f"{title} {payload['title_append']}".strip()
+        append = keyed(payload["title_append"])
+        patch["title"] = title if append in title else f"{title} {append}".strip()
     if payload.get("body_file") or payload.get("body"):
         patch["body"] = _text(payload)
     if patch:
@@ -468,6 +471,10 @@ def _refuse(intent, pack, explicit_approve) -> None:
         raise CockpitError(f"{intent['id']} is {intent.get('status')}, not endorsed")
     if not intent.get("endorsement") and intent.get("status") == "endorsed":
         raise CockpitError(f"{intent['id']} has no endorsement from the gatekeeper")
+    from .sequence import said, waits
+    wait = waits(intent, pack)
+    if wait:
+        raise CockpitError(said(intent, wait))
     if pack:
         from .outbox import refuse_skill_gap
         refuse_skill_gap(pack, intent)

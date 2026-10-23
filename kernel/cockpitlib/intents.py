@@ -28,6 +28,7 @@ ORDER = {name: index for index, name in enumerate([
 MANUAL_TYPES = ("infra-note", "ticket-done")
 PUSHES = ("push-branch", "pr-patch-apply")
 OPEN_STATUSES = ("pending", "endorsed", "held", "returned", "posted")
+PUBLISHED = ("published", "published-manually")
 TRANSITIONS = {
     "pending": {"endorsed", "held", "returned", "dropped", "pending", "published-manually", "acknowledged", "reopened"},
     "endorsed": {"published", "posted", "returned", "held", "dropped", "pending", "published-manually"},
@@ -50,6 +51,7 @@ FIELDS = {
     "remove_labels": "list", "related": "list", "body": "text", "body_file": "file", "threads_file": "file",
     "patch_file": "file", "patch_comments": "file", "review_body_update": "file", "attach": "files", "after": "intent",
     "rebase_only": "bool", "react": "bool", "resolve": "bool", "ready": "bool", "url": "text", "merged_at": "text",
+    "waits_for": "intent",
 }
 EVENTS = ("REQUEST_CHANGES", "COMMENT", "APPROVE")
 # type: (required fields, optional fields, one of these must be given). A body is a file, or inline text from cockpit itself.
@@ -58,7 +60,7 @@ SCHEMAS = {
     "open-pr": (("repo", "title"), ("branch", "publish_as", "head", "base", "body", "body_file", "labels", "related", "after", "ready", "sha"),
                 ("branch", "head", "publish_as")),
     "pr-edit": (("repo", "number"), ("base", "title", "title_append", "body", "body_file", "labels", "add_labels", "remove_labels",
-                                     "assignee", "after", "sha", "ready"),
+                                     "assignee", "after", "sha", "ready", "issue_from"),
                 ("base", "title", "title_append", "body", "body_file", "labels", "add_labels", "remove_labels", "assignee", "ready")),
     "pr-patch-apply": (("repo", "number", "branch", "threads_file"), ("publish_as", "sha", "base"), ()),
     "pr-comment": (("repo", "number"), ("body", "body_file", "in_reply_to", "thread", "react", "resolve", "after", "sha"), ()),
@@ -168,6 +170,7 @@ def check_payload(kind: str, payload) -> dict:
     if kind not in SCHEMAS:
         raise CockpitError(f"unknown type {kind}")
     required, optional, one_of = SCHEMAS[kind]
+    optional = (*optional, "waits_for")   # any intent may be a stage of a sequence
     payload = dict(payload or {})
     example = f"cockpit outbox new <ticket> {kind} --card <card> --summary <text> {EXAMPLES[kind]}".rstrip()
     missing = [field for field in required if payload.get(field) in (None, "", [])]
@@ -199,3 +202,41 @@ def check_payload(kind: str, payload) -> dict:
     if one_of and not any(payload.get(field) not in (None, "", []) for field in one_of):
         raise UsageError(f"{kind} needs one of {', '.join('--' + field.replace('_', '-') for field in one_of)} (e.g. {example})")
     return payload
+
+
+# Two ways one intent stands behind another:
+#   after      a pair, one act: publishing it publishes the named intent first (a content push after its rebase-only push,
+#              an open-pr after its branch push). The human clicks once.
+#   waits_for  a sequence, one click per stage: it goes out only once the named intent is published. Until then it is
+#              not offered for publishing and publish refuses it; each stage reaches the human when the one before is out.
+
+
+def waiting_on(intent, loader=None):
+    """The stage this intent still waits for, {id, type, status}, or None when it may go out. A missing or dropped stage
+    before it counts as waiting: the sequence is broken and the human decides."""
+    loader = loader or load
+    wid = (intent.get("payload") or {}).get("waits_for")
+    if not wid:
+        return None
+    try:
+        earlier = loader(wid)
+    except FileNotFoundError:
+        return {"id": wid, "type": "?", "status": "missing"}
+    if earlier.get("status") in PUBLISHED:
+        return None
+    return {"id": wid, "type": earlier.get("type"), "status": earlier.get("status")}
+
+
+def waits_cycle(start: str, wid: str, loader=None) -> bool:
+    """Naming `wid` as the stage before `start` would close a loop."""
+    loader = loader or load
+    seen = {start}
+    while wid:
+        if wid in seen:
+            return True
+        seen.add(wid)
+        try:
+            wid = (loader(wid).get("payload") or {}).get("waits_for")
+        except FileNotFoundError:
+            return False
+    return False

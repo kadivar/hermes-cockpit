@@ -23,6 +23,13 @@ grooming:
   - {name: push, intent: push-branch}
   - rebase
   - {name: ticket, intent: pr-edit, field: title_append}
+bump_sequence:
+  stages:
+    - {name: push, intent: push-branch}
+    - {name: title, intent: pr-edit, field: title_append}
+    - {name: owner, intent: pr-edit, field: assignee}
+    - {name: move, intent: jira-transition, after: [owner, title]}
+  barrier: title
 standup_hour: 8
 working_days: [0, 1, 2, 3]
 hours:

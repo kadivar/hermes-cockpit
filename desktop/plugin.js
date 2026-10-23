@@ -1407,6 +1407,12 @@ function Detail({ id }) {
       h("div", null, h("span", { style: { color: r.status === "endorsed" ? "var(--ui-success, #2a9d5c)" : "var(--ui-warning, #c98a00)" } }, `2 \xB7 ${r.status}`), h("span", { style: sub }, ` \u2192 the change (this intent): ${r.target}`)),
       !(String(r.chain.step1_status).startsWith("published") || r.chain.step1_status === "endorsed") ? h("div", { style: { color: "var(--ui-warning, #c98a00)" } }, "step 1 is not endorsed yet: the gatekeeper must endorse both before Publish") : null
     ) : null,
+    r.waits ? h(
+      "div",
+      { className: "rounded border px-2 py-1 text-xs", style: { borderColor: "var(--ui-warning, #c98a00)" }, "data-waits": r.waits.id },
+      h("span", { className: "font-medium" }, "A stage of a sequence: "),
+      r.waits.id === "CI" ? `offered once CI at its commit is green (CI ${r.waits.status}).` : `offered once ${r.waits.id} (${r.waits.type}) is out; it is ${r.waits.status}.`
+    ) : null,
     r.stale_head ? h(
       "div",
       { className: "flex flex-wrap items-center gap-2 rounded border px-2 py-1.5 text-xs", style: { borderColor: "var(--ui-warning, #c98a00)" } },
@@ -1458,14 +1464,14 @@ function Detail({ id }) {
       r.type === "pr-review-submit" && r.status === "posted" ? btn("Discard pending review", () => setAsk(ask === "discard" ? null : "discard"), { danger: true, title: "delete the pending review on the forge; the intent goes back to endorsed (send it back with notes, or post again)" }) : null,
       canAct && r.status !== "posted" ? h("button", {
         type: "button",
-        disabled: r.status !== "endorsed" || busy || Boolean(r.stale_head) || r.chain && r.chain.role === "content" && !(r.chain.step1_status === "endorsed" || String(r.chain.step1_status).startsWith("published")),
+        disabled: r.status !== "endorsed" || busy || Boolean(r.stale_head) || Boolean(r.waits) || r.chain && r.chain.role === "content" && !(r.chain.step1_status === "endorsed" || String(r.chain.step1_status).startsWith("published")),
         onClick: () => {
           haptic("tap");
           setAsk("publish");
         },
         className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40",
         style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" },
-        title: r.status === "endorsed" ? "Publish this intent now (cockpit publish --id <intent>). You confirm on the next step." : "Needs the gatekeeper's endorsement first (Inbox \u2192 Gate tools \u2192 Sweep now)"
+        title: r.waits ? "A later stage: it is offered once the stage before it is out" : r.status === "endorsed" ? "Publish this intent now (cockpit publish --id <intent>). You confirm on the next step." : "Needs the gatekeeper's endorsement first (Inbox \u2192 Gate tools \u2192 Sweep now)"
       }, r.chain && r.chain.role === "content" ? r.chain.step1_rebase === false ? `\u2713 Publish both (${r.chain.step1_type}, then ${r.type})` : "\u2713 Publish both (rebase, then change)" : r.type === "pr-review-submit" ? "\u2713 Post as pending review" : "\u2713 Publish") : null,
       canAct ? btn("Copy publish line", copy2, { title: publishLine(r) + "  \u2014 the same thing from your own shell" }) : null,
       btn("Open IDE", () => openIde({ id: r.id }), { title: "VS Code on the ticket workspace: every repo of this ticket + the rules folder, bound to its slot" }),
@@ -2196,7 +2202,7 @@ function Inbox({ rows, refresh, openAll }) {
     const reasons = [];
     if (r.type === "ticket-done" && r.status === "pending") reasons.push({ icon: "\u{1F3C1}", text: "PR merged, nothing open \u2014 confirm done or reopen", action: "confirm done", ts: r.created_at, color: "var(--ui-accent)" });
     if (r.stale_head) reasons.push({ icon: "\u21BB", text: `PR head moved after this review was written (${r.stale_head.reviewed} \u2192 ${r.stale_head.now}): publish would mis-anchor \u2014 re-review at the new head`, action: "re-review", ts: r.endorsed ? r.endorsed.time : r.created_at, color: "var(--ui-warning, #c98a00)" });
-    else if (r.status === "endorsed" && r.type !== "ticket-done" && stepReady) reasons.push({ icon: "\u2713", text: `endorsed by ${endorserOf(r)}${r.endorsed && r.endorsed.notes ? ": " + r.endorsed.notes.slice(0, 90) : ""}`, action: "publish", ts: r.endorsed ? r.endorsed.time : r.created_at, color: "var(--ui-success, #2a9d5c)" });
+    else if (r.status === "endorsed" && r.type !== "ticket-done" && stepReady && !r.waits) reasons.push({ icon: "\u2713", text: `endorsed by ${endorserOf(r)}${r.endorsed && r.endorsed.notes ? ": " + r.endorsed.notes.slice(0, 90) : ""}`, action: "publish", ts: r.endorsed ? r.endorsed.time : r.created_at, color: "var(--ui-success, #2a9d5c)" });
     if (r.status === "posted") reasons.push({ icon: "\u25D4", text: `pending review on the forge (${r.review && r.review.proposed_event ? r.review.proposed_event : "verdict"}) \u2014 look at the PR page, then publish or discard`, action: "publish review", ts: r.review && r.review.posted_at, color: "var(--ui-warning, #c98a00)" });
     if (r.status === "held" && !(r.hold && r.hold.waits === "lane")) reasons.push({ icon: "\u23F8", text: r.hold && r.hold.ask ? `the gatekeeper asks: ${r.hold.ask.slice(0, 160)}` : `held by the gatekeeper: ${(r.hold && r.hold.reason || "").slice(0, 120)}`, action: r.hold && r.hold.ask ? "decide" : "resolve hold", ts: r.hold && r.hold.time, color: "var(--ui-warning, #c98a00)" });
     if (r.ci && r.ci.state === "failed" && !r.ci.handled && !r.ci.analysing && !seenCi.has(r.ticket + r.ci.sha)) {
@@ -3973,7 +3979,7 @@ function Chip() {
   const q = useList();
   const nq = useQuery({ queryKey: ["cockpit", "needs-you"], queryFn: () => CTX.rest("/needs-you"), refetchInterval: POLL_MS, retry: 1 });
   const rows = q.data && q.data.rows || [];
-  const endorsedIds = rows.filter((r) => r.status === "endorsed" && r.type !== "ticket-done").map((r) => r.id);
+  const endorsedIds = rows.filter((r) => r.status === "endorsed" && r.type !== "ticket-done" && !r.waits).map((r) => r.id);
   const prNew = rows.filter((r) => r.pr && r.pr.new_count && r.pr.role !== "reviewer").map((r) => `${r.ticket}#${r.pr.number}:${r.pr.new.map((c) => c.id).join("+")}`);
   const reReq = [...new Set(rows.flatMap((r) => (r.prs || []).filter((p) => p.role === "reviewer" && !p.merged && (p.re_requested || p.my_threads && p.my_threads.total && p.my_threads.resolved === p.my_threads.total)).map((p) => `${r.ticket}#${p.number}:${p.re_requested ? "req" : "resolved"}`)))];
   const ciFail = rows.filter((r) => r.ci && r.ci.state === "failed" && !r.ci.handled && !r.ci.analysing).map((r) => `${r.ticket}:${r.ci.sha}`);

@@ -23,7 +23,7 @@ Attachments (`--attach`, repeatable) stay where they are and must live under the
 |---|---|
 | `push-branch` | `--repo --branch` · `--rebase-only` for a pure rebase pushed on its own, then the content push `--after` it |
 | `open-pr` | `--repo --branch --title --body-file` · `--base --labels a,b --ready` |
-| `pr-edit` | `--repo --number` and any of `--base --title / --title-append --body-file --labels --add-labels --remove-labels --assignee me --ready` |
+| `pr-edit` | `--repo --number` and any of `--base --title / --title-append --body-file --labels --add-labels --remove-labels --assignee me --ready` · `{key}` in a title takes the key of `--issue-from <the jira-create intent>` at publish |
 | `pr-patch-apply` | `--repo --number --branch --threads-file <manifest>`: the push, then one row per judged thread |
 | `pr-comment` | `--repo --number --body-file` · a thread reply: `--in-reply-to <comment id> [--thread <node id> --resolve] [--react]` |
 | `pr-review-submit` | `--repo --number --sha <reviewed head> --threads-file --body-file --event` · add to your pending review: `--review-id` |
@@ -36,3 +36,10 @@ A push records its commits, files and the remote's tip (the lease) when you writ
 A pull request, a reply that names a pushed commit or claims a fix, and a move of the same issue are chained to the
 intent they need, so they publish together, in order. A push whose range holds someone else's commits waits for the
 human. On your own open pull request, thread replies belong in its `pr-patch-apply`, with the push.
+
+Steps that must reach the forge one at a time, each on its own click, are a **sequence**: file each stage with
+`--waits-for <the stage before it>`. A stage is not offered and not published until the stage before it is out, and
+an approval in a sequence also waits for green CI at the commit it reviewed. A stage is never chained with `--after`
+(that pairs two intents into one publish). A stage you filed alone joins its sequence with
+`cockpit outbox amend <id> --waits-for <id>`; the human or the gatekeeper moves any open intent with
+`cockpit outbox relink <id> --waits-for <id>`, which keeps its endorsement.

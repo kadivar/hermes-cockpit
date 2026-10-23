@@ -465,9 +465,9 @@ def mount(router):
     @router.post("/digest")
     def digest():
         """Number the open intents for the human's reply."""
-        _guard()
+        pack = _guard()
         from cockpitlib.gate import digest as numbered
-        rows = numbered()
+        rows = numbered(pack)
         return {"ok": True, "count": len(rows), "rows": rows}
 
     @router.get("/diff")

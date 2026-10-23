@@ -2399,6 +2399,9 @@ def kickoff_text(pack, ticket, mode, prompt) -> str:
         lines.append(f"Follow the skill router at {launch['router']}. It chooses the one skill this task needs.")
     if launch["home"]:
         lines.append(f"Coding tool home: {launch['home']}")
+    if mode == "bumps" and (pack.get("bump_sequence") or {}).get("stages"):
+        from .sequence import order_text
+        lines.append("Each PR goes out as a sequence, " + order_text(pack["bump_sequence"]) + ".")
     checkout = os.path.join(wt(), ticket) if ticket else ""
     if checkout and os.path.isdir(checkout):
         lines.append(f"Ticket checkout: {checkout}")

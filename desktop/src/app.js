@@ -107,7 +107,7 @@ function Chip() {
   const q = useList()
   const nq = useQuery({ queryKey: ['cockpit', 'needs-you'], queryFn: () => CTX.rest('/needs-you'), refetchInterval: POLL_MS, retry: 1 })
   const rows = (q.data && q.data.rows) || []
-  const endorsedIds = rows.filter((r) => r.status === 'endorsed' && r.type !== 'ticket-done').map((r) => r.id)
+  const endorsedIds = rows.filter((r) => r.status === 'endorsed' && r.type !== 'ticket-done' && !r.waits).map((r) => r.id)
   const prNew = rows.filter((r) => r.pr && r.pr.new_count && r.pr.role !== 'reviewer').map((r) => `${r.ticket}#${r.pr.number}:${r.pr.new.map((c) => c.id).join('+')}`)
   const reReq = [...new Set(rows.flatMap((r) => (r.prs || []).filter((p) => p.role === 'reviewer' && !p.merged && (p.re_requested || (p.my_threads && p.my_threads.total && p.my_threads.resolved === p.my_threads.total))).map((p) => `${r.ticket}#${p.number}:${p.re_requested ? 'req' : 'resolved'}`)))]
   const ciFail = rows.filter((r) => r.ci && r.ci.state === 'failed' && !r.ci.handled && !r.ci.analysing).map((r) => `${r.ticket}:${r.ci.sha}`)

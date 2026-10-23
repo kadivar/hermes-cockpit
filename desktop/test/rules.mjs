@@ -344,6 +344,10 @@ test('inbox: stale_head → re-review (warning), not publish, even when endorsed
   assert.deepEqual([r.action, r.color], ['re-review', WARN])
   assert.match(r.what, /aaa111 → bbb222/)
 })
+test('inbox: an endorsed later stage of a sequence is no publish row until the stage before is out', () => {
+  none(inbox([intent({ ticket: 'TASK-206', status: 'endorsed', endorsed: endorsed(), waits: { id: 'TASK-206/001-push-branch', type: 'push-branch', status: 'endorsed' } })]))
+  assert.equal(only(inbox([intent({ ticket: 'TASK-206', status: 'endorsed', endorsed: endorsed() })])).action, 'publish')
+})
 test('inbox: held, waits human → resolve hold (warning)', () => {
   const r = only(inbox([intent({ ticket: 'TASK-205', status: 'held', hold: { waits: 'human', reason: 'needs a product call', time: ago(30) } })]))
   assert.deepEqual([r.action, r.color], ['resolve hold', WARN])
@@ -620,6 +624,16 @@ test('detail: stale_head shows the re-review warning and disables Publish; witho
   const fresh = detail(full({ type: 'pr-review-submit', payload: { repo: 'lab-app', number: 877, event: 'COMMENT', body_file: 'b' } }))
   assert.ok(!fresh.includes('PR head moved'))
   assert.ok(!('disabled' in buttons(fresh, /^✓ (Publish|Post as pending review)/)[0].attrs), 'Publish disabled without a stale head')
+})
+test('detail: a stage that waits names what it waits for and disables Publish (a stage, or CI for an approval)', () => {
+  const staged = detail(full({ status: 'endorsed', endorsed: endorsed(), waits: { id: 'TASK-1/002-pr-edit', type: 'pr-edit', status: 'endorsed' } }))
+  assert.ok(staged.includes('offered once TASK-1/002-pr-edit (pr-edit) is out; it is endorsed.'), 'no stage line')
+  assert.ok('disabled' in buttons(staged, /^✓ Publish/)[0].attrs, 'Publish enabled on a waiting stage')
+  const ci = detail(full({ status: 'endorsed', endorsed: endorsed(), waits: { id: 'CI', type: 'ci', status: 'running' } }))
+  assert.ok(ci.includes('offered once CI at its commit is green (CI running).'), 'no CI line')
+  const free = detail(full({ status: 'endorsed', endorsed: endorsed() }))
+  assert.ok(!free.includes('A stage of a sequence'))
+  assert.ok(!('disabled' in buttons(free, /^✓ Publish/)[0].attrs), 'Publish disabled without a wait')
 })
 test('detail: a blocked card working in a ticket worktree shows that worktree\'s diff (vs origin, the uncommitted patch included) with Open IDE; other cards do not', () => {
   const cd = (over) => ({ id: 'c-1', title: 'TASK-700 patch repo-api#10', status: 'blocked', assignee: 'worker-1', attachments: { docs: [], dirs: [], files: [], brief: '<p>b</p>' }, body_html: '', comments: [], events: [], prs: [], ...over })

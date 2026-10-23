@@ -39,7 +39,9 @@ def _body_text(payload) -> str:
 def implied_after(ticket: str, kind: str, payload, self_id: str = "") -> str:
     """The open intent this one cannot go out without, when the lane did not name it: the push of the branch an open-pr
     opens; a push whose commit a reply or edit names; a push before a reply that claims a fix; the same issue's earlier
-    move (a workflow walks one status at a time)."""
+    move (a workflow walks one status at a time). A stage of a sequence names the one before it and is never paired."""
+    if payload.get("waits_for"):
+        return ""
     if payload.get("after"):
         return payload["after"]
     if kind not in CHAINABLE:
@@ -169,6 +171,9 @@ def _rules(pack, ticket: str, kind: str, payload: dict, self_id: str = "") -> No
         limit = ((pack or {}).get("tracker") or {}).get("summary_max")
         if limit and len(payload["summary"]) > int(limit):
             raise CockpitError(f"the summary is {len(payload['summary'])} characters; this tracker takes {limit}")
+    if kind == "pr-edit" and "{key}" in str(payload.get("title") or "") + str(payload.get("title_append") or ""):
+        if not payload.get("issue_from") or _load_or_refuse(payload["issue_from"])["type"] != "jira-create":
+            raise CockpitError("a title with {key} needs --issue-from <the jira-create intent>: the key is read from its receipt at publish")
     if kind == "jira-transition":
         if not payload.get("issue") and not payload.get("issue_from"):
             payload["issue"] = ticket
@@ -225,6 +230,9 @@ def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str
     if kind == "open-pr" and not payload.get("head"):
         payload["head"] = payload.get("publish_as") or named
     _copy_files(payload, ticket, seq)
+    from .sequence import check_order, check_stage
+    check_stage(payload, self_id)
+    check_order(pack, ticket, kind, payload)
     _rules(pack, ticket, kind, payload, self_id)
     hits = find_local_refs(_payload_text(payload) + "\n" + _body_text(payload), pack)
     if hits:
@@ -401,6 +409,34 @@ def amend(iid, summary="", payload=None, created_by="lane", pack=None, top_level
     if waits:
         return hold(iid, "; ".join(waits), waits="human")
     _request_sweep(intent["ticket"])
+    return intent
+
+
+def relink(iid: str, waits_for: str, pack=None) -> dict:
+    """Put an open intent into its sequence after the fact: it waits for `waits_for` and is no longer paired (--after).
+    Only the order changes, never what goes out, so an endorsement stays. The human's act, or the gatekeeper's; a lane
+    amends its own intent with --waits-for."""
+    from .sequence import check_order, check_stage
+    lane = os.environ.get("COCKPIT_LANE") or ""
+    if lane and lane != "gatekeeper":
+        raise CockpitError("relink is the human's (or the gatekeeper's); a lane amends its own intent with --waits-for")
+    intent = load(iid)
+    if intent["status"] not in OPEN_STATUSES:
+        raise CockpitError(f"{iid} is {intent['status']}: only an open intent waits for another")
+    payload = dict(intent.get("payload") or {})
+    before = {"after": payload.get("after") or "", "waits_for": payload.get("waits_for") or ""}
+    payload["waits_for"] = waits_for
+    check_stage(payload, iid)
+    check_order(pack, intent["ticket"], intent["type"], payload)
+    intent["payload"] = payload
+    event = f"relinked: waits for {payload['waits_for']}"
+    if before["after"]:
+        event += f" (was paired after {before['after']})"
+    if before["waits_for"]:
+        event += f" (was waiting for {before['waits_for']})"
+    intent.setdefault("history", []).append({"time": iso(), "event": event, "by": lane or "human"})
+    save(intent)
+    log(f"RELINK {iid} waits-for {payload['waits_for']}")
     return intent
 
 
