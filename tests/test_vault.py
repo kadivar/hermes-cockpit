@@ -236,3 +236,32 @@ def test_vault_backup_restore_and_public_wrap(env, monkeypatch):
 def json_ok(path) -> bool:
     import json
     return json.load(open(path, encoding="utf-8"))["ok"]
+
+
+def test_a_secret_stored_without_the_private_key_is_scrubbed_and_the_vault_is_not_locked(env, monkeypatch):
+    """The private key may live elsewhere (a laptop that only holds the public key): a privileged login stored there cannot be
+    read back, so the index learns it at put time. Doctor's "vault locked" line names only a change nobody taught the index."""
+    from cockpitlib import scrub, vault
+    from cockpitlib.doctor import run as doctor_run
+    from cockpitlib.vault import public_fingerprints
+    fingerprint = seal_ephemeral(monkeypatch, str(env["home"]))
+    exported = subprocess.run(["gpg", "--export", "--armor", fingerprint], check=True, capture_output=True)
+    pubonly = os.path.join(str(env["home"]), "pubonly-scrub"); os.makedirs(pubonly, mode=0o700)
+    monkeypatch.setenv("GNUPGHOME", pubonly)
+    subprocess.run(["gpg", "--batch", "--import"], input=exported.stdout, check=True, capture_output=True)
+    assert fingerprint in public_fingerprints()
+    pack = load(os.environ["COCKPIT_PACK"])
+    with pytest.raises(CockpitError):
+        vault._items()                                                       # the vault cannot be read here
+    assert vault.store_login("https://app.example.test", "admin@example.test", "kept-off-the-page-4242", privileged=True, pack=pack).startswith("vault stored")
+    assert scrub.locked() is False
+    assert scrub.spans("the password is kept-off-the-page-4242 today") != []  # the index knows the value it never decrypted
+    assert vault.store_login("https://app.example.test", "second@example.test", "another-secret-value-99", privileged=True, pack=pack).startswith("vault stored")
+    assert scrub.spans("another-secret-value-99") != [] and scrub.spans("kept-off-the-page-4242") != []
+    assert not any("vault locked" in line for line in doctor_run(pack))
+    os.utime(vault._blob_path(), None)                                        # a change the index was not taught (a restore): locked
+    scrub.rebuild()
+    assert scrub.locked() is True
+    assert vault.store_login("https://app.example.test", "third@example.test", "stored-after-the-restore-7", privileged=True, pack=pack).startswith("vault stored")
+    assert scrub.locked() is True and scrub.spans("stored-after-the-restore-7") != []   # the new value is indexed; the lock stays until the vault is read in full
+    assert any("vault locked" in line for line in doctor_run(pack))

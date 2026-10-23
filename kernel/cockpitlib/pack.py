@@ -412,7 +412,7 @@ def _board_workdir(data) -> None:
 # Verbs the kernel gives a meaning; any other verb a pack names runs through `cockpit slot run`.
 SLOT_VERBS = ("up", "down", "reset", "warm", "ready", "status", "exec", "login", "frontend_start", "frontend_stop",
               "browser_start", "browser_stop", "test", "gc_probe")
-SLOT_KEYS = {"provider", "max", "ports", "state_dir", "data_dir", "lock_wait_seconds", "idle_minutes", "commands",
+SLOT_KEYS = {"provider", "max", "ports", "state_dir", "data_dir", "lock_wait_seconds", "idle_minutes", "gc_minutes", "commands",
              "exec_refuse", "toggles", "session", "stores"}
 
 
@@ -434,9 +434,11 @@ def _slots(data) -> None:
     ports = ({} if raw.get("ports") is None else raw["ports"])
     if not isinstance(ports, dict) or any(not PLUGIN_NAME.match(str(name)) or not isinstance(base, int) or base < 1 for name, base in ports.items()):
         raise PackError("slots.ports maps a name to a base port")
-    for field in ("max", "lock_wait_seconds", "idle_minutes"):
+    for field in ("max", "lock_wait_seconds", "idle_minutes", "gc_minutes"):
         if field in raw and (not isinstance(raw[field], int) or raw[field] < 0):
             raise PackError(f"slots.{field} must be a whole number")
+    if raw.get("gc_minutes") is not None and not 1 <= int(raw["gc_minutes"]) <= 1440:
+        raise PackError("slots.gc_minutes is 1 to 1440: how often the slot cleanup runs")
     for field in ("state_dir", "data_dir"):
         if field in raw and (not isinstance(raw[field], str) or "{slot}" not in raw[field]):
             raise PackError(f"slots.{field} must name {{slot}}")

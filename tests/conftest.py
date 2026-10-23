@@ -48,6 +48,8 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("COCKPIT_WT", str(root / "wt"))
     monkeypatch.setenv("COCKPIT_VOLUMES", str(root / "volumes"))
     monkeypatch.setenv("COCKPIT_HUMAN", "1")
+    gnupg = home / "gnupg-none"; gnupg.mkdir(mode=0o700)   # the tests never read the machine's keyring: an unsealed vault is the start state
+    monkeypatch.setenv("GNUPGHOME", str(gnupg))
     monkeypatch.setenv("COCKPIT_CHAT_ARGV", "/bin/echo cockpit-chat")
     monkeypatch.setenv("PATH", os.path.join(ROOT, "tests", "bin") + os.pathsep + os.environ.get("PATH", ""))
     monkeypatch.delenv("COCKPIT_LANE", raising=False)

@@ -334,12 +334,14 @@ def test_bin_and_hook_and_forge(env, monkeypatch, capsys):
     bad.stderr = "nope"
     with pytest.raises(ForgeError):
         run_json(["true"], runner=lambda argv: bad)
+    with pytest.raises(ForgeError, match="no-such-forge-cli"):   # a missing binary is a forge failure, not a crash (a cron's bare PATH)
+        run_json(["no-such-forge-cli", "api"])
     settings = load_settings(load(os.environ["COCKPIT_PACK"]))
     assert settings["budget"]["monthly_usd"] == 0
     capsys.readouterr()
 
 
-def test_plugin_register():
+def test_plugin_register(env):   # the hook resolves the workspace: without the fixture it would lean on a real binding
     class Ctx:
         def __init__(self):
             self.skills = []
@@ -1322,6 +1324,56 @@ def test_worktree_add_takes_a_start_ref_from_the_command_line(env, monkeypatch):
     assert main(["worktree", "add", "TASK-1", "--from"]) == 2
 
 
+def test_a_chat_terminal_ends_a_shell_that_ignores_term(env, tmp_path):
+    """end_chat on a personal shell: an interactive bash ignores SIGTERM, so kill() hangs the terminal up first and only then
+    closes the master (closing it while the reader waits in read() blocks for good on macOS); one that ignores HUP too is killed."""
+    import time
+    from cockpitlib.chat import Term
+    for script in ("trap '' TERM; while :; do sleep 1; done", "trap '' HUP TERM; while :; do sleep 1; done"):
+        term = Term(["sh", "-c", script], str(tmp_path), 80, 24)
+        time.sleep(0.2)
+        started = time.time()
+        term.kill()
+        assert time.time() - started < 5 and term.alive is False
+        try:
+            os.kill(term.pid, 0)
+            deadline = time.time() + 2
+            while time.time() < deadline and term._still_running():
+                time.sleep(0.02)
+        except OSError:
+            pass
+        assert term._still_running() is False
+
+
+def test_gate_scan_finds_a_running_gate_without_proc(env, monkeypatch, tmp_path):
+    """macOS has no /proc: the running-gate check reads `ps` for the command lines and `lsof` for one process's folder.
+    The same code is exercised here on every platform."""
+    import subprocess
+    import time
+    from cockpitlib import gates
+    inside = tmp_path / "inside"; inside.mkdir(); elsewhere = tmp_path / "elsewhere"; elsewhere.mkdir()
+    script = "sleep 20; echo gate-scan-probe"
+    held = subprocess.Popen(["bash", "-c", script], cwd=str(inside))
+    try:
+        deadline = time.time() + 3
+        while time.time() < deadline and not any(pid == held.pid for pid, _argv in gates._ps_processes()):
+            time.sleep(0.05)
+        rows = dict(gates._ps_processes())
+        assert rows[held.pid] == ["bash", "-c", script]                      # the script stays one argv word
+        assert os.path.realpath(gates._cwd_of(held.pid)) == os.path.realpath(str(inside))
+        monkeypatch.setattr(gates.os.path, "isdir", lambda path: False if path == "/proc" else os.path.isdir(path))
+        assert gates._outside(script, [str(inside)]) is True
+        assert gates._outside(script, [str(elsewhere)]) is False            # the same command elsewhere does not count
+        assert gates._outside("", [str(inside)]) is False
+    finally:
+        held.kill(); held.wait()
+    assert gates._cwd_of(2 ** 22 + 1) == ""                                    # no such process: lsof answers nothing
+    monkeypatch.setattr(gates.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("no ps")))
+    assert gates._ps_processes() == [] and gates._cwd_of(1) == ""
+    monkeypatch.setattr(gates.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(subprocess.TimeoutExpired("ps", 5)))
+    assert gates._ps_processes() == [] and gates._cwd_of(1) == ""
+
+
 def test_gate_runner_edges(env, monkeypatch):
     import subprocess
     from cockpitlib import gates
@@ -1333,17 +1385,17 @@ def test_gate_runner_edges(env, monkeypatch):
     source = env["root"] / "repos" / "api"
     subprocess.run(["git", "-C", str(source), "checkout", "-qb", f"{pack['branch_prefix']}/TASK-90"], check=True)
     assert gates._gate_folder(pack, {"name": "api", "path": "repos/api"}, "TASK-90") == str(source)
-    monkeypatch.setattr(gates.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("no git")))
-    assert gates._gate_folder(pack, {"name": "api", "path": "repos/api"}, "TASK-90") == gates.workspace()
-    monkeypatch.undo()
-    monkeypatch.setenv("COCKPIT_PACK", pack["_path"])
-    monkeypatch.setenv("COCKPIT_TICKET", "TASK-91")
-    monkeypatch.setattr(gates, "_run", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt()))
-    with pytest.raises(KeyboardInterrupt):
-        gates.run_gates({"repos": {"repos": [{"name": "api", "gates": ["true"]}]}})
-    assert all(gates._read(os.path.join(gates.gates_dir("TASK-91"), name)).get("status") == "done"
-               for name in os.listdir(gates.gates_dir("TASK-91")) if name.endswith(".json"))
-    monkeypatch.undo()
+    with pytest.MonkeyPatch.context() as mp:   # nested: undo() on the fixture's monkeypatch would drop the env fixture's COCKPIT_* too
+        mp.setattr(gates.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("no git")))
+        assert gates._gate_folder(pack, {"name": "api", "path": "repos/api"}, "TASK-90") == gates.workspace()
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("COCKPIT_PACK", pack["_path"])
+        mp.setenv("COCKPIT_TICKET", "TASK-91")
+        mp.setattr(gates, "_run", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt()))
+        with pytest.raises(KeyboardInterrupt):
+            gates.run_gates({"repos": {"repos": [{"name": "api", "gates": ["true"]}]}})
+        assert all(gates._read(os.path.join(gates.gates_dir("TASK-91"), name)).get("status") == "done"
+                   for name in os.listdir(gates.gates_dir("TASK-91")) if name.endswith(".json"))
     monkeypatch.setenv("COCKPIT_PACK", pack["_path"])
     monkeypatch.setenv("COCKPIT_TICKET", "TASK-92")
     started = []

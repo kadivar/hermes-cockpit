@@ -5758,10 +5758,10 @@ def test_the_board_anchors_worktree_cards_where_the_pack_says(env, pack_file, mo
     assert json.loads(marker.read_text(encoding="utf-8"))["default_workdir"] == expected
     meta["default_workdir"] = None
     marker.write_text(json.dumps(meta), encoding="utf-8")
-    monkeypatch.setattr("cockpitlib.setup.shutil.which", lambda _name: None)
-    with pytest.raises(CockpitError, match="board_workdir needs the hermes command"):
-        _set_board_workdir(pack, str(marker))
-    monkeypatch.undo()
+    with pytest.MonkeyPatch.context() as mp:   # nested: undo() on the fixture's monkeypatch would drop the env fixture's COCKPIT_* too
+        mp.setattr("cockpitlib.setup.shutil.which", lambda _name: None)
+        with pytest.raises(CockpitError, match="board_workdir needs the hermes command"):
+            _set_board_workdir(pack, str(marker))
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     with pytest.raises(CockpitError, match="does not exist"):
         _set_board_workdir({**pack, "board": "missing-board"}, str(marker))
@@ -8876,7 +8876,8 @@ def test_the_diff_route_returns_the_forge_diff(env, pack_file, monkeypatch):
     assert _client().get("/diff", params={"ticket": "TASK-missing", "repo": name}).json()["diff"] == ""
     assert checkout_diff(pack, "TASK-missing", name) == ""
     parent = subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD~1"], text=True).strip()
-    subprocess.run(["git", "-C", str(checkout), "branch", "-f", pack.get("base_branch") or "main", parent], check=True, capture_output=True)
+    # update-ref, not `branch -f`: git 2.45+ refuses to force a branch that any worktree has checked out (the source checkout holds the base)
+    subprocess.run(["git", "-C", str(checkout), "update-ref", f"refs/heads/{pack.get('base_branch') or 'main'}", parent], check=True, capture_output=True)
     ranged = checkout_diff(pack, "TASK-1007", name)
     assert marker in ranged
     stored = os.path.join(platform_dir(), f"pr-{name}-4.diff")
@@ -9698,7 +9699,7 @@ def test_an_intent_takes_typed_flags_and_keeps_its_own_copy_of_each_draft(env, p
     assert main([*base, "push-branch", "--summary", "x"]) == 2 and "new needs --card and --summary" in capsys.readouterr().err
     assert main([*base, "pr-comment", "--card", "t_1", "--summary", "x", "--repo", repo, "--number", "3", "--body-file", "absent.md"]) == 1
     assert "--body-file absent.md: no such file" in capsys.readouterr().err
-    assert main([*base, "jira-comment", "--card", "t_1", "--summary", "x", "--body", "ok", "--attach", "/etc/hostname"]) == 1
+    assert main([*base, "jira-comment", "--card", "t_1", "--summary", "x", "--body", "ok", "--attach", "/etc/hosts"]) == 1
     assert "an attachment lives under the workspace" in capsys.readouterr().err
     evidence = env["workspace"] / pack["records_dir"] / "qa" / ticket / "row-1.png"
     evidence.parent.mkdir(parents=True, exist_ok=True)
@@ -12626,7 +12627,7 @@ def test_migration_moves_tracked_records_with_git_and_stops_on_a_failed_exporter
     migration.rollback(moved, applied["snapshot"])
     assert os.path.isfile(os.path.join(repo, "old", "a.md")) and not os.path.exists(os.path.join(repo, "new", "a.md"))
     assert subprocess.run(["git", "-C", repo, "status", "--porcelain"], capture_output=True, text=True, check=True).stdout == ""
-    spec["exporters"]["extra"] = [{"name": "last", "argv": ["/bin/false"]}]
+    spec["exporters"]["extra"] = [{"name": "last", "argv": [sys.executable, "-c", "raise SystemExit(1)"]}]   # macOS has no /bin/false
     (copied / "migrate.yaml").write_text(yaml.safe_dump(spec), encoding="utf-8")
     with pytest.raises(CockpitError, match="exporter last failed"):
         migration.apply(load(str(copied / "pack.yaml")))
