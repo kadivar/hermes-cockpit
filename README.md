@@ -42,6 +42,8 @@ That command does not edit your shell and does not put `cockpit` on `PATH`. Afte
 ~/.hermes/plugins/cockpit/bin/cockpit
 ```
 
+If that host's `python3` has no PyYAML (macOS ships one without it, and Hermes cron runs with a bare PATH), give the plugin its own interpreter once: `cd ~/.hermes/plugins/cockpit && python3 -m venv .venv && .venv/bin/pip install -e .`. `cockpit`, its crons and the egress hook re-exec on that venv when it is there.
+
 Enable **cockpit** in Hermes (`plugins.enabled`). In Desktop, Capabilities → Plugins → Rescan → switch Cockpit on. The web dashboard is a separate surface: refresh `hermes dashboard` and open the **Cockpit** tab. That tab comes from `dashboard/manifest.json`, not from the Desktop switch.
 
 Attach a workspace with one migration, then setup. From that workspace:

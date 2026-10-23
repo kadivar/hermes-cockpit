@@ -162,16 +162,40 @@ class Term:
             pass
 
     def kill(self) -> None:
+        """Hang the terminal up the way a closed window does, wait for the process, then close the master. An interactive
+        shell ignores TERM but leaves on HUP; one that ignores both is killed. The master is closed only once the child is
+        gone: on macOS, closing it while the reader thread sits in read() blocks for good."""
         import signal
-        try:
-            os.kill(self.pid, signal.SIGTERM)
-        except OSError:
-            pass
+        import time
+        for sig in (signal.SIGHUP, signal.SIGTERM):
+            try:
+                os.kill(self.pid, sig)
+            except OSError:
+                pass
+        deadline = time.time() + 2.0
+        while time.time() < deadline and self._still_running():
+            time.sleep(0.02)
+        if self._still_running():
+            try:
+                os.kill(self.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            deadline = time.time() + 2.0
+            while time.time() < deadline and self._still_running():
+                time.sleep(0.02)
         try:
             os.close(self.fd)
         except OSError:
             pass
         self.alive = False
+
+    def _still_running(self) -> bool:
+        """Reaps the child when it has exited and nobody did yet; the reader thread's own waitpid then finds it gone."""
+        try:
+            pid, _status = os.waitpid(self.pid, os.WNOHANG)
+        except ChildProcessError:
+            return False
+        return pid == 0
 
 
 def _personal(ticket: str) -> bool:

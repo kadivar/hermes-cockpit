@@ -209,7 +209,7 @@ def test_error_branches_and_command_usage(env, monkeypatch):
     client = _client()
     for path in ("/hold", "/drop", "/return", "/review-discard", "/ack", "/verify"):
         assert client.post(path, json={"id": "TASK-100/missing"}).status_code == 400
-    assert client.post("/open-file", json={"path": "/etc/hostname"}).status_code == 400
+    assert client.post("/open-file", json={"path": "/etc/hosts"}).status_code == 400
     assert client.get("/qa-file", params={"path": os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "qa", "missing.txt")}).status_code == 404
     assert client.post("/ticket-halt", json={"ticket": "TASK-100", "confirm": "NO"}).status_code == 400
     assert client.post("/ticket-archive", json={"ticket": "TASK-100", "confirm": "NO"}).status_code == 400

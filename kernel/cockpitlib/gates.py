@@ -69,24 +69,61 @@ def _is_gate(argv, command: str) -> bool:
 def _outside(command: str, roots) -> bool:
     """That gate command already running with its working folder inside one of these checkouts. A process
     elsewhere on the machine that happens to run the same command does not count."""
-    if not command or not os.path.isdir("/proc"):
+    if not command:
         return False
     real_roots = [os.path.realpath(root) for root in roots if root]
+    inside = lambda cwd: any(cwd == root or cwd.startswith(root + os.sep) for root in real_roots)
     me = os.getpid()
-    for name in os.listdir("/proc"):
-        if not name.isdigit() or int(name) == me:
+    if os.path.isdir("/proc"):
+        for name in os.listdir("/proc"):
+            if not name.isdigit() or int(name) == me:
+                continue
+            try:
+                raw = open(os.path.join("/proc", name, "cmdline"), "rb").read()
+                cwd = os.path.realpath(os.readlink(os.path.join("/proc", name, "cwd")))
+            except OSError:
+                continue
+            argv = [part.decode("utf-8", "replace") for part in raw.split(b"\0") if part]
+            if inside(cwd) and _is_gate(argv, command):
+                return True
+        return False
+    for pid, argv in _ps_processes():   # no /proc (macOS): ps lists every command line; lsof answers one matching process's folder
+        if pid == me or not _is_gate(argv, command):
             continue
-        try:
-            raw = open(os.path.join("/proc", name, "cmdline"), "rb").read()
-            cwd = os.path.realpath(os.readlink(os.path.join("/proc", name, "cwd")))
-        except OSError:
-            continue
-        argv = [part.decode("utf-8", "replace") for part in raw.split(b"\0") if part]
-        if not any(cwd == root or cwd.startswith(root + os.sep) for root in real_roots):
-            continue
-        if _is_gate(argv, command):
+        cwd = _cwd_of(pid)
+        if cwd and inside(os.path.realpath(cwd)):
             return True
     return False
+
+
+def _ps_processes() -> list:
+    """(pid, argv) for every process, from `ps`. A `bash -c <script>` keeps the script as one argv word, as /proc reports it."""
+    try:
+        out = subprocess.run(["ps", "-axo", "pid=,args="], capture_output=True, text=True, check=False, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    rows = []
+    for line in out.splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) < 2 or not parts[0].isdigit():
+            continue
+        words = parts[1].split()
+        if len(words) > 2 and os.path.basename(words[0]) in ("bash", "sh") and words[1] == "-c":
+            words = words[:2] + [parts[1].split(None, 2)[2]]
+        rows.append((int(parts[0]), words))
+    return rows
+
+
+def _cwd_of(pid: int) -> str:
+    """A process's working folder through lsof, or "" when lsof is missing or the process is gone."""
+    try:
+        out = subprocess.run(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], capture_output=True, text=True, check=False, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    for line in out.splitlines():
+        if line.startswith("n"):
+            return line[1:]
+    return ""
 
 
 def _running(ticket: str) -> dict:

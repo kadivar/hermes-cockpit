@@ -167,3 +167,14 @@ def test_retired_cron_name_and_stale_script(env, monkeypatch):
     monkeypatch.setattr("cockpitlib.setup.subprocess.run", _run)
     _retire_crons()
     assert "ran" in calls
+
+
+def test_the_entry_points_run_on_a_bare_path(env):
+    """Hermes cron and the shell hook run without a login PATH. `bin/cockpit` and `hooks/egress.py` must still start: on a host
+    whose `python3` lacks PyYAML they re-exec on the plugin's .venv when it exists. With no arguments cockpit prints its usage (2)."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    bare = dict(os.environ, PATH="/usr/bin:/bin")
+    done = subprocess.run([os.path.join(root, "bin", "cockpit")], capture_output=True, text=True, env=bare)
+    assert done.returncode == 2 and "usage" in (done.stdout + done.stderr).lower(), done.stderr[-400:]
+    hook = subprocess.run([os.path.join(root, "hooks", "egress.py")], input='{"tool":"terminal","tool_input":{"command":"git status"}}', capture_output=True, text=True, env=bare)
+    assert hook.returncode == 0, hook.stderr[-400:]
