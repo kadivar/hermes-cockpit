@@ -463,3 +463,34 @@ def test_an_acknowledged_done_intent_is_no_longer_a_confirm_row(env):
     from dashboard.cockpit.screen import _inbox_kind
     assert _inbox_kind({"type": "ticket-done", "status": "pending", "ask": ""}) == "confirm done"
     assert _inbox_kind({"type": "ticket-done", "status": "acknowledged", "ask": ""}) == ""
+
+
+def test_an_inbox_row_carries_the_prs_current_state_and_only_the_watchs_new_comments(env):
+    from cockpitlib.outbox import create
+    from cockpitlib.prwatch import record_path
+    from dashboard.cockpit import api
+    pack = load(os.environ["COCKPIT_PACK"])
+    path = record_path("TASK-100", "api", 12)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    json.dump({"number": 12, "repo": "api", "role": "author", "state": "open", "merged": False, "author": "dev", "last_activity": "2026-10-16T10:45:35Z",
+               "approvals": [{"author": "lead", "at": "2026-10-16T10:00:00Z"}], "new": [{"id": 1, "author": "lead", "body": "nit", "at": "2026-10-16T11:00:00Z"}], "new_count": 1},
+              open(path, "w", encoding="utf-8"))
+    # an intent written when the PR had comments keeps a stale count; the row drops it and reads the watch
+    item = {"ticket": "TASK-100", "type": "pr-edit", "payload": {"repo": "api", "number": 12}, "pr": {"repo": "api", "number": 12, "new_count": 9, "new": [{"id": 1}, {"id": 2}]}}
+    row = api._with_new_comments(item, [])
+    assert row["new_count"] == 0 and row["new"] == [] and row["approvals"][0]["author"] == "lead" and row["merged"] is False and row["role"] == "author"
+    row = api._with_new_comments(item, [{"ticket": "TASK-100", "repo": "api", "number": 12, "new": [{"id": 1, "author": "lead"}]}])
+    assert row["new_count"] == 1 and row["new"][0]["author"] == "lead" and row["state"] == "open"
+    # an open-pr learns its number from the URL its receipt names
+    opened = {"ticket": "TASK-100", "type": "open-pr", "payload": {"repo": "api", "branch": "work/x"}, "receipt": {"url": "https://forge.test/org/api/pull/12"}}
+    assert api._with_new_comments(opened, [])["number"] == 12 and api._with_new_comments(opened, [])["approvals"]
+    # no PR named anywhere: nothing
+    assert api._with_new_comments({"ticket": "TASK-100", "type": "jira-comment", "payload": {"issue": "TASK-100"}}, []) is None
+    # a PR the watch never recorded keeps what the intent carried, without the old count; a merged PR's comments are no rows
+    other = {"ticket": "TASK-100", "type": "pr-edit", "payload": {"repo": "api", "number": 99}, "pr": {"repo": "api", "number": 99, "new_count": 3, "merged": True}}
+    row = api._with_new_comments(other, [{"ticket": "TASK-100", "repo": "api", "number": 99, "new": [{"id": 5}]}])
+    assert row["merged"] is True and row["new_count"] == 0
+    # through the list: the row of a real intent
+    made = create(pack, "TASK-100", "pr-edit", "c1", "edit", {"repo": "api", "number": 12, "title": "t"})
+    listed = {r["id"]: r for r in _client().get("/list").json()["rows"]}
+    assert listed[made["id"]]["pr"]["approvals"] and listed[made["id"]]["pr"]["new_count"] == 1

@@ -1,5 +1,6 @@
 """Routes the page calls. Without a pack, mutating routes say to migrate."""
 import os
+import re
 
 from fastapi import APIRouter, HTTPException
 
@@ -46,29 +47,56 @@ def _pack():
     return load(path)
 
 
-def _with_new_comments(item, inbox=None):
-    """The list row carries the new comments so the inbox shows one row per pull request. A list passes the inbox
-    rows it read once; they are a walk of every ticket's PR records."""
+_PR_URL = re.compile(r"/pull/(\d+)(?:[/?#]|$)")
+_PR_FIELDS = ("repo", "number", "url", "state", "merged", "head", "head_sha", "title", "role", "base", "author", "approvals",
+              "my_review_state", "since_review", "my_threads", "re_requested", "last_activity", "rereview", "rereview_ready")
+
+
+def _pr_number(item, pr: dict):
+    """The PR an intent is about: its payload's number, the number its receipt's URL names (an open-pr learns it when
+    it publishes), or the one it carried when written."""
     payload = item.get("payload") or {}
-    pr = dict(item.get("pr") or {})
-    repo = str(payload.get("repo") or pr.get("repo") or "")
-    number = payload.get("number") or pr.get("number")
+    if payload.get("number"):
+        return payload["number"]
+    receipt = item.get("receipt") if isinstance(item.get("receipt"), dict) else {}
+    match = _PR_URL.search(str(receipt.get("url") or ""))
+    if match:
+        return int(match.group(1))
+    return pr.get("number")
+
+
+def _with_new_comments(item, inbox=None):
+    """The list row carries the PR as the watch knows it now (state, merged, approvals: the Inbox's merge and comment
+    rows read these), and the new comments the inbox rows hold for it. The PR state an intent carried when it was
+    written is the fallback, without its old comment count: a comment is new only while the watch says so. A list
+    passes the inbox rows it read once; they are a walk of every ticket's PR records."""
+    payload = item.get("payload") or {}
+    stored = dict(item.get("pr") or {})
+    repo = str(payload.get("repo") or stored.get("repo") or "")
+    number = _pr_number(item, stored)
     if not repo or not number:
-        return pr or None
-    from cockpitlib.prwatch import inbox_rows
+        return stored or None
+    from cockpitlib.outbox import _pr_state
+    from cockpitlib.prwatch import inbox_rows, normal
     ticket = str(item.get("ticket") or "")
+    current = _pr_state(ticket, repo, number)
+    pr = {key: value for key, value in normal(current).items() if key in _PR_FIELDS} if current else stored
+    pr["repo"] = repo
+    pr["number"] = number
+    pr["new"] = []
+    pr["new_count"] = 0
+    if pr.get("merged"):
+        return pr   # a merged PR's comments are the record's, not Inbox rows: the ticket's done row is what is left to act on
     for row in inbox_rows() if inbox is None else inbox:
         if str(row.get("repo") or "") != repo or str(row.get("number")) != str(number):
             continue
         if row.get("ticket") and row.get("ticket") != ticket:
             continue
         comments = row.get("new") or []
-        pr["repo"] = repo
-        pr["number"] = number
         pr["new_count"] = len(comments)
         pr["new"] = [comment for comment in comments if isinstance(comment, dict)]
-        return pr
-    return pr or None
+        break
+    return pr
 
 
 def _guard():
