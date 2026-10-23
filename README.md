@@ -78,6 +78,8 @@ cockpit migrate rollback <stamp>   # the snapshot back; record moves reversed (g
 
 `cockpit vault import` reads the same JSON lines on stdin and keeps a login the seat store already holds.
 
+Intents move with their folder and are converted in place: cockpit's fields stay, an earlier pipeline's names for the summary and the risk are mapped, and anything else waits under `legacy`. A file beside an intent that is not one (a kept comment body) is left alone. An intent of a type cockpit lacks becomes an `infra-note` under its own number: open, it is held for the human with the reason; published or dropped, it keeps its status as history.
+
 `tests/real/run-all.sh` runs cockpit against the installed Hermes on fresh temporary homes for both fixture packs.
 
 Records for this workspace live in one directory, `hermes/`, so the workspace root stays the pack and the project files:

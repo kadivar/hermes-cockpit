@@ -56,6 +56,11 @@ def build(pack, spec, origin: str) -> dict:
                       open(os.path.join(source, ticket, "001-jira-comment.json"), "w", encoding="utf-8"))
             json.dump({"id": f"{ticket}/002-deploy", "ticket": ticket, "type": "deploy-now", "status": "pending", "summary": "old", "payload": {}},
                       open(os.path.join(source, ticket, "002-deploy.json"), "w", encoding="utf-8"))
+            json.dump({"id": f"{ticket}/003-ship-log", "ticket": ticket, "type": "ship-log", "status": "published", "agent_summary": "shipped the log",
+                       "risk_hint": "low", "payload": {}, "receipt": {"url": "https://relay.test/log/3"}},
+                      open(os.path.join(source, ticket, "003-ship-log.json"), "w", encoding="utf-8"))   # closed, a type cockpit lacks, old field names
+            json.dump({"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "kept body"}]}]},
+                      open(os.path.join(source, ticket, "001-body.json"), "w", encoding="utf-8"))   # the comment body kept beside 001: not an intent
         else:
             os.makedirs(os.path.join(source, f"{pack['jira_project']}-502"), exist_ok=True)
             open(os.path.join(source, f"{pack['jira_project']}-502", "plan.md"), "w", encoding="utf-8").write("legacy plan\n")

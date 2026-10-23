@@ -335,12 +335,19 @@ def _move(source: str, target: str, journal: Journal) -> None:
     journal.add("move", source=source, target=target, git="")
 
 
+LEGACY_FIELDS = {"risk_hint": "risk", "agent_summary": "summary"}   # an earlier pipeline's names for fields the page reads
+
+
 def _convert_intents(folder: str, journal: Journal) -> int:
-    """Each intent keeps its known fields; anything cockpit does not know waits under `legacy`."""
-    from .intents import FIELDS, SCHEMAS
+    """Each intent keeps its known fields; anything cockpit does not know waits under `legacy`.
+    Only an intent is converted: a file without an id and a type (a comment body kept beside its intent, a note) is left as it
+    is. An earlier pipeline's field names are mapped onto cockpit's (LEGACY_FIELDS). An intent of a type cockpit lacks becomes
+    an infra-note under its own file name, so the lister sees it: an open one is held for the human with the reason, a closed
+    one (published, dropped) keeps its status, because history is not a decision."""
+    from .intents import FIELDS, OPEN_STATUSES, SCHEMAS
     known_top = {"id", "ticket", "type", "status", "summary", "payload", "card_id", "created_by", "created_at", "endorsement", "hold",
                  "returned", "human", "receipt", "history", "risk", "evidence", "review", "skills_deferred", "legacy"}
-    converted = 0
+    converted = skipped = 0
     for dirpath, _dirs, names in os.walk(folder):
         for name in sorted(names):
             if not name.endswith(".json"):
@@ -352,21 +359,34 @@ def _convert_intents(folder: str, journal: Journal) -> int:
                 continue
             if not isinstance(data, dict) or "legacy_converted" in data:
                 continue
+            if not isinstance(data.get("id"), str) or not isinstance(data.get("type"), str):
+                skipped += 1
+                continue
+            for old, new in LEGACY_FIELDS.items():
+                if old in data and new not in data:
+                    data[new] = data.pop(old)
             extra = {key: data.pop(key) for key in list(data) if key not in known_top}
             payload = data.get("payload") if isinstance(data.get("payload"), dict) else {}
             extra.update({f"payload.{key}": payload.pop(key) for key in list(payload) if key not in FIELDS})
             data["payload"] = payload
             if data.get("type") not in SCHEMAS:
                 extra["type"] = data.get("type")
+                extra["id"] = data["id"]
                 data["type"] = "infra-note"
-                data["status"] = "held"
-                data["hold"] = {"reason": f"migrated: legacy type {extra['type']} has no cockpit type", "waits": "human"}
+                data["id"] = re.sub(r"/(\d{3})-[^/]+$", r"/\1-infra-note", data["id"])
+                if data.get("status") in OPEN_STATUSES or not data.get("status"):
+                    data["status"] = "held"
+                    data["hold"] = {"reason": f"migrated: legacy type {extra['type']} has no cockpit type", "waits": "human"}
+                renamed = os.path.join(dirpath, re.sub(r"^(\d{3})-.+\.json$", r"\1-infra-note.json", name))
+                if renamed != path and not os.path.exists(renamed):
+                    os.remove(path)
+                    path = renamed
             if extra:
                 data["legacy"] = {**(data.get("legacy") or {}), **extra}
             data["legacy_converted"] = True
             json.dump(data, open(path, "w", encoding="utf-8"), indent=1)
             converted += 1
-    journal.add("intents", folder=folder, converted=converted)
+    journal.add("intents", folder=folder, converted=converted, skipped=skipped)
     return converted
 
 

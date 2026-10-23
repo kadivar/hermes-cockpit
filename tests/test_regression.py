@@ -12501,8 +12501,17 @@ def test_a_legacy_install_is_planned_applied_verified_and_rolled_back(env, pack_
     ticket = f"{pack['jira_project']}-501"
     kept = load_intent(f"{ticket}/001-jira-comment")
     assert kept["payload"] == {"body": "kept"} and kept["legacy"] == {"lane_mood": "calm", "payload.legacy_channel": "x"}
-    parked = load_intent(f"{ticket}/002-deploy")
-    assert parked["type"] == "infra-note" and parked["status"] == "held" and parked["legacy"]["type"] == "deploy-now"
+    parked = load_intent(f"{ticket}/002-infra-note")                   # renamed with its type, so the lister and the page see it
+    assert parked["type"] == "infra-note" and parked["status"] == "held" and parked["legacy"] == {"type": "deploy-now", "id": f"{ticket}/002-deploy"}
+    assert not os.path.exists(os.path.join(workspace(), spec["records"]["map"][0]["to"], ticket, "002-deploy.json"))
+    shipped = load_intent(f"{ticket}/003-infra-note")                  # closed: history keeps its status, old field names land on the page's
+    assert shipped["status"] == "published" and "hold" not in shipped and shipped["summary"] == "shipped the log" and shipped["risk"] == "low"
+    assert shipped["receipt"] == {"url": "https://relay.test/log/3"} and shipped["legacy"] == {"type": "ship-log", "id": f"{ticket}/003-ship-log"}
+    body_path = os.path.join(workspace(), spec["records"]["map"][0]["to"], ticket, "001-body.json")
+    assert "legacy_converted" not in json.load(open(body_path, encoding="utf-8")) and "kept body" in open(body_path, encoding="utf-8").read()
+    assert '"skipped": 1' in journal.replace(" ", "") or '"skipped":1' in journal.replace(" ", "")
+    from cockpitlib.intents import all_intents
+    assert {row["id"] for row in all_intents(ticket)} == {f"{ticket}/001-jira-comment", f"{ticket}/002-infra-note", f"{ticket}/003-infra-note"}
     body = next(card["body"] for card in board_cards(pack["board"]) if card["id"] == built["card"])
     assert re.search(spec["board"]["rewrite"][0]["pattern"], body) is None and "cockpit" in body
     binding = spec["slots"]["bindings"][0]
