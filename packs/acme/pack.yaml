@@ -199,3 +199,5 @@ advisor:
   checkpoints:
     C0: {answers: [APPROVED, DEVIATES]}
     C2: {answers: [APPROVED, CHANGES]}
+awake:
+  command: ["bin/stay-up", "-t", "150"]

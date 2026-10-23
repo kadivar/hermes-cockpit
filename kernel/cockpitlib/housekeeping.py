@@ -481,6 +481,90 @@ def _stale_failures(connection, columns, moment: int) -> list:
     return found
 
 
+def awake(pack) -> str:
+    """While a lane card runs, the pack's `awake` command holds the machine awake (a sleep ends every running lane's turn
+    lease). It runs detached once per tick and is meant to outlive a tick by a little; nothing running, nothing held."""
+    import subprocess
+    argv = list(((pack or {}).get("awake") or {}).get("command") or [])
+    if not argv:
+        return "0"
+    connection = _db(pack)
+    if connection is None:
+        return "0"
+    try:
+        running = connection.execute("select count(*) from tasks where status in ('running', 'in_progress', 'claimed')").fetchone()[0]
+    except sqlite3.Error as exc:
+        raise RuntimeError(str(exc)) from exc
+    finally:
+        connection.close()
+    if not running:
+        return "0"
+    if "/" in argv[0] and not os.path.isabs(argv[0]):
+        argv[0] = os.path.join(pack["_dir"], argv[0])
+    try:
+        subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as exc:
+        raise RuntimeError(f"awake: {exc}") from exc
+    return str(running)
+
+
+GUARD_SECONDS = 120
+
+
+def unguard(pack, now=None) -> str:
+    """A ready card Hermes's respawn guard holds for a PR link in a comment (`active_pr`) never runs again: the guard reads
+    the link as a worker who already opened a PR. Its own exemption is a handoff to another profile after that comment, so
+    a card guarded for two minutes goes to another seat of its kind and straight back. A kind with one seat cannot be
+    handed off; its card stays and the human sees it."""
+    import time
+    from .lanes import seats_from
+    moment = int(time.time() if now is None else now)
+    connection = _db(pack)
+    if connection is None:
+        return "0"
+    found = []
+    try:
+        tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
+        columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
+        if "task_events" not in tables or "assignee" not in columns:
+            return "0"
+        claim = " and claim_lock is null" if "claim_lock" in columns else ""
+        for card, lane in connection.execute(f"select id, assignee from tasks where status = 'ready'{claim}").fetchall():
+            last = connection.execute("select kind, payload from task_events where task_id = ? and kind in "
+                                      "('respawn_guarded', 'unblocked', 'assigned', 'spawned') order by id desc limit 1", (card,)).fetchone()
+            if not last or last[0] != "respawn_guarded" or "active_pr" not in str(last[1] or ""):
+                continue
+            since = connection.execute("select min(created_at) from task_events where task_id = ? and kind = 'respawn_guarded' and id > "
+                                       "coalesce((select max(id) from task_events where task_id = ? and kind in ('unblocked', 'assigned', 'spawned')), 0)",
+                                       (card, card)).fetchone()[0]
+            if since is None or moment - int(since) < GUARD_SECONDS:
+                continue
+            found.append((str(card), str(lane or "")))
+    except sqlite3.Error as exc:
+        raise RuntimeError(str(exc)) from exc
+    finally:
+        connection.close()
+    from .settings import load as load_settings
+    seats = seats_from(dict(pack, seats=load_settings(pack)["seats"]))
+    owned = _owned_cards(pack)
+    writes = BoardWrites(pack["board"])
+    handed = 0
+    for card, lane in found:
+        if _hand_over(owned, card):
+            continue
+        kind = next((name for name, lanes in seats.items() if lane in lanes), "")
+        other = next((name for name in seats.get(kind) or [] if name != lane), "")
+        if not other:
+            continue
+        writes.assign(card, other)
+        writes.assign(card, lane)
+        writes.comment(card, "cockpit", f"unguarded: a PR link in a comment made Hermes's respawn guard hold this card (active_pr); "
+                                        f"handed to {other} and back so it runs")
+        handed += 1
+    writes.flush()
+    return str(handed)
+
+
 def _blocked_at(connection, card: str) -> int:
     """The latest block comment. A comment from before the lend is not a new block."""
     tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
@@ -739,6 +823,8 @@ STEPS = (
     ("unfinished-runs", return_unfinished),
     ("own-session", clear_own_session),
     ("unstrand", unstrand),
+    ("unguard", unguard),
+    ("awake", awake),
     ("return-lends", return_lends),
     ("unblock-logins", unblock_logins),
     ("warm-waiting", warm_waiting),

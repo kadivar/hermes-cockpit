@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fixture keep-awake: one line per tick it was asked to hold the machine awake.
+printf "acme-awake|%s\n" "$*" >> "$COCKPIT_ROOT/awake.log"

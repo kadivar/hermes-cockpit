@@ -195,3 +195,5 @@ advisor:
   checkpoints:
     C0: {answers: [OK, DRIFT]}
     C2: {answers: [OK, FIX]}
+awake:
+  command: ["bin/nosleep", "200"]

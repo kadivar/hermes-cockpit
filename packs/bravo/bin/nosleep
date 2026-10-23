@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fixture keep-awake for the north pack.
+printf "north-nosleep %s\n" "$1" >> "$COCKPIT_ROOT/awake.log"

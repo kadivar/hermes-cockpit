@@ -15,7 +15,7 @@ KNOWN = {
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
     "hours", "standup_hour", "grooming", "runtime", "slot_browser", "dev_servers", "records_dir", "seat_config",
     "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
-    "tracker", "forge", "outbox", "watchers", "perf", "export", "environments", "capacity", "prompts", "advisor",
+    "tracker", "forge", "outbox", "watchers", "perf", "export", "environments", "capacity", "prompts", "advisor", "awake",
 }
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 # cockpit's own skills (skills/<name>). Hermes names a plugin's skill <plugin>:<name>, so a pack lists them as cockpit:<name>.
@@ -109,6 +109,10 @@ def load(path: str) -> dict:
     _outbox_policy(data)
     _watchers(data)
     _perf_export(data)
+    if data.get("awake") is not None:
+        if not isinstance(data["awake"], dict) or set(data["awake"]) != {"command"}:
+            raise PackError("awake takes command")
+        _argv(data["awake"]["command"], "awake.command")
     _environments(data)
     _prompts(data)
     _advisor(data)

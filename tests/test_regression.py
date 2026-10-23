@@ -12699,3 +12699,89 @@ def test_a_bound_pack_that_cannot_be_read_refuses_network_tools_and_leaves_local
     open(binding_file(), "w", encoding="utf-8").write("pack: [bad\n")
     assert check_tool("terminal", {"command": "git status"}).startswith("pack unreadable")   # an unreadable binding is bound
     os.remove(binding_file())
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_pr_links_never_reach_a_card_and_a_guarded_card_is_handed_off_and_back(env, pack_file, monkeypatch):
+    import sqlite3
+    import time
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    other = _other(pack)
+    from cockpitlib.acts import answer_card
+    from cockpitlib.housekeeping import GUARD_SECONDS, unguard
+    from cockpitlib.kanban import db_path, defuse_pr_links, place_card
+    from cockpitlib.settings import load as load_settings, save as save_settings
+    repo = pack["repos"]["repos"][0]["name"]
+    url = f"https://github.com/{pack['github_org']}/{repo}/pull/41#discussion_r9"
+    assert defuse_pr_links(f"see {url} and https://github.com/x/y/pull/7") == f"see {repo}#41 (discussion_r9) and y#7"
+    assert defuse_pr_links("") == "" and defuse_pr_links("https://github.com/x/y/issues/7") == "https://github.com/x/y/issues/7"
+    save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 2}})
+    ticket = f"{pack['jira_project']}-401"
+    card = place_card(pack["board"], f"{ticket}: work", "worker-1", "blocked", reason="waiting for the answer")
+    answer_card(pack, card, f"go, it is {url}")
+    connection = sqlite3.connect(db_path(pack["board"]))
+    bodies = [row[0] for row in connection.execute("select body from task_comments where task_id = ?", (card,))]
+    connection.close()
+    assert any(f"{repo}#41" in body for body in bodies) and not any("github.com" in body for body in bodies)
+    now = int(time.time())
+    single = place_card(pack["board"], f"{ticket}: review", "reviewer", "ready")
+    fresh = place_card(pack["board"], f"{ticket}: work two", "worker-2", "ready")
+    other_reason = place_card(pack["board"], f"{ticket}: work three", "worker-2", "ready")
+    connection = sqlite3.connect(db_path(pack["board"]))
+    for guarded, reason, age in ((card, "active_pr", GUARD_SECONDS + 5), (single, "active_pr", GUARD_SECONDS + 5),
+                                 (fresh, "active_pr", 10), (other_reason, "recent_success", 999)):
+        connection.execute("insert into task_events (task_id, kind, payload, created_at) values (?, 'respawn_guarded', ?, ?)",
+                           (guarded, json.dumps({"reason": reason}), now - age))
+    connection.commit()
+    connection.close()
+    assert unguard(pack, now=now) == "1"                     # the only reviewer seat cannot hand off; the fresh one waits
+    connection = sqlite3.connect(db_path(pack["board"]))
+    events = [(row[0], row[1]) for row in connection.execute("select kind, payload from task_events where task_id = ? and kind = 'assigned' order by id", (card,))]
+    assignee = connection.execute("select assignee from tasks where id = ?", (card,)).fetchone()[0]
+    said = connection.execute("select body from task_comments where task_id = ? order by id desc limit 1", (card,)).fetchone()[0]
+    connection.close()
+    assert [json.loads(payload)["assignee"] for _kind, payload in events][-2:] == ["worker-2", "worker-1"] and assignee == "worker-1"
+    assert said.startswith("unguarded:") and other["name"] not in said
+    assert unguard(pack, now=now) == "0"                     # the handoff is the last event now: not guarded again
+    assert unguard({"board": f"none-{pack['name']}"}) == "0"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_machine_is_held_awake_only_while_a_lane_card_runs(env, pack_file, monkeypatch, tmp_path):
+    import shutil
+    import sqlite3
+    import time
+    import yaml
+    from cockpitlib.errors import PackError
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    assert pack["awake"] != _other(pack)["awake"]
+    from cockpitlib.housekeeping import awake, run
+    from cockpitlib.kanban import db_path, place_card
+    log = os.path.join(os.environ["COCKPIT_ROOT"], "awake.log")
+    assert awake({"board": pack["board"]}) == "0" and awake(pack) == "0"   # no command / no board yet
+    card = place_card(pack["board"], f"{pack['jira_project']}-402: work", "worker-1", "ready")
+    assert awake(pack) == "0" and not os.path.exists(log)
+    connection = sqlite3.connect(db_path(pack["board"]))
+    connection.execute("update tasks set status = 'running' where id = ?", (card,))
+    connection.commit()
+    connection.close()
+    assert "awake: 1" in run(pack)
+    for _ in range(50):
+        if os.path.exists(log):
+            break
+        time.sleep(0.05)
+    text = open(log, encoding="utf-8").read()
+    assert ("acme-awake|-t 150" in text) is (pack["name"] == "acme") and ("north-nosleep 200" in text) is (pack["name"] == "bravo")
+    broken = {**pack, "awake": {"command": ["/no/such/awake"]}}
+    with pytest.raises(RuntimeError, match="awake:"):
+        awake(broken)
+    name = os.path.basename(os.path.dirname(pack_file))
+    copied = tmp_path / "packs" / name
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    for value, message in (({"cmd": ["x"]}, "awake takes command"), ({"command": "x"}, "awake.command must be a command")):
+        (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "awake": value}, sort_keys=False), encoding="utf-8")
+        with pytest.raises(PackError, match=re.escape(message)):
+            load(str(copied / "pack.yaml"))

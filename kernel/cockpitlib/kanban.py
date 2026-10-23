@@ -346,6 +346,18 @@ def block_kind(reason: str):
     return None
 
 
+PR_URL = re.compile(r"https?://github\.com/[^/\s]+/([^/\s]+)/pull/(\d+)(#[\w-]+)?", re.I)
+
+
+def defuse_pr_links(text: str) -> str:
+    """A GitHub PR link in a card comment holds the card for good: Hermes's respawn guard (`active_pr`) reads it as a
+    worker who already opened a PR. On the card it becomes `repo#n` (with its anchor); the forge link stays elsewhere."""
+    def one(match):
+        anchor = match.group(3) or ""
+        return f"{match.group(1)}#{match.group(2)}" + (f" ({anchor.lstrip('#')})" if anchor else "")
+    return PR_URL.sub(one, text or "")
+
+
 class BoardWrites:
     """Card writes queued while the board is read, then sent to Hermes in one helper call."""
 
@@ -369,7 +381,7 @@ class BoardWrites:
         self._add("assign", id=card, profile=lane)
 
     def comment(self, card: str, author: str, body: str) -> None:
-        self._add("comment", id=card, author=author, body=body)
+        self._add("comment", id=card, author=author, body=defuse_pr_links(body))
 
     def edit(self, card: str, body=None) -> None:
         self._add("edit", id=card, body=body)
