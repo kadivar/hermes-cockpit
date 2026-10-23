@@ -190,8 +190,8 @@ def read_slot_secret(slot: int) -> dict:
             continue
         if not isinstance(loaded, dict):
             continue
-        name = loaded.get("username") or loaded.get("email") or loaded.get("user") or ""
-        return {**loaded, "username": name, "email": loaded.get("email") or name}
+        # a file that names a username names the login; one with only an email (the login command's note) leaves the account to the record
+        return {**loaded, "username": loaded.get("username") or "", "email": loaded.get("email") or loaded.get("username") or ""}
     return {}
 
 

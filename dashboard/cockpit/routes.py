@@ -1157,7 +1157,7 @@ def mount(router):
             from cockpitlib.slots import read_slot_secret
             stored = read_slot_secret(slot or 1)   # the login the pack's login command set on the slot's own data copy
             if stored.get("password"):
-                account = stored.get("username") or account
+                account = account or stored.get("username") or ""   # the record's account stays the login; the slot file names it only when the record does not
                 secret = stored.get("password") or ""
         login = None
         if account and secret:

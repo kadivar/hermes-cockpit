@@ -418,7 +418,11 @@ def test_the_demo_login_comes_from_the_recorded_login_or_the_slots_own_file(env)
     os.makedirs(state_dir(1), exist_ok=True)
     json.dump({"username": "demo@example.test", "password": "pw-demo-1", "slot": "1"}, open(os.path.join(state_dir(1), "demo.json"), "w", encoding="utf-8"))
     shown = client.get("/demo?ticket=TASK-100").json()
-    assert shown["login"] == {"username": "demo@example.test", "email": "demo@example.test", "password": "pw-demo-1"} and shown["account"] == "demo@example.test"
+    assert shown["login"] == {"username": "owner@example.test", "email": "owner@example.test", "password": "pw-demo-1"} and shown["account"] == "owner@example.test"
+    os.remove(os.path.join(folder, "demo.json"))   # no record at all: the slot file names the account too
+    json.dump({"ticket": "TASK-100", "slot": 1, "links": []}, open(os.path.join(folder, "demo.json"), "w", encoding="utf-8"))
+    shown = client.get("/demo?ticket=TASK-100").json()
+    assert shown["login"]["username"] == "demo@example.test" and shown["account"] == "demo@example.test"
     json.dump({"ticket": "TASK-100", "slot": 1, "login": {"username": "owner@example.test", "password": "pw-owner"}, "links": []}, open(os.path.join(folder, "demo.json"), "w", encoding="utf-8"))
     shown = client.get("/demo?ticket=TASK-100").json()
     assert shown["login"]["username"] == "owner@example.test" and shown["login"]["password"] == "pw-owner"
