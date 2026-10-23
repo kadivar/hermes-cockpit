@@ -282,7 +282,7 @@ def test_the_ide_command_of_the_pack_runs_for_a_ticket_and_a_file(env, monkeypat
         if len(lines) >= 4:
             break
         time.sleep(0.05)
-    assert lines == ["open TASK-100", f"file {note}", f"file {note}", "open TASK-100"]
+    assert sorted(lines) == sorted(["open TASK-100", f"file {note}", f"file {note}", "open TASK-100"])   # detached: any order
     record = json.load(open(os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "platform", "ide-TASK-100.json"), encoding="utf-8"))
     assert record["file"] == note and record["ticket"] == "TASK-100"
     text = open(os.environ["COCKPIT_PACK"], encoding="utf-8").read().replace("  file_command:", "  other: [x]\n  file_command:")
