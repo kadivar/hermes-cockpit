@@ -72,10 +72,11 @@ def _gpg_mtime() -> float:
     return max((os.path.getmtime(path) for path in paths if os.path.isfile(path)), default=0.0)
 
 
-def _gpg_source(salt: str, previous: dict, learned=()) -> dict:
+def _gpg_source(salt: str, previous: dict, learned=(), wrote: bool = False) -> dict:
     """Cockpit's own vault. While the private key is locked the vault cannot be read back, so the index keeps the last
     readable hashes and learns a secret at the moment cockpit stores it (`learned`: the plaintext values just written, the
-    only way a value enters that vault). A change nobody taught it marks the source locked."""
+    only way a value enters that vault). `wrote`: cockpit itself just wrote the vault and `learned` is all it added (an
+    init's empty vault adds nothing). A change nobody taught it marks the source locked."""
     from .errors import CockpitError
     from .vault import _items, sealed_to
     mtime = _gpg_mtime()
@@ -86,7 +87,7 @@ def _gpg_source(salt: str, previous: dict, learned=()) -> dict:
     except CockpitError:
         kept = dict(previous or {"entries": []})
         fresh = [_entry(salt, value) for value in learned if len(str(value or "")) >= MIN_LEN]
-        if fresh:
+        if fresh or wrote:
             entries = list(kept.get("entries") or []) + [entry for entry in fresh if entry not in (kept.get("entries") or [])]
             if kept.get("locked"):   # something entered the vault untaught before this write (a restore): the index stays behind, and says so
                 return {**kept, "source": "gpg", "entries": entries, "locked": True, "mtime_now": mtime}
@@ -110,13 +111,14 @@ def load() -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def rebuild(previous=None, learned=()) -> dict:
+def rebuild(previous=None, learned=(), wrote=False) -> dict:
     """Write the index again from every store. Called after a secret is stored, restored, or imported; `learned` carries the
-    values just stored in cockpit's own vault, for a machine whose private key is elsewhere."""
+    values just stored in cockpit's own vault, for a machine whose private key is elsewhere, and `wrote` says cockpit's own
+    write added nothing else."""
     previous = load() if previous is None else previous
     salt = previous.get("salt") or secrets.token_hex(16)
     old_gpg = next((source for source in previous.get("sources") or [] if source.get("source") == "gpg"), {})
-    sources = [*_seat_sources(salt), _gpg_source(salt, old_gpg, learned)]
+    sources = [*_seat_sources(salt), _gpg_source(salt, old_gpg, learned, wrote)]
     index = {"salt": salt, "min_len": MIN_LEN, "built": int(time.time()), "sources": sources}
     path = index_path()
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)

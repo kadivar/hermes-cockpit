@@ -238,6 +238,31 @@ def json_ok(path) -> bool:
     return json.load(open(path, encoding="utf-8"))["ok"]
 
 
+def test_a_vault_made_on_a_machine_with_only_the_public_key_is_not_locked(env, monkeypatch):
+    """init writes an empty vault: the index knows that, so doctor stays green where the private key is elsewhere."""
+    from cockpitlib import scrub, vault
+    from cockpitlib.doctor import run as doctor_run
+    fingerprint = seal_ephemeral(monkeypatch, str(env["home"]))
+    exported = subprocess.run(["gpg", "--export", "--armor", fingerprint], check=True, capture_output=True)
+    pubonly = os.path.join(str(env["home"]), "pubonly-init"); os.makedirs(pubonly, mode=0o700)
+    monkeypatch.setenv("GNUPGHOME", pubonly)
+    subprocess.run(["gpg", "--batch", "--import"], input=exported.stdout, check=True, capture_output=True)
+    for path in (vault._blob_path(), scrub.index_path()):
+        if os.path.isfile(path):
+            os.remove(path)
+    assert vault.init_vault(fingerprint) == f"vault sealed to {fingerprint}"
+    with pytest.raises(CockpitError):
+        vault._items()                                                       # the vault cannot be read here
+    assert scrub.locked() is False
+    scrub.rebuild()
+    assert scrub.locked() is False, "a later rebuild keeps what init taught"
+    pack = load(os.environ["COCKPIT_PACK"])
+    assert not any("vault locked" in line for line in doctor_run(pack))
+    os.utime(vault._blob_path(), (1, 1))                                     # a change nobody taught it
+    scrub.rebuild()
+    assert scrub.locked() is True
+
+
 def test_a_secret_stored_without_the_private_key_is_scrubbed_and_the_vault_is_not_locked(env, monkeypatch):
     """The private key may live elsewhere (a laptop that only holds the public key): a privileged login stored there cannot be
     read back, so the index learns it at put time. Doctor's "vault locked" line names only a change nobody taught the index."""

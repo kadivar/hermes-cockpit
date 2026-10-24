@@ -250,10 +250,14 @@ def init_vault(fingerprint: str = "") -> str:
         _encrypt(chosen, _decrypt())
     if changed:
         _reseal_entries(chosen)
-    if not os.path.isfile(_blob_path()):
+    created = not os.path.isfile(_blob_path())
+    if created:
         _encrypt(chosen, b"[]")
     _write_recipient(chosen)
     _wrap_key(chosen)
+    if created:
+        from .scrub import rebuild
+        rebuild(wrote=True)   # the index knows the new vault is empty, so a machine without the private key is not locked
     if changed:
         return f"vault resealed to {chosen}"
     return f"vault sealed to {chosen}"
@@ -400,7 +404,8 @@ def store_login(origin: str, email: str, password: str = "", org: str = "", otp=
     for owner in owners:
         place(owner, origin, email, item.get("secret") or "", seed, kind="lane" if owner == lane else "shared")
     from .scrub import rebuild
-    rebuild(learned=[value for value in (item.get("secret") or "", str(item.get("otp") or "").split("|", 1)[0]) if value])   # indexed now: the private key may be elsewhere
+    rebuild(learned=[value for value in (item.get("secret") or "", str(item.get("otp") or "").split("|", 1)[0]) if value],
+            wrote=True)   # indexed now: the private key may be elsewhere
     if not owners and not privileged and not lent:
         return "vault stored for the human: no lane owns this login"
     return "vault stored"
