@@ -1,10 +1,44 @@
 // The Settings page: the seats of every flow and the budget that stops new kickoffs (cockpitlib.settings, hermes/watch/settings.json).
 // Everything reads from here: the capacity pills and the kickoff refusal, the lane choosers, cockpit setup apply for the profiles.
+// Below them: the plugin against its own repository (cockpitlib.selfupdate): what is installed, whether the repository is ahead, Update.
 import { useState } from 'react'
-import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, post } from '../lib/sdk.js'
+import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, ago, post } from '../lib/sdk.js'
 
 const SEATS = [['slots', 'Agent slots', 'a worker and a tester per slot (the slot stacks exist for three)'], ['intake', 'Intake seats', 'Dev kickoffs: intake reproduces and proposes'], ['reviewer', 'Reviewer seats', 'Review and Bump'], ['analyst', 'Analyst seats', 'Question']]
 const num = (v) => (v === '' || v == null ? '' : Number(v))
+const box = (title, ...kids) => h('div', { className: 'flex flex-col gap-1 rounded border px-3 py-2', style: { borderColor: stroke } }, h('div', { className: 'cockpit-head mb-1' }, title), ...kids)
+
+// the plugin's own update: installed commit, the last check against origin, Check now / Update now; the gateway restarts by itself,
+// the Desktop needs its own restart when the UI changed (the dashboard-restart row in the Inbox says so too)
+function PluginUpdate() {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['cockpit', 'update'], queryFn: () => CTX.rest('/update'), refetchInterval: 60000, retry: 0 })
+  const [busy, setBusy] = useState(''); const [last, setLast] = useState(null)
+  const act = async (key, path, title) => {
+    setBusy(key)
+    try { const r = await post(path, {}); if (key === 'apply') setLast(r); host.notify({ kind: 'success', title, message: r.out || (r.remote && r.remote.behind ? `${r.remote.behind} commit(s) behind` : 'up to date') }); qc.invalidateQueries({ queryKey: ['cockpit'] }) }
+    catch (e) { host.notifyError(e, title + ' failed') } finally { setBusy('') }
+  }
+  if (q.error) return box('Plugin update', h('div', { style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error)))
+  const d = q.data || {}; const i = d.installed || {}; const r = d.remote || {}
+  const behind = r.behind == null ? null : Number(r.behind)
+  const state = d.error ? ['not a git checkout', 'var(--ui-warning, #c98a00)'] : d.dirty ? ['local edits in the checkout: update refused until they are committed or stashed', 'var(--ui-warning, #c98a00)']
+    : behind == null ? [r.error ? `last check failed: ${r.error}` : 'not checked yet', sub.color] : behind > 0 ? [`${behind} commit(s) behind origin/${r.branch || i.branch || ''} (${r.short || ''})`, 'var(--ui-accent)'] : ['up to date', 'var(--ui-success, #2a9d5c)']
+  return box('Plugin update (this cockpit against its repository)',
+    h('div', { className: 'grid items-center gap-x-3 gap-y-1', style: { gridTemplateColumns: '7rem 1fr' } },
+      h('span', { style: sub }, 'installed'), h('span', null, h('span', { style: mono }, i.short || '?'), i.subject ? ` · ${i.subject}` : '', i.date ? h('span', { style: sub }, ` · ${ago(i.date)} ago · ${i.branch || ''}`) : null),
+      h('span', { style: sub }, 'repository'), h('span', { style: { color: state[1] } }, state[0], r.checked_at ? h('span', { style: sub }, ` · checked ${ago(new Date(r.checked_at * 1000).toISOString())} ago`) : null),
+      d.desktop_stale ? h('span', { style: sub }, 'Desktop') : null, d.desktop_stale ? h('span', { style: { color: 'var(--ui-warning, #c98a00)' } }, d.desktop_stale) : null),
+    h('div', { className: 'flex items-center gap-2 pt-1' },
+      btn(busy === 'check' ? 'Checking…' : 'Check now', () => act('check', '/update-check', 'update check'), { disabled: Boolean(busy), title: 'git fetch origin and count the commits the checkout is behind (housekeeping does this hourly)' }),
+      h('button', { type: 'button', disabled: Boolean(busy) || d.dirty || Boolean(d.error) || !behind, onClick: () => act('apply', '/update-apply', 'cockpit update'), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' },
+        title: 'fast-forward to origin, refresh the kernel dependencies when they changed, drop stale bytecode, bump the Desktop bundle time, record the revision with Hermes, restart the gateway (it drains running jobs first)' }, busy === 'apply' ? 'Updating…' : 'Update now'),
+      h('span', { style: sub }, 'after an update: the gateway restarts by itself; restart the Desktop when the UI changed')),
+    last ? h('div', { className: 'flex flex-col gap-0.5 pt-1' }, h('div', { style: { color: 'var(--ui-success, #2a9d5c)' } }, last.out),
+      ...(last.commits || []).map((line) => h('div', { key: line, style: { ...mono, ...sub } }, line)),
+      last.hermes_record ? h('div', { style: sub }, `Hermes's install record: ${last.hermes_record}`) : null) : null)
+}
+
 function Settings() {
   const q = useQuery({ queryKey: ['cockpit', 'settings'], queryFn: () => CTX.rest('/settings'), refetchInterval: (d) => (d && d.apply && d.apply.running ? 2000 : 20000), retry: 1 })
   const qc = useQueryClient(); const [edit, setForm] = useState(null); const [busy, setBusy] = useState(false)   // edit: the unsaved form, null = what is saved
@@ -15,7 +49,6 @@ function Settings() {
   const act = async (path, body, title) => { setBusy(true); try { const r = await post(path, body); host.notify({ kind: 'success', title, message: r.out }); qc.invalidateQueries({ queryKey: ['cockpit'] }) } catch (e) { host.notifyError(e, title + ' failed') } finally { setBusy(false) } }
   const field = (path, value, props = {}) => h('input', { type: 'number', value: value ?? '', onChange: (e) => set(path, num(e.target.value)), className: 'w-20 rounded border bg-transparent px-1.5 py-0.5 text-right', style: { borderColor: stroke, fontVariantNumeric: 'tabular-nums' }, ...props })
   const row = (label, hint, input) => h('div', { className: 'grid items-center gap-3 py-1', style: { gridTemplateColumns: '11rem 6rem 1fr' } }, h('div', { className: 'font-medium' }, label), input, h('div', { style: sub }, hint))
-  const box = (title, ...kids) => h('div', { className: 'flex flex-col gap-1 rounded border px-3 py-2', style: { borderColor: stroke } }, h('div', { className: 'cockpit-head mb-1' }, title), ...kids)
   const bar = (pct, cap) => h('div', { className: 'h-2 rounded', style: { background: 'rgba(127,127,127,.18)' } }, h('div', { className: 'h-2 rounded', style: { width: Math.min(100, pct) + '%', background: pct >= (cap || 100) ? 'var(--ui-danger, #d33)' : pct >= (cap || 100) * 0.8 ? 'var(--ui-warning, #c98a00)' : 'var(--ui-success, #2a9d5c)' } }))
   const monthPct = b.cap_usd ? (100 * b.month_usd) / b.cap_usd : 0; const w = b.window
   const dirty = JSON.stringify(form) !== JSON.stringify(d.settings)
@@ -37,7 +70,8 @@ function Settings() {
         btn(d.apply.running ? 'Applying…' : 'Apply profiles', () => act('/settings-apply', {}, 'cockpit setup apply'), { disabled: busy || d.apply.running, title: 'cockpit setup apply: creates the lanes the seats ask for (about a minute)' })) : null,
       d.apply.running ? h('span', { style: sub }, 'cockpit setup apply running…') : null),
     d.apply.log ? h('details', null, h('summary', { className: 'cursor-pointer', style: sub }, `last apply${d.apply.rc != null ? ` (exit ${d.apply.rc})` : ''}`), h('pre', { className: 'whitespace-pre-wrap', style: mono }, d.apply.log)) : null,
-    h('div', { style: sub }, `Stored in ${d.path || 'hermes/watch/settings.json'}. A seat taken away keeps its profile; nothing gives it cards.`))
+    h('div', { style: sub }, `Stored in ${d.path || 'hermes/watch/settings.json'}. A seat taken away keeps its profile; nothing gives it cards.`),
+    h(PluginUpdate))
 }
 
 export { Settings }

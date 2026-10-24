@@ -430,6 +430,10 @@ def needs_you():
     from cockpitlib.inbox import rows as plugin_rows
     from cockpitlib.kanban import open_card_rows
     from cockpitlib.lend import inbox_rows
+    from cockpitlib.selfupdate import inbox_row
+    pending_update = inbox_row()
+    if pending_update:
+        rows.append(pending_update)
     return {"rows": rows, "cards": open_card_rows(pack["board"], pack), "watchers": rows, "privileged": inbox_rows(),
             "plugins": plugin_rows()}
 

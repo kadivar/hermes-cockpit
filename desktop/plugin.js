@@ -3179,6 +3179,66 @@ function Usage() {
 import { useState as useState14 } from "react";
 var SEATS = [["slots", "Agent slots", "a worker and a tester per slot (the slot stacks exist for three)"], ["intake", "Intake seats", "Dev kickoffs: intake reproduces and proposes"], ["reviewer", "Reviewer seats", "Review and Bump"], ["analyst", "Analyst seats", "Question"]];
 var num = (v) => v === "" || v == null ? "" : Number(v);
+var box = (title, ...kids) => h("div", { className: "flex flex-col gap-1 rounded border px-3 py-2", style: { borderColor: stroke } }, h("div", { className: "cockpit-head mb-1" }, title), ...kids);
+function PluginUpdate() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["cockpit", "update"], queryFn: () => CTX.rest("/update"), refetchInterval: 6e4, retry: 0 });
+  const [busy, setBusy] = useState14("");
+  const [last, setLast] = useState14(null);
+  const act = async (key, path, title) => {
+    setBusy(key);
+    try {
+      const r2 = await post(path, {});
+      if (key === "apply") setLast(r2);
+      host.notify({ kind: "success", title, message: r2.out || (r2.remote && r2.remote.behind ? `${r2.remote.behind} commit(s) behind` : "up to date") });
+      qc.invalidateQueries({ queryKey: ["cockpit"] });
+    } catch (e) {
+      host.notifyError(e, title + " failed");
+    } finally {
+      setBusy("");
+    }
+  };
+  if (q.error) return box("Plugin update", h("div", { style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error)));
+  const d = q.data || {};
+  const i = d.installed || {};
+  const r = d.remote || {};
+  const behind = r.behind == null ? null : Number(r.behind);
+  const state = d.error ? ["not a git checkout", "var(--ui-warning, #c98a00)"] : d.dirty ? ["local edits in the checkout: update refused until they are committed or stashed", "var(--ui-warning, #c98a00)"] : behind == null ? [r.error ? `last check failed: ${r.error}` : "not checked yet", sub.color] : behind > 0 ? [`${behind} commit(s) behind origin/${r.branch || i.branch || ""} (${r.short || ""})`, "var(--ui-accent)"] : ["up to date", "var(--ui-success, #2a9d5c)"];
+  return box(
+    "Plugin update (this cockpit against its repository)",
+    h(
+      "div",
+      { className: "grid items-center gap-x-3 gap-y-1", style: { gridTemplateColumns: "7rem 1fr" } },
+      h("span", { style: sub }, "installed"),
+      h("span", null, h("span", { style: mono }, i.short || "?"), i.subject ? ` \xB7 ${i.subject}` : "", i.date ? h("span", { style: sub }, ` \xB7 ${ago(i.date)} ago \xB7 ${i.branch || ""}`) : null),
+      h("span", { style: sub }, "repository"),
+      h("span", { style: { color: state[1] } }, state[0], r.checked_at ? h("span", { style: sub }, ` \xB7 checked ${ago(new Date(r.checked_at * 1e3).toISOString())} ago`) : null),
+      d.desktop_stale ? h("span", { style: sub }, "Desktop") : null,
+      d.desktop_stale ? h("span", { style: { color: "var(--ui-warning, #c98a00)" } }, d.desktop_stale) : null
+    ),
+    h(
+      "div",
+      { className: "flex items-center gap-2 pt-1" },
+      btn(busy === "check" ? "Checking\u2026" : "Check now", () => act("check", "/update-check", "update check"), { disabled: Boolean(busy), title: "git fetch origin and count the commits the checkout is behind (housekeeping does this hourly)" }),
+      h("button", {
+        type: "button",
+        disabled: Boolean(busy) || d.dirty || Boolean(d.error) || !behind,
+        onClick: () => act("apply", "/update-apply", "cockpit update"),
+        className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40",
+        style: { background: "var(--ui-accent)", color: "#fff" },
+        title: "fast-forward to origin, refresh the kernel dependencies when they changed, drop stale bytecode, bump the Desktop bundle time, record the revision with Hermes, restart the gateway (it drains running jobs first)"
+      }, busy === "apply" ? "Updating\u2026" : "Update now"),
+      h("span", { style: sub }, "after an update: the gateway restarts by itself; restart the Desktop when the UI changed")
+    ),
+    last ? h(
+      "div",
+      { className: "flex flex-col gap-0.5 pt-1" },
+      h("div", { style: { color: "var(--ui-success, #2a9d5c)" } }, last.out),
+      ...(last.commits || []).map((line) => h("div", { key: line, style: { ...mono, ...sub } }, line)),
+      last.hermes_record ? h("div", { style: sub }, `Hermes's install record: ${last.hermes_record}`) : null
+    ) : null
+  );
+}
 function Settings() {
   const q = useQuery({ queryKey: ["cockpit", "settings"], queryFn: () => CTX.rest("/settings"), refetchInterval: (d2) => d2 && d2.apply && d2.apply.running ? 2e3 : 2e4, retry: 1 });
   const qc = useQueryClient();
@@ -3211,7 +3271,6 @@ function Settings() {
   };
   const field = (path, value, props = {}) => h("input", { type: "number", value: value ?? "", onChange: (e) => set(path, num(e.target.value)), className: "w-20 rounded border bg-transparent px-1.5 py-0.5 text-right", style: { borderColor: stroke, fontVariantNumeric: "tabular-nums" }, ...props });
   const row = (label, hint, input) => h("div", { className: "grid items-center gap-3 py-1", style: { gridTemplateColumns: "11rem 6rem 1fr" } }, h("div", { className: "font-medium" }, label), input, h("div", { style: sub }, hint));
-  const box = (title, ...kids) => h("div", { className: "flex flex-col gap-1 rounded border px-3 py-2", style: { borderColor: stroke } }, h("div", { className: "cockpit-head mb-1" }, title), ...kids);
   const bar = (pct, cap) => h("div", { className: "h-2 rounded", style: { background: "rgba(127,127,127,.18)" } }, h("div", { className: "h-2 rounded", style: { width: Math.min(100, pct) + "%", background: pct >= (cap || 100) ? "var(--ui-danger, #d33)" : pct >= (cap || 100) * 0.8 ? "var(--ui-warning, #c98a00)" : "var(--ui-success, #2a9d5c)" } }));
   const monthPct = b.cap_usd ? 100 * b.month_usd / b.cap_usd : 0;
   const w = b.window;
@@ -3247,7 +3306,8 @@ function Settings() {
       d.apply.running ? h("span", { style: sub }, "cockpit setup apply running\u2026") : null
     ),
     d.apply.log ? h("details", null, h("summary", { className: "cursor-pointer", style: sub }, `last apply${d.apply.rc != null ? ` (exit ${d.apply.rc})` : ""}`), h("pre", { className: "whitespace-pre-wrap", style: mono }, d.apply.log)) : null,
-    h("div", { style: sub }, `Stored in ${d.path || "hermes/watch/settings.json"}. A seat taken away keeps its profile; nothing gives it cards.`)
+    h("div", { style: sub }, `Stored in ${d.path || "hermes/watch/settings.json"}. A seat taken away keeps its profile; nothing gives it cards.`),
+    h(PluginUpdate)
   );
 }
 

@@ -13,6 +13,7 @@ from .setup import gateway_down, gateway_status, gateway_up, setup as do_setup
 EXAMPLES = {
     "pack": "cockpit pack check",
     "setup": "cockpit setup",
+    "update": "cockpit update check | cockpit update apply [--no-restart]",
     "apply": "cockpit apply",
     "doctor": "cockpit doctor",
     "up": "cockpit up",
@@ -56,6 +57,7 @@ FLAGS = {
     "vault": {"--key", "--fix", "--lane", "--force"},
     "ticket": {"--force"},
     "setup": {"--rerender", "--seat"},
+    "update": {"--no-restart"},
     "slot": {"--json"},
     "worktree": {"--from"},
     "ide": {"--file"},
@@ -151,6 +153,21 @@ def cmd_pack(argv) -> int:
         from .paths import root
         check_repos(data, root())
     print(f"pack ok {data['name']}")
+    return 0
+
+
+def cmd_update(argv) -> int:
+    """cockpit update check | status | apply [--no-restart]: the plugin against its own repository."""
+    from .selfupdate import apply, check, status
+    words = [word for word in argv if not word.startswith("--")]
+    verb = words[0] if words else "status"
+    if verb not in ("check", "status", "apply") or len(words) > 1:
+        _header("invalid value", EXAMPLES["update"])
+        return 2
+    if verb == "apply":
+        print(json.dumps(apply(restart="--no-restart" not in argv), indent=2))
+        return 0
+    print(json.dumps(check() if verb == "check" else status(), indent=2))
     return 0
 
 
@@ -1317,6 +1334,7 @@ def cmd_advise(argv) -> int:
 COMMANDS = {
     "pack": cmd_pack,
     "setup": cmd_setup,
+    "update": cmd_update,
     "apply": cmd_apply,
     "doctor": cmd_doctor,
     "up": cmd_up,

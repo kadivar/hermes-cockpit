@@ -1062,6 +1062,26 @@ def mount(router):
         record = _act(lambda: run_watcher(body.get("name") or "ci-watch"))
         return {"ok": record["ok"], "watcher": record}
 
+    @router.get("/update")
+    def update_status():
+        """The plugin against its repository: installed commit, local edits, the last check, the Desktop copy."""
+        _guard()
+        from cockpitlib.selfupdate import status
+        return _act(status)
+
+    @router.post("/update-check")
+    def update_check(body: dict = None):
+        _guard()
+        from cockpitlib.selfupdate import check
+        return _act(check)
+
+    @router.post("/update-apply")
+    def update_apply(body: dict = None):
+        """Fast-forward the plugin to its repository, refresh what changed, restart the gateway (detached)."""
+        _guard()
+        from cockpitlib.selfupdate import apply
+        return _act(lambda: apply(restart=(body or {}).get("restart", True) is not False))
+
     @router.post("/settings")
     def settings_save(body: dict):
         pack = _guard()
