@@ -396,7 +396,7 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     listed = _client().get("/standup").json()
     assert "slack" not in listed
     assert listed["note"] == mine == listed["draft"]
-    assert pack["name"] in listed["note"]
+    assert listed["note"].startswith("**Standup ") and listed["since"]   # the note names the window, not the pack
     assert other["name"] not in listed["note"]
     standup_draft(other)
     theirs = open(note, encoding="utf-8").read()
