@@ -349,6 +349,14 @@ def kickoff_modes_route():
                        "owner": entry["owner"]} for name, entry in kickoff_modes(pack).items()]}
 
 
+@router.get("/plugin-pages")
+def plugin_pages_route():
+    """The pages of the plugins beside cockpit, for the link that crosses to them. Empty when there are none."""
+    pack = _guard()
+    from cockpitlib.registry import plugin_pages
+    return {"pages": plugin_pages(pack)}
+
+
 @router.get("/helpers")
 def helpers_route(group: str = ""):
     """The pack's helpers with their status rows and last runs, and the choices of each helper that takes one."""

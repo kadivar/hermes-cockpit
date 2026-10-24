@@ -4158,6 +4158,20 @@ function CapacityPills() {
     })
   );
 }
+function PluginPages() {
+  const q = useQuery({ queryKey: ["cockpit", "plugin-pages"], queryFn: () => CTX.rest("/plugin-pages"), refetchInterval: POLL_MS * 30, retry: 0 });
+  const pages = q.data && q.data.pages || [];
+  if (!pages.length) return null;
+  return h(
+    "span",
+    { className: "flex items-center gap-1" },
+    ...pages.map((page) => h(
+      "span",
+      { key: page.plugin, "data-plugin-page": page.plugin },
+      btn(`${page.label} \u2197`, () => host.navigate(page.path), { title: `${page.label} (${page.path})` })
+    ))
+  );
+}
 var capFree = (flows, mode, slotted) => {
   const f = (flows || []).find((x) => x.key === (mode === "intake" || mode === "rework" ? "dev" : mode === "test" ? "test" : ""));
   if (!f) return null;
@@ -4272,10 +4286,11 @@ function OutboxPage({ initialView, openGroups } = {}) {
     "div",
     { className: "flex items-center gap-3 px-3 py-2 border-b", style: { borderColor: stroke } },
     h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(view, "inbox", "Inbox", setView), seg(view, "board", "Board", setView), seg(view, "live", "Live", setView), seg(view, "worktrees", "Tickets", setView), seg(view, "qa", "QA evidence", setView), seg(view, "platform", "Platform", setView), seg(view, "usage", "Usage", setView), seg(view, "settings", "Settings", setView)),
-    view === "inbox" ? null : view === "board" ? h("div", { className: "text-xs", style: sub }, "the kanban as the Cockpit reads it: open cards by stage, newest first; click a card for its Brief") : view === "qa" ? h("div", { className: "text-xs", style: sub }, "every ticket with test runs under qa/") : view === "live" ? h("div", { className: "text-xs", style: sub }, "the bots at work: lane run logs and coding tool transcripts, following the tail") : view === "usage" ? h("div", { className: "text-xs", style: sub }, "tokens and estimated cost: every lane and every coding tool run, against the plan windows") : view === "platform" ? h("div", { className: "text-xs", style: sub }, "what the platform does, down to the code; what landed on the base branch per area, explained") : h("div", { className: "text-xs", style: sub }, "every ticket this machine holds"),
+    view === "inbox" || view === "board" ? null : view === "qa" ? h("div", { className: "text-xs", style: sub }, "every ticket with test runs under qa/") : view === "live" ? h("div", { className: "text-xs", style: sub }, "the bots at work: lane run logs and coding tool transcripts, following the tail") : view === "usage" ? h("div", { className: "text-xs", style: sub }, "tokens and estimated cost: every lane and every coding tool run, against the plan windows") : view === "platform" ? h("div", { className: "text-xs", style: sub }, "what the platform does, down to the code; what landed on the base branch per area, explained") : h("div", { className: "text-xs", style: sub }, "every ticket this machine holds"),
     h(
       "div",
       { className: "ml-auto flex items-center gap-1.5" },
+      h(PluginPages, {}),
       h(CapacityPills, {}),
       btn(kick ? "Close" : "+ Kick off", () => setKick(!kick), { accent: !kick, title: 'a ticket key (or a described issue) \u2192 intake proposes a plan and asks you "go?" here' }),
       h(ChatButton, { ticket: "own", label: "Chat" }),

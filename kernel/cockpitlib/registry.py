@@ -1,4 +1,5 @@
-"""What cards cockpit makes, and what a kickoff starts: card kinds and kickoff modes.
+"""What cards cockpit makes, what a kickoff starts, and the pages beside cockpit's own: card kinds,
+kickoff modes and plugin pages.
 
 Cockpit's own kinds and modes are here. A plugin beside cockpit adds its own, either in its process
 (cockpitlib.api.register_card_kind / register_kickoff_mode) or in the pack block cockpit hands it
@@ -123,6 +124,27 @@ def kickoff_modes(pack=None) -> dict:
         if name in modes:
             modes[name] = {**modes[name], "lane_kind": kind}
     return modes
+
+
+def plugin_pages(pack=None) -> list:
+    """The pages of the plugins beside cockpit, as `plugins.<name>.page: {label, path}`.
+
+    Cockpit offers a link to each so the human can cross over without the sidebar, which matters in
+    full screen. It learns nothing about the plugin by doing it: the label and the route are the
+    plugin's own words, from the pack block cockpit hands it. A pack that declares none — every
+    cockpit without a plugin beside it — gets an empty list and no links, and notices nothing.
+    """
+    found = []
+    for owner, block in (((pack or {}).get("plugins") or {})).items():
+        page = (block or {}).get("page") if isinstance(block, dict) else None
+        if page is None:
+            continue
+        label = str((page or {}).get("label") or "").strip() if isinstance(page, dict) else ""
+        path = str((page or {}).get("path") or "").strip() if isinstance(page, dict) else ""
+        if not isinstance(page, dict) or set(page) - {"label", "path"} or not label or not path.startswith("/"):
+            raise PackError(f"plugins.{owner}.page takes label and path, and the path starts with /")
+        found.append({"plugin": owner, "label": label, "path": path})
+    return sorted(found, key=lambda item: item["label"])
 
 
 def owned_kinds(pack=None) -> dict:

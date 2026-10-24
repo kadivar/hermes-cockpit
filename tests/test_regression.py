@@ -9330,6 +9330,31 @@ def test_a_pane_button_queues_the_rows_own_request_back_to_its_plugin(env, pack_
     assert len(os.listdir(acts_dir("supervisor"))) == 1, "nothing else was queued"
 
 
+@pytest.mark.parametrize("pack_file", PACKS[:1])
+def test_a_pages_link_is_pack_data_and_a_pack_without_one_offers_none(env, pack_file, monkeypatch, tmp_path):
+    """plugins.<name>.page is how a plugin beside cockpit gets a link at the right of the tab row.
+
+    Cockpit learns nothing about the plugin by offering it — the label and the route are the plugin's
+    own words — and a pack that declares none gets an empty list, which renders nothing at all.
+    """
+    from cockpitlib.errors import PackError
+    from cockpitlib.registry import plugin_pages
+    plugged = _plugged(pack_file, tmp_path)
+    monkeypatch.setenv("COCKPIT_PACK", plugged)
+    pack = load(plugged)
+    assert plugin_pages(pack) == [], "nothing declares a page, so there is nothing to cross to"
+    assert _client().get("/plugin-pages").json() == {"pages": []}
+
+    named = {**pack, "plugins": {"supervisor": {"page": {"label": "Supervisor", "path": "/supervisor"}},
+                                 "ledger": {"page": {"label": "Ledger", "path": "/ledger"}}}}
+    assert plugin_pages(named) == [{"plugin": "ledger", "label": "Ledger", "path": "/ledger"},
+                                   {"plugin": "supervisor", "label": "Supervisor", "path": "/supervisor"}]
+
+    for bad in ({"label": "X"}, {"path": "/x"}, {"label": "X", "path": "x"}, {"label": "X", "path": "/x", "extra": 1}, "x"):
+        with pytest.raises(PackError, match="takes label and path"):
+            plugin_pages({**pack, "plugins": {"supervisor": {"page": bad}}})
+
+
 def test_the_cockpit_api_matches_its_pinned_contract():
     import inspect
     from cockpitlib import api

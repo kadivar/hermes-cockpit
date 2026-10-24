@@ -125,12 +125,13 @@ def load(path: str) -> dict:
     _policy(data)
     from .accounts import manifest
     from .helpers import check as check_helpers
-    from .registry import card_kinds, check_kickoff, kickoff_modes
+    from .registry import card_kinds, check_kickoff, kickoff_modes, plugin_pages
     manifest(data)
     check_helpers(data)
     card_kinds(data)
     check_kickoff(data)
     kickoff_modes(data)
+    plugin_pages(data)
     return data
 
 
@@ -1084,7 +1085,7 @@ def plugin_dir(data, name: str) -> str:
 
 
 # Keys of a plugin's block that cockpit reads itself (registry): that plugin's validator never sees them.
-COCKPIT_PLUGIN_KEYS = ("card_kinds", "kickoff_modes")
+COCKPIT_PLUGIN_KEYS = ("card_kinds", "kickoff_modes", "page")
 
 
 def _plugin_blocks(data) -> None:

@@ -998,6 +998,24 @@ test('inbox: a button pressed on one message is not pressed on the next one open
   assert.ok(!second.includes('· queued') && second.includes('Requeue'), 'the other row still offers its button')
 })
 
+test('toolbar: a page beside cockpit is a link at the right of the tabs; alone, cockpit says nothing', () => {
+  // The link is pack data (plugins.<name>.page), so cockpit learns nothing about the plugin and an
+  // install with none renders no link, no row and no gap — it cannot tell the feature exists.
+  const base = { list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], plugins: [] },
+    'sweep-state': { running: false, requested: false } }
+  setFx({ ...base, 'plugin-pages': { pages: [] } })
+  const alone = render(createElement(OutboxPage, { initialView: 'board' }))
+  assert.equal(alone.includes('data-plugin-page'), false, 'no plugin, no link')
+  // and the Board stopped explaining itself at the top of the page
+  assert.equal(alone.includes('the kanban as the Cockpit reads it'), false, 'the board hint is gone')
+
+  setFx({ ...base, 'plugin-pages': { pages: [{ plugin: 'supervisor', label: 'Supervisor', path: '/supervisor' }] } })
+  const t = parse(render(createElement(OutboxPage, { initialView: 'board' })))
+  const link = all(t, (n) => n.attrs['data-plugin-page'])[0]
+  assert.ok(link, 'the page beside cockpit is offered')
+  assert.equal(link.attrs['data-plugin-page'], 'supervisor')
+  assert.ok(text(link).includes('Supervisor'), text(link))
+})
 test('kick off: a mode a plugin registered is a tab with its own text; cockpit\'s modes keep theirs', () => {
   setFx({ 'kickoff-modes': { modes: [{ mode: 'intake', label: 'intake', text: '', lane_kind: 'intake', owner: '' }, { mode: 'ledger-close', label: 'Close → analyst', text: 'Closes the week in the ledger.', lane_kind: 'analyst', owner: 'ledger-view' }] } })
   const f = render(createElement(KickoffForm, { onDone() {}, initialMode: 'ledger-close' }))

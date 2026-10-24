@@ -26,6 +26,18 @@ function CapacityPills() {
     ...flows.map((c) => { const color = TONE[c.tone] || 'var(--ui-text-tertiary)'
       return h('span', { key: c.key, className: 'cockpit-cap', title: c.why, style: { color, borderColor: color, background: `color-mix(in srgb, ${color} 12%, transparent)` } }, `${c.label} ${c.free}`) }))
 }
+// A link per page beside cockpit's own (pack plugins.<name>.page), at the right of the tab row, so
+// crossing over does not need the sidebar — which is what full screen takes away. A cockpit with no
+// plugin beside it gets an empty list and renders nothing: there is no row, no gap and no mention.
+function PluginPages() {
+  const q = useQuery({ queryKey: ['cockpit', 'plugin-pages'], queryFn: () => CTX.rest('/plugin-pages'), refetchInterval: POLL_MS * 30, retry: 0 })
+  const pages = (q.data && q.data.pages) || []
+  if (!pages.length) return null
+  return h('span', { className: 'flex items-center gap-1' },
+    ...pages.map((page) => h('span', { key: page.plugin, 'data-plugin-page': page.plugin },
+      btn(`${page.label} ↗`, () => host.navigate(page.path), { title: `${page.label} (${page.path})` }))))
+}
+
 // the form's own check: a Ticket needs Dev, a Test needs Test (on a local slot: a slot too)
 const capFree = (flows, mode, slotted) => { const f = (flows || []).find((x) => x.key === (mode === 'intake' || mode === 'rework' ? 'dev' : mode === 'test' ? 'test' : '')); if (!f) return null; const n = mode === 'test' && slotted ? f.local : f.free; return n <= 0 ? { label: f.label + (mode === 'test' && slotted ? ' on a local slot' : ''), why: f.why } : null }
 // cockpit's own modes, worded for this form; GET /kickoff-modes adds the ones plugins register
@@ -85,8 +97,9 @@ function OutboxPage({ initialView, openGroups } = {}) {   // initialView / openG
   const sweep = async () => { try { const r = await post('/sweep'); host.notify({ kind: 'info', title: 'Gatekeeper', message: r.out }) } catch (e) { host.notifyError(e, 'sweep failed') } }
   const toolbar = h('div', { className: 'flex items-center gap-3 px-3 py-2 border-b', style: { borderColor: stroke } },
     h('div', { className: 'flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, seg(view, 'inbox', 'Inbox', setView), seg(view, 'board', 'Board', setView), seg(view, 'live', 'Live', setView), seg(view, 'worktrees', 'Tickets', setView), seg(view, 'qa', 'QA evidence', setView), seg(view, 'platform', 'Platform', setView), seg(view, 'usage', 'Usage', setView), seg(view, 'settings', 'Settings', setView)),
-    view === 'inbox' ? null : view === 'board' ? h('div', { className: 'text-xs', style: sub }, 'the kanban as the Cockpit reads it: open cards by stage, newest first; click a card for its Brief') : view === 'qa' ? h('div', { className: 'text-xs', style: sub }, 'every ticket with test runs under qa/') : view === 'live' ? h('div', { className: 'text-xs', style: sub }, 'the bots at work: lane run logs and coding tool transcripts, following the tail') : view === 'usage' ? h('div', { className: 'text-xs', style: sub }, 'tokens and estimated cost: every lane and every coding tool run, against the plan windows') : view === 'platform' ? h('div', { className: 'text-xs', style: sub }, 'what the platform does, down to the code; what landed on the base branch per area, explained') : h('div', { className: 'text-xs', style: sub }, 'every ticket this machine holds'),
+    view === 'inbox' || view === 'board' ? null : view === 'qa' ? h('div', { className: 'text-xs', style: sub }, 'every ticket with test runs under qa/') : view === 'live' ? h('div', { className: 'text-xs', style: sub }, 'the bots at work: lane run logs and coding tool transcripts, following the tail') : view === 'usage' ? h('div', { className: 'text-xs', style: sub }, 'tokens and estimated cost: every lane and every coding tool run, against the plan windows') : view === 'platform' ? h('div', { className: 'text-xs', style: sub }, 'what the platform does, down to the code; what landed on the base branch per area, explained') : h('div', { className: 'text-xs', style: sub }, 'every ticket this machine holds'),
     h('div', { className: 'ml-auto flex items-center gap-1.5' },
+      h(PluginPages, {}),
       h(CapacityPills, {}),
       btn(kick ? 'Close' : '+ Kick off', () => setKick(!kick), { accent: !kick, title: 'a ticket key (or a described issue) → intake proposes a plan and asks you "go?" here' }),
       h(ChatButton, { ticket: 'own', label: 'Chat' }),   // your own coding tool: the workspace, outside every flow
