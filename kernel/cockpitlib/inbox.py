@@ -2,6 +2,10 @@
 
 A file contract, so no code is imported across plugins: a plugin writes <records>/inbox/<plugin>/<id>.json as
 {id, icon, what, action_label, href, tone}, and the Inbox lists it with a link to that plugin's page.
+
+A row may also carry `detail`, and then the Inbox opens a pane for it rather than only navigating. It is
+optional in every direction: a row without it reads and behaves exactly as before, a plugin that never
+sets it is unchanged, and an install without that plugin has no rows at all.
 """
 import json
 import os
@@ -9,7 +13,9 @@ import re
 import time
 
 TONES = ("info", "warn", "danger", "ok")
-FIELDS = ("id", "icon", "what", "action_label", "href", "tone")
+# `detail`, when a row carries one: {title, status: {text, color}, fields: [{label, text, items}],
+# actions: [{label, href, hint}]}. `fields` renders as a Brief; an action is a link the human follows.
+FIELDS = ("id", "icon", "what", "action_label", "href", "tone", "detail")
 ROW_ID = re.compile(r"[^A-Za-z0-9._-]+")
 
 

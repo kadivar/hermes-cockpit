@@ -358,9 +358,12 @@ function Inbox({ rows, refresh, openAll }) {
   const advs = (aq.data && aq.data.advisories) || []
   const groupRows = { flight, advisories: advs, published: shown, dropped }; const counts = { flight: flight.length, advisories: advs.length, published: needle ? `${shown.length} of ${published.length}` : `${shown.length} today · ${published.length} in all`, dropped: dropped.length }
   const openIntent = (id) => setSel(sel && sel.intent === id ? null : { key: 'o' + id, intent: id })   // the detail opens; no group opens for it
-  for (const p of (q.data && q.data.plugins) || []) items.push({ key: 'pl' + p.plugin + p.id, icon: p.icon || '•', ticket: p.plugin, what: p.what, action: p.action_label || 'open', ts: p.at ? new Date(p.at * 1000).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || '' })
+  for (const p of (q.data && q.data.plugins) || []) items.push({ key: 'pl' + p.plugin + p.id, icon: p.icon || '•', ticket: p.plugin, what: p.what, action: p.action_label || (p.detail ? 'read' : 'open'), ts: p.at ? new Date(p.at * 1000).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || '', detail: p.detail || null, plugin: p.plugin })
   for (const p of (q.data && q.data.privileged) || []) items.push({ key: 'priv' + (p.card || p.reason), icon: '🔑', ticket: p.card || 'login', what: p.reason || 'privileged login', action: 'approve or deny', ts: null, color: 'var(--ui-warning, #c98a00)', privileged: p })
-  const pick = (it) => { if (it.href !== undefined && !it.card) { if (it.href) host.navigate(it.href); return } if (it.card || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged || it.advisory) setSel(sel && sel.key === it.key ? null : it); else openIntent(it.intent) }
+  // A plugin row carrying a `detail` opens a pane here instead of navigating away. A row without one
+  // keeps the old path exactly, so a plugin that never sets it — or an install without that plugin —
+  // behaves as it always did.
+  const pick = (it) => { if (it.href !== undefined && !it.card && !it.detail) { if (it.href) host.navigate(it.href); return } if (it.card || it.detail || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged || it.advisory) setSel(sel && sel.key === it.key ? null : it); else openIntent(it.intent) }
   const header = (k, title, hint) => h('div', { key: 'h' + k, onClick: () => setOpen(k, !open[k]), className: 'cockpit-group flex items-center gap-2 px-3 py-1 border-b text-xs cursor-pointer select-none', style: { borderColor: stroke, background: 'rgba(127,127,127,.06)' } },
     h('span', { style: sub }, open[k] ? '▾' : '▸'), h('span', { className: 'font-medium' }, `${title} · ${counts[k]}`), hint ? h('span', { className: 'truncate', style: sub }, hint) : null,
     k === 'published' && open[k] ? h('input', { value: search, onClick: (e) => e.stopPropagation(), onChange: (e) => setSearch(e.target.value), placeholder: 'search all published: ticket, type, target', className: 'ml-auto w-64 rounded border bg-transparent px-1.5 py-0.5', style: { borderColor: stroke } }) : null)
@@ -385,10 +388,28 @@ function Inbox({ rows, refresh, openAll }) {
         : sel && sel.advisory ? h(AdvisoryPanel, { a: sel.advisory, onDone: () => { aq.refetch && aq.refetch(); refresh(); setSel(null) } })
         : sel && sel.privileged ? h(PrivilegedPanel, { row: sel.privileged, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
         : sel && sel.card ? h('div', { className: 'flex h-full min-h-0 flex-col gap-2 p-3' }, detailHead(sel.card.title, { text: 'blocked · needs your answer', color: 'var(--ui-warning, #c98a00)' }, sel.card.id), h(BlockedCard, { c: sel.card, refresh: () => { refresh(); setSel(null) } }))
+        : sel && sel.detail ? h(PluginPanel, { row: sel })
         : sel && sel.intent ? h(Detail, { id: sel.intent }) : null }))
 }
 
 // a failing watcher: why, in one sentence, with the counts; the raw output (a stack trace, usually) folded under it, with a copy button
+// ---------- a plugin's own message, read here instead of followed away ----------
+// Generic on purpose: cockpit knows nothing about the plugin that wrote the row. The `detail` is a
+// Brief and a set of links, so any plugin can say what happened and where to go without cockpit
+// learning its vocabulary. A row with no detail never reaches this panel.
+function PluginPanel({ row }) {
+  const d = row.detail || {}
+  const fields = (d.fields || []).filter((f) => f && f.label)
+  return h('div', { className: 'flex h-full min-h-0 flex-col gap-2 overflow-auto p-3 text-xs', 'data-plugin-detail': row.plugin || '' },
+    detailHead(d.title || row.what || row.plugin, d.status && d.status.text ? { text: d.status.text, color: d.status.color || row.color } : null, row.plugin || ''),
+    d.brief ? h('div', null, d.brief) : null,
+    fields.length ? h(BriefGrid, { fields }) : null,
+    (d.actions || []).length ? h('div', { className: 'flex flex-wrap items-center gap-2' },
+      ...(d.actions || []).filter((a) => a && a.label).map((a, i) => h('span', { key: i, title: a.hint || '' },
+        btn(a.label, () => { if (a.href) host.navigate(a.href) }, { accent: i === 0 })))) : null,
+    d.footer ? h('div', { style: sub }, d.footer) : null)
+}
+
 function WatcherPanel({ w }) {
   const counts = `${w.fails} failure(s) in a row${w.last_error ? ` · last failed ${ago(w.last_error)} ago` : ''} · last success ${w.last_ok ? ago(w.last_ok) + ' ago' : 'never'}`
   return h('div', { className: 'flex flex-col gap-2 p-3 text-xs' },
@@ -400,4 +421,4 @@ function WatcherPanel({ w }) {
     w.error ? h(Section, { title: 'Stack trace', open: false, extra: copyBtn(w.error, 'stack trace') }, h('pre', { className: 'whitespace-pre-wrap', style: mono }, w.error)) : h('div', { style: sub }, '(no output recorded)'))
 }
 
-export { Inbox, BlockedCard, credentialAsk, groupByPr, PrGroupPanel, CardView, FileButtons, ReReviewPanel, PrDiffPanel, BumpsPanel, WatcherPanel, StandupPanel, RefusalPanel, PrivilegedPanel, stillOpen }
+export { Inbox, BlockedCard, credentialAsk, groupByPr, PrGroupPanel, CardView, FileButtons, ReReviewPanel, PrDiffPanel, BumpsPanel, WatcherPanel, StandupPanel, RefusalPanel, PrivilegedPanel, PluginPanel, stillOpen }

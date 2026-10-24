@@ -38,7 +38,7 @@ const entry = [
   `export { default as plugin } from ${JSON.stringify(src('index.js'))}`,
   `export { OutboxPage, KickoffForm } from ${JSON.stringify(src('app.js'))}`,
   `export { Detail } from ${JSON.stringify(src('views/outbox.js'))}`,
-  `export { BlockedCard, ReReviewPanel, credentialAsk, PrGroupPanel, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel } from ${JSON.stringify(src('views/inbox.js'))}`,
+  `export { BlockedCard, ReReviewPanel, credentialAsk, PrGroupPanel, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel } from ${JSON.stringify(src('views/inbox.js'))}`,
   `export { DiffView } from ${JSON.stringify(src('lib/diff.js'))}`,
   `export { Board, splitDone, stackByTicket, RECENT_HOURS } from ${JSON.stringify(src('views/board.js'))}`,
   `export { DemoSection } from ${JSON.stringify(src('views/demo.js'))}`,
@@ -73,7 +73,7 @@ const ctx = {
   registerMany(items) { this.registered.push(...items) },
 }
 const mod = await import(pathToFileURL(outfile).href)
-const { OutboxPage, KickoffForm, DemoSection, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, Usage, Settings, Tickets, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab } = mod
+const { OutboxPage, KickoffForm, DemoSection, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, Usage, Settings, Tickets, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab } = mod
 mod.plugin.register(ctx)
 const chip = ctx.registered.find((x) => x.id === 'chip')
 
@@ -929,6 +929,31 @@ test('inbox: a triage card (asked twice) is answered like a blocked one, and a p
   const texts = t.rows.map((r) => r.map((x) => x.text).join(' | '))
   assert.ok(texts.some((x) => x.includes('analyst-1 (asked twice) asks: which window should the plan use?')), texts.join('\n'))
   assert.ok(texts.some((x) => x.includes('ledger-view') && x.includes('ledger closed for the week') && x.includes('open ledger')), texts.join('\n'))
+})
+
+test('inbox: a plugin row with a detail opens a pane; one without it still only navigates', () => {
+  // the row every plugin has written until now: no detail, so the old path must be untouched
+  const plain = { id: 'r1', plugin: 'ledger-view', icon: '📒', what: 'ledger closed for the week', action_label: 'open ledger', href: '/ledger', tone: 'warn', at: 1792200000 }
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], plugins: [plain] }, 'sweep-state': { running: false, requested: false } })
+  assert.equal(render(createElement(OutboxPage, { initialView: 'inbox' })).includes('data-plugin-detail'), false,
+    'a row with no detail opens no pane')
+
+  const rich = { ...plain, id: 'r2', action_label: '', detail: {
+    title: 'check is stuck on U1', status: { text: 'needs you', color: 'var(--ui-danger, #d33)' },
+    brief: 'check on U1 stopped after 3 attempt(s).',
+    fields: [{ label: 'the card said', text: 'totals wrong' }, { label: 'controls', items: ['fix — a fresh card'] }],
+    actions: [{ label: 'Open the release', href: '/supervisor#V1-4-0', hint: 'where a control names its release' }],
+    footer: 'Nothing runs from here.' } }
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], plugins: [rich] }, 'sweep-state': { running: false, requested: false } })
+  const html = render(createElement(OutboxPage, { initialView: 'inbox' }))
+  // the row offers to be read rather than followed away
+  assert.ok(html.includes('read'), 'the action reads, it does not navigate away')
+  // the pane opens on a click, so it is rendered on its own: cockpit builds it from the detail alone,
+  // knowing nothing about the plugin that wrote it
+  const pane = render(createElement(PluginPanel, { row: { ...rich, color: 'var(--ui-warning, #c98a00)' } }))
+  for (const want of ['check is stuck on U1', 'needs you', 'stopped after 3 attempt(s)', 'totals wrong',
+                      'fix — a fresh card', 'Open the release', 'Nothing runs from here.', 'ledger-view'])
+    assert.ok(pane.includes(want), `${want} is in the pane: ${pane.slice(0, 200)}`)
 })
 
 test('kick off: a mode a plugin registered is a tab with its own text; cockpit\'s modes keep theirs', () => {

@@ -2467,14 +2467,14 @@ function Inbox({ rows, refresh, openAll }) {
   const groupRows = { flight, advisories: advs, published: shown, dropped };
   const counts = { flight: flight.length, advisories: advs.length, published: needle ? `${shown.length} of ${published.length}` : `${shown.length} today \xB7 ${published.length} in all`, dropped: dropped.length };
   const openIntent = (id) => setSel(sel && sel.intent === id ? null : { key: "o" + id, intent: id });
-  for (const p of q.data && q.data.plugins || []) items.push({ key: "pl" + p.plugin + p.id, icon: p.icon || "\u2022", ticket: p.plugin, what: p.what, action: p.action_label || "open", ts: p.at ? new Date(p.at * 1e3).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || "" });
+  for (const p of q.data && q.data.plugins || []) items.push({ key: "pl" + p.plugin + p.id, icon: p.icon || "\u2022", ticket: p.plugin, what: p.what, action: p.action_label || (p.detail ? "read" : "open"), ts: p.at ? new Date(p.at * 1e3).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || "", detail: p.detail || null, plugin: p.plugin });
   for (const p of q.data && q.data.privileged || []) items.push({ key: "priv" + (p.card || p.reason), icon: "\u{1F511}", ticket: p.card || "login", what: p.reason || "privileged login", action: "approve or deny", ts: null, color: "var(--ui-warning, #c98a00)", privileged: p });
   const pick = (it) => {
-    if (it.href !== void 0 && !it.card) {
+    if (it.href !== void 0 && !it.card && !it.detail) {
       if (it.href) host.navigate(it.href);
       return;
     }
-    if (it.card || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged || it.advisory) setSel(sel && sel.key === it.key ? null : it);
+    if (it.card || it.detail || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged || it.advisory) setSel(sel && sel.key === it.key ? null : it);
     else openIntent(it.intent);
   };
   const header = (k, title, hint) => h(
@@ -2544,8 +2544,31 @@ function Inbox({ rows, refresh, openAll }) {
       } }) : sel && sel.card ? h("div", { className: "flex h-full min-h-0 flex-col gap-2 p-3" }, detailHead(sel.card.title, { text: "blocked \xB7 needs your answer", color: "var(--ui-warning, #c98a00)" }, sel.card.id), h(BlockedCard, { c: sel.card, refresh: () => {
         refresh();
         setSel(null);
-      } })) : sel && sel.intent ? h(Detail, { id: sel.intent }) : null
+      } })) : sel && sel.detail ? h(PluginPanel, { row: sel }) : sel && sel.intent ? h(Detail, { id: sel.intent }) : null
     })
+  );
+}
+function PluginPanel({ row }) {
+  const d = row.detail || {};
+  const fields = (d.fields || []).filter((f) => f && f.label);
+  return h(
+    "div",
+    { className: "flex h-full min-h-0 flex-col gap-2 overflow-auto p-3 text-xs", "data-plugin-detail": row.plugin || "" },
+    detailHead(d.title || row.what || row.plugin, d.status && d.status.text ? { text: d.status.text, color: d.status.color || row.color } : null, row.plugin || ""),
+    d.brief ? h("div", null, d.brief) : null,
+    fields.length ? h(BriefGrid, { fields }) : null,
+    (d.actions || []).length ? h(
+      "div",
+      { className: "flex flex-wrap items-center gap-2" },
+      ...(d.actions || []).filter((a) => a && a.label).map((a, i) => h(
+        "span",
+        { key: i, title: a.hint || "" },
+        btn(a.label, () => {
+          if (a.href) host.navigate(a.href);
+        }, { accent: i === 0 })
+      ))
+    ) : null,
+    d.footer ? h("div", { style: sub }, d.footer) : null
   );
 }
 function WatcherPanel({ w }) {
