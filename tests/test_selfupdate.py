@@ -79,6 +79,15 @@ def test_status_check_and_the_inbox_row_follow_the_repository(env, tmp_path, mon
     # a checkout that moved since the check no longer carries the count
     _git(plugin, "pull", "-q", "--ff-only", "origin", "master")
     assert selfupdate.status(plugin)["remote"]["behind"] is None and selfupdate.inbox_row() == {}
+    # a local branch with no counterpart on origin (a fix branch checked out in place) still follows origin's default branch
+    _git(plugin, "checkout", "-q", "-b", "live/fix")
+    assert selfupdate.remote_branch(plugin) == "master"
+    newest = advance(message="after the fix branch")
+    seen = selfupdate.check(plugin, now=6000.0)
+    assert seen["remote"]["behind"] == 1 and seen["remote"]["branch"] == "master" and seen["installed"]["branch"] == "live/fix"
+    done = selfupdate.apply(plugin, restart=False)
+    assert done["to"] == newest[:7] and _git(plugin, "rev-parse", "--abbrev-ref", "HEAD") == "live/fix"
+    _git(plugin, "checkout", "-q", "master")
     # an origin that does not answer is a recorded error, not a failure
     _git(plugin, "remote", "set-url", "origin", str(tmp_path / "gone.git"))
     seen = selfupdate.check(plugin, now=9000.0)

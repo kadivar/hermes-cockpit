@@ -60,6 +60,24 @@ def branch_of(root: str) -> str:
     return name if name and name != "HEAD" else "master"
 
 
+def remote_branch(root: str) -> str:
+    """The branch on origin the checkout follows: its upstream, else origin's default branch, else master. A local
+    branch with no counterpart on origin (a fix branch checked out in place) still updates from the default branch."""
+    done = _git(root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+    name = done.stdout.strip() if done.returncode == 0 else ""
+    if name.startswith("origin/"):
+        return name[len("origin/"):]
+    done = _git(root, "symbolic-ref", "-q", "refs/remotes/origin/HEAD")
+    name = done.stdout.strip() if done.returncode == 0 else ""
+    if name.startswith("refs/remotes/origin/"):
+        return name[len("refs/remotes/origin/"):]
+    done = _git(root, "ls-remote", "--symref", "origin", "HEAD")
+    for line in (done.stdout or "").splitlines() if done.returncode == 0 else []:
+        if line.startswith("ref: refs/heads/"):
+            return line.split()[0][len("ref: refs/heads/"):]
+    return "master"
+
+
 def status(root: str = "") -> dict:
     """What is installed and what the last check saw: {installed: {sha, short, subject, date, branch}, dirty, remote:
     {sha, short, behind, checked_at, error}, desktop_stale}."""
@@ -84,7 +102,7 @@ def check(root: str = "", now=None) -> dict:
     the Inbox row. A forge that does not answer is recorded as an error, not raised: the check runs from housekeeping."""
     root = _root(root)
     moment = time.time() if now is None else now
-    branch = branch_of(root)
+    branch = remote_branch(root)
     local = _out(root, "rev-parse", "HEAD")
     done = _git(root, "fetch", "-q", "origin", branch)
     record = {"local": local, "branch": branch, "checked_at": moment}
@@ -167,7 +185,7 @@ def apply(root: str = "", restart: bool = True, now=None) -> dict:
         raise CockpitError(seen["error"])
     if seen["dirty"]:
         raise CockpitError("the plugin checkout has local changes: commit or stash them before updating")
-    branch = seen["installed"]["branch"]
+    branch = remote_branch(root)
     before = seen["installed"]["sha"]
     fetched = _git(root, "fetch", "-q", "origin", branch)
     if fetched.returncode != 0:
