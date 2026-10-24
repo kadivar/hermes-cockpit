@@ -980,6 +980,24 @@ test('inbox: a pane button acts, and a row that names its ticket gets Chat and O
   assert.ok(bare.includes('Ask for a fix') && !bare.includes('Open IDE'), 'no ticket, no ticket tools')
 })
 
+test('inbox: a button pressed on one message is not pressed on the next one opened', () => {
+  // React reuses this component when the selection moves to another plugin row, so what was pressed
+  // has to be remembered per row — otherwise the reader sees a control queued on a message they
+  // never touched, which is exactly the one thing a button like this must never get wrong.
+  const rows = ['r1', 'r2'].map((id) => ({ id, plugin: 'supervisor', what: 'stuck', tone: 'danger', at: 1,
+    detail: { title: `message ${id}`, actions: [{ label: 'Requeue', act: { release: 'V1-0-0', action: 'requeue' } }] } }))
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], plugins: rows },
+    'sweep-state': { running: false, requested: false } })
+
+  // r1's button has been pressed. The same state reaching r2 must leave r2's button alone: it is
+  // the one record both rows would share if it were not kept per row id.
+  const was = { r1: [0] }
+  const first = render(createElement(PluginPanel, { row: rows[0], initialDone: was }))
+  const second = render(createElement(PluginPanel, { row: rows[1], initialDone: was }))
+  assert.ok(first.includes('Requeue · queued'), 'the row that was pressed says so')
+  assert.ok(!second.includes('· queued') && second.includes('Requeue'), 'the other row still offers its button')
+})
+
 test('kick off: a mode a plugin registered is a tab with its own text; cockpit\'s modes keep theirs', () => {
   setFx({ 'kickoff-modes': { modes: [{ mode: 'intake', label: 'intake', text: '', lane_kind: 'intake', owner: '' }, { mode: 'ledger-close', label: 'Close → analyst', text: 'Closes the week in the ledger.', lane_kind: 'analyst', owner: 'ledger-view' }] } })
   const f = render(createElement(KickoffForm, { onDone() {}, initialMode: 'ledger-close' }))

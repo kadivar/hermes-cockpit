@@ -420,15 +420,19 @@ function Inbox({ rows, refresh, openAll }) {
 // vocabulary. The payload of an act is read off the row file, never taken from this page. Chat and
 // Open IDE are cockpit's own doors on the row's ticket, the same ones every other pane gets.
 // A row with no detail never reaches this panel.
-function PluginPanel({ row }) {
+function PluginPanel({ row, initialDone = {} }) {   // initialDone: tests only
   const d = row.detail || {}
   const fields = (d.fields || []).filter((f) => f && f.label)
-  const [done, setDone] = useState([])
+  // Which buttons have been pressed, per row: React reuses this component when the selection moves
+  // to another plugin row, so a plain list of indexes would follow the reader from one message to
+  // the next and mark the same button pressed on a row nobody touched.
+  const [done, setDone] = useState(initialDone)
+  const pressed = done[row.id] || []
   const actions = (d.actions || []).filter((a) => a && a.label)
   const act = async (a, i) => {
     try {
       const r = await post('/plugin-act', { plugin: row.plugin, id: row.id, index: i })
-      setDone((was) => [...was, i])
+      setDone((was) => ({ ...was, [row.id]: [...(was[row.id] || []), i] }))
       host.notify({ kind: 'info', title: a.label, message: `queued for ${row.plugin}${r.queued ? '' : ''} — it applies on the next pass` })
     } catch (e) { host.notifyError(e, `${a.label}: not queued`) }
   }
@@ -439,8 +443,8 @@ function PluginPanel({ row }) {
     fields.length ? h(BriefGrid, { fields }) : null,
     actions.length ? h('div', { className: 'flex flex-wrap items-center gap-2' },
       ...actions.map((a, i) => h('span', { key: i, title: a.hint || '', 'data-act': a.act ? String(i) : undefined,
-        'data-act-queued': done.includes(i) ? String(i) : undefined },
-        done.includes(i) ? h('span', { style: sub }, `${a.label} · queued`)
+        'data-act-queued': pressed.includes(i) ? String(i) : undefined },
+        pressed.includes(i) ? h('span', { style: sub }, `${a.label} · queued`)
           : btn(a.label, () => { if (a.act) act(a, i); else if (a.href) host.navigate(a.href) },
             { accent: i === 0, danger: Boolean(a.danger) })))) : null,
     d.footer ? h('div', { style: sub }, d.footer) : null)

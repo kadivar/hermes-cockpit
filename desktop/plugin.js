@@ -2569,15 +2569,16 @@ function Inbox({ rows, refresh, openAll }) {
     })
   );
 }
-function PluginPanel({ row }) {
+function PluginPanel({ row, initialDone = {} }) {
   const d = row.detail || {};
   const fields = (d.fields || []).filter((f) => f && f.label);
-  const [done, setDone] = useState10([]);
+  const [done, setDone] = useState10(initialDone);
+  const pressed = done[row.id] || [];
   const actions = (d.actions || []).filter((a) => a && a.label);
   const act = async (a, i) => {
     try {
       const r = await post("/plugin-act", { plugin: row.plugin, id: row.id, index: i });
-      setDone((was) => [...was, i]);
+      setDone((was) => ({ ...was, [row.id]: [...was[row.id] || [], i] }));
       host.notify({ kind: "info", title: a.label, message: `queued for ${row.plugin}${r.queued ? "" : ""} \u2014 it applies on the next pass` });
     } catch (e) {
       host.notifyError(e, `${a.label}: not queued`);
@@ -2599,9 +2600,9 @@ function PluginPanel({ row }) {
           key: i,
           title: a.hint || "",
           "data-act": a.act ? String(i) : void 0,
-          "data-act-queued": done.includes(i) ? String(i) : void 0
+          "data-act-queued": pressed.includes(i) ? String(i) : void 0
         },
-        done.includes(i) ? h("span", { style: sub }, `${a.label} \xB7 queued`) : btn(
+        pressed.includes(i) ? h("span", { style: sub }, `${a.label} \xB7 queued`) : btn(
           a.label,
           () => {
             if (a.act) act(a, i);
