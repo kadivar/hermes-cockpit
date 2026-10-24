@@ -130,6 +130,40 @@ def test_a_record_of_an_earlier_pipeline_keeps_its_baseline_and_an_old_new_comme
     assert after["new"] == [] and after["new_count"] == 0
 
 
+def test_a_merged_pr_leaves_the_watch_once_the_ticket_is_done(env):
+    """An intent is kept forever, so a PR it names was watched forever — long after the PR merged.
+
+    Every pass rewrote the record to move `last_check`, and a pass every five minutes against a five
+    minute quiet gate meant `workspace-watch` never found that ticket's records quiet enough to
+    commit. The watch ends where the lifecycle does: merged or closed, and the ticket-done intent
+    written. A PR still open keeps its watch however old its ticket is.
+    """
+    from cockpitlib.paths import outbox
+    from cockpitlib.prwatch import record_path, watched
+
+    def intent(name, data):
+        folder = os.path.join(outbox(), "TASK-100")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, name), "w", encoding="utf-8") as handle:
+            json.dump({"ticket": "TASK-100", **data}, handle)
+
+    def record(state):
+        path = record_path("TASK-100", "api", 4)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"repo": "api", "number": 4, "state": state, "merged": state == "merged"}, handle)
+
+    intent("004-open-pr.json", {"type": "open-pr", "payload": {"repo": "api", "number": 4}})
+    record("merged")
+    assert ("TASK-100", "api", 4) in watched(), "merged, but the ticket is not done yet"
+
+    intent("010-ticket-done.json", {"type": "ticket-done", "payload": {}})
+    assert ("TASK-100", "api", 4) not in watched()
+
+    record("open")
+    assert ("TASK-100", "api", 4) in watched(), "an open PR is watched whatever its ticket says"
+
+
 def test_a_bumps_card_that_ended_makes_no_in_progress_row(env):
     from cockpitlib.acts import bumps_path, started_bumps
     from cockpitlib.kanban import place_card

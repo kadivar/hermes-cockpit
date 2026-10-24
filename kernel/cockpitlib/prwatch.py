@@ -92,13 +92,32 @@ def _write(path: str, data: dict) -> None:
     os.replace(tmp, path)
 
 
+def _settled(ticket: str, repo: str, number) -> bool:
+    """Whether this PR's record says the PR is merged or closed. A PR with no record yet is not."""
+    record = _read(record_path(ticket, repo, number))
+    return bool(record.get("merged")) or str(record.get("state") or "open").lower() != "open"
+
+
 def watched() -> list:
-    """(ticket, repo, number) for every PR an intent names, and every PR record still open."""
+    """(ticket, repo, number) for every PR an intent names, and every PR record still open.
+
+    A ticket leaves the watch once its PRs are merged or closed AND it has its ticket-done intent:
+    the lifecycle the intent marks is over. Watching past that read the forge forever and rewrote the
+    record on every pass to move `last_check`, which — at a pass every five minutes against a five
+    minute quiet gate — kept `workspace-watch` from ever finding that ticket's records quiet enough
+    to commit. An intent is kept forever, so without this every ticket that ever opened a PR was
+    watched for good.
+    """
     found = {}
-    for intent in all_intents():
+    intents = all_intents()
+    acked = {intent["ticket"] for intent in intents if intent.get("type") == "ticket-done"}
+    for intent in intents:
         payload = intent.get("payload") or {}
         if payload.get("repo") and payload.get("number") and intent.get("type") != "ticket-done":
-            found[(intent["ticket"], payload["repo"], int(payload["number"]))] = True
+            key = (intent["ticket"], payload["repo"], int(payload["number"]))
+            if intent["ticket"] in acked and _settled(*key):
+                continue
+            found[key] = True
     from .paths import qa
     root = qa()
     for ticket in sorted(os.listdir(root)) if os.path.isdir(root) else []:
