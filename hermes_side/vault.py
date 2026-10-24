@@ -50,6 +50,26 @@ def _remove(op):
     return _store(op["home"]).remove_item(op["id"])
 
 
+def _secret(op):
+    """The password of the login item for an origin and identifier: for the human's own page only (cockpitlib fences
+    the caller). A lent copy is not the login. Nothing when the store does not hold it."""
+    if not os.path.isfile(_vault_file(op["home"])):
+        return None
+    from agent.vault_store import normalize_origin
+    store = _store(op["home"])
+    origin = normalize_origin(op["origin"]) if op.get("origin") else ""
+    wanted = str(op.get("identifier") or "").strip().lower()
+    for item in store.list_items():
+        if item.kind != "login" or str(item.identifier or "").strip().lower() != wanted:
+            continue
+        if origin and item.origin != origin:
+            continue
+        if str(item.label or "").startswith(MARK + "lent "):
+            continue
+        return str(store.resolve_secret(item.id).get("password") or "") or None
+    return None
+
+
 def _secrets(home):
     """(value, seed) per item: the password and the TOTP seed. Never returned to the caller."""
     store = _store(home)
@@ -121,6 +141,7 @@ OPS = {
     "list": _list,
     "add": _add,
     "remove": _remove,
+    "secret": _secret,
     "fingerprints": _fingerprints,
     "codes": _codes,
     "normalize_otp": _normalize_otp,

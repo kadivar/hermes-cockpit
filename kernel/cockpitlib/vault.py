@@ -511,14 +511,27 @@ def logout(slot: int) -> str:
     return "logged out"
 
 
-def human_secret(origin: str, email: str) -> str:
-    """The secret for the human page. Callers must not write it into a demo file or a tool result."""
+def human_secret(origin: str, email: str, pack=None) -> str:
+    """The secret for the human page: cockpit's own vault when this machine can open it, else the seat store that
+    holds the login (a vault sealed to a key kept elsewhere stays shut here; the seats' stores are local). Callers
+    must not write it into a demo file or a tool result."""
     from .fence import refuse_outside
     refuse_outside()
     item = _previous(origin, email)
-    if not item:
+    if item and item.get("secret"):
+        return str(item["secret"])
+    if pack is None:
+        try:
+            from .pack import load
+            from .paths import pack_path
+            pack = load(pack_path())
+        except Exception:
+            return ""
+    try:
+        from .lanevault import secret_for
+        return secret_for(pack, origin, email)
+    except CockpitError:
         return ""
-    return str(item.get("secret") or "")
 
 
 def login_metadata(lane: str = "") -> list:

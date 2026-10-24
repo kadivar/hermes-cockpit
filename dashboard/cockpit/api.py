@@ -169,10 +169,8 @@ def _stale_head(item) -> dict:
     return {"reviewed": sha[:9], "now": head[:9]}
 
 
-@router.get("/list")
-def list_intents():
+def _rows(pack) -> list:
     """Every intent with the fields the Outbox and Inbox read (tests/contract/outbox-list-fields.json)."""
-    pack = _guard()
     from cockpitlib.ciwatch import state_for
     from cockpitlib.gate import numbers
     from cockpitlib.prwatch import prs_of
@@ -217,14 +215,33 @@ def list_intents():
             "stale_head": _stale_head(item),
             "waits": waits(item, pack),
         })
-    return {"name": pack["name"], "intents": [row["id"] for row in rows], "counts": counts, "rows": _with_chain(rows)}
+    rows = _with_chain(rows)
+    for row in rows:
+        row["_count"] = counts
+    return rows
+
+
+@router.get("/list")
+def list_intents():
+    """Every intent with the fields the Outbox and Inbox read (tests/contract/outbox-list-fields.json)."""
+    pack = _guard()
+    rows = _rows(pack)
+    counts = rows[0].pop("_count") if rows else {}
+    for row in rows:
+        row.pop("_count", None)
+    return {"name": pack["name"], "intents": [row["id"] for row in rows], "counts": counts, "rows": rows}
 
 
 @router.get("/intent")
 def intent(id: str):
-    _guard()
-    from cockpitlib.intents import load
-    return load(id)
+    """One intent as its pane reads it: the list row, what leaves (rendered), its receipt log lines and its Brief."""
+    pack = _guard()
+    from cockpitlib.intentview import enrich
+    row = next((item for item in _rows(pack) if item.get("id") == id), None)
+    if row is None:
+        raise HTTPException(404, f"{id} not in the outbox")
+    row.pop("_count", None)
+    return enrich(row, pack)
 
 
 @router.post("/publish")

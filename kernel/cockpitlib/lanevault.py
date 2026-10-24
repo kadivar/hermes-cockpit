@@ -62,6 +62,21 @@ def remove(lane: str, item_id: str) -> bool:
     return bool(_run([{"op": "remove", "home": profile_dir(lane), "id": item_id}])[0])
 
 
+def secret_for(pack, origin: str, identifier: str) -> str:
+    """The password a seat store holds for the login, for the human's own page (the demo card): the tester seats
+    first, then every other seat. Empty when no seat holds it. The caller fences; the value never goes to a lane,
+    a log or a tool result."""
+    kinds = seats_from(pack)
+    order = list(kinds.get("tester") or []) + [lane for lane in seats(pack) if lane not in (kinds.get("tester") or [])]
+    lanes = [lane for lane in order if os.path.isfile(os.path.join(profile_dir(lane), "vault", "vault.json.enc"))]
+    if not lanes or not identifier:
+        return ""
+    for result in _run([{"op": "secret", "home": profile_dir(lane), "origin": origin, "identifier": identifier} for lane in lanes]):
+        if isinstance(result, str) and result:
+            return result
+    return ""
+
+
 def identifier_type(identifier: str) -> str:
     text = str(identifier or "")
     if "@" in text:

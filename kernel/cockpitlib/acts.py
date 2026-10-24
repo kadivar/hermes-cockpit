@@ -2396,11 +2396,17 @@ def graduate_bumps(pack) -> list:
 
 
 def standup_send(pack, text) -> dict:
+    """Send the note: the text the human edited, else the draft in the channel's own format (standup.slack) when the
+    draft was not edited, else the markdown."""
     body = (text or "").strip()
-    if not body:
-        draft = os.path.join(platform_dir(), "standup.md")
-        if os.path.isfile(draft):
-            body = open(draft, encoding="utf-8").read().strip()
+    folder = platform_dir()
+    markdown = os.path.join(folder, "standup.md")
+    slack = os.path.join(folder, "standup.slack")
+    drafted = open(markdown, encoding="utf-8").read().strip() if os.path.isfile(markdown) else ""
+    if (not body or body == drafted) and os.path.isfile(slack) and open(slack, encoding="utf-8").read().strip():
+        body = open(slack, encoding="utf-8").read().strip()
+    elif not body:
+        body = drafted
     if not body:
         raise CockpitError("the note is empty")
     from .notify import command, run

@@ -224,7 +224,7 @@ def test_error_branches_and_command_usage(env, monkeypatch):
     from cockpitlib.intents import save
     save(row)
     from cockpitlib.ops import standup_draft, vault_put, watch_ci
-    assert standup_draft(pack) == "standup draft"
+    assert standup_draft(pack).startswith("standup draft")
     assert "TASK-100" in open(os.path.join(workspace, "hermes", "platform", "standup.md"), encoding="utf-8").read()
     assert watch_ci(pack).startswith("ci-watch")
     from tests.test_vault import seal_ephemeral

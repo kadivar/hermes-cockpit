@@ -165,10 +165,12 @@ def _standup_sent() -> dict:
 
 
 def standup_draft(pack, after_send: str = "refuse"):
-    """The note since the window opened, in sections: what shipped, what merged, what is in review, what waits on the
-    human. Once this window's note went out a new draft is refused, or, for the cron (after_send="skip"), not made."""
+    """The note since the window opened: what was tested, developed, reviewed, bumped, created and closed, and what
+    waits on colleagues (standupnote). Once this window's note went out a new draft is refused, or, for the cron
+    (after_send="skip"), not made."""
+    import time as _time
     from .errors import CockpitError
-    from .paths import outbox
+    from .standupnote import draft
     from .window import pack_standup, window_start
     hour, days, minute = pack_standup(pack)
     start = window_start(hour=hour, working=days, minute=minute)
@@ -178,45 +180,20 @@ def standup_draft(pack, after_send: str = "refuse"):
             _health("standup", f"sent for {day}")
             return f"standup for {day} already sent"
         raise CockpitError(f"the standup for {day} was already sent")
-    shipped, waiting = {}, []
-    for intent in all_intents():
-        if intent.get("status") in ("endorsed", "held", "posted"):
-            waiting.append(f"- {intent.get('ticket')}: {intent.get('type')} ({intent.get('status')})")
-        if not str(intent.get("status")).startswith("published"):
-            continue
-        receipt = intent.get("receipt") if isinstance(intent.get("receipt"), dict) else {}
-        when = _stamp(str(receipt.get("time") or "")) or _stamp(str(intent.get("created_at") or ""))
-        if _since(when, start):
-            shipped.setdefault(intent.get("ticket"), []).append(f"{intent.get('type')}" + (f" {receipt['url']}" if receipt.get("url") else ""))
-    merged = []
-    changes = os.path.join(platform_dir(), "changes")
-    for name in sorted(os.listdir(changes)) if os.path.isdir(changes) else []:
-        row = _read_json(os.path.join(changes, name)) if name.endswith(".json") else {}
-        if row.get("status") in ("relevant", "unmapped") and _since(_stamp(str(row.get("merged_at") or "")), start):
-            merged.append(f"- merge {row.get('repo')}#{row.get('number')} {row.get('title') or ''}".rstrip())
-    from .paths import qa
-    review = []
-    for ticket in sorted(os.listdir(qa())) if os.path.isdir(qa()) else []:
-        from .prwatch import prs_of
-        for pr in prs_of(ticket):
-            if pr.get("role") == "author" and pr.get("state") == "open":
-                review.append(f"- {ticket}: {pr['repo']}#{pr['number']} {pr.get('title') or ''}".rstrip())
-    receipts = []
-    receipt_log = os.path.join(outbox(), "_published.log")
-    for line in open(receipt_log, encoding="utf-8") if os.path.isfile(receipt_log) else []:
-        text = line.strip()
-        if text and _since(_stamp(text), start):
-            receipts.append(f"- receipt {text}")
-    lines = [f"# Standup {pack['name']}", "", f"Since {start.isoformat()}", ""]
-    sections = (("Shipped", [f"- {ticket}: {', '.join(items)}" for ticket, items in shipped.items()]), ("Merged", merged),
-                ("In review", review), ("Waiting on you", waiting), ("Receipts", receipts))
-    for title, rows in sections:
-        if rows:
-            lines += [f"## {title}", *rows, ""]
-    text = "\n".join(lines).rstrip() + "\n"
-    _write(os.path.join(platform_dir(), "standup.md"), text)
-    _health("standup", "draft")
-    return "standup draft"
+    now = _time.time()
+    built = draft(pack, start.timestamp(), now)
+    folder = platform_dir()
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "standup.md"), "w", encoding="utf-8") as handle:
+        handle.write(built["markdown"])
+    with open(os.path.join(folder, "standup.slack"), "w", encoding="utf-8") as handle:
+        handle.write(built["slack"])
+    import datetime as _datetime
+    _write(os.path.join(folder, "standup.json"), {"day": _datetime.date.fromtimestamp(now).isoformat(), "since": built["since"], "until": built["until"],
+                                                  "items": built["items"], "drafted_at": _datetime.datetime.fromtimestamp(now).astimezone().isoformat(timespec="minutes"),
+                                                  "titles": built["titles"], "waiting": built["waiting"]})
+    _health("standup", f"draft: {built['items']} item(s)")
+    return f"standup draft: {built['items']} item(s) since {built['since']}"
 
 
 def vault_put(pack, origin, email, password="", otp=None, lane=""):

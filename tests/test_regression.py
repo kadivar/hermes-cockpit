@@ -611,7 +611,7 @@ def test_watchers_publish_demo_and_usage(env, monkeypatch):
     assert verify(held["id"]) == []
 
     text = standup_draft(pack)
-    assert text == "standup draft"
+    assert text.startswith("standup draft")
     edited = os.path.join(platform_dir(), "standup.md")
     open(edited, "a", encoding="utf-8").write("EDIT\n")
     assert client.post("/standup-update", json={}).json()["ok"]
@@ -706,8 +706,8 @@ def test_remaining_branches(env, monkeypatch):
     from cockpitlib.timeutil import iso
     open(os.path.join(outbox(), "_published.log"), "w", encoding="utf-8").write(f"TASK-100 push {iso()}\n")
     open(os.path.join(changes, "api-3.json"), "w", encoding="utf-8").write(json.dumps({"repo": "api", "number": 3, "status": "relevant"}))
-    assert standup_draft(pack) == "standup draft"
-    assert "receipt" in open(os.path.join(platform_dir(), "standup.md"), encoding="utf-8").read()
+    assert standup_draft(pack).startswith("standup draft")
+    assert open(os.path.join(platform_dir(), "standup.md"), encoding="utf-8").read().startswith("**Standup ")
     assert state_commit(pack)
     def _deny():
         raise OSError("denied")
@@ -3466,7 +3466,8 @@ def test_standup_update_replaces_an_edit_with_a_fresh_draft(env, pack_file, monk
     assert f"EDIT {pack['name']}" not in fresh
     hour = f"T{pack['hours']['standup_window']}:00"   # the window opens at its own time, apart from the draft's
     other_hour = f"T{other['hours']['standup_window']}:00"
-    assert hour in fresh and other_hour not in fresh
+    since = _client().get("/standup").json()["since"]   # the window opens at its own time, apart from the draft's
+    assert hour in since and other_hour not in since and fresh.startswith("**Standup ")
     calls = []
 
     def _sent(argv, **_kwargs):
@@ -3512,12 +3513,9 @@ def test_standup_update_replaces_an_edit_with_a_fresh_draft(env, pack_file, monk
     assert _client().post("/standup-update", json={}).status_code == 200
     again = _client().get("/standup").json()
     assert again["status"] == "draft"
-    assert "TASK-1012: push-branch" not in again["draft"]
-    assert "## Shipped\n- TASK-1013: push-branch" in again["draft"]
-    assert "receipt old" not in again["draft"] and "receipt new" in again["draft"]
-    assert f"merge {repo}#2" not in again["draft"] and f"merge {repo}#3" in again["draft"]
-    assert f"merge {repo}#4" in again["draft"]
-    assert f"merge {repo}#5" not in again["draft"]
+    assert "TASK-1012" not in again["draft"]   # published before the window
+    assert "TASK-1013" in again["draft"] and "branch pushed" in again["draft"] and "**Developments:**" in again["draft"]
+    assert "Receipts" not in again["draft"] and "receipt new" not in again["draft"]   # the receipt log is not a section of the note
     assert other["repos"]["repos"][0]["name"] not in again["draft"]
     assert os.path.isfile(os.path.join(platform_dir(), "standup.sent"))
     assert "TASK-1012" not in open(os.path.join(platform_dir(), "standup.sent"), encoding="utf-8").read()
@@ -3539,10 +3537,9 @@ def test_a_standup_draft_lists_the_receipt_that_left(env, pack_file):
     row = endorse(row["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     receipt = execute(row, pack=pack)
     assert receipt["ok"] is True
-    assert standup_draft(pack) == "standup draft"
+    assert standup_draft(pack).startswith("standup draft")
     draft = open(os.path.join(platform_dir(), "standup.md"), encoding="utf-8").read()
-    assert f"receipt PUBLISH {row['id']}" in draft
-    assert receipt["time"] in draft
+    assert ticket in draft and "branch pushed" in draft   # what left, under the ticket, in the Developments section
     assert other_repo not in draft
     assert other["name"] not in draft
 
@@ -5238,7 +5235,7 @@ def test_a_timeout_is_retried_once_before_it_is_recorded(env, pack_file, monkeyp
     changes = os.path.join(platform_dir(), "changes")
     os.makedirs(changes, exist_ok=True)
     open(os.path.join(changes, "note.txt"), "w", encoding="utf-8").write("x\n")
-    assert standup_draft(pack) == "standup draft"
+    assert standup_draft(pack).startswith("standup draft")
 
 
 def test_origin_probe_reports_up_and_down(monkeypatch):

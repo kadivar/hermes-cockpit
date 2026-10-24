@@ -508,25 +508,36 @@ def mount(router):
         return {"ok": True, "count": len(rows), "rows": rows}
 
     @router.get("/diff")
-    def diff(ticket: str = "", repo: str = ""):
+    def diff(id: str = "", ticket: str = "", repo: str = "", mode: str = "rc"):
+        """The diff pane: an intent's push against the base (rc), against origin (origin), the pair's real change after
+        its rebase step (change) or the rebase itself (rebase); or a ticket checkout against the base or origin. Read-only."""
         pack = _guard()
-        from cockpitlib.acts import checkout_diff
-        from cockpitlib.errors import CockpitError
-        from cockpitlib.worktree import _checkout
-        text = ""
-        folder = ""
-        if ticket and repo:
+        from cockpitlib import diffs
+
+        def empty(exc):   # no checkout yet: the pane says so instead of failing
+            return {"ticket": ticket, "repo": repo, "intent": id, "mode": mode, "diff": "", "stat": "", "commits": [], "files": [], "dropped": [],
+                    "range": "", "head": "", "note": str(exc)}
+        if id:
+            from dashboard.cockpit.api import _rows
+            rows = _rows(pack)
+            row = next((item for item in rows if item.get("id") == id), None)
+            if row is None:
+                raise HTTPException(404, f"{id} not in the outbox")
+            ticket, repo = row.get("ticket") or ticket, (row.get("payload") or {}).get("repo") or repo
             try:
-                folder = _checkout(ticket, repo)
-            except CockpitError:
-                folder = ""
-        if folder and os.path.isdir(folder):
-            import subprocess
-            result = subprocess.run(["git", "-C", folder, "diff"], capture_output=True, text=True, check=False)
-            text = result.stdout or ""
-            if not text.strip():
-                text = checkout_diff(pack, ticket, repo)
-        return {"ticket": ticket, "repo": repo, "diff": text, "files": [], "dropped": []}
+                return diffs.intent_diff(pack, row, rows, mode)
+            except CockpitError as exc:
+                if str(exc).startswith("no worktree"):
+                    return empty(exc)
+                raise HTTPException(400, str(exc)) from exc
+        if not ticket or not repo:
+            raise HTTPException(400, "id, or ticket and repo")
+        try:
+            return diffs.checkout_diff(pack, ticket, repo, mode)
+        except CockpitError as exc:
+            if str(exc).startswith("no worktree"):
+                return empty(exc)
+            raise HTTPException(400, str(exc)) from exc
 
     @router.post("/fetch")
     def fetch(body: dict):
@@ -943,15 +954,19 @@ def mount(router):
             if line.startswith("Since "):
                 since = line[len("Since "):].strip()
                 break
+        meta = _read(os.path.join(platform_dir(), "standup.json")) or {}
         return {
             "draft": text,
             "note": text,
+            "markdown": text,
             "sent": bool(sent_body.strip()) and status == "sent",
             "status": status,
             "markdown_html": _plain_html(text),
-            "items": text.count("\n- "),
-            "day": text.split("\n", 1)[0].replace("# Standup ", "").strip(),
-            "since": since,
+            "items": int(meta.get("items") or text.count("\n- ")),
+            "day": meta.get("day") or text.split("\n", 1)[0].replace("# Standup ", "").strip(),
+            "since": meta.get("since") or since,
+            "until": meta.get("until") or "",
+            "drafted_at": meta.get("drafted_at") or "",
         }
 
     @router.post("/standup-update")
@@ -1149,7 +1164,7 @@ def mount(router):
         secret = ""
         if account and origin:
             from cockpitlib.vault import human_secret
-            secret = human_secret(origin, account)
+            secret = human_secret(origin, account, pack)
         slot = record.get("slot") or (1 if path and os.path.isfile(path) else None)
         if not secret and recorded_login.get("password"):
             secret = str(recorded_login["password"])
