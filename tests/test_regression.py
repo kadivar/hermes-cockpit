@@ -11313,11 +11313,14 @@ def test_the_pr_watch_counts_what_others_wrote_and_rereviews_once_per_head(env, 
     fakegh.review(full, 3, "reviewer-z", "APPROVED", commit="a" * 40, at="2026-10-21T09:07:00Z")
     assert watch_pr(pack, now=1_800_000_100) == "pr-watch 1"
     record = json.load(open(prwatch.record_path(ticket, repo, 3), encoding="utf-8"))
-    assert record["role"] == "author" and record["new_count"] == 5, [row["body"] for row in record["new"]]
-    assert {row["reason"] for row in record["skipped"]} == {"yours", "a bot's", "praise"}
+    # work for the human: the remark, the bot's mention, the inline note. Not work: an approval (the merge row has it) and a
+    # verdict whose body carries no finding tag (its inline notes are counted on their own)
+    assert record["role"] == "author" and record["new_count"] == 3, [row["body"] for row in record["new"]]
+    reasons = {row["reason"] for row in record["skipped"]}
+    assert {"yours", "a bot's", "praise"} <= reasons and any(reason.startswith("an approval") for reason in reasons) and any(reason.startswith("no finding tag") for reason in reasons)
     assert [row["author"] for row in record["approvals"]] == ["reviewer-z"]
     assert _notified().count("|pr_comments|") == (1 if "pr_comments" in pack["notify"] else 0)
-    assert watch_pr(pack, now=1_800_000_200) == "pr-watch 1" and record["new_count"] == 5   # nothing counted twice
+    assert watch_pr(pack, now=1_800_000_200) == "pr-watch 1" and record["new_count"] == 3   # nothing counted twice
     assert [row["number"] for row in prwatch.inbox_rows()] == [3]
     treated = treat_pr(pack, ticket, repo, 3)
     assert f"please rename this, {pack['name']}" in treated["out"] and treated["amended"] == [same_pr["id"]]

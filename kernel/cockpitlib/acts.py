@@ -1354,10 +1354,10 @@ def started_bumps(pack=None) -> dict:
     its PRs out of the candidates until their head moves (an approved bump waits for the human's merge, not for a
     second card), and makes no row."""
     data = _read(bumps_path()) or {}
-    open_cards = None
+    closed_cards = set()
     if pack is not None:
         from .kanban import board_cards
-        open_cards = {card["id"] for card in board_cards(pack["board"], pack) if (card.get("status") or "") not in ("done", "archived", "cancelled")}
+        closed_cards = {card["id"] for card in board_cards(pack["board"], pack) if (card.get("status") or "") in ("done", "archived", "cancelled")}
     repos = {}
     for name, rows in (data.get("repos") or {}).items():
         held = []
@@ -1368,7 +1368,7 @@ def started_bumps(pack=None) -> dict:
             started = (data.get("started") or {}).get(key) or {}
             if not started.get("card") or str(started.get("sha") or "") != str(row.get("sha") or ""):
                 continue
-            if open_cards is not None and started["card"] not in open_cards:
+            if started["card"] in closed_cards:
                 continue
             held.append(dict(row, card=started.get("card")))
         if held:
@@ -2412,8 +2412,9 @@ def standup_send(pack, text) -> dict:
     markdown = os.path.join(folder, "standup.md")
     slack = os.path.join(folder, "standup.slack")
     drafted = open(markdown, encoding="utf-8").read().strip() if os.path.isfile(markdown) else ""
-    if (not body or body == drafted) and os.path.isfile(slack) and open(slack, encoding="utf-8").read().strip():
-        body = open(slack, encoding="utf-8").read().strip()
+    channel = open(slack, encoding="utf-8").read().strip() if drafted and os.path.isfile(slack) else ""
+    if channel and (not body or body == drafted):
+        body = channel   # the draft as drafted goes out in the channel's own format
     elif not body:
         body = drafted
     if not body:
