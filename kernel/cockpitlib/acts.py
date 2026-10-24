@@ -1296,10 +1296,10 @@ def scan_bumps(pack, runner=None) -> str:
     org = pack["github_org"]
     repos = {}
     errors = []
-    from .pack import shipped
+    from .pack import watched
     for repo in pack["repos"]["repos"]:
         name = repo.get("name") or ""
-        if not name or not shipped(repo):   # tooling, not a product: its bumps are not this flow's
+        if not name or not watched(repo):   # a repo the watches leave out: its bumps are not this flow's
             continue
         try:
             listed = list_prs(org, name, "open", runner=runner)
@@ -1627,6 +1627,7 @@ def _cursor_path() -> str:
 
 
 def scan_base(pack, runner=None, days=7, now=None) -> str:
+    from .pack import watched
     """PRs merged onto the base branch since the last scan of each repo, attributed to map anchors. Bumps, bots and
     noise-only changes are skipped. Each change gets one analyst card, on the platform ticket, so it is on the board."""
     import datetime
@@ -1640,6 +1641,8 @@ def scan_base(pack, runner=None, days=7, now=None) -> str:
     errors = []
     for repo in pack["repos"]["repos"]:
         name = repo.get("name") or ""
+        if not name or not watched(repo):   # not this forge's, or not a repo the watches read
+            continue
         if not name:
             continue
         try:

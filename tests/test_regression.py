@@ -13087,17 +13087,17 @@ def test_a_second_batch_of_comments_folds_into_the_treat_card_still_at_its_plan(
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_the_bump_scan_reads_only_shipped_repos(env, pack_file, monkeypatch, tmp_path):
+def test_the_bump_scan_reads_only_watched_repos(env, pack_file, monkeypatch, tmp_path):
     import shutil
     import yaml
     from cockpitlib.acts import scan_bumps, visible_bumps
     from cockpitlib.errors import PackError
-    from cockpitlib.pack import shipped
+    from cockpitlib.pack import shipped, watched
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     product, tooling = (repo["name"] for repo in pack["repos"]["repos"][:2])
-    assert all(shipped(repo) for repo in pack["repos"]["repos"])
-    pack["repos"]["repos"][1]["shipped"] = False
+    assert all(shipped(repo) and watched(repo) for repo in pack["repos"]["repos"])
+    pack["repos"]["repos"][1]["watched"] = False   # a repo the watches leave out; shipped alone keeps only the advisories away
     asked = []
 
     class Listed:

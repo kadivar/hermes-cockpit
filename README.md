@@ -136,6 +136,10 @@ This plugin runs `git`, the forge CLI, and the pack's slot provider. It reads an
 
 ## The chat, the IDE and the pages
 
+The Desktop loads `desktop/plugin.js`, a bundle of `desktop/src` built with `npm run build` in `desktop/` and committed; a change under `desktop/src` reaches the Desktop only through that bundle (a test rebuilds it and compares). The Desktop copies the bundle when `plugin.js` is newer than its copy and loads the copy at start; `cockpit setup` bumps the file when a source beside it is newer, `cockpit doctor` names a stale copy.
+
+A repo with `watched: false` in repos.yaml stays a repo a ticket can check out, but the base-branch change scan and the bump scan leave it out (a personal tool, a repo whose forge home is not the pack's). `shipped: false` keeps a repo out of the advisories only.
+
 The Chat button runs `providers.chat.command` when the pack names one, in the ticket's checkout (the pack's `agent.home`) or, for the personal chat, in the workspace. Without it, a ticket chat runs `providers.coding.command` with its print-mode flags removed (`-p`, `--print`, `--max-turns`, `--output-format`), and the personal chat is the human's shell. `COCKPIT_CHAT_ARGV` overrides both.
 
 ```yaml

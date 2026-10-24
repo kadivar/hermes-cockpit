@@ -173,3 +173,46 @@ def test_setup_bumps_the_desktop_entry_when_the_ui_changed_and_doctor_names_a_st
     assert desktop_copy_stale(str(root)).startswith("Desktop runs a stale copy")
     json.dump({"package": "plugin", "source": str(root / "desktop"), "sourceMtimeMs": os.path.getmtime(entry) * 1000}, open(copy / ".hermes-package.json", "w", encoding="utf-8"))
     assert desktop_copy_stale(str(root)) == ""
+
+
+def test_a_repo_the_watches_leave_out_is_skipped_by_the_base_and_bump_scans_but_stays_a_repo(env, monkeypatch, tmp_path):
+    import shutil
+    import yaml
+    from cockpitlib.pack import PackError, watched
+    assert watched({"name": "x"}) is True and watched({"name": "x", "watched": False}) is False and watched({"name": "x", "shipped": False}) is True
+    copied = tmp_path / "packs" / "acme"
+    shutil.copytree(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "packs", "acme"), copied)
+    repos_file = copied / "repos.yaml"
+    data = yaml.safe_load(repos_file.read_text(encoding="utf-8"))
+    first = data["repos"][0]["name"]
+    data["repos"][0]["watched"] = False
+    repos_file.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    monkeypatch.setenv("COCKPIT_PACK", str(copied / "pack.yaml"))
+    pack = load(str(copied / "pack.yaml"))
+    assert pack["repos"]["repos"][0]["watched"] is False
+    import cockpitlib.acts as acts
+    asked = []
+
+    def runner(*args, **kwargs):
+        asked.append(args)
+        return []
+    class Done:
+        returncode = 0
+        stdout = "[]"
+        stderr = ""
+
+    def runner(*args, **kwargs):
+        asked.append(args)
+        return Done()
+    acts.scan_bumps(pack, runner=runner)
+    assert asked and all(first not in str(call) for call in asked)
+    acts.scan_base(pack, runner=runner)
+    assert all(first not in str(call) for call in asked)
+    data["repos"][0]["watched"] = "yes"
+    repos_file.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    try:
+        load(str(copied / "pack.yaml"))
+    except PackError as exc:
+        assert "watched is true or false" in str(exc)
+    else:
+        raise AssertionError("a non-bool watched flag loaded")

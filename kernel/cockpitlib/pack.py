@@ -834,8 +834,15 @@ def agent_launch(pack) -> dict:
 
 
 def shipped(repo) -> bool:
-    """A repo that ships to customers (repos.yaml shipped, default true): the bump scan and the advisories read it."""
+    """A repo that ships to customers (repos.yaml shipped, default true): the advisories read it."""
     return repo.get("shipped", True) is not False
+
+
+def watched(repo) -> bool:
+    """A repo the watches read (repos.yaml watched, default true): the base-branch change scan and the bump scan. A
+    repo a ticket may still check out but whose forge home is not the pack's (a personal tool, a repo of another
+    organisation) is watched: false."""
+    return repo.get("watched", True) is not False
 
 
 def _repo_setup(data, repo) -> None:
@@ -852,7 +859,9 @@ def _repo_setup(data, repo) -> None:
     if "branch_suffix_when_held" in repo and (not isinstance(repo["branch_suffix_when_held"], str) or not repo["branch_suffix_when_held"]):
         raise PackError(f"{label}: branch_suffix_when_held is a suffix")
     if "shipped" in repo and not isinstance(repo["shipped"], bool):
-        raise PackError(f"{label}: shipped is true or false (false: not a product, its bumps and advisories are not read)")
+        raise PackError(f"{label}: shipped is true or false (false: not a product, its advisories are not read)")
+    if "watched" in repo and not isinstance(repo["watched"], bool):
+        raise PackError(f"{label}: watched is true or false (false: the base scan and the bump scan leave it out)")
     files = [] if repo.get("worktree_files") is None else repo["worktree_files"]
     if not isinstance(files, list):
         raise PackError(f"{label}: worktree_files lists {{source, target}}")

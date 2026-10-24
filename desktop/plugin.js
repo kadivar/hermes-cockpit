@@ -712,21 +712,8 @@ function QaIndex() {
 import { useState as useState6 } from "react";
 
 // src/views/chat.js
-import { useState as useState5, useEffect as useEffect4, useRef } from "react";
-function stripAnsi(text) {
-  return String(text || "").replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, "");
-}
-function keyOf(event) {
-  if (event.key === "Enter") return "\r";
-  if (event.key === "Backspace") return "\x7F";
-  if (event.key === "Tab") return "	";
-  if (event.key === "ArrowUp") return "\x1B[A";
-  if (event.key === "ArrowDown") return "\x1B[B";
-  if (event.key === "ArrowRight") return "\x1B[C";
-  if (event.key === "ArrowLeft") return "\x1B[D";
-  if (event.key.length === 1) return event.key;
-  return "";
-}
+import { useState as useState5, useEffect as useEffect4, useRef, useMemo as useMemo3 } from "react";
+var termSeq = 0;
 function TerminalModal({ ticket, from, card, onClose }) {
   useEffect4(() => {
     window.__cockpitModalOpen = true;
@@ -734,18 +721,31 @@ function TerminalModal({ ticket, from, card, onClose }) {
       window.__cockpitModalOpen = false;
     };
   }, []);
+  const [id] = useState5(() => "tm" + ++termSeq);
+  const frame = useRef(null);
   const [state, setState] = useState5({ phase: "opening" });
   const [confirmReset, setConfirmReset] = useState5(false);
-  const [screen, setScreen] = useState5("");
   const off = useRef(0);
-  const box = useRef(null);
+  const ready = useRef(false);
+  const size = useRef(null);
+  const send = (msg) => {
+    const w = frame.current && frame.current.contentWindow;
+    if (w) w.postMessage(Object.assign({ cockpitTerm: id }, msg), "*");
+  };
   const open = async (reset) => {
     setState({ phase: "opening" });
     try {
-      const r = await post("/chat-open", { ticket, from: from || void 0, card: card || void 0, reset: Boolean(reset), cols: 120, rows: 36 });
+      const sz = size.current || { cols: 120, rows: 36 };
+      const r = await post("/chat-open", { ticket, from: from || void 0, card: card || void 0, reset: Boolean(reset), cols: sz.cols, rows: sz.rows });
       off.current = r.offset || 0;
-      setScreen(stripAnsi(r.text || ""));
       setState({ phase: "open", ...r });
+      if (ready.current) send({ type: "data", b64: r.replay || "", clear: true });
+      if (size.current) {
+        try {
+          await post("/chat-resize", { ticket, cols: size.current.cols, rows: size.current.rows });
+        } catch (err) {
+        }
+      }
     } catch (e) {
       setState({ phase: "error", error: String(e.message || e) });
     }
@@ -754,6 +754,34 @@ function TerminalModal({ ticket, from, card, onClose }) {
     open(false);
   }, [ticket]);
   useEffect4(() => {
+    const onMsg = async (e) => {
+      const d = e.data || {};
+      if (d.cockpitTerm !== id) return;
+      if (d.type === "ready") {
+        ready.current = true;
+        if (state.phase === "open") {
+          const r = await CTX.rest(`/chat-read?ticket=${encodeURIComponent(ticket)}&offset=0`);
+          off.current = r.offset;
+          send({ type: "data", b64: r.data || "", clear: true });
+        }
+      } else if (d.type === "input") {
+        try {
+          await post("/chat-write", { ticket, data: d.b64 });
+        } catch (err) {
+          setState((s) => ({ ...s, phase: "error", error: String(err.message || err) }));
+        }
+      } else if (d.type === "resize") {
+        size.current = { cols: d.cols, rows: d.rows };
+        try {
+          await post("/chat-resize", { ticket, cols: d.cols, rows: d.rows });
+        } catch (err) {
+        }
+      }
+    };
+    window.addEventListener("message", onMsg);
+    return () => window.removeEventListener("message", onMsg);
+  }, [id, ticket, state.phase]);
+  useEffect4(() => {
     if (state.phase !== "open") return;
     let stop = false;
     const tick = async () => {
@@ -761,11 +789,15 @@ function TerminalModal({ ticket, from, card, onClose }) {
       try {
         const r = await CTX.rest(`/chat-read?ticket=${encodeURIComponent(ticket)}&offset=${off.current}`);
         if (stop) return;
-        if (r.text) {
-          off.current = r.offset;
-          setScreen((prev) => (prev + stripAnsi(r.text)).slice(-2e5));
+        if (r.gone) {
+          setState((s) => ({ ...s, phase: "ended" }));
+          return;
         }
-        if (r.gone || r.alive === false) {
+        if (r.data) {
+          off.current = r.offset;
+          if (ready.current) send({ type: "data", b64: r.data });
+        }
+        if (!r.alive) {
           setState((s) => ({ ...s, phase: "ended" }));
           return;
         }
@@ -779,25 +811,27 @@ function TerminalModal({ ticket, from, card, onClose }) {
     };
   }, [state.phase, ticket]);
   useEffect4(() => {
-    if (box.current) box.current.scrollTop = box.current.scrollHeight;
-  }, [screen]);
-  const onKey = async (event) => {
-    const text = keyOf(event);
-    if (!text) return;
-    event.preventDefault();
-    try {
-      await post("/chat-write", { ticket, text });
-    } catch (err) {
-      setState((s) => ({ ...s, phase: "error", error: String(err.message || err) }));
-    }
-  };
-  useEffect4(() => {
     const k = (e) => {
       if (e.key === "Escape" && e.target === document.body) onClose();
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, []);
+  const page = `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css"><style>html,body{margin:0;height:100%;background:#0d1117;overflow:hidden}#t{position:absolute;inset:0;padding:6px}</style></head><body><div id="t"></div>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"><\/script><script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js"><\/script>
+<script>
+const ID = ${JSON.stringify(id)}; const post = (m) => parent.postMessage(Object.assign({ cockpitTerm: ID }, m), '*');
+const enc = (s) => { const b = new TextEncoder().encode(s); let x = ''; for (const c of b) x += String.fromCharCode(c); return btoa(x) };
+const dec = (b64) => { const bin = atob(b64); const a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return a };
+const term = new Terminal({ cursorBlink: true, fontSize: 13, fontFamily: 'Menlo, ui-monospace, monospace', theme: { background: '#0d1117', foreground: '#d0d7de', cursor: '#58a6ff' }, scrollback: 20000, allowProposedApi: true });
+const fit = new FitAddon.FitAddon(); term.loadAddon(fit); term.open(document.getElementById('t')); fit.fit(); term.focus();
+term.onData((d) => post({ type: 'input', b64: enc(d) }));
+const sendSize = () => post({ type: 'resize', cols: term.cols, rows: term.rows });
+new ResizeObserver(() => { try { fit.fit(); sendSize() } catch (e) {} }).observe(document.getElementById('t'));
+window.addEventListener('message', (e) => { const d = e.data || {}; if (d.cockpitTerm !== ID) return; if (d.type === 'data') { if (d.clear) term.reset(); term.write(dec(d.b64)) } if (d.type === 'focus') term.focus() });
+post({ type: 'ready' }); sendSize();
+<\/script></body></html>`;
+  const src = useMemo3(() => "data:text/html;charset=utf-8," + encodeURIComponent(page), [id]);
   const st = state;
   return h(
     "div",
@@ -806,15 +840,15 @@ function TerminalModal({ ticket, from, card, onClose }) {
       "div",
       { onClick: (e) => {
         e.stopPropagation();
-        if (box.current) box.current.focus();
+        send({ type: "focus" });
       }, className: "rounded-lg border flex flex-col", style: { borderColor: stroke, background: "#0d1117", width: "96vw", height: "96vh", overflow: "hidden" } },
       h(
         "div",
         { className: "flex items-center gap-2 px-3 py-1.5 text-xs", style: { borderBottom: `1px solid ${stroke}`, background: "var(--ui-bg-elevated, #1e1e1e)" } },
         h("span", { className: "font-medium" }, ticket === "own" ? "coding tool \xB7 yours" : `${ticket} \xB7 coding tool`),
         st.session ? h("span", { style: mono, title: "your session for this ticket; it persists until the flow ends" }, st.session.slice(0, 8)) : null,
-        st.cwd ? h("span", { style: { ...mono, ...sub }, title: st.cwd }, st.cwd) : null,
-        st.phase === "open" ? h("span", { style: { color: st.alive ? "var(--ui-success, #2a9d5c)" : "var(--ui-warning, #c98a00)" } }, st.attached ? "\u25CF re-attached" : "\u25CF started") : st.phase === "ended" ? h("span", { style: { color: "var(--ui-warning, #c98a00)" } }, "the process ended \xB7 open again to resume") : st.phase === "error" ? h("span", { style: { color: "var(--ui-danger, #d33)" } }, st.error) : h("span", { style: sub }, "opening\u2026"),
+        st.forked_from ? h("span", { style: sub }, `forked from the run ${st.forked_from.slice(0, 8)}`) : st.cwd ? h("span", { style: { ...mono, ...sub }, title: st.cwd }, st.cwd) : null,
+        st.phase === "open" ? h("span", { style: { color: st.alive ? "var(--ui-success, #2a9d5c)" : "var(--ui-warning, #c98a00)" } }, st.attached ? "\u25CF re-attached" : "\u25CF started") : st.phase === "ended" ? h("span", { style: { color: "var(--ui-warning, #c98a00)" } }, "the process ended \xB7 open again to resume") : st.phase === "error" ? h("span", { style: { color: "var(--ui-danger, #d33)" } }, st.error) : h("span", { style: sub }, "opening"),
         h(
           "span",
           { className: "ml-auto flex items-center gap-1" },
@@ -822,7 +856,7 @@ function TerminalModal({ ticket, from, card, onClose }) {
           confirmReset ? h("span", { className: "flex items-center gap-1" }, h("span", { style: { color: "var(--ui-warning, #c98a00)" } }, "start a new chat from the latest run? this one stays on disk"), btn("Yes", () => {
             setConfirmReset(false);
             open(true);
-          }, { danger: true }), btn("No", () => setConfirmReset(false))) : btn("Start over from latest run", () => setConfirmReset(true), { title: "fork a new chat from the most recent lane run; the current chat is kept in qa/<ticket>/chat.json under previous" }),
+          }, { danger: true }), btn("No", () => setConfirmReset(false))) : btn("Start over from latest run", () => setConfirmReset(true), { title: "fork a fresh chat from the latest run of this ticket; the current conversation stays on disk" }),
           btn("End process", async () => {
             try {
               await post("/chat-end", { ticket });
@@ -833,7 +867,7 @@ function TerminalModal({ ticket, from, card, onClose }) {
           btn("\u2715 close", onClose, { title: "hide the terminal; the chat keeps running" })
         )
       ),
-      h("pre", { ref: box, tabIndex: 0, autoFocus: true, onKeyDown: onKey, className: "m-0 flex-1 overflow-auto p-2 outline-none", style: { ...mono, whiteSpace: "pre-wrap", background: "#0d1117", color: "#d0d7de", minHeight: 0 }, title: "type here; this is a shell in " + (st.cwd || "the workspace") }, screen || " ")
+      h("div", { style: { flex: 1, minHeight: 0 } }, h(SandboxedFrame, { ref: frame, src, title: "chat " + ticket, style: { width: "100%", height: "100%", border: 0, display: "block" } }))
     )
   );
 }
@@ -3218,7 +3252,7 @@ function Settings() {
 }
 
 // src/views/platform.js
-import { useState as useState15, useEffect as useEffect9, useMemo as useMemo3, useRef as useRef2 } from "react";
+import { useState as useState15, useEffect as useEffect9, useMemo as useMemo4, useRef as useRef2 } from "react";
 var RANGE_LABEL = { 1: "24 h", 7: "1 week", 14: "2 weeks", 30: "1 month" };
 function changeLabel(c) {
   if (c && typeof c.verdict === "string" && String(c.verdict).trim()) return c.verdict;
@@ -3348,7 +3382,7 @@ function layoutMap(nodes) {
   return { W, H, pos };
 }
 function MapGraph({ nodes, byId, counts, inherited, onPick, picked }) {
-  const { W, H, pos } = useMemo3(() => layoutMap(nodes), [nodes]);
+  const { W, H, pos } = useMemo4(() => layoutMap(nodes), [nodes]);
   const [hover, setHover] = useState15(null);
   const [vb, setVb] = useState15({ x: 0, y: 0, w: W, h: H });
   const drag = useRef2(null);
@@ -3717,7 +3751,7 @@ function Platform() {
 }
 
 // src/views/board.js
-import { useState as useState16, useEffect as useEffect10, useMemo as useMemo4, useRef as useRef3 } from "react";
+import { useState as useState16, useEffect as useEffect10, useMemo as useMemo5, useRef as useRef3 } from "react";
 var TONE = { triage: "var(--ui-text-tertiary)", todo: "var(--ui-text-secondary)", ready: "#60a5fa", claimed: "#34d399", in_progress: "#34d399", running: "#34d399", review: "#fbbf24", blocked: "#f87171", done: "var(--ui-text-tertiary)", archived: "var(--ui-text-quaternary)", cancelled: "var(--ui-text-quaternary)" };
 var tone = (status) => TONE[status] || "var(--ui-text-secondary)";
 var STATUS_LABEL = { in_progress: "in progress" };
@@ -3872,7 +3906,7 @@ function Column({ column, cards, activity, titles, selected, onOpen }) {
   const [showDone, setShowDone] = useState16(false);
   const { recent, hidden } = column.closed ? splitDone(cards, activity) : { recent: cards, hidden: NONE };
   const visible = !column.closed || showDone ? cards : recent;
-  const shown = useMemo4(() => column.closed ? stackByTicket(visible) : visible, [column.closed, visible]);
+  const shown = useMemo5(() => column.closed ? stackByTicket(visible) : visible, [column.closed, visible]);
   const hiddenUnits = column.closed ? stackByTicket(hidden).length : 0;
   const ghosts = useLeaving(shown);
   const t = tone(column.id === "done" ? "done" : column.statuses[0]);
@@ -3937,10 +3971,10 @@ function Board() {
   const [text, setText] = useState16("");
   const [selected, setSelected] = useState16(null);
   const cards = q.data && q.data.cards || [];
-  const allLanes = useMemo4(() => [.../* @__PURE__ */ new Set([...q.data && q.data.lanes || [], ...lanes])].sort(), [q.data, lanes]);
+  const allLanes = useMemo5(() => [.../* @__PURE__ */ new Set([...q.data && q.data.lanes || [], ...lanes])].sort(), [q.data, lanes]);
   const needle = text.trim().toLowerCase();
   const keep = (c) => (!lanes.length || lanes.includes(c.lane)) && (!needle || `${c.ticket} ${c.title} ${c.id} ${c.lane} ${c.question || ""} ${c.error || ""}`.toLowerCase().includes(needle));
-  const byColumn = useMemo4(() => COLUMNS.map((col) => [col, cards.filter((c) => col.statuses.includes(c.status) && keep(c)).sort((a, b) => col.closed ? ts(b.completed || b.created) - ts(a.completed || a.created) : ts(b.created) - ts(a.created))]), [cards, lanes, needle]);
+  const byColumn = useMemo5(() => COLUMNS.map((col) => [col, cards.filter((c) => col.statuses.includes(c.status) && keep(c)).sort((a, b) => col.closed ? ts(b.completed || b.created) - ts(a.completed || a.created) : ts(b.created) - ts(a.created))]), [cards, lanes, needle]);
   const open = byColumn.filter(([col]) => !col.closed).reduce((n, [, cs]) => n + cs.length, 0);
   const closed = byColumn.filter(([col]) => col.closed).reduce((n, [, cs]) => n + cs.length, 0);
   const unmatched = cards.filter((c) => !COLUMNS.some((col) => col.statuses.includes(c.status))).length;
