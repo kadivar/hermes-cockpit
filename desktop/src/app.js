@@ -87,9 +87,21 @@ function KickoffForm({ onDone, initialMode = 'intake' }) {
 
 function OutboxPage({ initialView, openGroups } = {}) {   // initialView / openGroups: tests only; the page keeps reading the stored view
   const q = useList()
-  const [view, setViewRaw] = useState(() => { const v = initialView ?? CTX.storage.get('view3', 'inbox'); return v === 'outbox' ? 'inbox' : v })   // the Outbox lives under the Inbox now
+  // A plugin page can send the reader to one of its own Inbox rows: `/cockpit#plugin=<plugin>/<id>`.
+  // The Inbox is a view of this page, not a route of its own, so the page has to be on it before the
+  // list can select anything — a link that landed on whatever view was last open selected nothing.
+  // Read at the first render rather than in an effect, so the asked-for view is the one drawn.
+  const asksInbox = () => { try { return /(?:^|[#&])plugin=/.test((window.location || {}).hash || '') } catch { return false } }
+  const [view, setViewRaw] = useState(() => { if (asksInbox()) return 'inbox'; const v = initialView ?? CTX.storage.get('view3', 'inbox'); return v === 'outbox' ? 'inbox' : v })   // the Outbox lives under the Inbox now
   const setView = (v) => { setViewRaw(v); CTX.storage.set('view3', v) }
   const [kick, setKick] = useState(false); const [tools, setTools] = useState(false)
+  // and again while the page is open, for a second link followed from the other page
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.addEventListener) return undefined
+    const follow = () => { if (asksInbox()) setView('inbox') }
+    window.addEventListener('hashchange', follow)
+    return () => window.removeEventListener('hashchange', follow)
+  }, [])
   const qc = useQueryClient()
   const allRows = (q.data && q.data.rows) || []
   const refresh = () => qc.invalidateQueries({ queryKey: ['cockpit'] })

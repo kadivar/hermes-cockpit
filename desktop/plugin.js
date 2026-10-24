@@ -4252,7 +4252,15 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
 }
 function OutboxPage({ initialView, openGroups } = {}) {
   const q = useList();
+  const asksInbox = () => {
+    try {
+      return /(?:^|[#&])plugin=/.test((window.location || {}).hash || "");
+    } catch {
+      return false;
+    }
+  };
   const [view, setViewRaw] = useState17(() => {
+    if (asksInbox()) return "inbox";
     const v = initialView ?? CTX.storage.get("view3", "inbox");
     return v === "outbox" ? "inbox" : v;
   });
@@ -4262,6 +4270,14 @@ function OutboxPage({ initialView, openGroups } = {}) {
   };
   const [kick, setKick] = useState17(false);
   const [tools, setTools] = useState17(false);
+  useEffect11(() => {
+    if (typeof window === "undefined" || !window.addEventListener) return void 0;
+    const follow = () => {
+      if (asksInbox()) setView("inbox");
+    };
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, []);
   const qc = useQueryClient();
   const allRows = q.data && q.data.rows || [];
   const refresh = () => qc.invalidateQueries({ queryKey: ["cockpit"] });

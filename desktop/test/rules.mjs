@@ -998,6 +998,25 @@ test('inbox: a button pressed on one message is not pressed on the next one open
   assert.ok(!second.includes('· queued') && second.includes('Requeue'), 'the other row still offers its button')
 })
 
+test('a plugin page can send the reader to one of its rows: the hash opens the Inbox on it', () => {
+  // The Inbox is a view of this page, not a route, so a link that only navigated landed on whatever
+  // view was last open and selected nothing — which is what the supervisor's stuck cell did.
+  const row = { id: 'stuck-step_U1_check', plugin: 'supervisor', icon: '⛔', what: 'check is stuck on U1',
+    tone: 'danger', at: 1792200000, detail: { title: 'check is stuck on U1', brief: 'it stopped', fields: [] } }
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], plugins: [row] },
+    'sweep-state': { running: false, requested: false }, 'plugin-pages': { pages: [] } })
+  const was = globalThis.window
+  try {
+    globalThis.window = { location: { hash: '#plugin=supervisor/stuck-step_U1_check' }, addEventListener() {}, removeEventListener() {} }
+    // the page was left on the Board; the hash puts it on the Inbox so the row can be selected
+    const html = render(createElement(OutboxPage, { initialView: 'board' }))
+    assert.ok(html.includes('check is stuck on U1'), `the Inbox opened: ${html.slice(0, 200)}`)
+
+    globalThis.window = { location: { hash: '' }, addEventListener() {}, removeEventListener() {} }
+    const board = render(createElement(OutboxPage, { initialView: 'board' }))
+    assert.equal(board.includes('check is stuck on U1'), false, 'with no hash the page stays where it was')
+  } finally { globalThis.window = was }
+})
 test('toolbar: a page beside cockpit is a link at the right of the tabs; alone, cockpit says nothing', () => {
   // The link is pack data (plugins.<name>.page), so cockpit learns nothing about the plugin and an
   // install with none renders no link, no row and no gap — it cannot tell the feature exists.
