@@ -163,6 +163,11 @@ def test_a_merged_pr_leaves_the_watch_once_the_ticket_is_done(env):
     record("open")
     assert ("TASK-100", "api", 4) in watched(), "an open PR is watched whatever its ticket says"
 
+    # closed is not merged: GitHub reopens a closed PR, and nothing re-reads a record once its PR has
+    # left the watch, so one that left on `closed` alone would be missed for good
+    record("closed")
+    assert ("TASK-100", "api", 4) in watched()
+
 
 def test_a_bumps_card_that_ended_makes_no_in_progress_row(env):
     from cockpitlib.acts import bumps_path, started_bumps

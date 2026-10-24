@@ -93,16 +93,20 @@ def _write(path: str, data: dict) -> None:
 
 
 def _settled(ticket: str, repo: str, number) -> bool:
-    """Whether this PR's record says the PR is merged or closed. A PR with no record yet is not."""
-    record = _read(record_path(ticket, repo, number))
-    return bool(record.get("merged")) or str(record.get("state") or "open").lower() != "open"
+    """Whether this PR's record says the PR is merged — the one state it can never come back from.
+
+    Merged, not merely closed: GitHub reopens a closed PR, and nothing re-reads a record once its PR
+    has left the watch, so a closed one that leaves would be missed for good. A PR with no record yet
+    has not been read, so it is not settled either.
+    """
+    return bool(_read(record_path(ticket, repo, number)).get("merged"))
 
 
 def watched() -> list:
     """(ticket, repo, number) for every PR an intent names, and every PR record still open.
 
-    A ticket leaves the watch once its PRs are merged or closed AND it has its ticket-done intent:
-    the lifecycle the intent marks is over. Watching past that read the forge forever and rewrote the
+    A ticket leaves the watch once its PRs are merged AND it has its ticket-done intent: the
+    lifecycle the intent marks is over. Watching past that read the forge forever and rewrote the
     record on every pass to move `last_check`, which — at a pass every five minutes against a five
     minute quiet gate — kept `workspace-watch` from ever finding that ticket's records quiet enough
     to commit. An intent is kept forever, so without this every ticket that ever opened a PR was
