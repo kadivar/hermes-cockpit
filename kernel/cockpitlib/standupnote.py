@@ -125,6 +125,8 @@ def open_work(pack) -> list:
     batches left out."""
     from .kanban import board_cards
     from .prwatch import prs_of
+    if not pack.get("board"):
+        return []   # a pack that names no board (an older one) has no open work to list
     found = {}
     for card in board_cards(pack["board"], pack):
         ticket = card.get("ticket") or ""

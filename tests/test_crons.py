@@ -180,6 +180,18 @@ def test_the_entry_points_run_on_a_bare_path(env):
     assert hook.returncode == 0, hook.stderr[-400:]
 
 
+def test_a_bare_path_gets_the_users_bin_folders(tmp_path):
+    """A helper's probe started from cron must find a tool in ~/bin (kubectl, say): without it a healthy stack reads down."""
+    import sys
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    (tmp_path / "bin").mkdir()
+    script = f"import os, runpy; runpy.run_path({os.path.join(root, 'bin', 'cockpit')!r}, run_name='entry'); print(os.environ['PATH'])"
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
+                          env=dict(os.environ, PATH="/usr/bin:/bin", HOME=str(tmp_path)))
+    parts = done.stdout.strip().splitlines()[-1].split(os.pathsep)
+    assert parts[:2] == ["/usr/bin", "/bin"] and str(tmp_path / "bin") in parts, done.stderr[-400:]
+
+
 def test_the_slot_cleanup_cadence_comes_from_the_pack():
     """slots.gc_minutes: a pack whose tickets finish often frees a slot within minutes; without it the job stays hourly."""
     from cockpitlib.setup import cron_schedule

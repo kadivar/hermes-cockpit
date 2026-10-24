@@ -24,11 +24,13 @@ _run_on_the_plugin_venv()
 
 def _complete_a_bare_path():
     """Hermes cron and the shell hook start without a login PATH. git, gh, gpg and hermes may live in a directory that PATH lacks
-    (Homebrew on macOS, ~/.local/bin, Hermes's own bin): add the usual ones that exist, after what PATH already has."""
+    (Homebrew on macOS or Linuxbrew, ~/bin, ~/.local/bin, Hermes's own bin): add the usual ones that exist, after what PATH
+    already has. A helper's probe that cannot find kubectl in ~/bin would call a healthy stack down."""
     have = os.environ.get("PATH", "")
     parts = have.split(os.pathsep) if have else []
     home = os.path.expanduser("~")
-    for extra in ("/usr/local/bin", "/opt/homebrew/bin", os.path.join(home, ".local", "bin"), os.path.join(home, ".hermes", "bin"), os.path.dirname(sys.executable)):
+    for extra in ("/usr/local/bin", "/opt/homebrew/bin", "/home/linuxbrew/.linuxbrew/bin", os.path.join(home, "bin"),
+                  os.path.join(home, ".local", "bin"), os.path.join(home, ".hermes", "bin"), os.path.dirname(sys.executable)):
         if extra and extra not in parts and os.path.isdir(extra):
             parts.append(extra)
     os.environ["PATH"] = os.pathsep.join(parts)

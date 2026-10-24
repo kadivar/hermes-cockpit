@@ -400,15 +400,18 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     assert other["name"] not in listed["note"]
     standup_draft(other)
     theirs = open(note, encoding="utf-8").read()
-    assert f"T{pack['hours']['standup_window']}:00" in mine
-    assert f"T{other['hours']['standup_window']}:00" in theirs
+    # The note says its window as people read it ("since Fri 10:30"); standup.json keeps it exact.
+    their_since = json.load(open(os.path.join(platform_dir(), "standup.json"), encoding="utf-8"))["since"]
+    assert f"T{pack['hours']['standup_window']}:00" in listed["since"] and f" {pack['hours']['standup_window']}**" in mine
+    assert f"T{other['hours']['standup_window']}:00" in their_since and f" {other['hours']['standup_window']}**" in theirs
     assert mine != theirs
     with pytest.raises(CockpitError, match="standup hour"):
         standup_draft({"name": "bare", "working_days": [0]})
     with pytest.raises(CockpitError, match="working days"):
         standup_draft({"name": "nodays", "standup_hour": 6})
     standup_draft({"name": "legacy", "standup_hour": 6, "working_days": [1]})
-    assert "T06:00:00" in open(note, encoding="utf-8").read()
+    assert "T06:00:00" in json.load(open(os.path.join(platform_dir(), "standup.json"), encoding="utf-8"))["since"]
+    assert " 06:00**" in open(note, encoding="utf-8").read()
     calls = []
     sent_input = []
     real_run = __import__("subprocess").run
@@ -432,6 +435,7 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     assert _client().get("/standup").json()["status"] == "sent"
     sent_path = os.path.join(platform_dir(), "standup.sent")
     os.remove(sent_path)
+    os.remove(os.path.join(platform_dir(), "standup-sent.json"))   # as if the window had not been sent
 
     def _fail(_argv, **_kwargs):
         class Result:
@@ -447,6 +451,7 @@ def test_both_fixtures_match(env, pack_file, monkeypatch):
     assert not os.path.isfile(sent_path)
     monkeypatch.setattr("cockpitlib.acts.subprocess.run", real_run)
     os.remove(note)
+    os.remove(os.path.join(platform_dir(), "standup.slack"))   # the channel's copy of the draft goes with it
     from cockpitlib.acts import standup_send
     with pytest.raises(CockpitError, match="empty"):
         standup_send({"name": "bare", "notify": {}}, "")
