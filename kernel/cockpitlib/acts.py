@@ -1349,9 +1349,15 @@ def _open_bump(data, repo, pr) -> bool:
     return True
 
 
-def started_bumps() -> dict:
-    """Pull requests an accept is holding. Release returns these to the candidates."""
+def started_bumps(pack=None) -> dict:
+    """Pull requests a card is working on right now. Release returns these to the candidates. A card that ended keeps
+    its PRs out of the candidates until their head moves (an approved bump waits for the human's merge, not for a
+    second card), and makes no row."""
     data = _read(bumps_path()) or {}
+    open_cards = None
+    if pack is not None:
+        from .kanban import board_cards
+        open_cards = {card["id"] for card in board_cards(pack["board"], pack) if (card.get("status") or "") not in ("done", "archived", "cancelled")}
     repos = {}
     for name, rows in (data.get("repos") or {}).items():
         held = []
@@ -1360,8 +1366,11 @@ def started_bumps() -> dict:
                 continue
             key = f"{name}#{row.get('number')}"
             started = (data.get("started") or {}).get(key) or {}
-            if started.get("card") and str(started.get("sha") or "") == str(row.get("sha") or ""):
-                held.append(dict(row, card=started.get("card")))
+            if not started.get("card") or str(started.get("sha") or "") != str(row.get("sha") or ""):
+                continue
+            if open_cards is not None and started["card"] not in open_cards:
+                continue
+            held.append(dict(row, card=started.get("card")))
         if held:
             repos[name] = held
     return repos

@@ -185,4 +185,8 @@ def run(pack) -> list:
             problems.append(f"{action['name']} cron not registered")
             continue
         problems.append(f"{action['name']} cron schedule differs")
+    from .setup import desktop_copy_stale
+    stale = desktop_copy_stale()
+    if stale:
+        problems.append(stale)
     return problems

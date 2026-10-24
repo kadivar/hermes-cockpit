@@ -8,6 +8,7 @@ has been quiet. A PR quiet for too long is pinged once per head; a ticket whose 
 gets its ticket-done row.
 """
 import json
+import re
 import os
 import time
 
@@ -18,6 +19,53 @@ from .timeutil import iso
 QUIET_SECONDS = 2 * 3600
 STALE_HOURS = 72
 PRAISE = ("lgtm", "looks good", "nice", "thanks", "thank you")
+# A comment asks for work only the team's way: a finding tag at the start of a line (B:, CS:, Q:, PP:, NTH:, bold or not, in
+# a list or a quote) or a suggestion block. A verdict's own body without one is informational: "looks good to me", "a few
+# questions there" point at the inline comments, which are counted on their own. An acknowledgement closes a thread.
+DEFAULT_TAGS = ("B", "CS", "Q", "PP", "NTH")
+SUGGESTION = re.compile(r"```suggestion\b")
+ACK = re.compile(r"^\s*(`?@[\w-]+`?[,:]?\s*)?(thanks|thank you|thx|got it|acknowledged|noted|lgtm|resolved|sounds good|makes sense)\b|learnings added|<summary>.{0,10}learnings", re.I | re.S)
+_LEGACY_IDS = (("rc", "inline:"), ("ic", "issue:"), ("rv", "review:"))
+
+
+def _tag_pattern(pack) -> "re.Pattern":
+    labels = (pack or {}).get("finding_labels")
+    tags = [str(label) for label in labels] if isinstance(labels, (list, tuple)) and labels else list(DEFAULT_TAGS)
+    return re.compile(r"(?m)^[ \t]*(?:[-*>][ \t]*)?(?:\*\*)?[ \t]*(?:" + "|".join(re.escape(tag) for tag in tags) + r")[ \t]*(?:\*\*)?[ \t]*:")
+
+
+def legacy_id(value: str) -> str:
+    """A comment id as an earlier pipeline wrote it (rc<n>, ic<n>, rv<n>) in this watch's form; others unchanged."""
+    text = str(value or "")
+    for prefix, ours in _LEGACY_IDS:
+        if text.startswith(prefix) and text[len(prefix):].isdigit():
+            return ours + text[len(prefix):]
+    return text
+
+
+def known_ids(previous: dict) -> set:
+    """Every comment id the record already knows: its ids and the baseline an earlier pipeline kept, in this watch's form."""
+    found = set()
+    for key in ("ids", "baseline"):
+        for value in previous.get(key) or []:
+            found.add(legacy_id(value))
+    return found
+
+
+def closed_thread_ids(threads) -> set:
+    """The inline comment ids that are not a thread's open question: every comment of a resolved thread, and every
+    comment of an open thread but its latest (a thread speaks through its last comment; an answered question is not
+    asked again)."""
+    found = set()
+    for thread in threads or []:
+        if not isinstance(thread, dict):
+            continue
+        nodes = [comment for comment in ((thread.get("comments") or {}).get("nodes") or []) if isinstance(comment, dict) and comment.get("databaseId") is not None]
+        if thread.get("isResolved"):
+            found.update(f"inline:{comment['databaseId']}" for comment in nodes)
+        else:
+            found.update(f"inline:{comment['databaseId']}" for comment in nodes[:-1])
+    return found
 
 
 def record_path(ticket: str, repo: str, number) -> str:
@@ -86,19 +134,60 @@ def _comments(forge, repo: str, number) -> list:
     return sorted(rows, key=lambda row: (row["at"], row["id"]))
 
 
-def _skip(pack, me: str, comment: dict) -> str:
-    """Why a comment is not news for the human: their own, a bot's (unless it names a mention tag), or bare praise."""
+def _skip(pack, me: str, comment: dict, closed=None) -> str:
+    """Why a comment is not work for the human: their own, a bot's (unless it names a mention tag), bare praise or an
+    acknowledgement, an approval (it feeds the merge row), a verdict whose body carries no finding tag and no suggestion
+    (its inline comments are counted on their own), or an inline comment in a thread that is resolved."""
     forge = (pack or {}).get("forge") or {}
     body = comment.get("body") or ""
+    kind = comment.get("kind") or ""
     if comment["author"] == me:
         return "yours"
     if comment["author"] in (forge.get("bots") or []) and not any(tag in body for tag in forge.get("mention_tags") or []):
         return "a bot's"
-    if comment["kind"] != "review" and body.strip().lower().rstrip("!. ") in PRAISE:
+    if kind == "review" and comment.get("review_state") == "APPROVED":
+        return "an approval: the merge row has it"
+    if kind == "review":
+        if not body.strip():
+            return "a verdict without a body: its inline comments are counted"
+        if not _tag_pattern(pack).search(body) and not SUGGESTION.search(body):
+            return "no finding tag and no suggestion: informational, its inline comments are counted"
+        return ""
+    if closed and comment.get("id") in closed:
+        return "in a resolved thread" if closed_reason(comment, closed) else "answered in its thread"
+    if body.strip().lower().rstrip("!. ") in PRAISE:
         return "praise"
-    if comment["kind"] == "review" and not body.strip() and comment.get("review_state") == "COMMENTED":
-        return "an empty review"
+    if ACK.search(body[:400]) and len(body) < 2500:
+        return "an acknowledgement"
     return ""
+
+
+def closed_reason(comment: dict, closed) -> bool:
+    """Whether the comment sits in a resolved thread (closed marks those with the thread's every comment); a thread
+    answered but open marks all but its latest."""
+    return getattr(closed, "resolved", set()) and comment.get("id") in getattr(closed, "resolved", set())
+
+
+class ThreadMarks(set):
+    """The inline ids that are no open question, with the resolved ones apart so the reason can say which."""
+
+    def __init__(self, resolved=(), answered=()):
+        super().__init__(set(resolved) | set(answered))
+        self.resolved = set(resolved)
+
+
+def thread_marks(threads) -> "ThreadMarks":
+    resolved, answered = set(), set()
+    for thread in threads or []:
+        if not isinstance(thread, dict):
+            continue
+        nodes = [comment for comment in ((thread.get("comments") or {}).get("nodes") or []) if isinstance(comment, dict) and comment.get("databaseId") is not None]
+        ids = [f"inline:{comment['databaseId']}" for comment in nodes]
+        if thread.get("isResolved"):
+            resolved.update(ids)
+        else:
+            answered.update(ids[:-1])
+    return ThreadMarks(resolved, answered)
 
 
 def _stamp(text: str) -> float:
@@ -163,14 +252,33 @@ def read(pack, forge, ticket: str, repo: str, number, now: float) -> dict:
     record["state"] = "merged" if record["merged"] else str(pull.get("state") or "open").lower()
     record["role"] = previous.get("role") or ("author" if record["author"] in ("", me) else "reviewer")
     ids = [comment["id"] for comment in comments]
-    if "ids" not in previous:
-        baseline = set(ids)
+    if "ids" not in previous and "baseline" not in previous:
+        baseline = set(ids)   # first sight: what is on the PR is what the pipeline worked from
     else:
-        baseline = set(previous.get("ids") or [])
+        baseline = known_ids(previous)
+    threads = forge.threads(repo, number)
+    closed = thread_marks(threads)
     news = [comment for comment in comments if comment["id"] not in baseline]
-    record["new"] = [*(previous.get("new") or []), *[comment for comment in news if not _skip(pack, me, comment)]]
-    record["skipped"] = [*(previous.get("skipped") or []), *[{**comment, "reason": _skip(pack, me, comment)} for comment in news
-                                                            if _skip(pack, me, comment)]][-20:]
+    # the comments kept as new so far are read again by today's rules: a thread resolved since, an approval, a verdict
+    # without a tag leave; a comment the human has seen (seen/treat emptied the list) does not come back
+    kept = []
+    seen_ids = set()
+    for comment in [*(previous.get("new") or []), *news]:
+        if not isinstance(comment, dict):
+            continue
+        cid = legacy_id(comment.get("id"))
+        if cid in seen_ids:
+            continue
+        seen_ids.add(cid)
+        current = next((row for row in comments if row["id"] == cid), None)
+        if current is None:
+            current = {**comment, "id": cid, "kind": {"review-comment": "inline"}.get(str(comment.get("kind") or ""), str(comment.get("kind") or "comment").split(":")[0])}
+        if _skip(pack, me, current, closed):
+            continue
+        kept.append(current)
+    record["new"] = kept
+    record["skipped"] = [*(previous.get("skipped") or []), *[{**comment, "reason": _skip(pack, me, comment, closed)} for comment in news
+                                                            if _skip(pack, me, comment, closed)]][-20:]
     record["new_count"] = len(record["new"])
     record["ids"] = sorted(set(ids) | baseline)
     record["approvals"] = [{"author": row["author"], "at": row["at"]} for row in comments
@@ -179,7 +287,6 @@ def read(pack, forge, ticket: str, repo: str, number, now: float) -> dict:
     record["my_review_state"] = mine[-1]["review_state"] if mine else ""
     record["reviewed_sha"] = (mine[-1].get("commit") if mine else "") or previous.get("reviewed_sha") or ""
     record["re_requested"] = me in [row.get("login") for row in pull.get("requested_reviewers") or []] and bool(mine)
-    threads = forge.threads(repo, number)
     owned = [thread for thread in threads if (thread["comments"]["nodes"] or [{}])[0].get("author", {}).get("login") == me]
     record["my_threads"] = {"total": len(owned), "resolved": sum(1 for thread in owned if thread["isResolved"]),
                             "replied": sum(1 for thread in owned if any(row["author"]["login"] != me for row in thread["comments"]["nodes"][1:]))}

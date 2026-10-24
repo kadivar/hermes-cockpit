@@ -120,6 +120,49 @@ def _ensure_profile(pack, lane: str, kind: str) -> str:
         raise CockpitError(f"seat render failed {lane}: {exc}") from exc
 
 
+def desktop_refresh(root: str = "") -> bool:
+    """The Desktop copies this plugin's UI half (desktop/) and re-copies it only when desktop/plugin.js is newer than its
+    copy. A change under desktop/src alone would never reach the Desktop: setup bumps plugin.js when any file beside
+    it is newer. True when it did; the Desktop picks the change up at its next start."""
+    from .paths import PLUGIN_ROOT
+    base = os.path.join(root or PLUGIN_ROOT, "desktop")
+    entry = os.path.join(base, "plugin.js")
+    if not os.path.isfile(entry):
+        return False
+    newest = 0.0
+    for folder, dirs, names in os.walk(base):
+        dirs[:] = [name for name in dirs if name not in ("node_modules", "test", ".git")]
+        for name in names:
+            path = os.path.join(folder, name)
+            if path != entry:
+                try:
+                    newest = max(newest, os.path.getmtime(path))
+                except OSError:
+                    continue
+    if newest > os.path.getmtime(entry):
+        os.utime(entry, None)
+        return True
+    return False
+
+
+def desktop_copy_stale(root: str = "") -> str:
+    """The Desktop's copy of the UI half is older than the source: the finding, or empty."""
+    import json
+    from .paths import PLUGIN_ROOT, hermes_home
+    base = root or PLUGIN_ROOT
+    entry = os.path.join(base, "desktop", "plugin.js")
+    marker = os.path.join(hermes_home(), "desktop-plugins", os.path.basename(base), ".hermes-package.json")
+    if not os.path.isfile(entry) or not os.path.isfile(marker):
+        return ""
+    try:
+        stamp = float(json.load(open(marker, encoding="utf-8")).get("sourceMtimeMs") or 0)
+    except (OSError, ValueError, TypeError):
+        return ""
+    if stamp and os.path.getmtime(entry) * 1000 > stamp + 1:
+        return "Desktop runs a stale copy of the plugin UI (restart the Desktop; it re-copies on start)"
+    return ""
+
+
 def setup(pack, rerender=False, seat="") -> list:
     """Create every seat, the board, the crons, and the gateway. A second run only fills what is missing.
 
@@ -153,6 +196,7 @@ def setup(pack, rerender=False, seat="") -> list:
     _bin_link()
     _register_crons(pack)
     _reload_gateway()
+    desktop_refresh()
     return written
 
 

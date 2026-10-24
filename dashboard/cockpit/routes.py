@@ -988,7 +988,7 @@ def mount(router):
         pack = _guard()
         from cockpitlib.acts import started_bumps, visible_bumps
         shown = visible_bumps(pack)
-        shown["started"] = started_bumps()
+        shown["started"] = started_bumps(pack)
         return shown
 
     @router.post("/bumps-dismiss")
