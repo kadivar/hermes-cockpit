@@ -358,11 +358,31 @@ function Inbox({ rows, refresh, openAll }) {
   const advs = (aq.data && aq.data.advisories) || []
   const groupRows = { flight, advisories: advs, published: shown, dropped }; const counts = { flight: flight.length, advisories: advs.length, published: needle ? `${shown.length} of ${published.length}` : `${shown.length} today · ${published.length} in all`, dropped: dropped.length }
   const openIntent = (id) => setSel(sel && sel.intent === id ? null : { key: 'o' + id, intent: id })   // the detail opens; no group opens for it
-  for (const p of (q.data && q.data.plugins) || []) items.push({ key: 'pl' + p.plugin + p.id, icon: p.icon || '•', ticket: p.plugin, what: p.what, action: p.action_label || (p.detail ? 'read' : 'open'), ts: p.at ? new Date(p.at * 1000).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || '', detail: p.detail || null, plugin: p.plugin })
+  for (const p of (q.data && q.data.plugins) || []) items.push({ key: 'pl' + p.plugin + p.id, icon: p.icon || '•', ticket: p.plugin, what: p.what, action: p.action_label || (p.detail ? 'read' : 'open'), ts: p.at ? new Date(p.at * 1000).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || '', detail: p.detail || null, plugin: p.plugin, id: p.id, pticket: p.ticket || '' })
   for (const p of (q.data && q.data.privileged) || []) items.push({ key: 'priv' + (p.card || p.reason), icon: '🔑', ticket: p.card || 'login', what: p.reason || 'privileged login', action: 'approve or deny', ts: null, color: 'var(--ui-warning, #c98a00)', privileged: p })
   // A plugin row carrying a `detail` opens a pane here instead of navigating away. A row without one
   // keeps the old path exactly, so a plugin that never sets it — or an install without that plugin —
   // behaves as it always did.
+  // A plugin row can be opened from outside: `/inbox#plugin=<plugin>/<id>` selects it and its pane.
+  // That is how the supervisor's grid sends a stuck cell here, instead of keeping its own copy of
+  // the message. An id nothing matches leaves the list as it is.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.location) return undefined
+    const follow = () => {
+      const asked = /(?:^|[#&])plugin=([^&]+)/.exec(window.location.hash || '')
+      if (!asked) return
+      let want = ''
+      try { want = decodeURIComponent(asked[1]) } catch { want = asked[1] }
+      const [plugin, ...rest] = want.split('/')
+      const id = rest.join('/')
+      const found = items.find((it) => it.plugin === plugin && it.id === id)
+      if (found) setSel(found)
+    }
+    follow()
+    if (!window.addEventListener) return undefined
+    window.addEventListener('hashchange', follow)
+    return () => window.removeEventListener('hashchange', follow)
+  }, [items.length])
   const pick = (it) => { if (it.href !== undefined && !it.card && !it.detail) { if (it.href) host.navigate(it.href); return } if (it.card || it.detail || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged || it.advisory) setSel(sel && sel.key === it.key ? null : it); else openIntent(it.intent) }
   const header = (k, title, hint) => h('div', { key: 'h' + k, onClick: () => setOpen(k, !open[k]), className: 'cockpit-group flex items-center gap-2 px-3 py-1 border-b text-xs cursor-pointer select-none', style: { borderColor: stroke, background: 'rgba(127,127,127,.06)' } },
     h('span', { style: sub }, open[k] ? '▾' : '▸'), h('span', { className: 'font-medium' }, `${title} · ${counts[k]}`), hint ? h('span', { className: 'truncate', style: sub }, hint) : null,
@@ -395,18 +415,34 @@ function Inbox({ rows, refresh, openAll }) {
 // a failing watcher: why, in one sentence, with the counts; the raw output (a stack trace, usually) folded under it, with a copy button
 // ---------- a plugin's own message, read here instead of followed away ----------
 // Generic on purpose: cockpit knows nothing about the plugin that wrote the row. The `detail` is a
-// Brief and a set of links, so any plugin can say what happened and where to go without cockpit
-// learning its vocabulary. A row with no detail never reaches this panel.
+// Brief, and an action is a link to follow or a request handed back to the plugin that wrote it —
+// so any plugin can say what happened and offer what answers it without cockpit learning its
+// vocabulary. The payload of an act is read off the row file, never taken from this page. Chat and
+// Open IDE are cockpit's own doors on the row's ticket, the same ones every other pane gets.
+// A row with no detail never reaches this panel.
 function PluginPanel({ row }) {
   const d = row.detail || {}
   const fields = (d.fields || []).filter((f) => f && f.label)
+  const [done, setDone] = useState([])
+  const actions = (d.actions || []).filter((a) => a && a.label)
+  const act = async (a, i) => {
+    try {
+      const r = await post('/plugin-act', { plugin: row.plugin, id: row.id, index: i })
+      setDone((was) => [...was, i])
+      host.notify({ kind: 'info', title: a.label, message: `queued for ${row.plugin}${r.queued ? '' : ''} — it applies on the next pass` })
+    } catch (e) { host.notifyError(e, `${a.label}: not queued`) }
+  }
   return h('div', { className: 'flex h-full min-h-0 flex-col gap-2 overflow-auto p-3 text-xs', 'data-plugin-detail': row.plugin || '' },
     detailHead(d.title || row.what || row.plugin, d.status && d.status.text ? { text: d.status.text, color: d.status.color || row.color } : null, row.plugin || ''),
+    row.pticket ? h(TicketTools, { ticket: row.pticket, part: 'chat' }) : null,
     d.brief ? h('div', null, d.brief) : null,
     fields.length ? h(BriefGrid, { fields }) : null,
-    (d.actions || []).length ? h('div', { className: 'flex flex-wrap items-center gap-2' },
-      ...(d.actions || []).filter((a) => a && a.label).map((a, i) => h('span', { key: i, title: a.hint || '' },
-        btn(a.label, () => { if (a.href) host.navigate(a.href) }, { accent: i === 0 })))) : null,
+    actions.length ? h('div', { className: 'flex flex-wrap items-center gap-2' },
+      ...actions.map((a, i) => h('span', { key: i, title: a.hint || '', 'data-act': a.act ? String(i) : undefined,
+        'data-act-queued': done.includes(i) ? String(i) : undefined },
+        done.includes(i) ? h('span', { style: sub }, `${a.label} · queued`)
+          : btn(a.label, () => { if (a.act) act(a, i); else if (a.href) host.navigate(a.href) },
+            { accent: i === 0, danger: Boolean(a.danger) })))) : null,
     d.footer ? h('div', { style: sub }, d.footer) : null)
 }
 

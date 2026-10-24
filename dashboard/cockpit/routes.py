@@ -1062,6 +1062,17 @@ def mount(router):
         record = _act(lambda: run_watcher(body.get("name") or "ci-watch"))
         return {"ok": record["ok"], "watcher": record}
 
+    @router.post("/plugin-act")
+    def plugin_act(body: dict):
+        """A button on a plugin row's pane, answered back to that plugin.
+
+        The page names the row and which of its actions; the payload comes off the row file the
+        plugin wrote. Cockpit queues it and nothing more — the plugin drains it on its next pass.
+        """
+        _guard()
+        from cockpitlib.inbox import queue_act
+        return {"ok": True, **_act(lambda: queue_act(str(body.get("plugin") or ""), str(body.get("id") or ""), body.get("index")))}
+
     @router.get("/update")
     def update_status():
         """The plugin against its repository: installed commit, local edits, the last check, the Desktop copy."""

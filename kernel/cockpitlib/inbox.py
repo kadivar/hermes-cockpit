@@ -6,6 +6,11 @@ A file contract, so no code is imported across plugins: a plugin writes <records
 A row may also carry `detail`, and then the Inbox opens a pane for it rather than only navigating. It is
 optional in every direction: a row without it reads and behaves exactly as before, a plugin that never
 sets it is unchanged, and an install without that plugin has no rows at all.
+
+The pane's buttons answer back the same way, by file: `queue_act` writes <records>/acts/<plugin>/<id>.json
+and the plugin drains it on its next pass. The payload is read from the row the plugin itself wrote, never
+from the caller — the page says only which action of which row — so a page cannot put a request a plugin
+never offered into its queue, and cockpit runs nothing and imports nothing.
 """
 import json
 import os
@@ -14,8 +19,10 @@ import time
 
 TONES = ("info", "warn", "danger", "ok")
 # `detail`, when a row carries one: {title, status: {text, color}, fields: [{label, text, items}],
-# actions: [{label, href, hint}]}. `fields` renders as a Brief; an action is a link the human follows.
-FIELDS = ("id", "icon", "what", "action_label", "href", "tone", "detail")
+# actions: [{label, href, hint, act, chat, ide}]}. `fields` renders as a Brief. An action is a link the
+# human follows (`href`), a request relayed back to the plugin (`act`), or one of cockpit's own doors on
+# the row's `ticket` (`chat`, `ide`).
+FIELDS = ("id", "icon", "what", "action_label", "href", "tone", "ticket", "detail")
 ROW_ID = re.compile(r"[^A-Za-z0-9._-]+")
 
 
@@ -76,6 +83,39 @@ def rows() -> list:
                 found.append({**{field: row.get(field) for field in FIELDS}, "plugin": plugin, "tone": row.get("tone") or "info",
                               "at": row.get("at")})
     return found
+
+
+def acts_dir(plugin: str) -> str:
+    return os.path.join(_root(), "acts", row_id(plugin))
+
+
+def queue_act(plugin: str, ident: str, index: int) -> dict:
+    """Queue one of a row's own declared actions for the plugin that wrote the row.
+
+    The page names the row and which of its actions; the payload comes off that row's file, so the
+    only requests that can reach a plugin are the ones it offered on its own row. Cockpit neither
+    runs nor interprets it — the plugin drains the file and decides what it means.
+    """
+    from .errors import CockpitError
+    name = row_id(plugin)
+    path = os.path.join(_folder(name), f"{row_id(ident)}.json")
+    try:
+        row = json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise CockpitError(f"no Inbox row {name}/{ident}") from exc
+    actions = ((row.get("detail") or {}).get("actions") or []) if isinstance(row, dict) else []
+    if not isinstance(index, int) or index < 0 or index >= len(actions):
+        raise CockpitError(f"row {name}/{ident} has no action {index}")
+    act = (actions[index] or {}).get("act") if isinstance(actions[index], dict) else None
+    if not isinstance(act, dict) or not act:
+        raise CockpitError(f"action {index} of {name}/{ident} is not one this row asks for")
+    folder = acts_dir(name)
+    os.makedirs(folder, exist_ok=True)
+    ident_act = f"{row_id(ident)}-{index}-{int(time.time())}"
+    entry = {"id": ident_act, "at": int(time.time()), "row": row_id(ident), "act": act}
+    with open(os.path.join(folder, f"{ident_act}.json"), "w", encoding="utf-8") as handle:
+        json.dump(entry, handle)
+    return {"queued": ident_act, "plugin": name, "label": str((actions[index] or {}).get("label") or "")}
 
 
 def wake_path(plugin: str) -> str:

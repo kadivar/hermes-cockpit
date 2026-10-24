@@ -956,6 +956,30 @@ test('inbox: a plugin row with a detail opens a pane; one without it still only 
     assert.ok(pane.includes(want), `${want} is in the pane: ${pane.slice(0, 200)}`)
 })
 
+test('inbox: a pane button acts, and a row that names its ticket gets Chat and Open IDE', () => {
+  // an `act` is a button that answers the plugin; an `href` still only navigates. Both are buttons,
+  // so the human decides from the card instead of reading a list of what could be done.
+  const row = { id: 'r3', plugin: 'supervisor', icon: '⛔', what: 'check is stuck on U1', tone: 'danger',
+    at: 1792200000, ticket: 'SFD-1', pticket: 'SFD-1', color: 'var(--ui-danger, #d33)',
+    detail: { title: 'check is stuck on U1', brief: 'it stopped',
+      fields: [{ label: 'root cause', text: 'the grant is missing on that route' }],
+      actions: [{ label: 'Ask for a fix', act: { release: 'V1-0-0', action: 'fix' }, hint: 'carries the prompt' },
+                { label: 'Requeue', act: { release: 'V1-0-0', action: 'requeue' } },
+                { label: 'Open the release', href: '/supervisor#V1-0-0' }] } }
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], plugins: [row] },
+    'sweep-state': { running: false, requested: false }, 'chat-state': { exists: false, best: {} } })
+  const pane = render(createElement(PluginPanel, { row }))
+  for (const want of ['root cause', 'the grant is missing on that route', 'Ask for a fix', 'Requeue',
+                      'Open the release', 'Chat', 'Open IDE', 'SFD-1'])
+    assert.ok(pane.includes(want), `${want} is in the pane: ${pane.slice(0, 300)}`)
+  assert.ok(pane.includes('data-act="0"') && pane.includes('data-act="1"'), 'the two acts are marked')
+  assert.equal((pane.match(/data-act="2"/g) || []).length, 0, 'a link is not an act')
+
+  // a row with no ticket keeps the pane, without cockpit's ticket doors
+  const bare = render(createElement(PluginPanel, { row: { ...row, ticket: '', pticket: '' } }))
+  assert.ok(bare.includes('Ask for a fix') && !bare.includes('Open IDE'), 'no ticket, no ticket tools')
+})
+
 test('kick off: a mode a plugin registered is a tab with its own text; cockpit\'s modes keep theirs', () => {
   setFx({ 'kickoff-modes': { modes: [{ mode: 'intake', label: 'intake', text: '', lane_kind: 'intake', owner: '' }, { mode: 'ledger-close', label: 'Close → analyst', text: 'Closes the week in the ledger.', lane_kind: 'analyst', owner: 'ledger-view' }] } })
   const f = render(createElement(KickoffForm, { onDone() {}, initialMode: 'ledger-close' }))

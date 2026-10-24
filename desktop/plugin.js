@@ -2467,8 +2467,29 @@ function Inbox({ rows, refresh, openAll }) {
   const groupRows = { flight, advisories: advs, published: shown, dropped };
   const counts = { flight: flight.length, advisories: advs.length, published: needle ? `${shown.length} of ${published.length}` : `${shown.length} today \xB7 ${published.length} in all`, dropped: dropped.length };
   const openIntent = (id) => setSel(sel && sel.intent === id ? null : { key: "o" + id, intent: id });
-  for (const p of q.data && q.data.plugins || []) items.push({ key: "pl" + p.plugin + p.id, icon: p.icon || "\u2022", ticket: p.plugin, what: p.what, action: p.action_label || (p.detail ? "read" : "open"), ts: p.at ? new Date(p.at * 1e3).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || "", detail: p.detail || null, plugin: p.plugin });
+  for (const p of q.data && q.data.plugins || []) items.push({ key: "pl" + p.plugin + p.id, icon: p.icon || "\u2022", ticket: p.plugin, what: p.what, action: p.action_label || (p.detail ? "read" : "open"), ts: p.at ? new Date(p.at * 1e3).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || "", detail: p.detail || null, plugin: p.plugin, id: p.id, pticket: p.ticket || "" });
   for (const p of q.data && q.data.privileged || []) items.push({ key: "priv" + (p.card || p.reason), icon: "\u{1F511}", ticket: p.card || "login", what: p.reason || "privileged login", action: "approve or deny", ts: null, color: "var(--ui-warning, #c98a00)", privileged: p });
+  useEffect6(() => {
+    if (typeof window === "undefined" || !window.location) return void 0;
+    const follow = () => {
+      const asked = /(?:^|[#&])plugin=([^&]+)/.exec(window.location.hash || "");
+      if (!asked) return;
+      let want = "";
+      try {
+        want = decodeURIComponent(asked[1]);
+      } catch {
+        want = asked[1];
+      }
+      const [plugin, ...rest] = want.split("/");
+      const id = rest.join("/");
+      const found = items.find((it) => it.plugin === plugin && it.id === id);
+      if (found) setSel(found);
+    };
+    follow();
+    if (!window.addEventListener) return void 0;
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, [items.length]);
   const pick = (it) => {
     if (it.href !== void 0 && !it.card && !it.detail) {
       if (it.href) host.navigate(it.href);
@@ -2551,21 +2572,43 @@ function Inbox({ rows, refresh, openAll }) {
 function PluginPanel({ row }) {
   const d = row.detail || {};
   const fields = (d.fields || []).filter((f) => f && f.label);
+  const [done, setDone] = useState10([]);
+  const actions = (d.actions || []).filter((a) => a && a.label);
+  const act = async (a, i) => {
+    try {
+      const r = await post("/plugin-act", { plugin: row.plugin, id: row.id, index: i });
+      setDone((was) => [...was, i]);
+      host.notify({ kind: "info", title: a.label, message: `queued for ${row.plugin}${r.queued ? "" : ""} \u2014 it applies on the next pass` });
+    } catch (e) {
+      host.notifyError(e, `${a.label}: not queued`);
+    }
+  };
   return h(
     "div",
     { className: "flex h-full min-h-0 flex-col gap-2 overflow-auto p-3 text-xs", "data-plugin-detail": row.plugin || "" },
     detailHead(d.title || row.what || row.plugin, d.status && d.status.text ? { text: d.status.text, color: d.status.color || row.color } : null, row.plugin || ""),
+    row.pticket ? h(TicketTools, { ticket: row.pticket, part: "chat" }) : null,
     d.brief ? h("div", null, d.brief) : null,
     fields.length ? h(BriefGrid, { fields }) : null,
-    (d.actions || []).length ? h(
+    actions.length ? h(
       "div",
       { className: "flex flex-wrap items-center gap-2" },
-      ...(d.actions || []).filter((a) => a && a.label).map((a, i) => h(
+      ...actions.map((a, i) => h(
         "span",
-        { key: i, title: a.hint || "" },
-        btn(a.label, () => {
-          if (a.href) host.navigate(a.href);
-        }, { accent: i === 0 })
+        {
+          key: i,
+          title: a.hint || "",
+          "data-act": a.act ? String(i) : void 0,
+          "data-act-queued": done.includes(i) ? String(i) : void 0
+        },
+        done.includes(i) ? h("span", { style: sub }, `${a.label} \xB7 queued`) : btn(
+          a.label,
+          () => {
+            if (a.act) act(a, i);
+            else if (a.href) host.navigate(a.href);
+          },
+          { accent: i === 0, danger: Boolean(a.danger) }
+        )
       ))
     ) : null,
     d.footer ? h("div", { style: sub }, d.footer) : null

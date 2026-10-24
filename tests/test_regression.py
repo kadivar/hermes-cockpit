@@ -9293,6 +9293,43 @@ def test_the_inbox_lists_cards_that_wait_on_the_human_and_other_plugins_rows(env
     assert client.get("/needs-you").json()["plugins"] == []
 
 
+@pytest.mark.parametrize("pack_file", PACKS[:1])
+def test_a_pane_button_queues_the_rows_own_request_back_to_its_plugin(env, pack_file, monkeypatch, tmp_path):
+    """The page names the row and which of its actions; the payload comes off the row the plugin wrote.
+
+    So a page cannot put a request into a plugin's queue that the plugin never offered, and cockpit
+    neither runs nor reads what it relays.
+    """
+    from cockpitlib import api
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.inbox import acts_dir, queue_act
+    monkeypatch.setenv("COCKPIT_PACK", _plugged(pack_file, tmp_path))
+    client = _client()
+    ident = api.inbox_row("supervisor", {
+        "id": "stuck:U1/check", "what": "check is stuck on U1", "tone": "danger", "ticket": "SFD-1",
+        "detail": {"title": "check is stuck on U1", "brief": "it stopped",
+                   "actions": [{"label": "Requeue", "act": {"release": "V1-0-0", "action": "requeue"}},
+                               {"label": "Open the release", "href": "/supervisor"}]}})
+    listed = client.get("/needs-you").json()["plugins"][0]
+    assert listed["ticket"] == "SFD-1" and listed["detail"]["actions"][0]["label"] == "Requeue"
+
+    answered = client.post("/plugin-act", json={"plugin": "supervisor", "id": ident, "index": 0})
+    assert answered.status_code == 200, answered.text
+    queued = sorted(os.listdir(acts_dir("supervisor")))
+    assert len(queued) == 1
+    entry = json.load(open(os.path.join(acts_dir("supervisor"), queued[0]), encoding="utf-8"))
+    assert entry["row"] == ident and entry["act"] == {"release": "V1-0-0", "action": "requeue"} and entry["at"]
+
+    # an action with no `act` is a link, not a request; an index off the end is nothing at all
+    for index, message in ((1, "not one this row asks for"), (2, "has no action"), (-1, "has no action")):
+        with pytest.raises(CockpitError, match=message):
+            queue_act("supervisor", ident, index)
+    with pytest.raises(CockpitError, match="no Inbox row"):
+        queue_act("supervisor", "not-a-row", 0)
+    assert client.post("/plugin-act", json={"plugin": "supervisor", "id": ident, "index": 9}).status_code == 400
+    assert len(os.listdir(acts_dir("supervisor"))) == 1, "nothing else was queued"
+
+
 def test_the_cockpit_api_matches_its_pinned_contract():
     import inspect
     from cockpitlib import api
