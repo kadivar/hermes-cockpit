@@ -48,7 +48,8 @@ def restart_command() -> str:
     except OSError:
         cgroup = ""
     if "hermes-gateway.service" in cgroup:
-        return "hermes gateway restart"
+        # not `hermes gateway restart`: it counts the gateway's own worker pool as a live session and refuses
+        return "systemctl --user restart hermes-gateway.service"
     return "hermes dashboard --stop, then hermes dashboard"
 
 

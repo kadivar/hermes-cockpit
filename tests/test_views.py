@@ -524,6 +524,8 @@ def test_a_lane_s_own_coding_tool_transcript_streams_its_session(env, monkeypatc
         handle.write(json.dumps({"role": "assistant", "message": {"content": [{"type": "text", "text": "done"}]}}) + "\n")
     later = lanetranscripts.job_rows([card], rows[-1]["ts"][:-3] + "00Z")
     assert later[-1]["text"] == "done"
+    os.utime(path, (1, 1))   # past RECENT_DAYS: no longer listed, and what was read of it is let go
+    assert lanetranscripts.job_rows([card]) == [] and str(path) not in lanetranscripts._SEEN
     # a path the glob does not name stays unread
     stray = tmp_path / "elsewhere.jsonl"
     stray.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")

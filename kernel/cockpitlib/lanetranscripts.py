@@ -66,9 +66,23 @@ def entries(path: str, card: dict) -> list:
         return list(seen["entries"])
 
 
+def _forget_old() -> None:
+    """Drop what was read of a transcript gone from disk or past RECENT_DAYS: no page lists it any more."""
+    oldest = time.time() - RECENT_DAYS * 86400
+    with _LOCK:
+        for path in list(_SEEN):
+            try:
+                if os.path.getmtime(path) >= oldest:
+                    continue
+            except OSError:
+                pass
+            del _SEEN[path]
+
+
 def job_rows(cards, since: str = "") -> list:
     """The lanes' session lines for these cards after `since`, as job-stream rows."""
     rows = []
+    _forget_old()
     for card_id, path in by_card(cards).items():
         card = next(item for item in cards if item["id"] == card_id)
         for entry in entries(path, card):
