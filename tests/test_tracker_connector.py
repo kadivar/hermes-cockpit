@@ -311,3 +311,10 @@ def test_a_status_jira_does_not_categorise_is_never_a_way_through():
     with pytest.raises(CockpitError, match="no transition means 'In Progress' from 'To Plan'; available"):
         connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "SFD-930")
     assert path(fake) == []
+
+
+def test_an_issue_already_where_it_is_asked_to_go_is_not_walked_away_and_back():
+    """Two cards on one ticket each ask to start it; the second finds it In Progress with no In Progress transition."""
+    fake = Workflow(status="In Progress")
+    _url, out, _made = connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "SFD-930")
+    assert out == "SFD-930 is already In Progress" and path(fake) == []

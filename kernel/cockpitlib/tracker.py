@@ -391,6 +391,9 @@ class JiraTracker:
         not lead there is undone before the next is tried. A done status, or one Jira does not categorise, is never a
         way through: getting there can close, release or archive the issue."""
         start = self._status(issue)
+        if start.lower() == str(to).lower():
+            # Already there (a second card asking for the same start): moving away to come back would only churn.
+            return f"{issue} is already {start}"
 
         def category(row):
             return str((((row.get("to") or {}).get("statusCategory")) or {}).get("key") or "")
