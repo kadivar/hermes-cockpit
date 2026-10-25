@@ -119,6 +119,10 @@ def adf_count(node, kind: str) -> int:
     return 0
 
 
+# How many single steps a transition with no direct route tries, each undone if it does not lead on.
+MOVE_THROUGH_TRIES = 3
+
+
 class JiraTracker:
     def __init__(self, config, dry_run=False):
         self.config = config
@@ -367,8 +371,10 @@ class JiraTracker:
     def _move(self, issue, to) -> str:
         move, moves = self.reachable(issue, to)
         if move is None:
-            raise CockpitError(f"no transition means '{to}' from '{self._status(issue)}'; available: "
-                               f"{[(row.get('name'), (row.get('to') or {}).get('name')) for row in moves]}")
+            return self._move_through(issue, to, moves)
+        return self._take(issue, to, move)
+
+    def _take(self, issue, to, move) -> str:
         self._request("POST", f"/rest/api/3/issue/{issue}/transitions", {"transition": {"id": move["id"]}})
         if self.dry_run:
             return f"would move {issue} → {move['name']}"
@@ -377,6 +383,41 @@ class JiraTracker:
         if now.lower() != target.lower():
             raise CockpitError(f"read-back: {issue} is '{now}' after '{move['name']}'")
         return f"{to} → {move['name']} (status now {now})"
+
+    def _move_through(self, issue, to, moves) -> str:
+        """No transition reaches `to` from here (a workflow that goes To Plan → To Do → In Progress, asked for In
+        Progress). Jira says what a status leads to only once the issue is in it, so this takes one step at a time:
+        a status that is not done — not started first — and on from there when `to` is reachable. A step that does
+        not lead there is undone before the next is tried. A done status, or one Jira does not categorise, is never a
+        way through: getting there can close, release or archive the issue."""
+        start = self._status(issue)
+
+        def category(row):
+            return str((((row.get("to") or {}).get("statusCategory")) or {}).get("key") or "")
+
+        # Only a status Jira says is not started or under way: one it does not categorise is never a way through.
+        steps = [row for row in moves if category(row) in ("new", "indeterminate")
+                 and str((row.get("to") or {}).get("name") or "").lower() != start.lower()]
+        steps.sort(key=lambda row: 0 if category(row) == "new" else 1)
+        if not steps:
+            raise CockpitError(f"no transition means '{to}' from '{start}'; available: "
+                               f"{[(row.get('name'), (row.get('to') or {}).get('name')) for row in moves]}")
+        if self.dry_run:
+            return f"would move {issue} → {steps[0]['name']}, then → {to} if the workflow allows it from there"
+        tried = []
+        for step in steps[:MOVE_THROUGH_TRIES]:
+            self._take(issue, step["name"], step)
+            middle = str((step.get("to") or {}).get("name") or step["name"])
+            reached, _moves = self.reachable(issue, to)
+            if reached is not None:
+                return f"from {start} through {middle}: {self._take(issue, to, reached)}"
+            tried.append(middle)
+            back, _moves = self.reachable(issue, start)
+            if back is None:
+                raise CockpitError(f"no way from '{start}' to '{to}' through '{tried[-1]}', and no way back: {issue} is at '{tried[-1]}'")
+            self._take(issue, start, back)
+        raise CockpitError(f"no transition means '{to}' from '{start}', nor from {tried} after one step there; "
+                           f"{issue} is back at '{start}'")
 
     def transition(self, intent, steps, issue):
         payload = intent["payload"]

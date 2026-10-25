@@ -223,3 +223,91 @@ def test_a_card_cannot_write_to_jira_through_the_connector_the_outbox_publishes_
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     monkeypatch.setenv("COCKPIT_PACK", os.path.join(ROOT, "packs", "acme", "pack.yaml"))   # kind rest
     assert check_tool("connectors__jira__TRANSITION_ISSUE", {"issue_id_or_key": "TASK-1"}) == "", "a REST pack leaves it alone"
+
+
+class Workflow(FakeJira):
+    """Transitions that depend on where the issue is, like a real workflow: To Plan → To Do → In Progress, with
+    released and archived (done) reachable from anywhere, and a Blocked side status that leads nowhere."""
+    STATUSES = {"To Plan": "new", "To Do": "new", "Blocked": "indeterminate", "In Progress": "indeterminate",
+                "RELEASED": "done", "Archived": "done"}
+    MOVES = {"To Plan": [("Plan", "To Do"), ("Hold", "Blocked")],
+             "To Do": [("Start", "In Progress"), ("Back to plan", "To Plan")],
+             "Blocked": [("Unblock", "To Plan")],
+             "In Progress": [("Back to plan", "To Plan")]}
+
+    def __init__(self, status="To Plan", moves=None):
+        super().__init__()
+        self.status = status
+        self.moves = moves or self.MOVES
+
+    def _row(self, name, to, index):
+        return {"id": f"{to}-{index}", "name": name, "to": {"name": to, "statusCategory": {"key": self.STATUSES[to]}}}
+
+    def __call__(self, connector, tool, arguments):
+        if tool == "GET_TRANSITIONS":
+            self.calls.append((connector, tool, arguments))
+            rows = [("RELEASED", "RELEASED"), ("Archived", "Archived")] + list(self.moves.get(self.status, []))
+            return {"transitions": [self._row(name, to, index) for index, (name, to) in enumerate(rows)]}
+        if tool == "TRANSITION_ISSUE":
+            self.calls.append((connector, tool, arguments))
+            self.status = arguments["transition_id_or_name"].rsplit("-", 1)[0]
+            return {}
+        return super().__call__(connector, tool, arguments)
+
+
+def path(fake):
+    return [arguments["transition_id_or_name"].rsplit("-", 1)[0] for _c, tool, arguments in fake.calls if tool == "TRANSITION_ISSUE"]
+
+
+def test_a_status_two_steps_away_is_reached_through_the_one_between():
+    fake = Workflow()
+    _url, out, _made = connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "SFD-930")
+    assert path(fake) == ["To Do", "In Progress"], "never through RELEASED or Archived"
+    assert out == "from To Plan through To Do: In Progress → Start (status now In Progress)"
+    assert fake.status == "In Progress"
+
+
+def test_a_step_that_leads_nowhere_is_undone_before_the_next_is_tried():
+    moves = {**Workflow.MOVES, "To Plan": [("Hold", "Blocked"), ("Plan", "To Do")]}
+    moves["Blocked"] = [("Unblock", "To Plan")]
+    fake = Workflow(moves=moves)
+    fake.STATUSES = {**Workflow.STATUSES, "Blocked": "new"}   # tried first, as a not-started status would be
+    connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "SFD-930")
+    assert path(fake) == ["Blocked", "To Plan", "To Do", "In Progress"]
+
+
+def test_no_route_leaves_the_issue_where_it_started_and_says_what_was_tried():
+    fake = Workflow(moves={"To Plan": [("Hold", "Blocked")], "Blocked": [("Unblock", "To Plan")]})
+    with pytest.raises(CockpitError, match=r"no transition means 'In Progress' from 'To Plan', nor from \['Blocked'\].*back at 'To Plan'"):
+        connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "SFD-930")
+    assert fake.status == "To Plan" and path(fake) == ["Blocked", "To Plan"]
+
+
+def test_a_step_with_no_way_back_says_where_the_issue_is():
+    fake = Workflow(moves={"To Plan": [("Hold", "Blocked")], "Blocked": []})
+    with pytest.raises(CockpitError, match="no way back: SFD-930 is at 'Blocked'"):
+        connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "SFD-930")
+
+
+def test_only_done_statuses_on_offer_is_no_route_at_all():
+    fake = Workflow(moves={"To Plan": []})
+    with pytest.raises(CockpitError, match="no transition means 'In Progress' from 'To Plan'; available"):
+        connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "SFD-930")
+    assert path(fake) == []
+
+
+def test_a_dry_run_says_the_route_it_would_try_and_moves_nothing():
+    fake = Workflow()
+    _url, out, _made = connector_tracker(fake, dry_run=True).transition({"payload": {"to": "In Progress"}}, {}, "SFD-930")
+    assert out == "would move SFD-930 → Plan, then → In Progress if the workflow allows it from there"
+    assert path(fake) == []
+
+
+def test_a_status_jira_does_not_categorise_is_never_a_way_through():
+    """A transition without a status category could be anything, a Done included: no step is taken through it."""
+    fake = Workflow()
+    original = fake._row
+    fake._row = lambda name, to, index: {**original(name, to, index), "to": {"name": to}}
+    with pytest.raises(CockpitError, match="no transition means 'In Progress' from 'To Plan'; available"):
+        connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "SFD-930")
+    assert path(fake) == []
