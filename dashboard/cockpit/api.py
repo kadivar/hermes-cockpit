@@ -311,16 +311,16 @@ def capacity():
     )
     flows = []
     for key, label, free, total in spec:
+        # the colour follows the free count: none is red, the last of several is amber, a seat all free is green
         tone = "ok"
         if free <= 0:
             tone = "danger"
-        if free == 1:
+        if free == 1 and total > 1:
             tone = "warn"
         why = f"{label} {free} of {total}"
         if key == "test" and caps["test_why"]:
             why = caps["test_why"]
         if key == "dev" and held:
-            tone = "warn"   # busy with a ticket, not broken
             # 0 for a new ticket, not for these: a ticket's own idle slot still seats its next card (kickoff.own_idle_slot)
             why = f"{why} · {', '.join(held)} — only {'its' if len(held) == 1 else 'their'} own cards can start"
         flows.append({"key": key, "label": label, "free": free, "of": total, "tone": tone, "why": why,

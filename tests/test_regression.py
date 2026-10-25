@@ -13466,3 +13466,21 @@ def test_open_ide_finds_the_ticket_of_any_pane_and_says_when_it_has_no_worktree(
     filed = client.post("/open-ide", json={"ticket": other, "file": "/x/intent.json"}).json()   # a file opens whatever the worktrees
     assert json.load(open(filed["path"], encoding="utf-8"))["file"] == "/x/intent.json"
     assert client.post("/open-ide", json={}).json()["path"].endswith("ide-own.json")
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_seat_chips_colour_follows_the_free_count(env, pack_file, monkeypatch):
+    from cockpitlib.settings import load as load_settings, save as save_settings
+    from cockpitlib.slots import write_owner, write_ticket
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 1, "intake": 1}})
+    dev = lambda: next(flow for flow in _client().get("/capacity").json()["flows"] if flow["key"] == "dev")
+    # one seat, all free: green, not the amber of "the last one left"
+    shown = dev()
+    assert (shown["free"], shown["of"], shown["tone"]) == (1, 1, "ok")
+    # the only slot is a ticket's: none free for another ticket, red, and the tooltip names whose it is
+    write_owner(1, "lane:worker-1")
+    write_ticket(1, f"{pack['jira_project']}-511")
+    shown = dev()
+    assert (shown["free"], shown["tone"]) == (0, "danger") and f"slot 1 is {pack['jira_project']}-511's" in shown["why"]
