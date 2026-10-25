@@ -2466,6 +2466,16 @@ function Inbox({ rows, refresh, openAll }) {
     items.push({ key: "bumpheld" + repo, icon: "\u{1F4E6}", ticket: "bumps", what: `${repo}: ${prs.length} bump PR(s) in progress \u2014 release returns them to the candidates`, action: "release bumps", ts: bq.data.time, color: "var(--ui-accent)", bumps: { repo, prs, release: true } });
   }
   for (const a of (aq.data && aq.data.advisories || []).filter(alertable)) items.push({ key: "adv" + a.id, icon: "\u{1F6E1}", ticket: "platform", what: advisoryWhat(a), action: "advisory", ts: a.last_seen, color: severityColor(a), advisory: a });
+  for (const m of q.data && q.data.merge_ready || []) items.push({
+    key: `merge:${m.repo}#${m.number}`,
+    icon: "\u{1F44D}",
+    ticket: m.tickets[0] || "platform",
+    what: `${m.repo.split(".")[0]} #${m.number} is ready to merge (${m.tickets.join(", ")}) \u2014 merge when you are ready; the final ack follows the merge`,
+    action: "merge",
+    ts: "",
+    color: "var(--ui-success, #2a9d5c)",
+    merge: m
+  });
   for (const w of (q.data && q.data.watchers || []).filter((w2) => !w2.ok)) items.push(w.restart ? { key: "w" + w.name, icon: "\u21BB", ticket: "platform", what: w.reason, action: "restart needed", ts: w.last_error || w.last_ok, color: "var(--ui-accent)", watcher: w } : { key: "w" + w.name, icon: "\u26A0", ticket: "platform", what: `watcher ${w.name}: ${w.reason || "is not running properly"} \u2014 ${w.fails} failure(s) in a row, last success ${w.last_ok ? ago(w.last_ok) + " ago" : "never"}`, action: "fix watcher", ts: w.last_error || w.last_ok, color: "var(--ui-danger, #d33)", watcher: w });
   const yours = new Set(items.flatMap((it) => it.group ? it.group.members.map((x) => x.row.id) : it.intent ? [it.intent] : []));
   const digestOrder = (a, b) => (a.type === "ticket-done" ? 0 : 1) - (b.type === "ticket-done" ? 0 : 1) || (a.digest_no || 999) - (b.digest_no || 999) || a.id.localeCompare(b.id);
@@ -2566,7 +2576,7 @@ function Inbox({ rows, refresh, openAll }) {
       } }) : sel && sel.rereview ? h(ReReviewPanel, { ticket: sel.rereview.ticket, pr: sel.rereview.pr, onDone: () => {
         refresh();
         setSel(null);
-      } }) : sel && sel.watcher ? h(WatcherPanel, { w: sel.watcher }) : sel && sel.advisory ? h(AdvisoryPanel, { a: sel.advisory, onDone: () => {
+      } }) : sel && sel.watcher ? h(WatcherPanel, { w: sel.watcher }) : sel && sel.merge ? h(MergePanel, { m: sel.merge }) : sel && sel.advisory ? h(AdvisoryPanel, { a: sel.advisory, onDone: () => {
         aq.refetch && aq.refetch();
         refresh();
         setSel(null);
@@ -2579,6 +2589,17 @@ function Inbox({ rows, refresh, openAll }) {
         setSel(null);
       } })) : sel && sel.detail ? h(PluginPanel, { row: sel }) : sel && sel.intent ? h(Detail, { id: sel.intent }) : null
     })
+  );
+}
+function MergePanel({ m }) {
+  return h(
+    "div",
+    { className: "flex flex-col gap-2 p-3 text-xs" },
+    detailHead(`${m.repo} #${m.number}`, { text: "ready to merge", color: "var(--ui-success, #2a9d5c)" }, m.plugin ? `from ${m.plugin}` : ""),
+    m.title ? h("div", { className: "font-medium" }, m.title) : null,
+    h("div", null, `Tickets: ${m.tickets.join(", ")}`),
+    h("div", { className: "flex items-center gap-2" }, m.url ? btn("Open the PR", () => CTX.os.openExternal(m.url), { accent: true, title: m.url }) : null),
+    h("div", { style: sub }, "Merge it on the forge when you are ready. The row leaves once the watch sees it merged; each of its tickets then gets its ticket-done row for your ack.")
   );
 }
 function PluginPanel({ row, initialDone = {} }) {

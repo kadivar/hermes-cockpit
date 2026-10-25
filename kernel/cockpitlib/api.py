@@ -159,6 +159,28 @@ def ticket_owner(ticket: str) -> str:
     return owner_of(ticket)
 
 
+def watch_prs(plugin: str, prs) -> int:
+    """The PRs of the tickets this plugin runs, the whole list ([{ticket, repo, number, url, ready}]), rewritten on each
+    pass. Cockpit's PR watch follows them like its own: the human gets a merge row once the plugin marks one ready, and a
+    ticket's ticket-done ack once every PR of it is merged and nothing of it is open."""
+    from .owners import own_prs
+    return own_prs(plugin, prs)
+
+
+def done_waiting(tickets) -> list:
+    """The ticket-done items of these tickets still waiting for the human's ack: [{id, ticket}]."""
+    from .intents import all_intents
+    wanted = set(tickets or ())
+    return [{"id": row["id"], "ticket": row["ticket"]} for row in all_intents()
+            if row.get("type") == "ticket-done" and row.get("status") == "pending" and row.get("ticket") in wanted]
+
+
+def ack_tickets(tickets) -> list:
+    """Acknowledge every waiting ticket-done item of these tickets, as the human's Confirm done does one: the ids."""
+    from .outbox import ack
+    return [ack(row["id"])["id"] for row in done_waiting(tickets)]
+
+
 def require(version: int) -> None:
     """A plugin built for this API version calls this first; a different version refuses."""
     if version != API_VERSION:

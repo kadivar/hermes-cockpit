@@ -130,11 +130,36 @@ def watched() -> list:
             record = _read(os.path.join(folder, name)) if name.endswith(".json") else {}
             if record.get("repo") and record.get("number") and record.get("state", "open") == "open":
                 found[(ticket, record["repo"], int(record["number"]))] = True
+    from .owners import registered_prs
+    for item in registered_prs():   # a plugin's tickets' PRs (a release's): followed until merged, like the ones above
+        if item.get("ticket") and item.get("repo") and item.get("number"):
+            key = (item["ticket"], item["repo"], int(item["number"]))
+            if not (item["ticket"] in acked and _settled(*key)):
+                found[key] = True
     from .paths import platform_dir
     for item in _read(os.path.join(platform_dir(), "graduated-prs.json")).get("prs") or []:
         if isinstance(item, dict) and item.get("repo") and item.get("number"):
             found.setdefault(("", item["repo"], int(item["number"])), True)
     return sorted(found)
+
+
+def merge_ready() -> list:
+    """A plugin's PRs it is done with and the watch still sees open: one row per PR, with every ticket it carries."""
+    from .owners import registered_prs
+    rows = {}
+    for item in registered_prs():
+        if not item.get("ready"):
+            continue
+        record = _read(record_path(item["ticket"], item["repo"], item["number"]))
+        if record.get("merged") or record.get("state", "open") != "open":
+            continue
+        row = rows.setdefault((item["repo"], int(item["number"])), {"repo": item["repo"], "number": int(item["number"]),
+                                                                    "url": item.get("url") or record.get("url") or "",
+                                                                    "title": record.get("title") or "", "plugin": item["plugin"],
+                                                                    "tickets": []})
+        if item["ticket"] not in row["tickets"]:
+            row["tickets"].append(item["ticket"])
+    return sorted(rows.values(), key=lambda row: (row["repo"], row["number"]))
 
 
 def open_pr_tickets() -> set:

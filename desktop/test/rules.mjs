@@ -1109,6 +1109,13 @@ test('board: a live ticket\'s done group stays in view whatever its age, and say
   assert.match(html, /show 1 done/)
 })
 
+test('inbox: a plugin PR ready to merge is one row naming every ticket it carries, and its pane opens the PR', () => {
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], merge_ready: [{ repo: 'orders.engines.serveflow.net', number: 119, url: 'https://x/pull/119', title: 'Reduce reloads', plugin: 'supervisor', tickets: ['SFD-745', 'SFD-930'] }] }, 'sweep-state': { running: false, requested: false } })
+  const html = render(createElement(OutboxPage, { initialView: 'inbox' }))
+  assert.match(html, /orders #119 is ready to merge \(SFD-745, SFD-930\)/)
+  assert.match(html, /the final ack follows the merge/)
+})
+
 // ---------- desktop overrides ----------
 const { OVERRIDES, applyOverrides, startOverrides } = await import(pathToFileURL(path.join(here, '..', 'src', 'lib', 'overrides.js')).href)
 const fakeStore = (initial = {}, refuse = false) => { const data = { ...initial }

@@ -478,8 +478,9 @@ def needs_you():
     pending_update = inbox_row()
     if pending_update:
         rows.append(pending_update)
+    from cockpitlib.prwatch import merge_ready
     return {"rows": rows, "cards": open_card_rows(pack["board"], pack), "watchers": rows, "privileged": inbox_rows(),
-            "plugins": plugin_rows()}
+            "plugins": plugin_rows(), "merge_ready": merge_ready()}
 
 
 from dashboard.cockpit.routes import mount

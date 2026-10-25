@@ -52,3 +52,49 @@ def owned(now=None) -> dict:
 def owner_of(ticket: str, now=None) -> str:
     """The plugin that runs this ticket, or ''."""
     return owned(now).get(ticket, "")
+
+
+def _prs_path(plugin: str) -> str:
+    name = "".join(ch for ch in str(plugin or "") if ch.isalnum() or ch in "-_")
+    if not name:
+        raise ValueError("a plugin name")
+    return os.path.join(_folder(), "prs", f"{name}.json")
+
+
+def own_prs(plugin: str, prs) -> int:
+    """The PRs of the tickets `plugin` runs, the whole list: [{ticket, repo, number, url, ready}]. Cockpit's PR watch
+    follows them like its own, so a ticket gets its merge and its ticket-done ack; `ready` says the plugin is done with
+    the PR and it waits for the human's merge."""
+    listed = []
+    for item in prs or ():
+        try:
+            listed.append({"ticket": str(item["ticket"]), "repo": str(item["repo"]), "number": int(item["number"]),
+                           "url": str(item.get("url") or ""), "ready": bool(item.get("ready"))})
+        except (KeyError, TypeError, ValueError):
+            continue
+    path = _prs_path(plugin)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    temp = f"{path}.{os.getpid()}"
+    with open(temp, "w", encoding="utf-8") as handle:
+        json.dump({"prs": listed, "at": time.time()}, handle)
+    os.replace(temp, path)
+    return len(listed)
+
+
+def registered_prs(now=None) -> list:
+    """Every PR a plugin registered and still refreshes, with the plugin that did."""
+    moment = time.time() if now is None else now
+    folder = os.path.join(_folder(), "prs")
+    found = []
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if not name.endswith(".json"):
+            continue
+        try:
+            record = json.load(open(os.path.join(folder, name), encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if moment - float(record.get("at") or 0) > LAPSE_SECONDS:
+            continue
+        found += [{**item, "plugin": name[:-len(".json")]} for item in record.get("prs") or [] if isinstance(item, dict)]
+    return found
+

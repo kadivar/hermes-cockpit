@@ -1,10 +1,12 @@
 {
   "api_version": 1,
   "functions": {
+    "ack_tickets": "(tickets) -> list",
     "answer": "(card: str, text: str, pack=None) -> dict",
     "block": "(card: str, reason: str, kind: str = '', pack=None) -> None",
     "board_cards": "(ticket: str = '', pack=None) -> list",
     "comment": "(card: str, text: str, author: str = 'cockpit', pack=None) -> None",
+    "done_waiting": "(tickets) -> list",
     "drop_inbox_row": "(plugin: str, row_id: str) -> bool",
     "halted": "(ticket: str) -> str",
     "helper_run": "(name: str, verb: str, choice: str = '', background: bool = True, pack=None) -> dict",
@@ -22,6 +24,7 @@
     "start_card": "(mode: str, ticket: str, body: str = '', policy: str = 'kickoff', pack=None, prompt: str = '', idempotency_key: str = '', model_override: str = '') -> dict",
     "ticket_owner": "(ticket: str) -> str",
     "unblock": "(card: str, pack=None) -> None",
-    "wake_marker": "(plugin: str) -> str"
+    "wake_marker": "(plugin: str) -> str",
+    "watch_prs": "(plugin: str, prs) -> int"
   }
 }

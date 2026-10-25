@@ -13574,3 +13574,39 @@ def test_a_hold_on_another_authors_commits_is_confirmed_by_the_human_then_publis
     fakegh.commit(name, f"work/{other}", name="b.txt", email=f"me-at-work@{pack['name']}.test")
     clean = create(mine, other, "push-branch", "c", "push", {"repo": name, "branch": f"work/{other}"})
     assert clean["payload"]["foreign"] == [] and clean["status"] == "pending"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_plugins_prs_get_a_merge_row_when_ready_and_their_tickets_a_done_ack_after_the_merge(env, pack_file, monkeypatch):
+    """A release supervisor registers its tickets' PRs. The PR watch follows them; once the plugin marks one ready, the
+    human gets a merge row (one per PR, every ticket it carries); after the merge each ticket gets its ticket-done row,
+    which the plugin can acknowledge for a whole release at once."""
+    from cockpitlib import api
+    from cockpitlib.outbox import create, load as load_intent
+    from cockpitlib.prwatch import merge_ready, record_path, watched
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    one, two = f"{pack['jira_project']}-701", f"{pack['jira_project']}-702"
+    prs = [{"ticket": one, "repo": "orders", "number": 119, "url": "https://x/orders/pull/119", "ready": False},
+           {"ticket": two, "repo": "orders", "number": 119, "url": "https://x/orders/pull/119", "ready": False},
+           {"ticket": two, "repo": "core", "number": 166, "ready": False}, {"ticket": "bad"}]
+    assert api.watch_prs("supervisor", prs) == 3
+    assert {(one, "orders", 119), (two, "orders", 119), (two, "core", 166)} <= set(watched())
+    for ticket, repo, number in ((one, "orders", 119), (two, "orders", 119), (two, "core", 166)):
+        os.makedirs(os.path.dirname(record_path(ticket, repo, number)), exist_ok=True)
+        json.dump({"repo": repo, "number": number, "state": "open", "title": "the work"}, open(record_path(ticket, repo, number), "w", encoding="utf-8"))
+    assert merge_ready() == [], "not ready yet: no row"
+    api.watch_prs("supervisor", [{**item, "ready": True} for item in prs[:3]])
+    rows = merge_ready()
+    assert [(row["repo"], row["number"], row["tickets"]) for row in rows] == [("core", 166, [two]), ("orders", 119, [one, two])]
+    assert _client().get("/needs-you").json()["merge_ready"][1]["tickets"] == [one, two]
+    json.dump({"repo": "core", "number": 166, "state": "merged", "merged": True}, open(record_path(two, "core", 166), "w", encoding="utf-8"))
+    assert [row["number"] for row in merge_ready()] == [119], "merged: its row leaves"
+    # the final stage: their ticket-done rows, acknowledged for the whole release in one go
+    done_one = create(pack, one, "ticket-done", "pr-watch", "every PR merged", {"repo": "orders", "number": 119})
+    done_two = create(pack, two, "ticket-done", "pr-watch", "every PR merged", {"repo": "orders", "number": 119})
+    other = create(pack, f"{pack['jira_project']}-703", "ticket-done", "pr-watch", "elsewhere", {"repo": "web", "number": 1})
+    assert {row["id"] for row in api.done_waiting([one, two])} == {done_one["id"], done_two["id"]}
+    assert sorted(api.ack_tickets([one, two])) == sorted([done_one["id"], done_two["id"]])
+    assert load_intent(done_one["id"])["status"] == "acknowledged" and load_intent(other["id"])["status"] == "pending"
+    assert api.done_waiting([one, two]) == [] and api.ack_tickets([one, two]) == []

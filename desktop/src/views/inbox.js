@@ -354,6 +354,11 @@ function Inbox({ rows, refresh, openAll }) {
   // the row says why in plain words (cockpitlib.health reads the run's output); the pane keeps the raw output behind a fold
   // a stack advisory the watch alerts on: an acknowledged one never comes back here; the Platform tab keeps it
   for (const a of ((aq.data && aq.data.advisories) || []).filter(alertable)) items.push({ key: 'adv' + a.id, icon: '🛡', ticket: 'platform', what: advisoryWhat(a), action: 'advisory', ts: a.last_seen, color: severityColor(a), advisory: a })
+  // a plugin's PR it is done with (a release that reached handoff): merge it when you are ready, as PP's approved PR
+  // says; its tickets' ticket-done ack follows the merge
+  for (const m of ((q.data && q.data.merge_ready) || [])) items.push({ key: `merge:${m.repo}#${m.number}`, icon: '👍', ticket: m.tickets[0] || 'platform',
+    what: `${m.repo.split('.')[0]} #${m.number} is ready to merge (${m.tickets.join(', ')}) — merge when you are ready; the final ack follows the merge`,
+    action: 'merge', ts: '', color: 'var(--ui-success, #2a9d5c)', merge: m })
   for (const w of ((q.data && q.data.watchers) || []).filter((w) => !w.ok)) items.push(w.restart
     ? { key: 'w' + w.name, icon: '↻', ticket: 'platform', what: w.reason, action: 'restart needed', ts: w.last_error || w.last_ok, color: 'var(--ui-accent)', watcher: w }
     : { key: 'w' + w.name, icon: '⚠', ticket: 'platform', what: `watcher ${w.name}: ${w.reason || 'is not running properly'} — ${w.fails} failure(s) in a row, last success ${w.last_ok ? ago(w.last_ok) + ' ago' : 'never'}`, action: 'fix watcher', ts: w.last_error || w.last_ok, color: 'var(--ui-danger, #d33)', watcher: w })
@@ -416,11 +421,22 @@ function Inbox({ rows, refresh, openAll }) {
         : sel && sel.standup ? h(StandupPanel, { d: sel.standup, onDone: () => { stq.refetch && stq.refetch(); refresh(); setSel(null) } })
         : sel && sel.rereview ? h(ReReviewPanel, { ticket: sel.rereview.ticket, pr: sel.rereview.pr, onDone: () => { refresh(); setSel(null) } })
         : sel && sel.watcher ? h(WatcherPanel, { w: sel.watcher })
+        : sel && sel.merge ? h(MergePanel, { m: sel.merge })
         : sel && sel.advisory ? h(AdvisoryPanel, { a: sel.advisory, onDone: () => { aq.refetch && aq.refetch(); refresh(); setSel(null) } })
         : sel && sel.privileged ? h(PrivilegedPanel, { row: sel.privileged, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
         : sel && sel.card ? h('div', { className: 'flex h-full min-h-0 flex-col gap-2 p-3' }, detailHead(sel.card.title, { text: 'blocked · needs your answer', color: 'var(--ui-warning, #c98a00)' }, sel.card.id), h(BlockedCard, { c: sel.card, refresh: () => { refresh(); setSel(null) } }))
         : sel && sel.detail ? h(PluginPanel, { row: sel })
         : sel && sel.intent ? h(Detail, { id: sel.intent }) : null }))
+}
+
+// a PR ready to merge: where it is, which tickets it carries, and what follows the merge
+function MergePanel({ m }) {
+  return h('div', { className: 'flex flex-col gap-2 p-3 text-xs' },
+    detailHead(`${m.repo} #${m.number}`, { text: 'ready to merge', color: 'var(--ui-success, #2a9d5c)' }, m.plugin ? `from ${m.plugin}` : ''),
+    m.title ? h('div', { className: 'font-medium' }, m.title) : null,
+    h('div', null, `Tickets: ${m.tickets.join(', ')}`),
+    h('div', { className: 'flex items-center gap-2' }, m.url ? btn('Open the PR', () => CTX.os.openExternal(m.url), { accent: true, title: m.url }) : null),
+    h('div', { style: sub }, 'Merge it on the forge when you are ready. The row leaves once the watch sees it merged; each of its tickets then gets its ticket-done row for your ack.'))
 }
 
 // a failing watcher: why, in one sentence, with the counts; the raw output (a stack trace, usually) folded under it, with a copy button
