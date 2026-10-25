@@ -22,21 +22,16 @@ from .worktree import dest, list_worktrees, repo_source
 RUNNING = ("in_progress", "running", "claimed")
 STOP = re.compile(r"^\s*stop\b", re.I)
 BOTS = ("dependabot", "renovate")
-WATCHERS = {
-    "bumps": "bumps.sh",
-    "perf": "perf-sync.sh",
-    "standup": "standup.sh",
-    "slot-gc": "slot-gc.sh",
-    "pr-watch": "pr-watch.sh",
-    "base-watch": "base-watch.sh",
-    "workspace-watch": "workspace-watch.sh",
-    "export": "export.sh",
-    "weekly-export": "export.sh",
-    "ci-watch": "ci-watch.sh",
-    "housekeeping": "ci-watch.sh",
-    "morning-digest": "morning-digest.sh",
-    "perf-sync": "perf-sync.sh",
-}
+# The other names a watcher record goes by, and the job that writes it.
+WATCHER_ALIASES = {"weekly-export": "export.sh", "housekeeping": "ci-watch.sh", "perf": "perf-sync.sh"}
+
+
+def watchers() -> dict:
+    """What a watcher row's Run now may run: every job cockpit registers (setup.CRON_JOBS), by its own name, and the
+    aliases. Read from the job list, not kept beside it: advisories was added there and not here, and Run now on its
+    row was refused."""
+    from .setup import CRON_JOBS
+    return {**{name: script for name, _schedule, script in CRON_JOBS}, **WATCHER_ALIASES}
 
 
 def _git(folder, args):
@@ -2168,9 +2163,10 @@ def dismiss_refusal(refusal_id) -> dict:
 
 
 def run_watcher(name) -> dict:
-    script = WATCHERS.get(name or "")
+    known = watchers()
+    script = known.get(name or "")
     if not script:
-        raise CockpitError("watcher: " + " | ".join(sorted(WATCHERS)))
+        raise CockpitError("watcher: " + " | ".join(sorted(known)))
     path = os.path.join(PLUGIN_ROOT, "cron", script)
     if not os.path.isfile(path):
         raise CockpitError(f"no watcher script {script}")

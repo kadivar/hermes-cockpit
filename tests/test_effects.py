@@ -361,7 +361,7 @@ def test_settings_vault_session_standup_and_runtime(env, monkeypatch):
     assert kickoff_text(pack, "TASK-100", "intake", "").startswith("TASK-100")
     with pytest.raises(CockpitError, match="watcher"):
         run_watcher("nope")
-    monkeypatch.setitem(__import__("cockpitlib.acts", fromlist=["WATCHERS"]).WATCHERS, "ghost", "ghost.sh")
+    monkeypatch.setitem(__import__("cockpitlib.acts", fromlist=["WATCHER_ALIASES"]).WATCHER_ALIASES, "ghost", "ghost.sh")
     with pytest.raises(CockpitError, match="no watcher script"):
         run_watcher("ghost")
     assert run_watcher("ci-watch")["script"] == "ci-watch.sh"
@@ -491,3 +491,17 @@ def test_a_plugin_can_ask_whether_a_ticket_is_halted_and_lift_it(env):
     assert api.halted("TASK-100") == "TASK-100 is halted (pause)"
     assert api.resume_ticket("TASK-100") == "resumed TASK-100"
     assert api.halted("TASK-100") == ""
+
+
+def test_every_watcher_row_the_inbox_can_show_has_a_run_now_that_runs(env):
+    """A row is a registered job, by its name, or a record one of them writes. advisories was registered and missing
+    from Run now's list, so its row's button answered 400."""
+    from cockpitlib.acts import watchers
+    from cockpitlib.setup import CRON_JOBS
+    from cockpitlib.paths import PLUGIN_ROOT
+    known = watchers()
+    for name, _schedule, script in CRON_JOBS:
+        assert known.get(name) == script, name
+    assert known["advisories"] == "advisories.sh"
+    for script in set(known.values()):
+        assert os.path.isfile(os.path.join(PLUGIN_ROOT, "cron", script)), f"{script} is a job with no script"
