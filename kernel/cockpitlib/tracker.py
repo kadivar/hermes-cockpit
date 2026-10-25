@@ -365,6 +365,11 @@ class JiraTracker:
             raise CockpitError(f"'{to}' is ambiguous: {[row['name'] for row in hits]}; name one exactly")
         return (exact or hits or [None])[0], moves
 
+    def _status_category(self, issue) -> str:
+        """new, indeterminate or done for the issue's status; '' when Jira does not say."""
+        status = (self._request("GET", f"/rest/api/3/issue/{issue}?fields=status").get("fields") or {}).get("status") or {}
+        return str((status.get("statusCategory") or {}).get("key") or "")
+
     def _status(self, issue) -> str:
         return str(((self._request("GET", f"/rest/api/3/issue/{issue}?fields=status").get("fields") or {}).get("status") or {}).get("name") or "")
 
@@ -399,7 +404,11 @@ class JiraTracker:
             return str((((row.get("to") or {}).get("statusCategory")) or {}).get("key") or "")
 
         # Only a status Jira says is not started or under way: one it does not categorise is never a way through.
-        steps = [row for row in moves if category(row) in ("new", "indeterminate")
+        # And never backwards: from a status under way, a step back to not started (In Progress → To Plan) is a move
+        # the owner would have to undo, so only a status at least as far along as this one is a way through.
+        rank = {"new": 0, "indeterminate": 1}
+        here = rank.get(self._status_category(issue), 2)
+        steps = [row for row in moves if category(row) in rank and rank[category(row)] >= here
                  and str((row.get("to") or {}).get("name") or "").lower() != start.lower()]
         steps.sort(key=lambda row: 0 if category(row) == "new" else 1)
         if not steps:

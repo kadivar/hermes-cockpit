@@ -36,7 +36,8 @@ class FakeJira:
             self.status = {"21": "In Progress", "31": "Done"}[arguments["transition_id_or_name"]]
             return {}
         if tool == "GET_ISSUE":
-            fields = {"status": {"name": self.status}, "summary": "Fix the totals",
+            fields = {"status": {"name": self.status, "statusCategory": {"key": getattr(self, "STATUSES", {}).get(self.status, "")}},
+                      "summary": "Fix the totals",
                       "assignee": {"accountId": self.assignee} if self.assignee else None}
             fields.update(self.created.get(arguments["issue_id_or_key"], {}))
             return {"key": arguments["issue_id_or_key"], "fields": fields}
@@ -318,3 +319,13 @@ def test_an_issue_already_where_it_is_asked_to_go_is_not_walked_away_and_back():
     fake = Workflow(status="In Progress")
     _url, out, _made = connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "SFD-930")
     assert out == "SFD-930 is already In Progress" and path(fake) == []
+
+
+def test_the_route_never_steps_backwards():
+    """From In Progress, asked for In Review with no direct move: To Plan is a way round, but backwards — not taken."""
+    statuses = {**Workflow.STATUSES, "In Review": "indeterminate"}
+    fake = Workflow(status="In Progress", moves={"In Progress": [("Back to plan", "To Plan")], "To Plan": [("Review", "In Review")]})
+    fake.STATUSES = statuses
+    with pytest.raises(CockpitError, match="no transition means 'In Review' from 'In Progress'; available"):
+        connector_tracker(fake).transition({"payload": {"to": "In Review"}}, {}, "SFD-930")
+    assert path(fake) == [] and fake.status == "In Progress"
