@@ -9498,6 +9498,41 @@ def test_a_plugin_starts_and_follows_cards_through_cockpits_policy(env, pack_fil
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_ticket_s_own_idle_slot_is_the_seat_of_its_next_card(env, pack_file, monkeypatch):
+    from cockpitlib import api
+    from cockpitlib.errors import Conflict
+    from cockpitlib.kanban import place_card
+    from cockpitlib.settings import load as load_settings, save as save_settings
+    from cockpitlib.slots import write_owner, write_ticket
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 1}})
+    ticket, other = f"{pack['jira_project']}-508", f"{pack['jira_project']}-509"
+    write_owner(1, "lane:worker-1")
+    write_ticket(1, ticket)
+    # the only slot is the ticket's: another ticket's card has no seat, the ticket's own next card has
+    with pytest.raises(Conflict, match="no free dev seat"):
+        api.start_card("worker", other, policy="release")
+    started = api.start_card("worker", ticket, policy="release")
+    assert started["lane"].startswith("worker")
+    # while a card of the ticket is working in it, the slot is taken
+    running = place_card(pack["board"], f"{ticket}: tester", "tester-1", kind="tester")
+    import sqlite3
+    from cockpitlib.kanban import db_path
+    db = sqlite3.connect(db_path(pack["board"]))
+    db.execute("update tasks set status = 'running' where id = ?", (running,))
+    db.execute("update tasks set status = 'done' where id = ?", (started["card_id"],))
+    db.commit()
+    db.close()
+    with pytest.raises(Conflict, match="no free dev seat"):
+        api.start_card("rework", ticket, policy="release")
+    # a human session is never lent to a card
+    write_owner(1, "human")
+    with pytest.raises(Conflict, match="no free dev seat"):
+        api.start_card("rework", ticket, policy="release")
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_plugin_registers_its_kind_and_mode_in_process_and_bad_ones_are_refused(env, pack_file, monkeypatch, tmp_path):
     import yaml
     from cockpitlib import api, registry

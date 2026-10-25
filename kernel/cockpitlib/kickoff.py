@@ -17,6 +17,23 @@ def _decide_for_release(ticket: str, mode: str) -> None:
         init(ticket, f"{mode} card started in release scope", RELEASE_GO)
 
 
+def own_idle_slot(pack, ticket: str, count: int, steps) -> int:
+    """1 when the ticket already holds a lane slot nobody is working in and the mode takes no slot of its own: the card
+    works in that ticket's worktree, so the slot is its seat. Without this, a ticket whose slot an open card of its own
+    keeps from slot-gc (a blocked question, say) could never start its own next step."""
+    if not ticket or not count or "slot" in steps:
+        return 0
+    from .slots import read_owner, slot_of
+    number = slot_of(ticket, count)
+    if not number or read_owner(number) == "human":
+        return 0
+    from .acts import RUNNING
+    from .kanban import board_cards
+    if any(card["ticket"] == ticket and card["status"] in RUNNING for card in board_cards(pack["board"])):
+        return 0
+    return 1
+
+
 def batch_key(pack, now=None) -> str:
     """The ticket a batch of dependency bumps is under: the pack's forge.bump_batch template ({project}, {week},
     {month}, {date}), else <project>-BUMPS."""
@@ -100,7 +117,8 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
             raise Conflict("intake is waiting for go")
     seats = seats or load_settings(pack)["seats"]
     from .capacity import caps_for
-    caps = caps_for(pack, seats, len(free_slots(seats["slots"])), open_cards(pack["board"]))
+    free = len(free_slots(seats["slots"])) + own_idle_slot(pack, ticket, seats["slots"], steps)
+    caps = caps_for(pack, seats, free, open_cards(pack["board"]))
     bucket = entry["capacity_bucket"]
     if bucket == "test" and place is not None and place["slot"]:
         bucket = "test_local"
