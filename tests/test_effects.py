@@ -479,3 +479,15 @@ def test_remaining_act_branches(env, monkeypatch):
     client = _client()
     kicked = client.post("/kickoff", json={"ticket": "TASK-220", "mode": "bumps", "repo": "api", "prs": [4]})
     assert kicked.status_code == 200, kicked.text
+
+
+def test_a_plugin_can_ask_whether_a_ticket_is_halted_and_lift_it(env):
+    """A plugin whose card the board refused needs to tell a halt (only the owner lifts it) from a refusal that
+    clears by itself, and to offer the owner the Resume the ticket page has."""
+    from cockpitlib import api
+    pack = _pack()
+    assert api.halted("TASK-100") == ""
+    halt_ticket(pack, "TASK-100", "pause")
+    assert api.halted("TASK-100") == "TASK-100 is halted (pause)"
+    assert api.resume_ticket("TASK-100") == "resumed TASK-100"
+    assert api.halted("TASK-100") == ""

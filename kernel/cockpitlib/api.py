@@ -133,6 +133,19 @@ def outbox_create(ticket: str, kind: str, card: str, summary: str, payload: dict
     return create(_pack(pack), ticket, kind, card, summary, payload, created_by=created_by)
 
 
+def halted(ticket: str) -> str:
+    """'' when the ticket takes new cards; otherwise why it does not, in cockpit's words ("SFD-1 is halted ...")."""
+    from .halt import describe, halted as record
+    found = record(ticket or "")
+    return describe(ticket, found) if found else ""
+
+
+def resume_ticket(ticket: str) -> str:
+    """Lift a ticket's halt, as the ticket page's Resume does. Closed cards stay closed."""
+    from .acts import resume_ticket as resume
+    return resume(ticket)
+
+
 def require(version: int) -> None:
     """A plugin built for this API version calls this first; a different version refuses."""
     if version != API_VERSION:
