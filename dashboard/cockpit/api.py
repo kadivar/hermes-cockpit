@@ -283,6 +283,13 @@ def publish(body: dict):
     return {"pack": pack["name"], "receipt": receipt}
 
 
+def held_slots(count: int) -> list:
+    """'slot N is TICKET's' for each lane slot a ticket holds."""
+    from cockpitlib.slots import read_owner, read_ticket
+    return [f"slot {slot} is {read_ticket(slot)}'s" for slot in range(1, count + 1)
+            if read_owner(slot) not in ("free", "", "human") and read_ticket(slot)]
+
+
 @router.get("/capacity")
 def capacity():
     pack = _guard()
@@ -293,6 +300,7 @@ def capacity():
     from cockpitlib.capacity import caps_for
     seats = load_settings(pack)["seats"]
     caps = caps_for(pack, seats, len(free_slots(seats["slots"])), open_cards(pack["board"]))
+    held = held_slots(seats["slots"]) if caps["dev"] <= 0 else []
     spec = (
         ("dev", "Dev", caps["dev"], max(seats["intake"], 1)),
         ("test", "Test", caps["test"], max(seats["slots"], seats["intake"])),
@@ -307,8 +315,15 @@ def capacity():
             tone = "danger"
         if free == 1:
             tone = "warn"
-        flows.append({"key": key, "label": label, "free": free, "of": total, "tone": tone, "why": caps["test_why"] if key == "test" and caps["test_why"]
-                      else f"{label} {free} of {total}", **({"local": caps["test_local"]} if key == "test" else {})})
+        why = f"{label} {free} of {total}"
+        if key == "test" and caps["test_why"]:
+            why = caps["test_why"]
+        if key == "dev" and held:
+            tone = "warn"   # busy with a ticket, not broken
+            # 0 for a new ticket, not for these: a ticket's own idle slot still seats its next card (kickoff.own_idle_slot)
+            why = f"{why} · {', '.join(held)} — only {'its' if len(held) == 1 else 'their'} own cards can start"
+        flows.append({"key": key, "label": label, "free": free, "of": total, "tone": tone, "why": why,
+                      **({"local": caps["test_local"]} if key == "test" else {})})
     caps["flows"] = flows
     caps["time"] = "now"
     from cockpitlib.environments import environments
