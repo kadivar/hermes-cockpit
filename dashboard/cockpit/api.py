@@ -34,9 +34,22 @@ def code_row() -> dict:
     """An Inbox row while cockpit's code on disk is newer than this dashboard's; else an empty dict."""
     if code_stamp() <= LOADED:
         return {}
-    text = "cockpit's code changed on disk since this dashboard started: restart it (hermes dashboard --stop, then hermes dashboard)"
+    restart = restart_command()
+    text = f"cockpit's code changed on disk since this dashboard started: restart it ({restart})"
+    # not a watcher: there is nothing to Run now, only the restart that loads the new code
     return {"name": "dashboard", "ok": False, "reason": text, "summary": text, "fails": 0, "last_ok": None, "last_error": None,
-            "error": ""}
+            "error": "", "restart": restart}
+
+
+def restart_command() -> str:
+    """How this dashboard is restarted: Hermes's systemd gateway service when that is what serves it."""
+    try:
+        cgroup = open("/proc/self/cgroup", encoding="utf-8").read()
+    except OSError:
+        cgroup = ""
+    if "hermes-gateway.service" in cgroup:
+        return "hermes gateway restart"
+    return "hermes dashboard --stop, then hermes dashboard"
 
 
 def _pack():

@@ -354,7 +354,9 @@ function Inbox({ rows, refresh, openAll }) {
   // the row says why in plain words (cockpitlib.health reads the run's output); the pane keeps the raw output behind a fold
   // a stack advisory the watch alerts on: an acknowledged one never comes back here; the Platform tab keeps it
   for (const a of ((aq.data && aq.data.advisories) || []).filter(alertable)) items.push({ key: 'adv' + a.id, icon: '🛡', ticket: 'platform', what: advisoryWhat(a), action: 'advisory', ts: a.last_seen, color: severityColor(a), advisory: a })
-  for (const w of ((q.data && q.data.watchers) || []).filter((w) => !w.ok)) items.push({ key: 'w' + w.name, icon: '⚠', ticket: 'platform', what: `watcher ${w.name}: ${w.reason || 'is not running properly'} — ${w.fails} failure(s) in a row, last success ${w.last_ok ? ago(w.last_ok) + ' ago' : 'never'}`, action: 'fix watcher', ts: w.last_error || w.last_ok, color: 'var(--ui-danger, #d33)', watcher: w })
+  for (const w of ((q.data && q.data.watchers) || []).filter((w) => !w.ok)) items.push(w.restart
+    ? { key: 'w' + w.name, icon: '↻', ticket: 'platform', what: w.reason, action: 'restart needed', ts: w.last_error || w.last_ok, color: 'var(--ui-accent)', watcher: w }
+    : { key: 'w' + w.name, icon: '⚠', ticket: 'platform', what: `watcher ${w.name}: ${w.reason || 'is not running properly'} — ${w.fails} failure(s) in a row, last success ${w.last_ok ? ago(w.last_ok) + ' ago' : 'never'}`, action: 'fix watcher', ts: w.last_error || w.last_ok, color: 'var(--ui-danger, #d33)', watcher: w })
   // the gate behind your rows: what is in flight, what left, what was dropped — the Outbox, under the to-do, collapsed
   const yours = new Set(items.flatMap((it) => it.group ? it.group.members.map((x) => x.row.id) : it.intent ? [it.intent] : []))
   const digestOrder = (a, b) => (a.type === 'ticket-done' ? 0 : 1) - (b.type === 'ticket-done' ? 0 : 1) || (a.digest_no || 999) - (b.digest_no || 999) || a.id.localeCompare(b.id)
@@ -480,6 +482,14 @@ function WatcherPanel({ w }) {
     catch (e) { host.notifyError(e, `${w.name}: run failed to start`) } finally { setRunning(false) }
   }
   const counts = `${w.fails} failure(s) in a row${w.last_error ? ` · last failed ${ago(w.last_error)} ago` : ''} · last success ${w.last_ok ? ago(w.last_ok) + ' ago' : 'never'}`
+  // the code-changed notice is not a watcher: what answers it is a restart, so it offers that command, not Run now
+  if (w.restart) return h('div', { className: 'flex flex-col gap-2 p-3 text-xs' },
+    detailHead(w.name, { text: 'restart needed', color: 'var(--ui-accent)' }, ''),
+    h('div', { className: 'font-medium' }, w.reason),
+    h('div', { className: 'flex items-center gap-2' },
+      h('code', { className: 'rounded px-1.5 py-0.5', style: { ...mono, background: 'rgba(127,127,127,.12)' } }, w.restart),
+      copyBtn(w.restart, 'restart command')),
+    h('div', { style: sub }, 'Nothing is broken: the running dashboard still serves the code it loaded. The row leaves once the restart loads the new code.'))
   return h('div', { className: 'flex flex-col gap-2 p-3 text-xs' },
     detailHead('watcher ' + w.name, { text: 'failing', color: 'var(--ui-danger, #d33)' }, w.last_ok || 'no success yet'),
     h('div', { className: 'font-medium', style: { color: 'var(--ui-danger, #d33)' } }, w.reason || 'not running properly'),

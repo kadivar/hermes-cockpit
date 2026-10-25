@@ -2463,7 +2463,7 @@ function Inbox({ rows, refresh, openAll }) {
     items.push({ key: "bumpheld" + repo, icon: "\u{1F4E6}", ticket: "bumps", what: `${repo}: ${prs.length} bump PR(s) in progress \u2014 release returns them to the candidates`, action: "release bumps", ts: bq.data.time, color: "var(--ui-accent)", bumps: { repo, prs, release: true } });
   }
   for (const a of (aq.data && aq.data.advisories || []).filter(alertable)) items.push({ key: "adv" + a.id, icon: "\u{1F6E1}", ticket: "platform", what: advisoryWhat(a), action: "advisory", ts: a.last_seen, color: severityColor(a), advisory: a });
-  for (const w of (q.data && q.data.watchers || []).filter((w2) => !w2.ok)) items.push({ key: "w" + w.name, icon: "\u26A0", ticket: "platform", what: `watcher ${w.name}: ${w.reason || "is not running properly"} \u2014 ${w.fails} failure(s) in a row, last success ${w.last_ok ? ago(w.last_ok) + " ago" : "never"}`, action: "fix watcher", ts: w.last_error || w.last_ok, color: "var(--ui-danger, #d33)", watcher: w });
+  for (const w of (q.data && q.data.watchers || []).filter((w2) => !w2.ok)) items.push(w.restart ? { key: "w" + w.name, icon: "\u21BB", ticket: "platform", what: w.reason, action: "restart needed", ts: w.last_error || w.last_ok, color: "var(--ui-accent)", watcher: w } : { key: "w" + w.name, icon: "\u26A0", ticket: "platform", what: `watcher ${w.name}: ${w.reason || "is not running properly"} \u2014 ${w.fails} failure(s) in a row, last success ${w.last_ok ? ago(w.last_ok) + " ago" : "never"}`, action: "fix watcher", ts: w.last_error || w.last_ok, color: "var(--ui-danger, #d33)", watcher: w });
   const yours = new Set(items.flatMap((it) => it.group ? it.group.members.map((x) => x.row.id) : it.intent ? [it.intent] : []));
   const digestOrder = (a, b) => (a.type === "ticket-done" ? 0 : 1) - (b.type === "ticket-done" ? 0 : 1) || (a.digest_no || 999) - (b.digest_no || 999) || a.id.localeCompare(b.id);
   const leftAt = (r) => r.receipt && r.receipt.time || r.created_at || "";
@@ -2652,6 +2652,19 @@ function WatcherPanel({ w }) {
     }
   };
   const counts = `${w.fails} failure(s) in a row${w.last_error ? ` \xB7 last failed ${ago(w.last_error)} ago` : ""} \xB7 last success ${w.last_ok ? ago(w.last_ok) + " ago" : "never"}`;
+  if (w.restart) return h(
+    "div",
+    { className: "flex flex-col gap-2 p-3 text-xs" },
+    detailHead(w.name, { text: "restart needed", color: "var(--ui-accent)" }, ""),
+    h("div", { className: "font-medium" }, w.reason),
+    h(
+      "div",
+      { className: "flex items-center gap-2" },
+      h("code", { className: "rounded px-1.5 py-0.5", style: { ...mono, background: "rgba(127,127,127,.12)" } }, w.restart),
+      copyBtn(w.restart, "restart command")
+    ),
+    h("div", { style: sub }, "Nothing is broken: the running dashboard still serves the code it loaded. The row leaves once the restart loads the new code.")
+  );
   return h(
     "div",
     { className: "flex flex-col gap-2 p-3 text-xs" },
