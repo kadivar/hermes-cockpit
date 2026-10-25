@@ -400,11 +400,27 @@ MCP_WRITE_VERBS = re.compile(
     r"deploy|trigger|invite|grant|revoke|rename|import)(_|$)", re.IGNORECASE)
 
 
+CONNECTOR_PREFIX = "connectors__"
+
+
 def _mcp_write(name: str, pack) -> str:
     import fnmatch
-    if not name.startswith(MCP_PREFIX) or "__" not in name[len(MCP_PREFIX):]:
+    if name.startswith(CONNECTOR_PREFIX):
+        # A hosted connector is an MCP server by another name. Only the one the pack's tracker publishes through is
+        # the outbox's to guard, and only for a card: a card writing to Jira through it would skip the endorsement,
+        # the auto-publish policy and the record. The owner's own sessions, and other connectors, are left alone.
+        if not os.environ.get("COCKPIT_LANE"):
+            return ""
+        from .tracker import _config, tracker_kind
+        config = _config(pack)
+        parts = name[len(CONNECTOR_PREFIX):].split("__", 1)
+        if len(parts) != 2 or tracker_kind(config) != "connector" or parts[0] != str(config.get("connector") or "jira"):
+            return ""
+        tool = parts[1]
+    elif not name.startswith(MCP_PREFIX) or "__" not in name[len(MCP_PREFIX):]:
         return ""
-    tool = name[len(MCP_PREFIX):].split("__", 1)[1]
+    else:
+        tool = name[len(MCP_PREFIX):].split("__", 1)[1]
     if not MCP_WRITE_VERBS.search(tool):
         return ""
     allowed = ((pack or {}).get("egress") or {}).get("mcp_allow") or []

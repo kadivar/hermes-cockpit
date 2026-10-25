@@ -10301,7 +10301,7 @@ def test_a_pack_may_send_tracker_writes_to_its_own_command(env, pack_file, monke
     move = endorse(create(pack, ticket, "jira-transition", "c", "t", {"to": "Done"})["id"], "low", "", "gatekeeper", "fixture-a", "fixture-large")
     assert "its answer is not JSON" in execute(move, pack=pack)["error"]
     for broken, message in (({"kind": "command"}, "needs tracker.command"), ({"command": "tickets"}, "argv list"),
-                            ({"auth_env": ["ONE"]}, "names two environment variables"), ({"kind": "mail"}, "jira or command"),
+                            ({"auth_env": ["ONE"]}, "names two environment variables"), ({"kind": "mail"}, "tracker.kind is one of connector, rest, jira, command"),
                             ({"summary_max": 0}, "positive whole number"), ({"colour": 1}, "tracker takes")):
         (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "tracker": broken}, sort_keys=False, allow_unicode=True), encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
@@ -10691,10 +10691,10 @@ def test_an_intent_the_forge_or_tracker_would_refuse_is_refused_when_written(env
     closed.bind(("127.0.0.1", 0))
     port = closed.getsockname()[1]
     closed.close()   # nothing listens there now: the connection is refused at once
-    monkeypatch.setattr(trackers, "_config", lambda pack: {"url": f"http://127.0.0.1:{port}", "auth_env": pack["tracker"]["auth_env"]})
+    monkeypatch.setattr(trackers, "_config", lambda pack: {"kind": "rest", "url": f"http://127.0.0.1:{port}", "auth_env": pack["tracker"]["auth_env"]})
     with pytest.raises(CockpitError, match="tracker GET"):
         trackers.tracker_for(pack).find_comment(ticket, "x")
-    monkeypatch.setattr(trackers, "_config", lambda pack: {"url": jira.url})
+    monkeypatch.setattr(trackers, "_config", lambda pack: {"kind": "rest", "url": jira.url})
     with pytest.raises(CockpitError, match="names the two environment variables"):
         trackers.tracker_for(pack).find_comment(ticket, "x")
     command = trackers.CommandTracker({"command": [str(env["root"] / "absent-tickets")]})

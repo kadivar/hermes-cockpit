@@ -171,6 +171,7 @@ seat_config:
     soul: souls/root.md
 helpers: helpers.yaml
 tracker:
+  kind: rest   # Jira's REST API with the auth_env credentials; omit for Hermes's Jira connector
   auth_env: [ACME_TRACKER_EMAIL, ACME_TRACKER_TOKEN]
   issue_type: Task
   summary_max: 72

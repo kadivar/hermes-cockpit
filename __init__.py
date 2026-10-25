@@ -8,6 +8,12 @@ sys.path.insert(0, os.path.join(_ROOT, "kernel"))
 
 def register(ctx):
     root = _ROOT
+    # A cockpit process outside Hermes (a cron job, the CLI) calls Hermes's connectors on Hermes's interpreter.
+    try:
+        from cockpitlib.connector import record_runtime
+        record_runtime()
+    except Exception:
+        pass
     for name in ("outbox", "cockpit-ops", "cockpit-migrate", "platform-map"):
         ctx.register_skill(name, os.path.join(root, "skills", name, "SKILL.md"))
 

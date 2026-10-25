@@ -886,20 +886,26 @@ def _repo_setup(data, repo) -> None:
 VALIDATOR = "cockpit_pack.py"
 
 
-TRACKER_KEYS = {"kind", "url", "project", "auth_env", "issue_type", "command", "summary_max"}
+TRACKER_KEYS = {"kind", "url", "project", "auth_env", "issue_type", "command", "summary_max", "connector"}
+TRACKER_KINDS = ("connector", "rest", "jira", "command")
 FORGE_KEYS = {"org", "human_login", "bots", "mention_tags", "review_labels", "ready_labels", "bump_batch"}
 
 
 def _tracker(data) -> None:
-    """tracker: the tracker cockpit writes to. Jira's REST API with the credentials the named environment variables
-    hold, or the pack's own command (argv, {pack} filled), which then receives each intent."""
+    """tracker: the tracker cockpit writes to. kind connector (the default): Hermes's hosted connector (tracker.connector,
+    default jira), signed in with `hermes connectors connect`. kind rest (jira is its older name): Jira's REST API with
+    the credentials the named environment variables hold. kind command: the pack's own command (argv, {pack} filled),
+    which then receives each intent."""
     raw = data.get("tracker")
     if raw is None:
         return
     if not isinstance(raw, dict) or set(raw) - TRACKER_KEYS:
         raise PackError(f"tracker takes {', '.join(sorted(TRACKER_KEYS))}")
-    if raw.get("kind", "jira") not in ("jira", "command"):
-        raise PackError("tracker.kind is jira or command")
+    if raw.get("kind", "connector") not in TRACKER_KINDS:
+        raise PackError(f"tracker.kind is one of {', '.join(TRACKER_KINDS)}")
+    connector = raw.get("connector")
+    if connector is not None and not (isinstance(connector, str) and re.fullmatch(r"[a-z0-9_]+", connector)):
+        raise PackError("tracker.connector names a Hermes connector, e.g. jira")
     names = raw.get("auth_env")
     if names is not None and (not isinstance(names, list) or len(names) != 2 or not all(isinstance(name, str) and name for name in names)):
         raise PackError("tracker.auth_env names two environment variables: the email and the API token")

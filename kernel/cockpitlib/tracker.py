@@ -1,7 +1,11 @@
-"""The tracker: Jira's REST API with the human's credentials, or the pack's own command (tracker.command).
+"""The tracker: Jira through Hermes's connector, Jira's REST API with the human's credentials, or the pack's own command.
+
+tracker.kind picks it. `connector` (the default): Hermes's hosted Jira connector, signed in once with
+`hermes connectors connect jira`; Nous Portal holds the grant and no credential is in any shell or file here.
+`rest` (or `jira`, its older name): Jira's REST API with the environment variables the pack names
+(tracker.auth_env: [email, token]), never a file. `command`: the pack's own command (tracker.command).
 
 Every write is read back. A dry run reads (so what it prints carries real ids) and records the writes instead.
-The credentials come from the environment variables the pack names (tracker.auth_env: [email, token]), never a file.
 """
 import base64
 import json
@@ -24,11 +28,23 @@ def _config(pack) -> dict:
     return tracker
 
 
+REST_KINDS = ("rest", "jira")
+
+
+def tracker_kind(config) -> str:
+    """connector unless the pack says otherwise; a pack that only names its command keeps meaning the command."""
+    kind = config.get("kind") or ("command" if config.get("command") else "connector")
+    return "rest" if kind in REST_KINDS else kind
+
+
 def tracker_for(pack, dry_run: bool = False):
     config = _config(pack)
-    if config.get("command"):
+    kind = tracker_kind(config)
+    if kind == "command":
         return CommandTracker(config, dry_run)
-    return JiraTracker(config, dry_run)
+    if kind == "rest":
+        return JiraTracker(config, dry_run)
+    return ConnectorTracker(config, dry_run)
 
 
 def browse(pack, issue: str) -> str:
@@ -374,6 +390,125 @@ class JiraTracker:
                     raise CockpitError(f"read-back: {issue} is not assigned to {account}")
             out += f"; assigned {payload['assignee']}"
         return browse({"tracker": self.config}, issue), out, {}
+
+
+class ConnectorTracker(JiraTracker):
+    """Jira through Hermes's hosted connector. The REST tracker's logic is kept whole — the transition matching, the
+    read-backs, the attachment links, the dry run — and each REST call it makes is made as the connector operation
+    that does the same thing. The connector answers with Jira's own JSON, so nothing above this layer changes. A
+    call it has no operation for is refused, never guessed."""
+
+    def __init__(self, config, dry_run=False, call=None):
+        super().__init__(config, dry_run)
+        self.connector = str(config.get("connector") or "jira")
+        if call is None:
+            from .connector import call
+        self._call = call
+
+    def _auth(self) -> str:
+        raise CockpitError("the connector tracker holds no credential")
+
+    def _op(self, tool, arguments):
+        return self._call(self.connector, tool, arguments) or {}
+
+    def _request(self, method: str, path: str, body=None, raw=None, headers=None):
+        if method != "GET":
+            self.writes.append({"method": method, "path": path, "body": body})
+            if self.dry_run:
+                return {"dry_run": True}
+        route, query = urllib.parse.urlsplit(path).path, urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
+        first = lambda name: (query.get(name) or [""])[0]  # noqa: E731
+        issue = re.fullmatch(r"/rest/api/[23]/issue/([^/]+)(?:/(comment|transitions|assignee)(?:/([^/]+))?)?", route)
+        if method == "GET" and route == "/rest/api/3/myself":
+            return self._op("GET_CURRENT_USER", {})
+        if method == "GET" and route == "/rest/api/3/search/jql":
+            arguments = {"jql": first("jql"), "max_results": int(first("maxResults") or 50)}
+            if first("fields"):
+                arguments["fields"] = first("fields").split(",")
+            return self._op("SEARCH_FOR_ISSUES_USING_JQL_GET", arguments)
+        if method == "POST" and re.fullmatch(r"/rest/api/[23]/issue", route):
+            return self._create(body or {})
+        if not issue:
+            raise CockpitError(f"the connector tracker has no operation for {method} {route}")
+        key, part, item = issue.groups()
+        if part is None and method == "GET":
+            arguments = {"issue_id_or_key": key}
+            if first("fields"):
+                arguments["fields"] = first("fields").split(",")
+            return self._op("GET_ISSUE", arguments)
+        if part is None and method == "PUT":
+            return self._op("EDIT_ISSUE", {"issue_id_or_key": key, "fields": (body or {}).get("fields") or {}})
+        if part == "comment" and method == "GET" and item:
+            return self._op("GET_COMMENT", {"issue_id_or_key": key, "comment_id": item})
+        if part == "comment" and method == "GET":
+            return self._op("LIST_ISSUE_COMMENTS", {"issue_id_or_key": key, "max_results": int(first("maxResults") or 50)})
+        if part == "comment" and method in ("POST", "PUT"):
+            text = (body or {}).get("body")
+            # A ready document (ADF) goes as the body itself; text goes as the comment, which the connector renders.
+            words = {"additional_properties": {"body": text}, "text": adf_text(text)} if isinstance(text, dict) else {"text": str(text or "")}
+            if method == "POST":
+                arguments = {"issue_id_or_key": key, "comment": words["text"]}
+                tool = "ADD_COMMENT"
+            else:
+                arguments = {"issue_id_or_key": key, "comment_id": item, "comment_text": words["text"]}
+                tool = "UPDATE_COMMENT"
+            if "additional_properties" in words:
+                arguments["additional_properties"] = words["additional_properties"]
+            return self._op(tool, arguments)
+        if part == "transitions" and method == "GET":
+            return self._op("GET_TRANSITIONS", {"issue_id_or_key": key})
+        if part == "transitions" and method == "POST":
+            move = str(((body or {}).get("transition") or {}).get("id") or "")
+            return self._op("TRANSITION_ISSUE", {"issue_id_or_key": key, "transition_id_or_name": move})
+        if part == "assignee" and method == "PUT":
+            return self._op("ASSIGN_ISSUE", {"issue_id_or_key": key, "account_id": str((body or {}).get("accountId") or "")})
+        raise CockpitError(f"the connector tracker has no operation for {method} {route}")
+
+    def _create(self, body):
+        fields = dict(body.get("fields") or {})
+        arguments = {"project_key": str((fields.pop("project", None) or {}).get("key") or ""),
+                     "summary": str(fields.pop("summary", "") or ""),
+                     "issue_type": str((fields.pop("issuetype", None) or {}).get("name") or "")}
+        description = fields.pop("description", None)
+        if description:
+            arguments["description"] = description
+        if fields.get("labels"):
+            arguments["labels"] = fields.pop("labels")
+        if (fields.get("assignee") or {}).get("accountId"):
+            arguments["assignee"] = fields.pop("assignee")["accountId"]
+        if fields:   # components by name, the sprint field: Jira's own field shapes, set as they are
+            arguments["additional_properties"] = json.dumps(fields)
+        return self._op("CREATE_ISSUE", arguments)
+
+    def _upload(self, issue, path):
+        from .paths import workspace
+        full = os.path.join(workspace(), path)
+        self.writes.append({"method": "POST", "path": f"connector ADD_ATTACHMENT {issue}", "body": {"file": os.path.basename(full)}})
+        if self.dry_run:
+            return ""
+        found = self._op("ADD_ATTACHMENT", {"issue_key": issue, "file_to_upload": full})
+        first = found[0] if isinstance(found, list) and found else (found if isinstance(found, dict) else {})
+        return str(first.get("id") or "")
+
+    def _meta(self, project, kind) -> dict:
+        found = self._op("GET_ISSUE_CREATE_METADATA", {"projectKeys": [project], "issuetypeNames": [kind],
+                                                       "expand": "projects.issuetypes.fields"})
+        types = [row for item in found.get("projects") or [] for row in item.get("issuetypes") or []
+                 if str(row.get("name")).lower() == kind.lower()]
+        if not types:
+            raise CockpitError(f"{project} has no issue type {kind}")
+        return {key: {**row, "fieldId": key} for key, row in (types[0].get("fields") or {}).items()}
+
+    def _active_sprint(self, project, field):
+        # The connector's search answers a summary of each issue without custom fields: find an issue in an open
+        # sprint, then read the sprint field off the issue itself.
+        query = f"/rest/api/3/search/jql?jql={urllib.parse.quote(f'project = {project} AND sprint in openSprints()')}&maxResults=5"
+        for row in self._request("GET", query).get("issues") or []:
+            sprints = ((self._op("GET_ISSUE", {"issue_id_or_key": row.get("key"), "fields": [field]}).get("fields") or {}).get(field)) or []
+            for sprint in sprints:
+                if sprint.get("state") == "active":
+                    return sprint["id"]
+        raise CockpitError(f"no active sprint in {project}")
 
 
 TITLES_FRESH = 6 * 3600
