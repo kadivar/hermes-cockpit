@@ -181,6 +181,55 @@ def ack_tickets(tickets) -> list:
     return [ack(row["id"])["id"] for row in done_waiting(tickets)]
 
 
+def card_thread(card: str, pack=None) -> dict:
+    """A card's state and what was said on it, for a plugin answering on the human's behalf: {id, title, status,
+    block_kind, blocked_at, comments: [{author, body, at}]}, comments oldest first."""
+    from .lanefeed import card as card_view
+    shown = card_view(_pack(pack), card)
+    blocked = [event["ts"] for event in shown.get("events") or [] if event.get("kind") == "blocked"]
+    return {"id": card, "title": shown.get("title") or "", "status": shown.get("status") or "", "block_kind": shown.get("block_kind") or "",
+            "blocked_at": blocked[-1] if blocked else "",
+            "comments": [{"author": item["author"], "body": item["body"], "at": item["ts"]} for item in shown.get("comments") or []]}
+
+
+def held_intents(tickets) -> list:
+    """These tickets' outbox items held for the human: what was held and why, with what a push sends."""
+    from .intents import all_intents
+    wanted = set(tickets or ())
+    found = []
+    for row in all_intents():
+        hold = row.get("hold") or {}
+        if row.get("status") != "held" or row.get("ticket") not in wanted or hold.get("waits") != "human":
+            continue
+        payload = row.get("payload") or {}
+        found.append({"id": row["id"], "ticket": row["ticket"], "type": row.get("type") or "", "summary": row.get("agent_summary") or "",
+                      "created_by": row.get("created_by") or "", "hold": {key: hold.get(key) for key in ("reason", "ask", "options", "time")},
+                      "payload": {key: payload.get(key) for key in ("repo", "branch", "publish_as", "sha", "commits", "files", "diffstat",
+                                                                     "foreign", "fixups", "remote_sha")}})
+    return found
+
+
+def decide_intent(iid: str, decision: str, note: str = "", by: str = "plugin", pack=None) -> dict:
+    """A plugin's decision on a held item, on the human's behalf: confirm (endorsed as `by`; its scope's auto-publish
+    then sends it), send_back (to its lane with `note`), or drop. The item records who decided and why."""
+    from .errors import CockpitError
+    from .outbox import drop, endorse, load
+    intent = load(iid)
+    if intent.get("status") != "held":
+        raise CockpitError(f"{iid} is {intent.get('status')}: only a held item is decided")
+    data = _pack(pack)
+    if decision == "confirm":
+        reason = (intent.get("hold") or {}).get("reason") or "held"
+        return endorse(iid, intent.get("risk_hint") or "low", f"confirmed by {by}: {reason}" + (f" — {note}" if note else ""), by,
+                       "", "", pack=data)
+    if decision == "send_back":
+        from .gate import return_intent
+        return return_intent(data, iid, note or f"sent back by {by}", actor=by)
+    if decision == "drop":
+        return drop(iid, f"dropped by {by}" + (f": {note}" if note else ""))
+    raise CockpitError("decision is confirm, send_back or drop")
+
+
 def require(version: int) -> None:
     """A plugin built for this API version calls this first; a different version refuses."""
     if version != API_VERSION:

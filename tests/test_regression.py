@@ -13610,3 +13610,32 @@ def test_a_plugins_prs_get_a_merge_row_when_ready_and_their_tickets_a_done_ack_a
     assert sorted(api.ack_tickets([one, two])) == sorted([done_one["id"], done_two["id"]])
     assert load_intent(done_one["id"])["status"] == "acknowledged" and load_intent(other["id"])["status"] == "pending"
     assert api.done_waiting([one, two]) == [] and api.ack_tickets([one, two]) == []
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_plugin_reads_a_cards_thread_and_decides_held_items_on_the_humans_behalf(env, pack_file, monkeypatch):
+    """A plugin answering for the human reads a blocked card's report, lists its tickets' held items, and confirms one
+    (endorsed as the plugin, so its scope's auto-publish may send it), sends one back or drops one."""
+    from cockpitlib import api
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.outbox import create, hold, load as load_intent
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    ticket = f"{pack['jira_project']}-801"
+    started = api.start_card("worker", ticket, body="x", policy="release")
+    api.comment(started["card_id"], "## Report\\nthe cause is X", author="analyst")
+    api.block(started["card_id"], "waiting for go", pack=pack)
+    thread = api.card_thread(started["card_id"])
+    assert thread["status"] == "blocked" and thread["blocked_at"] and thread["comments"][-1]["body"].startswith("## Report")
+    first = create(pack, ticket, "jira-comment", started["card_id"], "a note", {"body": "x"})
+    second = create(pack, ticket, "jira-comment", started["card_id"], "another", {"body": "y"})
+    for row in (first, second):
+        hold(row["id"], "the pushed range has commits by someone@x: confirm they belong", waits="human")
+    listed = api.held_intents([ticket])
+    assert {row["id"] for row in listed} == {first["id"], second["id"]} and listed[0]["hold"]["reason"].startswith("the pushed range")
+    confirmed = api.decide_intent(first["id"], "confirm", "both authors are the owner's", by="supervisor-brain")
+    assert confirmed["status"] == "endorsed" and confirmed["endorsement"]["by"] == "supervisor-brain"
+    assert api.decide_intent(second["id"], "drop", "superseded", by="supervisor-brain")["status"] == "dropped"
+    with pytest.raises(CockpitError, match="only a held item"):
+        api.decide_intent(first["id"], "drop", by="supervisor-brain")
+    assert api.held_intents([ticket]) == [] and load_intent(second["id"])["status"] == "dropped"
