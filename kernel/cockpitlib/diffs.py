@@ -156,14 +156,29 @@ def intent_diff(pack, row: dict, rows: list, mode: str = "rc") -> dict:
     after its rebase step (change), or the rebase itself (rebase)."""
     payload = row.get("payload") or {}
     ticket = row.get("ticket") or ""
-    repo = payload.get("repo") or ""
+    # A forge intent (a CI rerun, a PR edit) names the repo as the forge does, owner/name; the checkout is the name.
+    repo = str(payload.get("repo") or "").rstrip("/").rsplit("/", 1)[-1]
     if not repo:
         raise CockpitError(f"{row.get('type')} intents have no repo to diff")
-    folder = checkout_of(ticket, repo)
+    try:
+        folder = checkout_of(ticket, repo)
+    except CockpitError:
+        # No worktree for the ticket (a release card works in the repo's own checkout): an intent that names its
+        # commit can be read in any clone that has it.
+        sha_named = SHA.match(str(payload.get("sha") or ""))
+        try:
+            from .worktree import repo_source
+            source = repo_source(pack, repo) if sha_named else ""
+        except (CockpitError, KeyError, TypeError):
+            source = ""
+        if not (source and os.path.isdir(source) and _ok(source, "cat-file", "-e", f"{payload['sha']}^{{commit}}")):
+            raise
+        folder = source
     base_ref = _base_ref(pack, folder)
     if base_ref is None or not _ok(folder, "rev-parse", "--verify", "-q", "HEAD^{commit}"):
         return {**_bare(folder, ticket, repo, f"the checkout at {folder} has no {(pack or {}).get('base_branch') or 'main'} to compare against yet"), "intent": row.get("id"), "mode": mode}
-    sha = payload.get("sha") if row.get("type") in ("push-branch", "pr-patch-apply") and SHA.match(str(payload.get("sha") or "")) else ""
+    # the commit the intent is about: what a push sends, what a patch applies, the head a CI run is rerun on
+    sha = payload.get("sha") if row.get("type") in ("push-branch", "pr-patch-apply", "ci-rerun") and SHA.match(str(payload.get("sha") or "")) else ""
     local = sha or "HEAD"
     if mode in ("origin", "change", "rebase"):
         branch = payload.get("branch") or git(folder, "rev-parse", "--abbrev-ref", "HEAD").strip()
