@@ -332,6 +332,13 @@ def capacity():
     return caps
 
 
+@router.get("/desktop-overrides")
+def desktop_overrides():
+    """The Desktop fixes the pack opts into (pack.yaml desktop.overrides); the desktop half applies them."""
+    pack = _guard()
+    return {"overrides": ((pack.get("desktop") or {}).get("overrides")) or []}
+
+
 @router.get("/settings")
 def settings():
     pack = _guard()

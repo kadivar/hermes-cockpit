@@ -17,8 +17,11 @@ KNOWN = {
     "seat_config",
     "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
     "tracker", "forge", "outbox", "watchers", "perf", "export", "environments", "capacity", "prompts", "advisor", "awake",
-    "ide",
+    "ide", "desktop",
 }
+# Fixes to the Hermes Desktop a pack may opt into by name (desktop.overrides); what each one writes lives in the
+# desktop half (desktop/src/lib/overrides.js), so a pack chooses among them and cannot write anything else.
+DESKTOP_OVERRIDES = ("opaque-window",)
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 # cockpit's own skills (skills/<name>). Hermes names a plugin's skill <plugin>:<name>, so a pack lists them as cockpit:<name>.
 BUNDLED = ("outbox", "cockpit-ops", "cockpit-migrate", "platform-map")
@@ -107,6 +110,7 @@ def load(path: str) -> dict:
     _slots(data)
     _providers(data)
     _ide(data)
+    _desktop(data)
     _seats(data)
     _plugin_blocks(data)
     _tracker(data)
@@ -715,6 +719,20 @@ def _ide(data) -> None:
     if unknown:
         raise PackError(f"ide: unknown key {unknown[0]}")
     data["ide"] = dict(raw)
+
+
+def _desktop(data) -> None:
+    """desktop.overrides: names from DESKTOP_OVERRIDES, the Desktop fixes this machine needs."""
+    raw = data.get("desktop") or {}
+    if not isinstance(raw, dict) or [key for key in raw if key != "overrides"]:
+        raise PackError("desktop takes overrides")
+    names = raw.get("overrides") or []
+    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+        raise PackError("desktop.overrides must be a list of names")
+    unknown = [name for name in names if name not in DESKTOP_OVERRIDES]
+    if unknown:
+        raise PackError(f"desktop.overrides: no override {unknown[0]} (known: {', '.join(DESKTOP_OVERRIDES)})")
+    data["desktop"] = {"overrides": list(dict.fromkeys(names))}
 
 
 def _seats(data) -> None:

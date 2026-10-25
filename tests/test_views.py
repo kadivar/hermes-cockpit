@@ -530,3 +530,18 @@ def test_a_lane_s_own_coding_tool_transcript_streams_its_session(env, monkeypatc
     stray = tmp_path / "elsewhere.jsonl"
     stray.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
     assert chat.coding_tail(str(stray))["entries"] == []
+
+
+def test_a_pack_opts_into_desktop_overrides_by_name_and_only_known_names(env, monkeypatch, tmp_path):
+    """The desktop half applies what /desktop-overrides names; a pack that names none gets an empty list, and a name
+    cockpit does not know is refused when the pack is read, not written into the Desktop."""
+    assert _client().get("/desktop-overrides").json() == {"overrides": []}
+    pack_file = _pack_copy(tmp_path, monkeypatch, "\ndesktop:\n  overrides: [opaque-window, opaque-window]\n")
+    assert load(pack_file)["desktop"] == {"overrides": ["opaque-window"]}
+    assert _client().get("/desktop-overrides").json() == {"overrides": ["opaque-window"]}
+    for text, message in (("\ndesktop:\n  overrides: [run-anything]\n", "no override run-anything"),
+                          ("\ndesktop:\n  script: x.js\n", "desktop takes overrides"),
+                          ("\ndesktop:\n  overrides: opaque-window\n", "list of names")):
+        shutil.rmtree(tmp_path / "packs")
+        with pytest.raises(PackError, match=message):
+            load(_pack_copy(tmp_path, monkeypatch, text))

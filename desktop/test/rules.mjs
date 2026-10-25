@@ -1087,6 +1087,29 @@ test('outbox: the rows the page renders carry exactly the fields /list supplies 
   }
 })
 
+// ---------- desktop overrides ----------
+const { OVERRIDES, applyOverrides, startOverrides } = await import(pathToFileURL(path.join(here, '..', 'src', 'lib', 'overrides.js')).href)
+const fakeStore = (initial = {}, refuse = false) => { const data = { ...initial }
+  return { data, getItem: (k) => (k in data ? data[k] : null), setItem: (k, v) => { if (refuse) throw new Error('blocked'); data[k] = String(v) } } }
+const fakeWindow = (local = fakeStore(), session = fakeStore()) => { const w = { localStorage: local, sessionStorage: session, reloads: 0 }; w.location = { reload: () => { w.reloads++ } }; return w }
+const opaque = JSON.stringify(OVERRIDES['opaque-window'].value)
+const fresh = fakeWindow(); const freshReloaded = await startOverrides(async () => ({ overrides: ['opaque-window'] }), fresh, 1, 0)
+const again = fakeWindow(fakeStore({ [OVERRIDES['opaque-window'].key]: opaque })); const againReloaded = await startOverrides(async () => ({ overrides: ['opaque-window'] }), again, 1, 0)
+const once = fakeWindow(fakeStore(), fakeStore({ 'cockpit.desktop-overrides.reloaded': '1' })); await startOverrides(async () => ({ overrides: ['opaque-window'] }), once, 1, 0)
+const unnamed = fakeWindow(); const noneReloaded = await startOverrides(async () => ({ overrides: [] }), unnamed, 1, 0)
+let asked = 0; const late = fakeWindow(); await startOverrides(async () => { asked++; if (asked < 3) throw new Error('gateway not up'); return { overrides: ['opaque-window'] } }, late, 5, 0)
+test('desktop overrides: a named override is written and the window reloads once; already there, none named or reloaded this session — no reload', () => {
+  assert.equal(fresh.localStorage.data['hermes.desktop.translucency.v2'], opaque)
+  assert.deepEqual(JSON.parse(opaque).base, { intensity: 0 }, 'opaque-window turns the see-through window off')
+  assert.deepEqual([freshReloaded, fresh.reloads], [true, 1])
+  assert.deepEqual([againReloaded, again.reloads], [false, 0], 'already written: no reload, so no loop')
+  assert.equal(once.reloads, 0, 'at most one reload per window session')
+  assert.deepEqual([noneReloaded, unnamed.reloads, Object.keys(unnamed.localStorage.data)], [false, 0, []], 'a pack that names none changes nothing')
+  assert.deepEqual([asked, late.reloads], [3, 1], 'the gateway not up yet: it asks again')
+  assert.equal(applyOverrides(['no-such-override'], fakeStore()), false, 'an unknown name writes nothing')
+  assert.equal(applyOverrides(['opaque-window'], fakeStore({}, true)), false, 'storage refused: nothing to reload for')
+})
+
 // ---------- report ----------
 for (const [mark, name, msg] of results) console.log(`${mark} ${name}${msg ? '\n       ' + msg.split('\n').join('\n       ') : ''}`)
 const n = (m) => results.filter((r) => r[0].trim() === m).length

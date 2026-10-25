@@ -4428,6 +4428,47 @@ function Chip() {
   }, needs ? `cockpit \xB7 ${needs} need you` : `cockpit \xB7 ${open} at the gate`);
 }
 
+// src/lib/overrides.js
+var OVERRIDES = {
+  // Hermes hides Appearance → Translucency on Linux, taking window opacity for a no-op there, but WSLg applies it: the
+  // default intensity 29 leaves the window see-through, with no setting to turn it off.
+  "opaque-window": {
+    key: "hermes.desktop.translucency.v2",
+    value: { mode: "clear", base: { intensity: 0 }, light: { intensity: 0 }, dark: { intensity: 0 } }
+  }
+};
+var RELOADED = "cockpit.desktop-overrides.reloaded";
+function applyOverrides(names, storage) {
+  let changed = false;
+  for (const name of names || []) {
+    const entry = OVERRIDES[name];
+    if (!entry) continue;
+    const want = JSON.stringify(entry.value);
+    try {
+      if (storage.getItem(entry.key) === want) continue;
+      storage.setItem(entry.key, want);
+      changed = storage.getItem(entry.key) === want || changed;
+    } catch (e) {
+    }
+  }
+  return changed;
+}
+async function startOverrides(rest, win = window, tries = 5, waitMs = 1e4) {
+  for (let attempt = 0; attempt < tries; attempt++) {
+    try {
+      const { overrides } = await rest("/desktop-overrides");
+      if (!applyOverrides(overrides, win.localStorage)) return false;
+      if (win.sessionStorage.getItem(RELOADED)) return false;
+      win.sessionStorage.setItem(RELOADED, "1");
+      win.location.reload();
+      return true;
+    } catch (e) {
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+  }
+  return false;
+}
+
 // src/index.js
 var index_default = {
   id: "cockpit",
@@ -4445,6 +4486,8 @@ var index_default = {
       { id: "nav", area: SIDEBAR_NAV_AREA, order: 61, data: { path: "/cockpit", label: "Cockpit", codicon: "dashboard" } },
       { id: "chip", area: "statusBar.right", order: 120, render: () => jsx(Chip, {}) }
     ]);
+    startOverrides((path) => ctx.rest(path)).catch(() => {
+    });
   }
 };
 export {
