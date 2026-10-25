@@ -522,3 +522,16 @@ def test_a_blocked_card_says_its_ask_and_shows_the_report_it_is_about_whichever_
     assert ask_and_report(connection, "c2", "analyst-2", report) == ("confirm no new units", report.strip())
     # a short block and nothing else: the ask alone
     assert ask_and_report(connection, "c3", "analyst", "which branch?") == ("which branch?", "")
+
+
+def test_an_intent_no_card_filed_takes_its_tickets_release_scope(env):
+    """A CI rerun raised from a failing check has no card of its own; on a ticket the release is working, it is
+    published by the release's policy like the release cards' own intents."""
+    from cockpitlib.kanban import place_card, remember_card, ticket_scope
+    card = place_card("acme", "TASK-700: dev", "worker", "ready")
+    remember_card("acme", card, "dev", "TASK-700", scope="release")
+    other = place_card("acme", "TASK-701: dev", "worker", "ready")
+    remember_card("acme", other, "dev", "TASK-701")
+    assert ticket_scope("acme", "TASK-700") == "release"
+    assert ticket_scope("acme", "TASK-701") == "", "a ticket worked outside a release keeps no scope"
+    assert ticket_scope("acme", "TASK-799") == "" and ticket_scope("acme", "") == ""

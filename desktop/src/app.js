@@ -122,7 +122,11 @@ function OutboxPage({ initialView, openGroups } = {}) {   // initialView / openG
   return h('div', { className: 'flex h-full flex-col text-sm', 'data-selectable-text': 'true', 'data-plugin-root': 'cockpit' },
     toolbar,
     kick ? h(KickoffForm, { onDone: () => setKick(false) }) : null,
-    q.error ? h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, 'Backend not reachable: ', String(q.error.message || q.error), ' — is cockpit in plugins.enabled (~/.hermes/config.yaml)? cockpit setup apply does that.') : null,
+    // Hermes's gateway sometimes stops answering for a few seconds (busy starting lane workers): that is not a plugin
+    // that is missing, so it reads as a quiet retry over the last data, not as a red setup hint.
+    q.error ? (q.data || /ticket bootstrap|Timed out connecting|ECONNREFUSED|ECONNRESET/i.test(String(q.error.message || q.error))
+      ? h('div', { className: 'px-3 py-1 text-[0.6875rem]', 'data-reconnecting': '1', style: { color: 'var(--ui-text-tertiary)' } }, 'Hermes did not answer for a moment — retrying' + (q.data ? '; the last data is shown' : ''))
+      : h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, 'Backend not reachable: ', String(q.error.message || q.error), ' — is cockpit in plugins.enabled (~/.hermes/config.yaml)? cockpit setup apply does that.')) : null,
     view === 'usage' ? h(Usage, {}) : view === 'settings' ? h(Settings, {}) : view === 'platform' ? h(Platform, {}) : view === 'live' ? h(Live, {}) : view === 'qa' ? h(QaIndex, {}) : view === 'board' ? h(Board, {}) : view === 'worktrees' ? h(Tickets, {}) : h(Inbox, { rows: allRows, refresh, openAll: openGroups }),
     h('div', { className: 'border-t px-3 py-1 text-[0.6875rem]', style: { ...sub, borderColor: stroke } },
       'Inbox = your to-do, then the gate under it (in flight · published · dropped: the gatekeeper endorses, you publish) · Live = the bots at work · Kanban page = the big picture.'))

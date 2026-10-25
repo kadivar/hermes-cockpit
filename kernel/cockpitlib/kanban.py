@@ -129,6 +129,39 @@ def card_scope(slug: str, card: str) -> str:
     return str(entry.get("scope") or "") if isinstance(entry, dict) else ""
 
 
+def ticket_scope(slug: str, ticket: str, days: int = 14) -> str:
+    """The scope a ticket is being worked in, for an intent no card filed (a CI rerun from a failing check): "release"
+    while one of its cards was started in the release scope within `days`, else empty."""
+    if not ticket:
+        return ""
+    import time
+    entries = (_index().get(slug) or {})
+    released = {card for card, entry in entries.items()
+                if isinstance(entry, dict) and entry.get("ticket") == ticket and entry.get("scope") == "release"}
+    if not released:
+        return ""
+    since = time.time() - days * 86400
+    for row in board_cards(slug):
+        if row["id"] in released and row.get("status") != "archived":
+            created = _created_at(slug, row["id"])
+            if created is None or created >= since:
+                return "release"
+    return ""
+
+
+def _created_at(slug: str, card: str):
+    connection = None
+    try:
+        connection = sqlite3.connect(f"file:{db_path(slug)}?mode=ro", uri=True)
+        row = connection.execute("select created_at from tasks where id = ?", (card,)).fetchone()
+        return float(row[0]) if row and row[0] is not None else None
+    except sqlite3.Error:
+        return None
+    finally:
+        if connection is not None:
+            connection.close()
+
+
 def open_twin(slug: str, kind: str, ticket: str = "", key: str = "", title: str = "") -> str:
     """The open card already made for this ticket, kind, and key. A card made before the index is matched by title."""
     statuses = {card["id"]: card["status"] for card in board_cards(slug)}

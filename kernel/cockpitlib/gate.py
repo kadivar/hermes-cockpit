@@ -156,7 +156,7 @@ def _required_skills(pack, kind: str) -> list:
 def _rework_card(pack, intent, lane: str, body: str, extra_skills=(), stamp: str = "") -> tuple:
     """(card, "") or ("", why): the card that carries a returned intent back to its lane, in the scope of the card that
     wrote it."""
-    from .kanban import card_scope, card_title, place_card
+    from .kanban import card_scope, ticket_scope, card_title, place_card
     payload = intent.get("payload") or {}
     skills = list(dict.fromkeys(["cockpit:outbox", *_required_skills(pack, intent["type"]), *extra_skills]))
     try:
@@ -503,7 +503,9 @@ def auto_publish(pack) -> str:
     for intent in all_intents():
         if intent.get("status") not in ("pending", "endorsed") or intent.get("type") in NEVER_AUTO:
             continue
-        scope = card_scope(pack["board"], intent.get("card_id") or "")
+        # An intent no card filed (a CI rerun raised from a failing check) takes its ticket's scope: a release
+        # ticket's rerun publishes like its cards' intents do.
+        scope = card_scope(pack["board"], intent.get("card_id") or "") or ticket_scope(pack["board"], intent.get("ticket") or "")
         if not any(rule["scope"] == scope and intent["type"] in rule["types"] for rule in rules):
             continue
         why = _auto_refusal(pack, intent)
