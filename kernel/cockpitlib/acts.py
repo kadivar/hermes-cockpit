@@ -2111,6 +2111,12 @@ def _mark_real(pack, ticket: str, sha: str = "", repo: str = "") -> dict:
     hears about it in a comment and keeps its state."""
     from .halt import refuse
     refuse(ticket)
+    from .owners import owner_of
+    owner = owner_of(ticket)
+    if owner:
+        # A plugin runs this ticket (a release's unit): its own CI step fails on this run and sends the fix itself.
+        # Intake waiting for the human's go would only hold the intake seat while the release waits on it.
+        return {"ok": True, "verdict": "real", "owner": owner, "card_id": "", "waiting": "", "created": False}
     from .kanban import BoardWrites, open_cards, open_twin, place_card
     from .lanes import free_lane
     where = f" at {sha[:9]}" + (f" in {repo}" if repo else "") if sha else ""

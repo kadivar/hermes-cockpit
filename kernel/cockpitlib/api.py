@@ -146,6 +146,19 @@ def resume_ticket(ticket: str) -> str:
     return resume(ticket)
 
 
+def own_tickets(plugin: str, tickets) -> int:
+    """The tickets this plugin runs itself, the whole list, rewritten on each of its passes. Cockpit's watchers leave
+    their follow-up to it: a real CI failure on one of them opens no intake card waiting for the human."""
+    from .owners import own
+    return own(plugin, tickets)
+
+
+def ticket_owner(ticket: str) -> str:
+    """The plugin that runs this ticket, or ''."""
+    from .owners import owner_of
+    return owner_of(ticket)
+
+
 def require(version: int) -> None:
     """A plugin built for this API version calls this first; a different version refuses."""
     if version != API_VERSION:

@@ -1024,7 +1024,8 @@ def _prompts(data) -> None:
 
 
 def _environments(data) -> None:
-    """environments: [{name, origins: {name: url}, slot: bool}]; capacity: {test_needs_slot, audit_blocks_tests}."""
+    """environments: [{name, origins: {name: url}, slot: bool}]; capacity: {test_needs_slot, audit_blocks_tests,
+    waiting_holds_seat (default true: a card blocked on the human keeps its seat)}."""
     listed = data.get("environments")
     if listed is not None:
         if not isinstance(listed, list) or not listed:
@@ -1044,9 +1045,9 @@ def _environments(data) -> None:
     capacity = data.get("capacity")
     if capacity is None:
         return
-    if not isinstance(capacity, dict) or set(capacity) - {"test_needs_slot", "audit_blocks_tests"} or not all(
+    if not isinstance(capacity, dict) or set(capacity) - {"test_needs_slot", "audit_blocks_tests", "waiting_holds_seat"} or not all(
             isinstance(value, bool) for value in capacity.values()):
-        raise PackError("capacity takes test_needs_slot and audit_blocks_tests, each true or false")
+        raise PackError("capacity takes test_needs_slot, audit_blocks_tests and waiting_holds_seat, each true or false")
 
 
 def _perf_export(data) -> None:

@@ -283,15 +283,16 @@ def archive_ticket_cards(slug: str, ticket: str) -> list:
     return [card for card, archived in zip(ids, done) if archived]
 
 
-def open_cards(slug: str) -> dict:
+def open_cards(slug: str, statuses=OPEN) -> dict:
+    """Open cards per lane. `statuses` narrows what counts as open (capacity may leave out a card waiting on a human)."""
     path = db_path(slug)
     if not os.path.isfile(path):
         return {}
     connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
         rows = connection.execute(
-            f"select assignee, title from tasks where status in ({','.join('?' * len(OPEN))})",
-            OPEN,
+            f"select assignee, title from tasks where status in ({','.join('?' * len(statuses))})",
+            tuple(statuses),
         ).fetchall()
     except sqlite3.Error:
         return {}

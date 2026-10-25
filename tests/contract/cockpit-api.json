@@ -11,6 +11,7 @@
     "helper_status": "(group: str = '', pack=None) -> dict",
     "inbox_row": "(plugin: str, row: dict) -> str",
     "outbox_create": "(ticket: str, kind: str, card: str, summary: str, payload: dict, created_by: str = 'human', pack=None) -> dict",
+    "own_tickets": "(plugin: str, tickets) -> int",
     "plugin_block": "(name: str, pack=None) -> dict",
     "records_root": "() -> str",
     "register_card_kind": "(name: str, title: str, flow: str = '', role: str = 'worker', owner: str = '') -> None",
@@ -19,6 +20,7 @@
     "resume_ticket": "(ticket: str) -> str",
     "runs": "(card: str, pack=None) -> list",
     "start_card": "(mode: str, ticket: str, body: str = '', policy: str = 'kickoff', pack=None, prompt: str = '', idempotency_key: str = '', model_override: str = '') -> dict",
+    "ticket_owner": "(ticket: str) -> str",
     "unblock": "(card: str, pack=None) -> None",
     "wake_marker": "(plugin: str) -> str"
   }

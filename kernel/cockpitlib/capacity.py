@@ -63,6 +63,11 @@ def caps_for(pack, seats, free: int, open_cards: dict) -> dict:
     from .settings import budget_state
     budget = budget_state(pack)
     rules = (pack or {}).get("capacity") or {}
+    if rules.get("waiting_holds_seat") is False:
+        # The pack's choice: a card blocked on the human's answer does no work, so it does not keep another card from
+        # starting. It runs again once answered, whatever the seats say then.
+        from .kanban import OPEN, open_cards as counted
+        open_cards = counted(pack["board"], tuple(status for status in OPEN if status != "blocked"))
     blocked = ""
     if rules.get("audit_blocks_tests"):
         blocked = audit_finding()

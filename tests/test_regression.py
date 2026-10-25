@@ -13484,3 +13484,56 @@ def test_the_seat_chips_colour_follows_the_free_count(env, pack_file, monkeypatc
     write_ticket(1, f"{pack['jira_project']}-511")
     shown = dev()
     assert (shown["free"], shown["tone"]) == (0, "danger") and f"slot 1 is {pack['jira_project']}-511's" in shown["why"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_real_ci_failure_on_a_ticket_a_plugin_runs_opens_no_intake_waiting_for_the_human(env, pack_file, monkeypatch):
+    """A release supervisor runs its units' tickets and sends their CI fixes itself. Cockpit's CI verdict on one of
+    them leaves it there: no intake card holding the intake seat for the human's go. Any other ticket is as before,
+    and a plugin that stops refreshing its list gives its tickets back."""
+    import time
+    from cockpitlib import api
+    from cockpitlib.acts import mark_ci
+    from cockpitlib.kanban import board_cards
+    from cockpitlib.owners import LAPSE_SECONDS, owner_of
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    owned, other = f"{pack['jira_project']}-601", f"{pack['jira_project']}-602"
+    assert api.ticket_owner(owned) == ""
+    assert api.own_tickets("supervisor", [owned, owned, " "]) == 1 and api.ticket_owner(owned) == "supervisor"
+    marked = mark_ci(pack, owned, "abc1234def", "real")
+    assert marked == {"ok": True, "verdict": "real", "owner": "supervisor", "card_id": "", "waiting": "", "created": False}
+    assert not [card for card in board_cards(pack["board"]) if card["ticket"] == owned]
+    assert mark_ci(pack, other, "abc1234def", "real")["created"] is True, "a ticket no plugin runs: intake, as always"
+    assert owner_of(owned, now=time.time() + LAPSE_SECONDS + 1) == "", "a list nobody refreshes lapses"
+    api.own_tickets("supervisor", [])
+    assert api.ticket_owner(owned) == ""
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_card_waiting_on_the_human_keeps_its_seat_unless_the_pack_says_otherwise(env, pack_file, monkeypatch, tmp_path):
+    """By default a blocked card holds its seat, as cockpit always did. A pack with capacity.waiting_holds_seat: false
+    lets other cards start while one waits for an answer: one question does not freeze every lane."""
+    import sqlite3
+    import shutil
+    from cockpitlib.capacity import caps_for
+    from cockpitlib.errors import PackError
+    from cockpitlib.kanban import db_path, open_cards, place_card
+    from cockpitlib.settings import load as load_settings, save as save_settings
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 1, "intake": 1}})
+    seats = load_settings(pack)["seats"]
+    card = place_card(pack["board"], f"{pack['jira_project']}-603: intake", "intake", "ready", kind="intake")
+    db = sqlite3.connect(db_path(pack["board"]))
+    db.execute("update tasks set status = 'blocked' where id = ?", (card,))
+    db.commit()
+    db.close()
+    assert caps_for(pack, seats, 1, open_cards(pack["board"]))["dev"] == 0, "default: the waiting card holds the seat"
+    relaxed = {**pack, "capacity": {**(pack.get("capacity") or {}), "waiting_holds_seat": False}}
+    assert caps_for(relaxed, seats, 1, open_cards(pack["board"]))["dev"] == 1
+    with pytest.raises(PackError, match="waiting_holds_seat"):
+        copied = tmp_path / "packs" / pack["name"]   # the packs/<name> layout, so @skills still resolves
+        shutil.copytree(os.path.dirname(pack_file), copied)
+        (copied / "pack.yaml").write_text((copied / "pack.yaml").read_text(encoding="utf-8") + "\ncapacity:\n  waiting_holds_seat: maybe\n", encoding="utf-8")
+        load(str(copied / "pack.yaml"))
