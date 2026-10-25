@@ -78,6 +78,8 @@ def job_stream(pack, ticket: str = "", since: str = "") -> dict:
         for row in ticket_activity(pack, name, since):
             entries.append({**row, "src": "board", "ticket": name, "title": row.get("title") or row.get("text") or "",
                             "html": markdown(row.get("text") or "") if row.get("kind") == "comment" else ""})
+    from .lanetranscripts import job_rows
+    entries += job_rows([item for item in cards if item.get("ticket") in tickets], since)
     entries.sort(key=lambda entry: entry["ts"])
     running = any(item.get("status") == "running" and item.get("ticket") in tickets for item in cards)
     return {"ticket": ticket, "since": since, "entries": entries[-1500:], "last": entries[-1]["ts"] if entries else since,

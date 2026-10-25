@@ -50,14 +50,22 @@ def _clip(buf, base):
     return buf, base + cut
 
 
+_PROVIDERS = {}
+
+
 def _providers() -> dict:
+    """The pack's providers, parsed again only when the pack file's text changes (Live asks for every transcript)."""
     try:
         from .pack import load
         from .paths import pack_path
-        pack = load(pack_path())
+        path = pack_path()
+        key = (path, open(path, "rb").read(), load)
+        if key not in _PROVIDERS:
+            _PROVIDERS.clear()
+            _PROVIDERS[key] = load(path).get("providers") or {}
+        providers = _PROVIDERS[key]
     except Exception:
         return {}
-    providers = pack.get("providers") or {}
     return providers if isinstance(providers, dict) else {}
 
 
@@ -598,8 +606,23 @@ def coding_sessions(scope: str = "pipeline") -> list:
             "path": row["path"],
             "subagents": subs,
         })
+    out += _lane_sessions()
     out.sort(key=lambda row: (-row["mtime"], row["id"]))
     return out
+
+
+def _lane_sessions() -> list:
+    """Each lane's own coding-tool session, when the pack names where the tool keeps them."""
+    if not _lane_glob():
+        return []
+    try:
+        from .kanban import board_cards
+        from .lanetranscripts import sessions
+        from .pack import load
+        from .paths import pack_path
+        return sessions(board_cards(load(pack_path())["board"]))
+    except Exception:
+        return []
 
 
 def coding_tail(path: str, offset: int = 0) -> dict:

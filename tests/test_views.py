@@ -511,6 +511,19 @@ def test_a_lane_s_own_coding_tool_transcript_streams_its_session(env, monkeypatc
     tail = chat.coding_tail(str(path))
     assert [entry["kind"] for entry in tail["entries"]] == ["prompt", "text", "tool_use"] and tail["running"] is True
     assert "<strong>J22</strong>" in tail["entries"][0]["html"] and tail["entries"][2]["name"] == "Shell" and tail["entries"][2]["summary"] == "git status"
+    # the coding-tool list and the job stream carry the lane's session, timed between the card's start and the last write
+    from cockpitlib import lanetranscripts
+    card = {"id": "t_ab12", "ticket": "TASK-7", "assignee": "worker-1", "title": "TASK-7: dev", "status": "running",
+            "created_at": int(path.stat().st_mtime) - 60}
+    [row] = lanetranscripts.sessions([card, {**card, "id": "t_other"}])
+    assert row["ticket"] == "TASK-7" and row["card"] == "t_ab12" and row["running"] and row["prompt"] == "worker-1 · TASK-7: dev"
+    rows = lanetranscripts.job_rows([card])
+    assert [entry["kind"] for entry in rows] == ["prompt", "text", "tool_use"] and {entry["who"] for entry in rows} == {"worker-1"}
+    assert rows == sorted(rows, key=lambda entry: entry["ts"]) and lanetranscripts.job_rows([card], rows[-1]["ts"]) == []
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"role": "assistant", "message": {"content": [{"type": "text", "text": "done"}]}}) + "\n")
+    later = lanetranscripts.job_rows([card], rows[-1]["ts"][:-3] + "00Z")
+    assert later[-1]["text"] == "done"
     # a path the glob does not name stays unread
     stray = tmp_path / "elsewhere.jsonl"
     stray.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
