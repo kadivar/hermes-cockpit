@@ -186,7 +186,8 @@ def card_thread(card: str, pack=None) -> dict:
     block_kind, blocked_at, comments: [{author, body, at}]}, comments oldest first."""
     from .lanefeed import card as card_view
     shown = card_view(_pack(pack), card)
-    blocked = [event["ts"] for event in shown.get("events") or [] if event.get("kind") == "blocked"]
+    # waiting since it blocked, or since Hermes parked a repeated block in triage
+    blocked = [event["ts"] for event in shown.get("events") or [] if event.get("kind") in ("blocked", "block_loop_detected")]
     return {"id": card, "title": shown.get("title") or "", "status": shown.get("status") or "", "block_kind": shown.get("block_kind") or "",
             "blocked_at": blocked[-1] if blocked else "",
             "comments": [{"author": item["author"], "body": item["body"], "at": item["ts"]} for item in shown.get("comments") or []]}
