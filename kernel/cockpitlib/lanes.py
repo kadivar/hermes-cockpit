@@ -11,8 +11,14 @@ def lanes_of(kind: str, count: int, per_slot: bool) -> list:
     return [kind] + [f"{kind}-{index}" for index in range(2, count + 1)]
 
 
-def seats_from(pack) -> dict:
-    seats = pack["seats"]
+def seats_from(pack, seats=None) -> dict:
+    """The lanes of each kind. `seats` names the counts in force when they are not the pack's own.
+
+    The pack's counts are what a seat is *declared* as; the settings are what it *is* — the Settings
+    page writes the owner's number there without touching the pack. Dispatch has always read the
+    settings (`free_lane`), so a count raised there put cards on lanes nobody had provisioned.
+    """
+    seats = seats or pack["seats"]
     return {
         "intake": lanes_of("intake", seats["intake"], False),
         "reviewer": lanes_of("reviewer", seats["reviewer"], False),

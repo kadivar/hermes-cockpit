@@ -172,7 +172,13 @@ def setup(pack, rerender=False, seat="") -> list:
     home = hermes_home()
     os.makedirs(home, exist_ok=True)
     check_known_providers(pack, home)
-    seats = [(kind, lane) for kind, names in seats_from(pack).items() for lane in names]
+    # The counts in force, not the pack's: the Settings page writes the owner's number to the
+    # settings and dispatch has always read it from there (`free_lane`). Provisioning read the pack,
+    # so raising a seat put cards on a lane that was never given a profile or its plugins — and the
+    # provider a card needs lives in that lane's plugins/, so every one of them crashed before the
+    # agent existed. A seat cockpit will dispatch to is a seat cockpit sets up.
+    from .settings import load as _settings
+    seats = [(kind, lane) for kind, names in seats_from(pack, _settings(pack)["seats"]).items() for lane in names]
     if seat and seat not in [lane for _kind, lane in seats]:
         raise CockpitError(f"no seat {seat}")
     stamp = time.strftime("%Y%m%dT%H%M%S")

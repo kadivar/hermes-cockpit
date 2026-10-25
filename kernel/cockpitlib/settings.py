@@ -154,9 +154,15 @@ def lend_chrome(pack, ticket: str) -> dict:
 
 
 def ensure_seat_profiles(pack) -> list:
-    """Create a profile for each overlay seat that does not have one. A removed seat keeps its profile."""
+    """Create a profile for each overlay seat that does not have one. A removed seat keeps its profile.
+
+    A seat is its config *and* its plugins. `_profile` writes the config, which names the provider the
+    pack gives that kind — and the provider is a plugin, reached only through the seat's own plugins/.
+    Creating one without the other made a lane that dispatch would hand cards to and whose every card
+    then died in `_construct_agent` with `Unknown provider`, before the agent existed to say so.
+    """
     from .lanes import profile_dir, seats_from
-    from .setup import _profile
+    from .setup import _profile, _seat_plugin
     shaped = dict(pack)
     shaped["seats"] = load(pack)["seats"]
     created = []
@@ -165,6 +171,7 @@ def ensure_seat_profiles(pack) -> list:
             if os.path.isfile(os.path.join(profile_dir(lane), "config.yaml")):
                 continue
             _profile(shaped, lane, kind)
+            _seat_plugin(lane, shaped, kind)
             created.append(lane)
     return created
 

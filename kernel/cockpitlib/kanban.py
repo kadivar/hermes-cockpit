@@ -279,10 +279,19 @@ def open_card_rows(slug: str, pack=None) -> list:
                     "assignee": row["assignee"] if "assignee" in columns else "",
                     "ticket": entry.get("ticket") or ticket_of(title), "kind": kind, "flow": _flow_of(kind or None, title, pack),
                     "owner": owners.get(kind, ""), "created_at": row["created_at"] if "created_at" in columns else None,
+                    # What the card closed with. A reply beginning `stop` completes a card, so this is
+                    # how a reader — a plugin watching its own cards included — tells a card the owner
+                    # ended from one its lane finished.
+                    "result": (row["result"] if "result" in columns else "") or "",
                     "block_reason": "", "blocked_at": None}
             if row["status"] in ("blocked", "triage"):
                 card["block_reason"] = block_reason(connection, row["id"])
                 card["question"] = card["block_reason"]
+                # An analyst asks in markdown — a list of options, a table, a fenced diff — and the
+                # Inbox showed the source of it. The card body beside it has always been rendered;
+                # the question is the part the human has to read to answer, so it is rendered too.
+                from .render import markdown
+                card["question_html"] = markdown(card["question"] or "")
                 if "task_events" in tables:
                     at = connection.execute("select max(created_at) from task_events where task_id = ? and kind in "
                                             "('blocked', 'block_loop_detected')", (row["id"],)).fetchone()

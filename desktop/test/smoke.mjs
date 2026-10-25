@@ -51,7 +51,7 @@ const views = {
   outbox: ['Gate tools', 'Inbox'],   // the stored "outbox" view opens the Inbox: the gate lives under the to-do now
   live: ['the bots at work: lane run logs and coding tool transcripts', 'all jobs (1)'],
   worktrees: ['every ticket this machine holds', 'at the gate'],
-  board: ['the kanban as the Cockpit reads it', 'Running', 'Fix the divider colour on the PDF cover', 'show 2 done'],
+  board: ['Running', 'Fix the divider colour on the PDF cover', 'show 2 done'],
   qa: ['every ticket with test runs under qa/', 'TASK-13200'],
   platform: ['what the platform does, down to the code', 'Cross-cutting components'],
   usage: ['tokens and estimated cost: every lane and every coding tool run', 'provider plan windows'],

@@ -2004,7 +2004,7 @@ function BlockedCard({ c, refresh }) {
         "div",
         { className: "rounded-md border px-3 py-2 text-xs", style: { borderColor: "var(--ui-warning, #c98a00)", background: "rgba(201,138,0,.07)" } },
         h("div", { className: "cockpit-head mb-1", style: { color: "var(--ui-warning, #c98a00)" } }, `${c.assignee} asks`),
-        h("div", { className: "whitespace-pre-wrap leading-relaxed" }, c.question)
+        c.question_html ? h(RichMd, { html: c.question_html, className: "leading-relaxed" }) : h("div", { className: "whitespace-pre-wrap leading-relaxed" }, c.question)
       ) : null,
       notReady(c) ? h(
         "div",
@@ -2591,6 +2591,13 @@ function PluginPanel({ row, initialDone = {} }) {
     row.pticket ? h(TicketTools, { ticket: row.pticket, part: "chat" }) : null,
     d.brief ? h("div", null, d.brief) : null,
     fields.length ? h(BriefGrid, { fields }) : null,
+    // what came of the last press, written by the plugin on the row the button is on: a request it
+    // refused has to be readable here, or pressing again is the only way to find out it was refused
+    d.said ? h("div", {
+      "data-said": "1",
+      className: "rounded px-2 py-1",
+      style: { background: "rgba(127,127,127,.12)", color: /^refused/.test(d.said) ? "var(--ui-danger, #d33)" : "var(--ui-text-secondary)" }
+    }, d.said) : null,
     actions.length ? h(
       "div",
       { className: "flex flex-wrap items-center gap-2" },

@@ -9355,6 +9355,40 @@ def test_a_pages_link_is_pack_data_and_a_pack_without_one_offers_none(env, pack_
             plugin_pages({**pack, "plugins": {"supervisor": {"page": bad}}})
 
 
+@pytest.mark.parametrize("pack_file", PACKS[:1])
+def test_a_seat_raised_in_the_settings_is_set_up_the_same_as_one_the_pack_declares(env, pack_file, monkeypatch, tmp_path):
+    """A seat is its config *and* its plugins, and the config names a provider only a plugin supplies.
+
+    The Settings page writes the owner's seat count to the settings, and dispatch reads it from there,
+    so raising it makes lanes cockpit will hand cards to. Creating the config without the plugins made
+    a lane whose every card died in the worker with `Unknown provider`, before the agent existed to
+    say so — the config promised something the seat could not reach.
+    """
+    from cockpitlib.lanes import profile_dir, seats_from
+    from cockpitlib.settings import ensure_seat_profiles, load as settings_load, save
+    from cockpitlib.setup import setup
+    plugged = _plugged(pack_file, tmp_path)
+    monkeypatch.setenv("COCKPIT_PACK", plugged)
+    pack = load(plugged)
+    setup(pack)
+
+    def linked(lane):
+        folder = os.path.join(profile_dir(lane), "plugins")
+        return sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+
+    declared = linked("analyst")
+    assert declared, "the seat the pack declares has its plugins"
+
+    # the owner raises the count in Settings; the pack is untouched
+    save(pack, {**settings_load(pack), "seats": {**settings_load(pack)["seats"], "analyst": 3}})
+    assert seats_from(pack, settings_load(pack)["seats"])["analyst"] == ["analyst", "analyst-2", "analyst-3"]
+    assert ensure_seat_profiles(pack) == ["analyst-2", "analyst-3"]
+
+    for lane in ("analyst-2", "analyst-3"):
+        assert os.path.isfile(os.path.join(profile_dir(lane), "config.yaml")), f"{lane} has a config"
+        assert linked(lane) == declared, f"{lane} reaches the same plugins as the seat the pack declares"
+
+
 def test_the_cockpit_api_matches_its_pinned_contract():
     import inspect
     from cockpitlib import api

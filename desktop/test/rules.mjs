@@ -931,6 +931,20 @@ test('inbox: a triage card (asked twice) is answered like a blocked one, and a p
   assert.ok(texts.some((x) => x.includes('ledger-view') && x.includes('ledger closed for the week') && x.includes('open ledger')), texts.join('\n'))
 })
 
+test('inbox: what the analyst asks is rendered, not shown as its own source', () => {
+  // An analyst asks in markdown — options as a list, a table, a fenced diff — and this was the one
+  // place showing the source of it. A card from before the backend rendered it still reads.
+  const card = { id: 'c1', ticket: 'SFD-1', assignee: 'analyst', status: 'blocked',
+    question: '- option **one**\n- option two', question_html: '<ul><li>option <strong>one</strong></li><li>option two</li></ul>' }
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], plugins: [] },
+    'sweep-state': { running: false, requested: false }, 'card-detail?id=c1': { body_html: '', result_html: '' } })
+  const html = render(createElement(BlockedCard, { c: card, refresh() {} }))
+  assert.ok(html.includes('<strong>one</strong>'), `the ask is rendered: ${html.slice(0, 220)}`)
+  assert.equal(html.includes('- option **one**'), false, 'and not shown as source')
+
+  const old = render(createElement(BlockedCard, { c: { ...card, question_html: undefined }, refresh() {} }))
+  assert.ok(old.includes('- option **one**'), 'a card with no rendered ask still shows the text')
+})
 test('inbox: a plugin row with a detail opens a pane; one without it still only navigates', () => {
   // the row every plugin has written until now: no detail, so the old path must be untouched
   const plain = { id: 'r1', plugin: 'ledger-view', icon: '📒', what: 'ledger closed for the week', action_label: 'open ledger', href: '/ledger', tone: 'warn', at: 1792200000 }
@@ -973,6 +987,10 @@ test('inbox: a pane button acts, and a row that names its ticket gets Chat and O
                       'Open the release', 'Chat', 'Open IDE', 'SFD-1'])
     assert.ok(pane.includes(want), `${want} is in the pane: ${pane.slice(0, 300)}`)
   assert.ok(pane.includes('data-act="0"') && pane.includes('data-act="1"'), 'the two acts are marked')
+  // what came of the last press is readable here; a refusal that is only in a log looks like nothing
+  assert.equal(pane.includes('data-said'), false, 'nothing pressed yet, nothing to say')
+  const answered = render(createElement(PluginPanel, { row: { ...row, detail: { ...row.detail, said: 'refused: no control explode' } } }))
+  assert.ok(answered.includes('data-said') && answered.includes('refused: no control explode'), answered.slice(0, 200))
   assert.equal((pane.match(/data-act="2"/g) || []).length, 0, 'a link is not an act')
 
   // a row with no ticket keeps the pane, without cockpit's ticket doors
