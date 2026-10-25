@@ -1415,3 +1415,23 @@ def test_a_bad_skills_group_names_the_file_read(env, tmp_path):
     (copied / "skills.yaml").write_text("kickoff: []\nintent: {}\n", encoding="utf-8")
     with pytest.raises(PackError, match=r"skills.yaml kickoff must be a mapping \(read .*skills.yaml: 'kickoff: \[\]"):
         load(str(copied / "pack.yaml"))
+
+
+def test_the_standup_window_starts_at_its_wall_clock_hour_across_a_daylight_saving_change(monkeypatch):
+    import datetime
+    import time
+    from cockpitlib.window import window_start
+    monkeypatch.setenv("TZ", "Europe/Amsterdam")
+    time.tzset()
+    try:
+        # Sunday after the October change (CEST to CET): the window opens Friday 10:30 summer time, not 11:30
+        moment = datetime.datetime(2026, 10, 25, 17, 0).astimezone()
+        start = window_start(moment, hour=10, minute=30)
+        assert (start.date().isoformat(), start.hour, start.minute) == ("2026-10-23", 10, 30)
+        assert start.utcoffset() == datetime.timedelta(hours=2) and moment.utcoffset() == datetime.timedelta(hours=1)
+        # and back in spring (CET to CEST)
+        start = window_start(datetime.datetime(2026, 3, 30, 9, 0).astimezone(), hour=10)
+        assert (start.date().isoformat(), start.hour, start.utcoffset()) == ("2026-03-27", 10, datetime.timedelta(hours=1))
+    finally:
+        monkeypatch.delenv("TZ")
+        time.tzset()

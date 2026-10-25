@@ -36,11 +36,15 @@ def pack_standup(pack) -> tuple:
 
 
 def window_start(moment=None, *, hour: int, working=(0, 1, 2, 3, 4), minute: int = 0) -> datetime.datetime:
-    """The last working day's start time, on the local wall clock. Monday starts on Friday."""
+    """The last working day's start time, on the local wall clock. Monday starts on Friday.
+
+    The walk back is on the wall clock, and the offset is that day's own: across a daylight-saving change, today's
+    offset on an earlier day would move the start an hour (10:30 read as 11:30)."""
     local = (moment or datetime.datetime.now()).astimezone()
+    wall = local.replace(tzinfo=None)
     days = set(working)
-    cursor = local.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    while cursor.weekday() not in days or cursor > local:
+    cursor = wall.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    while cursor.weekday() not in days or cursor > wall:
         cursor = cursor - datetime.timedelta(days=1)
         cursor = cursor.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    return cursor
+    return cursor.astimezone()
