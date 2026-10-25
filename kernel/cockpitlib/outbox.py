@@ -329,6 +329,24 @@ def endorse(iid, risk, notes, lane, provider, model, pack=None) -> dict:
     return intent
 
 
+def confirm(iid, pack=None) -> dict:
+    """The human confirms what the gatekeeper held an intent for (a hold that waits on them and asks nothing, such as
+    commits by another author): it is endorsed as theirs, and publishing it stays their next step."""
+    human_gate()
+    intent = load(iid)
+    held = intent.get("hold") or {}
+    if intent["status"] != "held" or held.get("waits") != "human":
+        raise CockpitError(f"{iid} is {intent['status']}: only a hold that waits for you is confirmed")
+    if held.get("ask"):
+        raise CockpitError(f"{iid} asks a question: answer it in its decision form")
+    return endorse(iid, intent.get("risk_hint") or "low", f"confirmed by the owner: {held.get('reason') or 'held'}", OWNER, "", "",
+                   pack=pack)
+
+
+# Who an intent the human confirmed is endorsed by: auto-publish leaves those to the human's own Publish.
+OWNER = "owner"
+
+
 def human_gate() -> None:
     """Hold and drop are human acts. A lane does not take them."""
     if os.environ.get("COCKPIT_LANE"):

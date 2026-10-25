@@ -389,6 +389,17 @@ def mount(router):
             raise HTTPException(400, str(exc)) from exc
         return {"ok": True, "id": row["id"], "status": row["status"]}
 
+    @router.post("/confirm")
+    def confirm(body: dict):
+        """The human confirms a hold that waits on them and asks nothing: endorsed as theirs; Publish is their next step."""
+        pack = _guard()
+        from cockpitlib.outbox import confirm as do_confirm
+        try:
+            row = do_confirm(body.get("id"), pack=pack)
+        except (CockpitError, FileNotFoundError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True, "id": row["id"], "status": row["status"]}
+
     @router.post("/drop")
     def drop(body: dict):
         _guard()

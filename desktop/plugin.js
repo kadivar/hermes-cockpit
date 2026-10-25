@@ -1534,6 +1534,9 @@ function Detail({ id }) {
 
 ` : "") + r.hold.rework);
       }, { accent: true, title: "tell the lane what to change; it reworks on the same branch and amends this intent" }) : null,
+      // a hold that waits on you and asks nothing (commits by another author, say): you check it, then confirm it as yours;
+      // Publish is then your next step, and nothing publishes it for you
+      canAct && r.status === "held" && r.hold && r.hold.waits === "human" && !r.hold.ask ? btn("Confirm", () => act("/confirm", { id: r.id }, "Confirmed " + r.id + " \u2014 publish it when you are ready"), { accent: true, title: `You checked it: ${r.hold.reason || "what the gatekeeper held it for"}. Endorse it as yours; Publish is the next step.` }) : null,
       canAct && r.status !== "held" ? btn("Hold", () => setAsk("hold")) : null,
       canAct ? btn("Drop", () => setAsk("drop"), { danger: true }) : null
     ) : null,

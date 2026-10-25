@@ -104,7 +104,8 @@ def probe(pack, ticket: str, payload: dict) -> dict:
         payload["diffstat"] = _git(folder, "diff", "--shortstat", f"{base}...{full}", check=False)
         payload["files"] = [line for line in _git(folder, "diff", "--name-only", f"{base}...{full}", check=False).splitlines() if line]
         me = _git(folder, "config", "user.email", check=False)
-        payload["foreign"] = sorted({email for _commit, email, _subject in rows if me and email != me})
+        mine = {me, *(((pack or {}).get("forge") or {}).get("human_emails") or [])}
+        payload["foreign"] = sorted({email for _commit, email, _subject in rows if me and email not in mine})
         payload["fixups"] = [f"{commit[:9]} {subject}" for commit, _email, subject in rows if FIXUP.match(subject)]
     payload["remote_sha"] = remote_tip(source(pack, repo), payload["publish_as"])
     return payload

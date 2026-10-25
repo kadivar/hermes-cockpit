@@ -909,7 +909,7 @@ VALIDATOR = "cockpit_pack.py"
 
 TRACKER_KEYS = {"kind", "url", "project", "auth_env", "issue_type", "command", "summary_max", "connector"}
 TRACKER_KINDS = ("connector", "rest", "jira", "command")
-FORGE_KEYS = {"org", "human_login", "bots", "mention_tags", "review_labels", "ready_labels", "bump_batch"}
+FORGE_KEYS = {"org", "human_login", "human_emails", "bots", "mention_tags", "review_labels", "ready_labels", "bump_batch"}
 
 
 def _tracker(data) -> None:
@@ -1078,7 +1078,8 @@ def _forge(data) -> None:
         return
     if not isinstance(raw, dict) or set(raw) - FORGE_KEYS:
         raise PackError(f"forge takes {', '.join(sorted(FORGE_KEYS))}")
-    for field in ("bots", "mention_tags", "ready_labels"):
+    # human_emails: the human's own author addresses besides the checkout's; a push with commits by them is not foreign
+    for field in ("bots", "mention_tags", "ready_labels", "human_emails"):
         value = raw.get(field)
         if value is not None and (not isinstance(value, list) or not all(isinstance(item, str) and item for item in value)):
             raise PackError(f"forge.{field} is a list of names")

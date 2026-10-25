@@ -1087,6 +1087,17 @@ test('outbox: the rows the page renders carry exactly the fields /list supplies 
   }
 })
 
+test('outbox: a hold that waits on you and asks nothing offers Confirm beside Send back and Drop; Publish waits for it', () => {
+  const held = detail(full({ status: 'held', hold: { waits: 'human', reason: 'the pushed range has commits by me@work: confirm they belong in this push', ask: '' } }))
+  assert.equal(buttons(held, 'Confirm').length, 1, held)
+  assert.equal(buttons(held, 'Drop').length, 1)
+  assert.ok(buttons(held, 'Send back').length >= 1)
+  const asks = detail(full({ status: 'held', hold: { waits: 'human', reason: 'which way?', ask: 'Keep the old name?', options: ['yes', 'no'] } }))
+  assert.equal(buttons(asks, 'Confirm').length, 0, 'a hold with a question is answered in its form')
+  const lane = detail(full({ status: 'held', hold: { waits: 'lane', reason: 'cards still deliver' } }))
+  assert.equal(buttons(lane, 'Confirm').length, 0, 'a hold that waits on the lane is not yours to confirm')
+})
+
 // ---------- desktop overrides ----------
 const { OVERRIDES, applyOverrides, startOverrides } = await import(pathToFileURL(path.join(here, '..', 'src', 'lib', 'overrides.js')).href)
 const fakeStore = (initial = {}, refuse = false) => { const data = { ...initial }

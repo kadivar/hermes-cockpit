@@ -13537,3 +13537,40 @@ def test_a_card_waiting_on_the_human_keeps_its_seat_unless_the_pack_says_otherwi
         shutil.copytree(os.path.dirname(pack_file), copied)
         (copied / "pack.yaml").write_text((copied / "pack.yaml").read_text(encoding="utf-8") + "\ncapacity:\n  waiting_holds_seat: maybe\n", encoding="utf-8")
         load(str(copied / "pack.yaml"))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_hold_on_another_authors_commits_is_confirmed_by_the_human_then_published_by_them(env, pack_file, monkeypatch):
+    """The gatekeeper holds a push with commits by another author and asks nothing. The human confirms it from the
+    Inbox (endorsed as theirs); auto-publish leaves it to their own Publish. A pack that lists the human's other
+    addresses does not hold their own commits at all."""
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.gate import auto_publish
+    from cockpitlib.outbox import OWNER, confirm, create, load as load_intent
+    from tests import fakegh
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    name = pack["repos"]["repos"][0]["name"]
+    ticket = f"{pack['jira_project']}-1110"
+    shared = f"work/{ticket}"
+    fakegh.commit(name, shared, name="mine.txt")
+    fakegh.commit(name, shared, name="theirs.txt", email=f"me-at-work@{pack['name']}.test")
+    held = create(pack, ticket, "push-branch", "c", "push", {"repo": name, "branch": shared})
+    assert held["status"] == "held" and not held["hold"].get("ask")
+    with pytest.raises(CockpitError, match="only a hold that waits for you"):
+        confirm(create(pack, f"{pack['jira_project']}-1111", "push-branch", "c", "push", {"repo": name, "branch": f"work/{pack['jira_project']}-1111"})["id"], pack=pack)
+    done = _client().post("/confirm", json={"id": held["id"]}).json()
+    assert done == {"ok": True, "id": held["id"], "status": "endorsed"}
+    assert load_intent(held["id"])["endorsement"]["by"] == OWNER
+    scoped = {**pack, "outbox": {**(pack.get("outbox") or {}), "auto": [{"scope": "standalone", "types": ["push-branch"]}]}}
+    monkeypatch.setattr("cockpitlib.kanban.card_scope", lambda *_a, **_k: "standalone")
+    auto_publish(scoped)
+    assert load_intent(held["id"])["status"] == "endorsed", "confirmed by the human: their Publish, not auto-publish's"
+    assert _client().post("/confirm", json={"id": held["id"]}).status_code == 400, "only a held intent is confirmed"
+    # the human's other address is theirs: nothing to confirm
+    mine = {**pack, "forge": {**(pack.get("forge") or {}), "human_emails": [f"me-at-work@{pack['name']}.test"]}}
+    other = f"{pack['jira_project']}-1112"
+    fakegh.commit(name, f"work/{other}", name="a.txt")
+    fakegh.commit(name, f"work/{other}", name="b.txt", email=f"me-at-work@{pack['name']}.test")
+    clean = create(mine, other, "push-branch", "c", "push", {"repo": name, "branch": f"work/{other}"})
+    assert clean["payload"]["foreign"] == [] and clean["status"] == "pending"

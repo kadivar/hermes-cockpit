@@ -492,7 +492,7 @@ def auto_publish(pack) -> str:
     """Endorse and publish the intents the pack lets go without a click (outbox.auto: [{scope, types}]), with every
     check a publish makes. Never in a lane's environment."""
     from .kanban import card_scope, ticket_scope
-    from .outbox import endorse
+    from .outbox import OWNER, endorse
     from .publish import execute
     if os.environ.get("COCKPIT_LANE"):
         return "skipped: a lane does not publish"
@@ -503,6 +503,8 @@ def auto_publish(pack) -> str:
     for intent in all_intents():
         if intent.get("status") not in ("pending", "endorsed") or intent.get("type") in NEVER_AUTO:
             continue
+        if (intent.get("endorsement") or {}).get("by") == OWNER:
+            continue   # held for the human and confirmed by them: they publish it themselves
         # An intent no card filed (a CI rerun raised from a failing check) takes its ticket's scope: a release
         # ticket's rerun publishes like its cards' intents do.
         scope = card_scope(pack["board"], intent.get("card_id") or "") or ticket_scope(pack["board"], intent.get("ticket") or "")
