@@ -1016,6 +1016,23 @@ test('inbox: a button pressed on one message is not pressed on the next one open
   assert.ok(!second.includes('· queued') && second.includes('Requeue'), 'the other row still offers its button')
 })
 
+test('a press the server holds stays pressed however the pane is drawn again: no second press, no double run', () => {
+  // The pane remembered a press only in its own state, so closing and reopening it (or the Inbox redrawing it)
+  // offered the button again and the plugin ran the request twice. The row now says what is queued: cockpit's
+  // waiting request file (queued) and the plugin's own record of a press it took (detail.pressed).
+  const row = { id: 'r1', plugin: 'supervisor', what: 'stuck', tone: 'danger', at: 1,
+    detail: { title: 'message', actions: [{ label: 'Requeue', act: { release: 'V1-0-0', action: 'requeue' } },
+                                          { label: 'Waive', act: { release: 'V1-0-0', action: 'waive' } },
+                                          { label: 'Open', href: '/supervisor' }] } }
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], plugins: [row] }, 'sweep-state': { running: false, requested: false } })
+  const fresh = render(createElement(PluginPanel, { row: { ...row, queued: [0] } }))
+  assert.ok(fresh.includes('Requeue · queued') && !fresh.includes('Waive · queued'), 'waiting on the server: queued in a pane that never pressed it')
+  const taken = render(createElement(PluginPanel, { row: { ...row, queued: [], detail: { ...row.detail, pressed: [1] } } }))
+  assert.ok(taken.includes('Waive · queued') && !taken.includes('Requeue · queued'), 'taken by the plugin: still not offered again')
+  const clean = render(createElement(PluginPanel, { row }))
+  assert.ok(!clean.includes('· queued'), 'nothing pressed: every button offered')
+})
+
 test('a plugin page can send the reader to one of its rows: the hash opens the Inbox on it', () => {
   // The Inbox is a view of this page, not a route, so a link that only navigated landed on whatever
   // view was last open and selected nothing — which is what the supervisor's stuck cell did.

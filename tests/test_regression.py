@@ -9331,6 +9331,45 @@ def test_a_pane_button_queues_the_rows_own_request_back_to_its_plugin(env, pack_
 
 
 @pytest.mark.parametrize("pack_file", PACKS[:1])
+def test_a_button_pressed_twice_is_one_request_and_the_row_says_it_is_queued(env, pack_file, monkeypatch, tmp_path):
+    """The pane forgot a press when it was drawn again (closed and reopened, the Inbox polled), so the same button
+    could be pressed twice and its plugin ran it twice. A press waiting for its plugin is now one request however
+    often it is pressed, and the row itself says which of its buttons are queued, so the pane can show it."""
+    from cockpitlib import api
+    from cockpitlib.inbox import acts_dir, queue_act
+    monkeypatch.setenv("COCKPIT_PACK", _plugged(pack_file, tmp_path))
+    client = _client()
+    ident = api.inbox_row("supervisor", {
+        "id": "stuck:U1/check", "what": "check is stuck on U1", "tone": "danger",
+        "detail": {"title": "t", "brief": "b", "actions": [{"label": "Requeue", "act": {"release": "V1-0-0", "action": "requeue"}},
+                                                           {"label": "Waive", "act": {"release": "V1-0-0", "action": "waive"}}]}})
+    first = queue_act("supervisor", ident, 0)
+    again = client.post("/plugin-act", json={"plugin": "supervisor", "id": ident, "index": 0}).json()
+    assert first["queued"] and again.get("already") is True
+    assert len(os.listdir(acts_dir("supervisor"))) == 1, "one request, not two"
+    assert client.get("/needs-you").json()["plugins"][0]["queued"] == [0]
+    queue_act("supervisor", ident, 1)
+    assert client.get("/needs-you").json()["plugins"][0]["queued"] == [0, 1], "another button is its own request"
+    for name in os.listdir(acts_dir("supervisor")):   # the plugin takes them
+        os.remove(os.path.join(acts_dir("supervisor"), name))
+    assert client.get("/needs-you").json()["plugins"][0]["queued"] == []
+    assert queue_act("supervisor", ident, 0)["queued"], "taken: a new press is a new request"
+
+
+def test_run_now_runs_a_watcher_once_at_a_time(env, monkeypatch):
+    import fcntl
+    from cockpitlib.acts import run_watcher
+    from cockpitlib.paths import watch_dir
+    os.makedirs(watch_dir(), exist_ok=True)
+    with open(os.path.join(watch_dir(), ".run-ci-watch.sh.lock"), "w", encoding="utf-8") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert run_watcher("ci-watch") == {"ok": True, "out": "ci-watch is already running", "name": "ci-watch",
+                                           "script": "ci-watch.sh", "already": True}
+        assert run_watcher("housekeeping")["already"], "an alias runs the same script"
+    assert not run_watcher("ci-watch").get("already"), "free again once the first run ends"
+
+
+@pytest.mark.parametrize("pack_file", PACKS[:1])
 def test_a_pages_link_is_pack_data_and_a_pack_without_one_offers_none(env, pack_file, monkeypatch, tmp_path):
     """plugins.<name>.page is how a plugin beside cockpit gets a link at the right of the tab row.
 

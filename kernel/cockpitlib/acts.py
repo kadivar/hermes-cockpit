@@ -2172,7 +2172,15 @@ def run_watcher(name) -> dict:
         raise CockpitError(f"no watcher script {script}")
     env = os.environ.copy()
     env["PATH"] = os.path.join(PLUGIN_ROOT, "bin") + os.pathsep + env.get("PATH", "")
-    result = subprocess.run(["sh", path], capture_output=True, text=True, env=env, timeout=60, check=False)
+    import fcntl
+    os.makedirs(watch_dir(), exist_ok=True)
+    # One run of a script at a time from here: a second Run now while the first is going would run it twice.
+    with open(os.path.join(watch_dir(), f".run-{script}.lock"), "w", encoding="utf-8") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return {"ok": True, "out": f"{name} is already running", "name": name, "script": script, "already": True}
+        result = subprocess.run(["sh", path], capture_output=True, text=True, env=env, timeout=60, check=False)
     out = (result.stdout or result.stderr or "").strip()
     return {"ok": result.returncode == 0, "out": out, "name": name, "script": script}
 

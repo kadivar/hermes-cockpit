@@ -2573,15 +2573,21 @@ function PluginPanel({ row, initialDone = {} }) {
   const d = row.detail || {};
   const fields = (d.fields || []).filter((f) => f && f.label);
   const [done, setDone] = useState10(initialDone);
-  const pressed = done[row.id] || [];
+  const [busy, setBusy] = useState10(null);
+  const pressed = [.../* @__PURE__ */ new Set([...done[row.id] || [], ...row.queued || [], ...d.pressed || []])];
   const actions = (d.actions || []).filter((a) => a && a.label);
   const act = async (a, i) => {
+    const key = `${row.id}:${i}`;
+    if (busy === key) return;
+    setBusy(key);
     try {
       const r = await post("/plugin-act", { plugin: row.plugin, id: row.id, index: i });
       setDone((was) => ({ ...was, [row.id]: [...was[row.id] || [], i] }));
-      host.notify({ kind: "info", title: a.label, message: `queued for ${row.plugin}${r.queued ? "" : ""} \u2014 it applies on the next pass` });
+      host.notify({ kind: "info", title: a.label, message: r.already ? `already queued for ${row.plugin}` : `queued for ${row.plugin} \u2014 it applies on the next pass` });
     } catch (e) {
       host.notifyError(e, `${a.label}: not queued`);
+    } finally {
+      setBusy(null);
     }
   };
   return h(
@@ -2609,7 +2615,7 @@ function PluginPanel({ row, initialDone = {} }) {
           "data-act": a.act ? String(i) : void 0,
           "data-act-queued": pressed.includes(i) ? String(i) : void 0
         },
-        pressed.includes(i) ? h("span", { style: sub }, `${a.label} \xB7 queued`) : btn(
+        pressed.includes(i) ? h("span", { style: sub }, `${a.label} \xB7 queued`) : busy === `${row.id}:${i}` ? h("span", { style: sub }, `${a.label} \xB7 sending`) : btn(
           a.label,
           () => {
             if (a.act) act(a, i);
@@ -2623,6 +2629,19 @@ function PluginPanel({ row, initialDone = {} }) {
   );
 }
 function WatcherPanel({ w }) {
+  const [running, setRunning] = useState10(false);
+  const run = async () => {
+    if (running) return;
+    setRunning(true);
+    try {
+      const r = await post("/watcher-run", { name: w.name });
+      host.notify({ kind: "info", title: `watcher ${w.name}`, message: r.out });
+    } catch (e) {
+      host.notifyError(e, `${w.name}: run failed to start`);
+    } finally {
+      setRunning(false);
+    }
+  };
   const counts = `${w.fails} failure(s) in a row${w.last_error ? ` \xB7 last failed ${ago(w.last_error)} ago` : ""} \xB7 last success ${w.last_ok ? ago(w.last_ok) + " ago" : "never"}`;
   return h(
     "div",
@@ -2633,14 +2652,7 @@ function WatcherPanel({ w }) {
     h(
       "div",
       { className: "flex items-center gap-2" },
-      btn("Run now", async () => {
-        try {
-          const r = await post("/watcher-run", { name: w.name });
-          host.notify({ kind: "info", title: `watcher ${w.name}`, message: r.out });
-        } catch (e) {
-          host.notifyError(e, `${w.name}: run failed to start`);
-        }
-      }, { accent: true, title: "run the watcher's cron script now; the row leaves on its next successful run" }),
+      running ? h("span", { style: sub }, "Running\u2026") : btn("Run now", run, { accent: true, title: "run the watcher's cron script now; the row leaves on its next successful run" }),
       h("span", { style: sub }, "The cron keeps running on its schedule. A network failure is tried again after two minutes by itself; anything else, fix the cause and Run now.")
     ),
     w.error ? h(Section, { title: "Stack trace", open: false, extra: copyBtn(w.error, "stack trace") }, h("pre", { className: "whitespace-pre-wrap", style: mono }, w.error)) : h("div", { style: sub }, "(no output recorded)")

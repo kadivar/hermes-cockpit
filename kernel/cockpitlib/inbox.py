@@ -81,8 +81,23 @@ def rows() -> list:
                 continue
             if isinstance(row, dict) and row.get("id") and row.get("what"):
                 found.append({**{field: row.get(field) for field in FIELDS}, "plugin": plugin, "tone": row.get("tone") or "info",
-                              "at": row.get("at")})
+                              "at": row.get("at"), "queued": pending_presses(plugin, row["id"])})
     return found
+
+
+def pending_presses(plugin: str, ident: str) -> list:
+    """The indexes of a row's actions pressed and not yet taken by its plugin: the request files still waiting. The
+    pane reads them, so a press shows as queued however often the pane is drawn again, not only in the pane that
+    was pressed."""
+    folder = acts_dir(plugin)
+    prefix = f"{row_id(ident)}-"
+    found = set()
+    for name in os.listdir(folder) if os.path.isdir(folder) else []:
+        if name.startswith(prefix) and name.endswith(".json"):
+            index = name[len(prefix):-len(".json")].split("-", 1)[0]
+            if index.isdigit():
+                found.add(int(index))
+    return sorted(found)
 
 
 def acts_dir(plugin: str) -> str:
@@ -109,13 +124,22 @@ def queue_act(plugin: str, ident: str, index: int) -> dict:
     act = (actions[index] or {}).get("act") if isinstance(actions[index], dict) else None
     if not isinstance(act, dict) or not act:
         raise CockpitError(f"action {index} of {name}/{ident} is not one this row asks for")
+    label = str((actions[index] or {}).get("label") or "")
+    # The same button on the same row while its first press still waits for the plugin is the same request: a second
+    # file would be acted on twice (a requeue run twice, two cards). It answers with the press already queued.
+    # One file per row and action, created exclusively, so two presses landing together cannot both write one.
+    if index in pending_presses(name, ident):
+        return {"queued": "", "already": True, "plugin": name, "label": label}
     folder = acts_dir(name)
     os.makedirs(folder, exist_ok=True)
     ident_act = f"{row_id(ident)}-{index}-{int(time.time())}"
     entry = {"id": ident_act, "at": int(time.time()), "row": row_id(ident), "act": act}
-    with open(os.path.join(folder, f"{ident_act}.json"), "w", encoding="utf-8") as handle:
-        json.dump(entry, handle)
-    return {"queued": ident_act, "plugin": name, "label": str((actions[index] or {}).get("label") or "")}
+    try:
+        with open(os.path.join(folder, f"{row_id(ident)}-{index}.json"), "x", encoding="utf-8") as handle:
+            json.dump(entry, handle)
+    except FileExistsError:
+        return {"queued": "", "already": True, "plugin": name, "label": label}
+    return {"queued": ident_act, "plugin": name, "label": label}
 
 
 def wake_path(plugin: str) -> str:
