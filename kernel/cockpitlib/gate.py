@@ -156,7 +156,7 @@ def _required_skills(pack, kind: str) -> list:
 def _rework_card(pack, intent, lane: str, body: str, extra_skills=(), stamp: str = "") -> tuple:
     """(card, "") or ("", why): the card that carries a returned intent back to its lane, in the scope of the card that
     wrote it."""
-    from .kanban import card_scope, ticket_scope, card_title, place_card
+    from .kanban import card_scope, card_title, place_card
     payload = intent.get("payload") or {}
     skills = list(dict.fromkeys(["cockpit:outbox", *_required_skills(pack, intent["type"]), *extra_skills]))
     try:
@@ -491,7 +491,7 @@ def _auto_refusal(pack, intent) -> str:
 def auto_publish(pack) -> str:
     """Endorse and publish the intents the pack lets go without a click (outbox.auto: [{scope, types}]), with every
     check a publish makes. Never in a lane's environment."""
-    from .kanban import card_scope
+    from .kanban import card_scope, ticket_scope
     from .outbox import endorse
     from .publish import execute
     if os.environ.get("COCKPIT_LANE"):
