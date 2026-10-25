@@ -3153,7 +3153,7 @@ function Live() {
     "div",
     { className: "cockpit-scroll flex min-w-0 flex-col overflow-auto", style: { flex: sel ? "0 0 40%" : "1 1 auto", borderRight: sel ? `1px solid ${stroke}` : "none" } },
     thead(LIVE_COLS, ["", "lane", "card (run log)", ">age"]),
-    ...laneRows.map((r) => row("l" + (r.card || r.lane || ""), r.running, r.assignee || r.lane || "?", `${r.title || r.card || ""} \xB7 ${r.status || ""}`, whenOf(r.mtime), { kind: "lane", path: r.path || "", card: r.card || "", label: r.title || r.card || "" })),
+    ...laneRows.map((r) => row("l" + (r.card || r.lane || ""), r.running, r.assignee || r.lane || "?", `${r.title || r.card || ""} \xB7 ${r.status || ""}`, whenOf(r.mtime), { kind: "lane", path: r.path || "", card: r.card || "", label: r.title || r.card || "", transcript: r.transcript || "" })),
     !laneRows.length ? h("div", { className: "p-3 text-xs", style: sub }, "no lane runs yet") : null
   ) : h(
     "div",
@@ -3173,7 +3173,9 @@ function Live() {
   ));
 }
 function LaneDetail({ sel }) {
-  const [raw, setRaw] = useState12(false);
+  const [raw, setRaw] = useState12(null);
+  useEffect8(() => setRaw(null), [sel.card]);
+  const mode = raw === "transcript" || raw === null && sel.transcript ? "transcript" : raw === true ? "raw" : "conv";
   if (sel.kind !== "lane") return h(
     "div",
     { className: "min-w-0 flex-1 flex flex-col gap-2 p-3", style: { minHeight: 0 } },
@@ -3184,8 +3186,8 @@ function LaneDetail({ sel }) {
   return h(
     "div",
     { className: "min-w-0 flex-1 flex flex-col gap-2 p-3", style: { minHeight: 0 } },
-    h("div", { className: "flex items-baseline gap-2" }, h("div", { className: "font-medium text-sm" }, sel.label), h("div", { className: "ml-auto flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(raw ? "raw" : "conv", "conv", "conversation", () => setRaw(false)), seg(raw ? "raw" : "conv", "raw", "raw run log", () => setRaw(true)))),
-    raw ? h(LaneLog, { path: sel.path }) : h(LaneStream, { card: sel.card })
+    h("div", { className: "flex items-baseline gap-2" }, h("div", { className: "font-medium text-sm" }, sel.label), h("div", { className: "ml-auto flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, sel.transcript ? seg(mode, "transcript", "agent session", () => setRaw("transcript")) : null, seg(mode, "conv", "conversation", () => setRaw(false)), seg(mode, "raw", "raw run log", () => setRaw(true)))),
+    mode === "transcript" ? h(Transcript, { path: sel.transcript }) : mode === "raw" ? h(LaneLog, { path: sel.path }) : h(LaneStream, { card: sel.card })
   );
 }
 

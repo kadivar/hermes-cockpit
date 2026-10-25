@@ -666,6 +666,9 @@ def _providers(data) -> None:
     if not isinstance(command, list) or len(command) == 0 or not all(isinstance(part, str) for part in command):
         raise PackError("providers.coding.command required")
     coding.setdefault("display_name", "Chat")
+    lane_glob = coding.get("lane_transcript_glob")
+    if lane_glob is not None and (not isinstance(lane_glob, str) or not ("{card}" in lane_glob or "{card_slug}" in lane_glob)):
+        raise PackError("providers.coding.lane_transcript_glob must name {card} or {card_slug}")
     if "chat" in providers:
         chat = providers["chat"]
         if not isinstance(chat, dict):

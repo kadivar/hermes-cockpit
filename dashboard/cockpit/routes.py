@@ -1424,7 +1424,8 @@ def mount(router):
                     "running": card.get("status") in ("in_progress", "running", "claimed"),
                 })
         out.sort(key=lambda row: (-int(row["running"]), -row["mtime"]))
-        return {"runs": out[:40]}
+        from cockpitlib.chat import lane_transcript
+        return {"runs": [{**row, "transcript": lane_transcript(row["card"])} for row in out[:40]]}
 
     @router.get("/lane-tail")
     def lane_tail(path: str = "", offset: int = -1):

@@ -6,6 +6,7 @@ import json
 import os
 import re
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 
@@ -77,6 +78,36 @@ def _coding_spec():
     if not isinstance(pattern, str) or any(part == ".." for part in pattern.split("/")):
         pattern = ""
     return command, pattern
+
+
+def _lane_glob() -> str:
+    """providers.coding.lane_transcript_glob: where the coding tool keeps one card's run, with {home}, and {card} or
+    {card_slug} (the card id with every run of other characters as one '-', as Cursor names a project folder)."""
+    coding = _providers().get("coding") or {}
+    text = coding.get("lane_transcript_glob") if isinstance(coding, dict) else ""
+    if not isinstance(text, str) or not text or any(part == ".." for part in text.split("/")):
+        return ""
+    text = text.replace("{home}", os.path.expanduser("~"))
+    return text if os.path.isabs(text) else ""
+
+
+def card_slug(card: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]+", "-", card or "")
+
+
+def lane_transcript(card: str) -> str:
+    """The newest transcript the coding tool kept for this card's run, or '' (no lane_transcript_glob, or none yet)."""
+    template = _lane_glob()
+    if not template or not card:
+        return ""
+    found = [path for path in glob.glob(template.replace("{card_slug}", card_slug(card)).replace("{card}", card))
+             if os.path.isfile(path)]
+    return max(found, key=os.path.getmtime) if found else ""
+
+
+def _lane_match(path: str) -> bool:
+    template = _lane_glob()
+    return bool(template) and fnmatch.fnmatch(path, template.replace("{card_slug}", "*").replace("{card}", "*"))
 
 
 def _coding_command() -> list:
@@ -301,6 +332,8 @@ def _allowed(path: str) -> bool:
         if real == base or real.startswith(base + os.sep):
             return True
     pattern = _pattern("*")
+    if _lane_match(path) or _lane_match(real):
+        return True
     return bool(pattern) and (fnmatch.fnmatch(path, pattern) or fnmatch.fnmatch(real, pattern))
 
 
@@ -605,13 +638,44 @@ def coding_tail(path: str, offset: int = 0) -> dict:
             continue
         if not isinstance(row, dict):
             continue
+        if row.get("role") in ("user", "assistant") and isinstance(row.get("message"), dict):
+            entries.extend(_message_entries(row))
+            continue
         entries.append({
             "kind": str(row.get("kind") or row.get("type") or "text"),
             "text": str(row.get("text") or row.get("prompt") or row.get("note") or ""),
             "ts": str(row.get("ts") or ""),
             "name": str(row.get("name") or ""),
         })
-    return {"path": real, "offset": end, "lines": lines, "entries": entries, "running": _running(real)}
+    running = _running(real) or (_lane_match(real) and time.time() - os.path.getmtime(real) < LANE_LIVE_SECONDS)
+    return {"path": real, "offset": end, "lines": lines, "entries": entries, "running": running}
+
+
+# a lane transcript has no pid file: it is live while the tool still writes to it (a long tool call is quiet a while)
+LANE_LIVE_SECONDS = 120
+TOOL_HINTS = ("command", "description", "path", "file_path", "target_file", "pattern", "query", "url", "glob_pattern")
+
+
+def _message_entries(row: dict) -> list:
+    """A chat-message line (role, message.content: text and tool_use blocks), the shape Cursor's agent keeps."""
+    from .render import markdown
+    content = row["message"].get("content")
+    blocks = content if isinstance(content, list) else [{"type": "text", "text": str(content or "")}]
+    found = []
+    for block in blocks:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "text" and str(block.get("text") or "").strip():
+            text = str(block["text"]).strip()
+            found.append({"kind": "prompt" if row["role"] == "user" else "text", "text": text, "html": markdown(text),
+                          "ts": "", "name": ""})
+        if block.get("type") == "tool_use":
+            given = block.get("input")
+            shown = given if isinstance(given, str) else json.dumps(given, ensure_ascii=False, indent=1)
+            hint = next((str(given[key]) for key in TOOL_HINTS if isinstance(given, dict) and given.get(key)), "")
+            found.append({"kind": "tool_use", "name": str(block.get("name") or "tool"), "summary": (hint or shown)[:240],
+                          "input": shown[:8000], "text": "", "ts": ""})
+    return found
 
 
 def chat_state(ticket: str, card: str = "") -> dict:

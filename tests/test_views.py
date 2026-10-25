@@ -494,3 +494,24 @@ def test_an_inbox_row_carries_the_prs_current_state_and_only_the_watchs_new_comm
     made = create(pack, "TASK-100", "pr-edit", "c1", "edit", {"repo": "api", "number": 12, "title": "t"})
     listed = {r["id"]: r for r in _client().get("/list").json()["rows"]}
     assert listed[made["id"]]["pr"]["approvals"] and listed[made["id"]]["pr"]["new_count"] == 1
+
+
+def test_a_lane_s_own_coding_tool_transcript_streams_its_session(env, monkeypatch, tmp_path):
+    from cockpitlib import chat
+    monkeypatch.setattr(chat, "_providers", lambda: {"coding": {"lane_transcript_glob": str(tmp_path) + "/projects/*-workspaces-{card_slug}/agent-transcripts/*/*.jsonl"}})
+    folder = tmp_path / "projects" / "home-x-workspaces-t-ab12" / "agent-transcripts" / "s1"
+    folder.mkdir(parents=True)
+    path = folder / "s1.jsonl"
+    path.write_text("\n".join(json.dumps(row) for row in (
+        {"role": "user", "message": {"content": [{"type": "text", "text": "fix **J22**"}]}},
+        {"role": "assistant", "message": {"content": [{"type": "text", "text": "Reading the tax code."},
+                                                      {"type": "tool_use", "name": "Shell", "input": {"command": "git status", "cwd": "/x"}}]}},
+    )) + "\n", encoding="utf-8")
+    assert chat.card_slug("t_ab12") == "t-ab12" and chat.lane_transcript("t_ab12") == str(path) and chat.lane_transcript("t_zz") == ""
+    tail = chat.coding_tail(str(path))
+    assert [entry["kind"] for entry in tail["entries"]] == ["prompt", "text", "tool_use"] and tail["running"] is True
+    assert "<strong>J22</strong>" in tail["entries"][0]["html"] and tail["entries"][2]["name"] == "Shell" and tail["entries"][2]["summary"] == "git status"
+    # a path the glob does not name stays unread
+    stray = tmp_path / "elsewhere.jsonl"
+    stray.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+    assert chat.coding_tail(str(stray))["entries"] == []

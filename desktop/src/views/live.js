@@ -125,7 +125,7 @@ function Live() {
   const laneRows = (lanes.data && lanes.data.runs) || []; const ccRows = (cc.data && cc.data.sessions) || []
   const list = sub2 === 'hermes'
     ? h('div', { className: 'cockpit-scroll flex min-w-0 flex-col overflow-auto', style: { flex: sel ? '0 0 40%' : '1 1 auto', borderRight: sel ? `1px solid ${stroke}` : 'none' } }, thead(LIVE_COLS, ['', 'lane', 'card (run log)', '>age']),
-        ...laneRows.map((r) => row('l' + (r.card || r.lane || ''), r.running, r.assignee || r.lane || '?', `${r.title || r.card || ''} · ${r.status || ''}`, whenOf(r.mtime), { kind: 'lane', path: r.path || '', card: r.card || '', label: r.title || r.card || '' })), !laneRows.length ? h('div', { className: 'p-3 text-xs', style: sub }, 'no lane runs yet') : null)
+        ...laneRows.map((r) => row('l' + (r.card || r.lane || ''), r.running, r.assignee || r.lane || '?', `${r.title || r.card || ''} · ${r.status || ''}`, whenOf(r.mtime), { kind: 'lane', path: r.path || '', card: r.card || '', label: r.title || r.card || '', transcript: r.transcript || '' })), !laneRows.length ? h('div', { className: 'p-3 text-xs', style: sub }, 'no lane runs yet') : null)
     : h('div', { className: 'cockpit-scroll flex min-w-0 flex-col overflow-auto', style: { flex: sel ? '0 0 40%' : '1 1 auto', borderRight: sel ? `1px solid ${stroke}` : 'none' } }, thead(LIVE_COLS, ['', 'ticket', 'session (first prompt)', '>age']),
         ...ccRows.flatMap((s) => [row('c' + s.id, s.running, s.ticket || (s.dir || '').split('-').slice(-2).join('-'), (s.prompt || '(no prompt yet)').replace(/\s+/g, ' '), whenOf(s.mtime), { kind: 'claude', path: s.path, label: s.id, ticket: s.ticket || '', session: s.id }),
           ...(s.subagents || []).map((a) => trow(LIVE_COLS, { key: 'a' + a.name, onClick: () => setSel(sel && sel.path === a.path ? null : { kind: 'claude', path: a.path, label: a.name }), selected: sel && sel.path === a.path, children: [h('div', { key: 'd' }, ''), h('div', { key: 'w', style: { ...mono, ...sub } }, '↳ advisor'), h('div', { key: 't', className: 'truncate', style: sub }, a.name), h('div', { key: 'a', className: 'text-right', style: sub }, whenOf(a.mtime))] }))]),
@@ -134,13 +134,16 @@ function Live() {
     sel ? h(Pane, { onClose: () => setSel(null) }, h(LaneDetail, { sel })) : null))
 }
 function LaneDetail({ sel }) {
-  const [raw, setRaw] = useState(false)
+  // a lane whose coding tool keeps its own transcript (providers.coding.lane_transcript_glob) opens on that session
+  const [raw, setRaw] = useState(null)
+  useEffect(() => setRaw(null), [sel.card])
+  const mode = raw === 'transcript' || (raw === null && sel.transcript) ? 'transcript' : raw === true ? 'raw' : 'conv'
   if (sel.kind !== 'lane') return h('div', { className: 'min-w-0 flex-1 flex flex-col gap-2 p-3', style: { minHeight: 0 } }, detailHead(sel.label, null, 'coding tool transcript'),
     sel.ticket && sel.session ? h('div', { className: 'flex items-center gap-2 text-xs' }, h(ChatButton, { ticket: sel.ticket, from: sel.session }), h('span', { style: sub }, 'an interactive coding tool with this run\'s context; one chat per ticket, kept until the flow ends')) : null,
     h(Transcript, { path: sel.path }))
   return h('div', { className: 'min-w-0 flex-1 flex flex-col gap-2 p-3', style: { minHeight: 0 } },
-    h('div', { className: 'flex items-baseline gap-2' }, h('div', { className: 'font-medium text-sm' }, sel.label), h('div', { className: 'ml-auto flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, seg(raw ? 'raw' : 'conv', 'conv', 'conversation', () => setRaw(false)), seg(raw ? 'raw' : 'conv', 'raw', 'raw run log', () => setRaw(true)))),
-    raw ? h(LaneLog, { path: sel.path }) : h(LaneStream, { card: sel.card }))
+    h('div', { className: 'flex items-baseline gap-2' }, h('div', { className: 'font-medium text-sm' }, sel.label), h('div', { className: 'ml-auto flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, sel.transcript ? seg(mode, 'transcript', 'agent session', () => setRaw('transcript')) : null, seg(mode, 'conv', 'conversation', () => setRaw(false)), seg(mode, 'raw', 'raw run log', () => setRaw(true)))),
+    mode === 'transcript' ? h(Transcript, { path: sel.transcript }) : mode === 'raw' ? h(LaneLog, { path: sel.path }) : h(LaneStream, { card: sel.card }))
 }
 
 export { Live, Transcript, TranscriptEntry, LaneStream, LaneLog, JobStream, LaneDetail, LIVE_COLS, ENTRY_COLOR }
