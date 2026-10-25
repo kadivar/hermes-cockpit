@@ -80,11 +80,15 @@ function Card({ c, column, selected, onOpen, leaving }) {
 
 // Done keeps a card in view while its ticket saw flow activity in the last RECENT_HOURS (the backend's ticket_activity: lanes,
 // gatekeeper, human; cron housekeeping excluded); the rest stays behind "show N done", in the same order as today
+// A live ticket (the backend's `live`: work, publish, merge or your confirm still to come) stays in view whatever its age.
 const RECENT_HOURS = 24
-const splitDone = (cards, activity, now = Date.now(), hours = RECENT_HOURS) => {
-  const recent = (c) => { const at = ts((activity || {})[c.ticket]); return at > 0 && now - at < hours * 3600e3 }
+const splitDone = (cards, activity, now = Date.now(), hours = RECENT_HOURS, live = {}) => {
+  const recent = (c) => { if ((live || {})[c.ticket]) return true; const at = ts((activity || {})[c.ticket]); return at > 0 && now - at < hours * 3600e3 }
   return { recent: cards.filter(recent), hidden: cards.filter((c) => !recent(c)) }
 }
+// what a live ticket still waits for, as its group says it
+const WAITS = { work: 'in work', publish: 'awaiting publish', merge: 'awaiting merge', confirm: 'awaiting your confirm', release: 'in a running release' }
+const waitsLine = (whys) => (whys || []).map((w) => WAITS[w] || w).join(' · ')
 // Done shows one stacked card per ticket, a single card included: units in the cards' order (newest completion first); only a
 // card without a ticket stays plain. Each unit has an id, so the leave animation (useLeaving) works on stacks too.
 const stackByTicket = (cards) => {
@@ -98,7 +102,7 @@ const stackByTicket = (cards) => {
 }
 
 // ---------- stack: the ticket's tracker title (else the newest card's) over two offset layers; click opens it in place ----------
-function Stack({ s, title, column, selected, onOpen, leaving }) {
+function Stack({ s, title, waits, column, selected, onOpen, leaving }) {
   const holds = s.cards.some((c) => c.id === selected)
   const [open, setOpen] = useState(false)
   const top = s.cards[0]; const lanes = [...new Set(s.cards.map((c) => c.lane).filter(Boolean))]
@@ -107,17 +111,18 @@ function Stack({ s, title, column, selected, onOpen, leaving }) {
     h('div', { className: 'cockpit-kb-card closed cockpit-kb-stack' + (open || holds ? ' open' : ''), onClick: () => setOpen(!open), title: `${s.ticket}: ${title || bareTitle(top)} · ${s.cards.length} done card${s.cards.length === 1 ? '' : 's'}, newest: ${bareTitle(top)} — click to ${open ? 'fold' : 'open'}`, style: { '--cockpit-kb-tone': t, borderLeftColor: t } },
       h('div', { className: 'flex items-center gap-1.5 min-w-0' }, ticketChip(s.ticket), h('span', { className: 'cockpit-kb-stackn' }, `${s.cards.length} card${s.cards.length === 1 ? '' : 's'}`), h('span', { className: 'ml-auto cockpit-kb-age' }, top.completed ? ago(top.completed) : '')),
       h('div', { className: 'cockpit-kb-title' }, title || bareTitle(top)),
+      waits ? h('div', { className: 'cockpit-kb-sub', 'data-waits': waits, style: { color: 'var(--ui-warning, #c98a00)' } }, waits) : null,
       h('div', { className: 'cockpit-kb-foot' }, ...lanes.slice(0, 4).map((l) => h('span', { key: l }, laneBadge(l))), lanes.length > 4 ? h('span', { style: sub }, `+${lanes.length - 4}`) : null,
         h('span', { className: 'ml-auto cockpit-kb-age' }, open || holds ? '▾ fold' : '▸ open'))),
     open || holds ? h('div', { className: 'cockpit-kb-stackbody' }, ...s.cards.map((c) => h(Card, { key: c.id, c, column, selected: c.id === selected, onOpen }))) : null)
 }
-const Unit = ({ u, titles, column, selected, onOpen, leaving }) => (u.stack ? h(Stack, { s: u, title: (titles || {})[u.ticket], column, selected, onOpen, leaving }) : h(Card, { c: u, column, selected: !leaving && u.id === selected, onOpen, leaving }))
+const Unit = ({ u, titles, live, column, selected, onOpen, leaving }) => (u.stack ? h(Stack, { s: u, title: (titles || {})[u.ticket], waits: waitsLine((live || {})[u.ticket]), column, selected, onOpen, leaving }) : h(Card, { c: u, column, selected: !leaving && u.id === selected, onOpen, leaving }))
 
 // ---------- column: header dot · label · count; body with the empty hint; Done shows one stack per ticket and hides the quiet
 // ones behind "show N done" at the bottom ----------
-function Column({ column, cards, activity, titles, selected, onOpen }) {
+function Column({ column, cards, activity, titles, live, selected, onOpen }) {
   const [showDone, setShowDone] = useState(false)
-  const { recent, hidden } = column.closed ? splitDone(cards, activity) : { recent: cards, hidden: NONE }
+  const { recent, hidden } = column.closed ? splitDone(cards, activity, Date.now(), RECENT_HOURS, live) : { recent: cards, hidden: NONE }
   const visible = !column.closed || showDone ? cards : recent
   const shown = useMemo(() => (column.closed ? stackByTicket(visible) : visible), [column.closed, visible])
   const hiddenUnits = column.closed ? stackByTicket(hidden).length : 0
@@ -126,8 +131,8 @@ function Column({ column, cards, activity, titles, selected, onOpen }) {
   return h('div', { className: 'cockpit-kb-col' },
     h('header', { className: 'cockpit-kb-colhead' }, h('span', { className: 'cockpit-kb-dot', style: { background: t } }), h('span', { className: 'cockpit-kb-collabel' }, column.title), h('span', { className: 'cockpit-kb-count' }, cards.length)),
     h('div', { className: 'cockpit-kb-body' },
-      ...shown.map((u) => h(Unit, { key: u.id, u, titles, column, selected, onOpen })),
-      ...ghosts.map((u) => h(Unit, { key: u.id, u, titles, column, selected, onOpen, leaving: true })),
+      ...shown.map((u) => h(Unit, { key: u.id, u, titles, live, column, selected, onOpen })),
+      ...ghosts.map((u) => h(Unit, { key: u.id, u, titles, live, column, selected, onOpen, leaving: true })),
       !cards.length ? h('div', { className: 'cockpit-kb-empty' }, 'empty') : null,
       column.closed && hiddenUnits ? h('button', { type: 'button', className: 'cockpit-kb-more', onClick: () => setShowDone(!showDone) }, showDone ? 'hide done' : `show ${hiddenUnits} done`) : null))
 }
@@ -176,7 +181,7 @@ function Board() {
     h('input', { value: text, onChange: (e) => setText(e.target.value), placeholder: 'filter: ticket, title, lane, question', className: 'cockpit-kb-input ml-auto rounded border bg-transparent px-1.5 py-0.5 text-xs', style: { borderColor: stroke } }))
   const strip = q.error && !q.data ? h('div', { className: 'p-3 text-xs', style: { color: DANGER } }, String(q.error.message || q.error))
     : !q.data ? h('div', { className: 'p-6 text-center text-xs', style: sub }, 'loading the board')
-    : h('div', { className: 'cockpit-kb-lanes' }, ...byColumn.map(([col, cs]) => h(Column, { key: col.id, column: col, cards: cs, activity: q.data && q.data.ticket_activity, titles: q.data && q.data.ticket_titles, selected, onOpen: (id) => setSelected(id === selected ? null : id) })))
+    : h('div', { className: 'cockpit-kb-lanes' }, ...byColumn.map(([col, cs]) => h(Column, { key: col.id, column: col, cards: cs, activity: q.data && q.data.ticket_activity, titles: q.data && q.data.ticket_titles, live: q.data && q.data.live, selected, onOpen: (id) => setSelected(id === selected ? null : id) })))
   return h('div', { className: 'cockpit-kb flex min-h-0 flex-1' },
     h('div', { className: 'flex min-w-0 flex-col', style: { flex: current ? '0 0 54%' : '1 1 auto', borderRight: current ? `1px solid ${stroke}` : 'none', minHeight: 0 } }, filterRow, strip),
     current ? h(Pane, { onClose: () => setSelected(null) }, h(CardPane, { key: current.id, card: current, refresh })) : null)

@@ -30,10 +30,11 @@ def own(plugin: str, tickets) -> int:
     return len(listed)
 
 
-def owner_of(ticket: str, now=None) -> str:
-    """The plugin that runs this ticket, or ''."""
+def owned(now=None) -> dict:
+    """Every ticket a plugin runs now, and which plugin."""
     moment = time.time() if now is None else now
     folder = _folder()
+    found = {}
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         if not name.endswith(".json"):
             continue
@@ -43,6 +44,11 @@ def owner_of(ticket: str, now=None) -> str:
             continue
         if moment - float(record.get("at") or 0) > LAPSE_SECONDS:
             continue
-        if ticket in (record.get("tickets") or []):
-            return name[:-len(".json")]
-    return ""
+        for ticket in record.get("tickets") or []:
+            found.setdefault(ticket, name[:-len(".json")])
+    return found
+
+
+def owner_of(ticket: str, now=None) -> str:
+    """The plugin that runs this ticket, or ''."""
+    return owned(now).get(ticket, "")

@@ -100,7 +100,8 @@ def test_the_board_shows_open_cards_and_the_recent_done_ones_with_their_state(en
     assert body["lanes"] == ["tester-1", "worker-1"] and [card["id"] for card in body["by_status"]["blocked"]] == [blocked]
     assert body["columns"][-3:] == ["done", "archived", "cancelled"] and "TASK-100" in body["ticket_activity"]
     assert len(_client().get("/board?include_done_days=10").json()["cards"]) == 3
-    assert len(_client().get("/board?include_done_days=0").json()["cards"]) == 1
+    # TASK-100 still has an open card, so it is live: its done card stays even with no window; TASK-101's does not
+    assert len(_client().get("/board?include_done_days=0").json()["cards"]) == 2
 
 
 def test_a_card_carries_its_brief_and_the_records_it_mentions(env):
@@ -545,3 +546,41 @@ def test_a_pack_opts_into_desktop_overrides_by_name_and_only_known_names(env, mo
         shutil.rmtree(tmp_path / "packs")
         with pytest.raises(PackError, match=message):
             load(_pack_copy(tmp_path, monkeypatch, text))
+
+
+def test_a_live_tickets_cards_stay_on_the_board_whatever_their_age(env, monkeypatch, tmp_path):
+    """A ticket whose lifecycle is not over keeps every card on the Board: an open outbox item (publish), a PR the watch
+    still sees open (merge), its ticket-done waiting for the ack (confirm). A finished ticket keeps the days window, and
+    so does a key that is not a tracker ticket (a platform group). The window is the pack's board_done_days."""
+    from cockpitlib.boardview import board
+    from cockpitlib.outbox import create
+    from cockpitlib.paths import qa
+    from tests.boards import put_card, raw
+    pack = load(os.environ["COCKPIT_PACK"])
+    slug = pack["board"]
+    old = {}
+    for ticket in ("TASK-201", "TASK-202", "TASK-203", "TASK-204", "TASK-PLATFORM"):
+        old[ticket] = put_card(slug, f"{ticket}: an old job", "worker-1", "done")
+    connection = raw(slug)
+    for card in old.values():
+        connection.execute("update tasks set completed_at = ? where id = ?", (int(time.time()) - 9 * 86400, card))
+    connection.commit()
+    connection.close()
+    create(pack, "TASK-201", "jira-comment", "c", "a note", {"body": "x"})                     # waiting for publish
+    os.makedirs(os.path.join(qa(), "TASK-202", "pr"), exist_ok=True)                         # waiting for merge
+    json.dump({"repo": "api", "number": 7, "state": "open"}, open(os.path.join(qa(), "TASK-202", "pr", "api-7.json"), "w", encoding="utf-8"))
+    create(pack, "TASK-203", "ticket-done", "", "done", {"body": "shipped"})                 # waiting for your confirm
+    create(pack, "TASK-PLATFORM", "jira-comment", "c", "a note", {"body": "x"})              # a group, not a ticket
+    shown = board(pack)
+    ids = {card["id"] for card in shown["cards"]}
+    assert {old["TASK-201"], old["TASK-202"], old["TASK-203"]} <= ids
+    assert old["TASK-204"] not in ids and old["TASK-PLATFORM"] not in ids, "finished, and a platform group: the window holds"
+    assert shown["live"] == {"TASK-201": ["publish"], "TASK-202": ["merge"], "TASK-203": ["confirm"]} and shown["done_days"] == 2
+    assert old["TASK-204"] in {card["id"] for card in board({**pack, "board_done_days": 10})["cards"]}
+    assert _client().get("/board").json()["done_days"] == 2
+    from cockpitlib.owners import own
+    own("supervisor", ["TASK-204"])
+    assert board(pack)["live"]["TASK-204"] == ["release"] and old["TASK-204"] in {card["id"] for card in board(pack)["cards"]}
+    for index, bad in enumerate((-1, 31, "two", True)):
+        with pytest.raises(PackError, match="board_done_days"):
+            load(_pack_copy(tmp_path / f"bad{index}", monkeypatch, f"\nboard_done_days: {json.dumps(bad)}\n"))

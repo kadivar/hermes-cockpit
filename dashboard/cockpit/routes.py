@@ -1172,12 +1172,12 @@ def mount(router):
         return _card_detail(pack, id)
 
     @router.get("/board")
-    def board(include_done_days: int = 2):
-        """Every open card and the done ones of the last days, with the run state, the question when blocked and the
-        last comment; the done tickets' last activity and titles keep a recently active ticket's cards in view."""
+    def board(include_done_days: int | None = None):
+        """Every open card, every card of a live ticket, and the other done ones of the last days (the pack's
+        board_done_days unless asked), with the run state, the question when blocked and the last comment."""
         pack = _guard()
         from cockpitlib.boardview import board as board_view
-        return board_view(pack, max(0, min(int(include_done_days), 30)))
+        return board_view(pack, None if include_done_days is None else max(0, min(int(include_done_days), 30)))
 
     @router.get("/demo")
     def demo(ticket: str = ""):

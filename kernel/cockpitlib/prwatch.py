@@ -137,6 +137,20 @@ def watched() -> list:
     return sorted(found)
 
 
+def open_pr_tickets() -> set:
+    """Tickets with a PR the watch last saw open: still waiting for its merge."""
+    from .paths import qa
+    root = qa()
+    found = set()
+    for ticket in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        folder = os.path.join(root, ticket, "pr")
+        for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+            record = _read(os.path.join(folder, name)) if name.endswith(".json") else {}
+            if record.get("repo") and record.get("number") and record.get("state", "open") == "open":
+                found.add(ticket)
+    return found
+
+
 def _comments(forge, repo: str, number) -> list:
     """Every comment on the PR, oldest first: {id, kind, author, body, path, url, at, in_reply_to, review_state}."""
     prefix = f"repos/{forge.repo(repo)}"

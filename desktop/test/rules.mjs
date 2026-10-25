@@ -1098,6 +1098,17 @@ test('outbox: a hold that waits on you and asks nothing offers Confirm beside Se
   assert.equal(buttons(lane, 'Confirm').length, 0, 'a hold that waits on the lane is not yours to confirm')
 })
 
+test('board: a live ticket\'s done group stays in view whatever its age, and says what it waits for', () => {
+  const old = new Date(Date.now() - 9 * 86400e3).toISOString()
+  const cards = [{ id: 'a', ticket: 'TASK-201', completed: old }, { id: 'b', ticket: 'TASK-204', completed: old }]
+  const { recent, hidden } = splitDone(cards, {}, Date.now(), RECENT_HOURS, { 'TASK-201': ['merge', 'confirm'] })
+  assert.deepEqual([recent.map((c) => c.id), hidden.map((c) => c.id)], [['a'], ['b']], 'live stays, finished goes behind "show N done"')
+  setFx({ board: { cards: cards.map((c) => ({ ...c, title: `${c.ticket}: x`, status: 'done', lane: 'worker-1' })), lanes: ['worker-1'], ticket_activity: {}, ticket_titles: {}, live: { 'TASK-201': ['merge', 'confirm'] } } })
+  const html = render(createElement(OutboxPage, { initialView: 'board' }))
+  assert.match(html, /awaiting merge · awaiting your confirm/)
+  assert.match(html, /show 1 done/)
+})
+
 // ---------- desktop overrides ----------
 const { OVERRIDES, applyOverrides, startOverrides } = await import(pathToFileURL(path.join(here, '..', 'src', 'lib', 'overrides.js')).href)
 const fakeStore = (initial = {}, refuse = false) => { const data = { ...initial }

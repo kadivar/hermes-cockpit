@@ -4025,13 +4025,16 @@ function Card({ c, column, selected, onOpen, leaving }) {
   );
 }
 var RECENT_HOURS = 24;
-var splitDone = (cards, activity, now = Date.now(), hours = RECENT_HOURS) => {
+var splitDone = (cards, activity, now = Date.now(), hours = RECENT_HOURS, live = {}) => {
   const recent = (c) => {
+    if ((live || {})[c.ticket]) return true;
     const at = ts((activity || {})[c.ticket]);
     return at > 0 && now - at < hours * 36e5;
   };
   return { recent: cards.filter(recent), hidden: cards.filter((c) => !recent(c)) };
 };
+var WAITS = { work: "in work", publish: "awaiting publish", merge: "awaiting merge", confirm: "awaiting your confirm", release: "in a running release" };
+var waitsLine = (whys) => (whys || []).map((w) => WAITS[w] || w).join(" \xB7 ");
 var stackByTicket = (cards) => {
   const units = [];
   const byTicket = /* @__PURE__ */ new Map();
@@ -4049,7 +4052,7 @@ var stackByTicket = (cards) => {
   }
   return units;
 };
-function Stack({ s, title, column, selected, onOpen, leaving }) {
+function Stack({ s, title, waits, column, selected, onOpen, leaving }) {
   const holds = s.cards.some((c) => c.id === selected);
   const [open, setOpen] = useState16(false);
   const top = s.cards[0];
@@ -4063,6 +4066,7 @@ function Stack({ s, title, column, selected, onOpen, leaving }) {
       { className: "cockpit-kb-card closed cockpit-kb-stack" + (open || holds ? " open" : ""), onClick: () => setOpen(!open), title: `${s.ticket}: ${title || bareTitle(top)} \xB7 ${s.cards.length} done card${s.cards.length === 1 ? "" : "s"}, newest: ${bareTitle(top)} \u2014 click to ${open ? "fold" : "open"}`, style: { "--cockpit-kb-tone": t, borderLeftColor: t } },
       h("div", { className: "flex items-center gap-1.5 min-w-0" }, ticketChip(s.ticket), h("span", { className: "cockpit-kb-stackn" }, `${s.cards.length} card${s.cards.length === 1 ? "" : "s"}`), h("span", { className: "ml-auto cockpit-kb-age" }, top.completed ? ago(top.completed) : "")),
       h("div", { className: "cockpit-kb-title" }, title || bareTitle(top)),
+      waits ? h("div", { className: "cockpit-kb-sub", "data-waits": waits, style: { color: "var(--ui-warning, #c98a00)" } }, waits) : null,
       h(
         "div",
         { className: "cockpit-kb-foot" },
@@ -4074,10 +4078,10 @@ function Stack({ s, title, column, selected, onOpen, leaving }) {
     open || holds ? h("div", { className: "cockpit-kb-stackbody" }, ...s.cards.map((c) => h(Card, { key: c.id, c, column, selected: c.id === selected, onOpen }))) : null
   );
 }
-var Unit = ({ u, titles, column, selected, onOpen, leaving }) => u.stack ? h(Stack, { s: u, title: (titles || {})[u.ticket], column, selected, onOpen, leaving }) : h(Card, { c: u, column, selected: !leaving && u.id === selected, onOpen, leaving });
-function Column({ column, cards, activity, titles, selected, onOpen }) {
+var Unit = ({ u, titles, live, column, selected, onOpen, leaving }) => u.stack ? h(Stack, { s: u, title: (titles || {})[u.ticket], waits: waitsLine((live || {})[u.ticket]), column, selected, onOpen, leaving }) : h(Card, { c: u, column, selected: !leaving && u.id === selected, onOpen, leaving });
+function Column({ column, cards, activity, titles, live, selected, onOpen }) {
   const [showDone, setShowDone] = useState16(false);
-  const { recent, hidden } = column.closed ? splitDone(cards, activity) : { recent: cards, hidden: NONE };
+  const { recent, hidden } = column.closed ? splitDone(cards, activity, Date.now(), RECENT_HOURS, live) : { recent: cards, hidden: NONE };
   const visible = !column.closed || showDone ? cards : recent;
   const shown = useMemo5(() => column.closed ? stackByTicket(visible) : visible, [column.closed, visible]);
   const hiddenUnits = column.closed ? stackByTicket(hidden).length : 0;
@@ -4090,8 +4094,8 @@ function Column({ column, cards, activity, titles, selected, onOpen }) {
     h(
       "div",
       { className: "cockpit-kb-body" },
-      ...shown.map((u) => h(Unit, { key: u.id, u, titles, column, selected, onOpen })),
-      ...ghosts.map((u) => h(Unit, { key: u.id, u, titles, column, selected, onOpen, leaving: true })),
+      ...shown.map((u) => h(Unit, { key: u.id, u, titles, live, column, selected, onOpen })),
+      ...ghosts.map((u) => h(Unit, { key: u.id, u, titles, live, column, selected, onOpen, leaving: true })),
       !cards.length ? h("div", { className: "cockpit-kb-empty" }, "empty") : null,
       column.closed && hiddenUnits ? h("button", { type: "button", className: "cockpit-kb-more", onClick: () => setShowDone(!showDone) }, showDone ? "hide done" : `show ${hiddenUnits} done`) : null
     )
@@ -4173,7 +4177,7 @@ function Board() {
     lanes.length ? btn("all lanes", () => setLanes([]), { title: "clear the lane filter" }) : null,
     h("input", { value: text, onChange: (e) => setText(e.target.value), placeholder: "filter: ticket, title, lane, question", className: "cockpit-kb-input ml-auto rounded border bg-transparent px-1.5 py-0.5 text-xs", style: { borderColor: stroke } })
   );
-  const strip = q.error && !q.data ? h("div", { className: "p-3 text-xs", style: { color: DANGER2 } }, String(q.error.message || q.error)) : !q.data ? h("div", { className: "p-6 text-center text-xs", style: sub }, "loading the board") : h("div", { className: "cockpit-kb-lanes" }, ...byColumn.map(([col, cs]) => h(Column, { key: col.id, column: col, cards: cs, activity: q.data && q.data.ticket_activity, titles: q.data && q.data.ticket_titles, selected, onOpen: (id) => setSelected(id === selected ? null : id) })));
+  const strip = q.error && !q.data ? h("div", { className: "p-3 text-xs", style: { color: DANGER2 } }, String(q.error.message || q.error)) : !q.data ? h("div", { className: "p-6 text-center text-xs", style: sub }, "loading the board") : h("div", { className: "cockpit-kb-lanes" }, ...byColumn.map(([col, cs]) => h(Column, { key: col.id, column: col, cards: cs, activity: q.data && q.data.ticket_activity, titles: q.data && q.data.ticket_titles, live: q.data && q.data.live, selected, onOpen: (id) => setSelected(id === selected ? null : id) })));
   return h(
     "div",
     { className: "cockpit-kb flex min-h-0 flex-1" },

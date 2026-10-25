@@ -17,7 +17,7 @@ KNOWN = {
     "seat_config",
     "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
     "tracker", "forge", "outbox", "watchers", "perf", "export", "environments", "capacity", "prompts", "advisor", "awake",
-    "ide", "desktop",
+    "ide", "desktop", "board_done_days",
 }
 # Fixes to the Hermes Desktop a pack may opt into by name (desktop.overrides); what each one writes lives in the
 # desktop half (desktop/src/lib/overrides.js), so a pack chooses among them and cannot write anything else.
@@ -111,6 +111,9 @@ def load(path: str) -> dict:
     _providers(data)
     _ide(data)
     _desktop(data)
+    if data.get("board_done_days") is not None and (not isinstance(data["board_done_days"], int) or isinstance(data["board_done_days"], bool)
+                                                    or not 0 <= data["board_done_days"] <= 30):
+        raise PackError("board_done_days is a whole number of days from 0 to 30")
     _seats(data)
     _plugin_blocks(data)
     _tracker(data)

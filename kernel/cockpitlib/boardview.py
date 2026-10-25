@@ -80,22 +80,64 @@ def _block_payloads(connection, card_id: str, tables) -> list:
         "select payload from task_events where task_id = ? and kind like '%block%' order by created_at desc limit 3", (card_id,))]
 
 
-def board(pack, include_done_days: int = 2) -> dict:
-    """Open cards and the done ones of the last days; counts by status; the lanes; when each done card's ticket was
-    last active and its tracker title, so the page can keep a recently active ticket's cards in view."""
+DONE_DAYS = 2
+# A tracker ticket ends in its number (SFD-930). A key that does not (SFD-PLATFORM, V3-11-0-REL) groups cockpit's or a
+# plugin's own work: it keeps the days window, or one open item would bring back all of its history.
+TRACKER_TICKET = re.compile(r"-\d+$")
+
+
+def done_days(pack) -> int:
+    """How many days a finished ticket's done cards stay on the Board: the pack's board_done_days, else two."""
+    value = (pack or {}).get("board_done_days")
+    return DONE_DAYS if value is None else int(value)
+
+
+def live_tickets(pack, open_tickets=()) -> dict:
+    """Tracker tickets whose lifecycle is not over, and what each waits for: work (an open card), publish (an open
+    outbox item), merge (a PR of it the watch still sees open), confirm (its ticket-done waiting for the human's ack),
+    release (a plugin's running release owns it).
+    A live ticket keeps every card on the Board, whatever its age."""
+    from .intents import OPEN_STATUSES, all_intents
+    from .prwatch import open_pr_tickets
+    live = {}
+
+    def add(ticket, why):
+        if ticket and TRACKER_TICKET.search(ticket) and why not in live.setdefault(ticket, []):
+            live[ticket].append(why)
+    for ticket in open_tickets:
+        add(ticket, "work")
+    for intent in all_intents():
+        if intent.get("status") in OPEN_STATUSES:
+            add(intent.get("ticket") or "", "confirm" if intent.get("type") == "ticket-done" else "publish")
+    for ticket in open_pr_tickets():
+        add(ticket, "merge")
+    from .owners import owned
+    for ticket in owned():
+        add(ticket, "release")   # a running release's ticket: it lands with the release
+    return live
+
+
+def board(pack, include_done_days=None) -> dict:
+    """Open cards, every card of a live ticket, and the other done ones of the last days; counts by status; the lanes;
+    when each done card's ticket was last active and its tracker title, so the page can keep a recently active ticket's
+    cards in view; the live tickets and what each waits for."""
     from .kanban import block_reason, board_cards, card_flow, skills_of, ticket_of
     flows = {card["id"]: card["flow"] for card in board_cards((pack or {}).get("board") or "", pack)}
+    days = done_days(pack) if include_done_days is None else int(include_done_days)
     connection = _connect(pack)
     cards = []
+    live = {}
     if connection is not None:
         try:
             tables = _tables(connection)
             columns = _columns(connection, "tasks")
-            cut = time.time() - include_done_days * 86400
-            for row in connection.execute("select * from tasks order by created_at desc"):
-                task = dict(row)
+            cut = time.time() - days * 86400
+            rows = [dict(row) for row in connection.execute("select * from tasks order by created_at desc")]
+            live = live_tickets(pack, {ticket_of(task.get("title") or "") for task in rows if (task.get("status") or "") not in CLOSED})
+            for task in rows:
                 status = task.get("status") or ""
-                if status in CLOSED and _epoch(task.get("completed_at") or task.get("created_at")) < cut:
+                if status in CLOSED and _epoch(task.get("completed_at") or task.get("created_at")) < cut \
+                        and ticket_of(task.get("title") or "") not in live:
                     continue
                 card_id = task["id"]
                 question = block_reason(connection, card_id) if status == "blocked" else ""
@@ -151,6 +193,8 @@ def board(pack, include_done_days: int = 2) -> dict:
         "lanes": sorted({card["lane"] for card in cards if card["lane"]}),
         "ticket_activity": activity,
         "ticket_titles": titles(pack, done_tickets) if done_tickets else {},
+        "live": live,
+        "done_days": days,
     }
 
 
