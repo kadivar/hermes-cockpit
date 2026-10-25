@@ -254,6 +254,8 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
             _comment(connection, card_id, "human", f"Human: {text}")
         if text.lower().startswith("complete") or STOP.match(text):
             _status(connection, card_id, "done", text)
+            from .kanban import mark_card
+            mark_card(pack["board"], card_id, ended_by="owner")
             out = "completed"
         elif status == "triage":
             _status(connection, card_id, "ready")
@@ -856,6 +858,8 @@ def halt_ticket(pack, ticket, note="") -> list:
                     continue
                 _comment(connection, card["id"], "human", reason)
                 _status(connection, card["id"], "done", reason)
+                from .kanban import mark_card
+                mark_card(pack["board"], card["id"], ended_by="owner")
                 lines.append(f"closed {card['id']}")
             connection.commit()
         finally:

@@ -48,7 +48,7 @@ from cockpitlib.acts import (
 )
 from cockpitlib.errors import CockpitError, Conflict
 from cockpitlib.gh import ForgeError
-from cockpitlib.kanban import db_path, place_card
+from cockpitlib.kanban import board_cards, db_path, place_card
 from cockpitlib.outbox import create
 from cockpitlib.pack import load
 from cockpitlib.settings import load as load_settings
@@ -90,6 +90,20 @@ def _column(slug, name):
         connection.execute(f"alter table tasks add column {name} text")
     connection.commit()
     connection.close()
+
+
+def test_a_card_the_owner_ends_says_so_and_one_its_lane_finishes_does_not(env):
+    pack = _pack()
+    stopped = place_card("acme", "TASK-100: review the PR", "reviewer", "blocked")
+    _column("acme", "result")
+    _column("acme", "completed_at")
+    answered = place_card("acme", "TASK-100: intake", "intake", "blocked")
+    halted = put_card("acme", "TASK-200: analysis", "analyst", "ready")
+    answer_card(pack, stopped, "stop this")
+    answer_card(pack, answered, "go")
+    halt_ticket(pack, "TASK-200", "pause")
+    ended = {card["id"]: card["ended_by"] for card in board_cards("acme")}
+    assert ended == {stopped: "owner", answered: "", halted: "owner"}
 
 
 def test_answer_archive_halt_and_delete(env, monkeypatch):

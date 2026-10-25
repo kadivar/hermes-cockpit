@@ -104,6 +104,19 @@ def remember_card(slug: str, card: str, kind: str, ticket: str = "", key: str = 
         json.dump(index, handle)
 
 
+def mark_card(slug: str, card: str, **fields) -> None:
+    """Add facts to what cockpit recorded about a card. A card cockpit did not make gets an entry too."""
+    path = _index_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    index = _index()
+    board = index.get(slug) if isinstance(index.get(slug), dict) else {}
+    entry = board.get(card) if isinstance(board.get(card), dict) else {}
+    board[card] = {**entry, **fields}
+    index[slug] = board
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(index, handle)
+
+
 def card_entry(slug: str, card: str) -> dict:
     """What cockpit recorded when it made the card: {kind, ticket, key, scope, repos}; empty for a card it did not make."""
     entry = (_index().get(slug) or {}).get(card)
@@ -153,11 +166,16 @@ def board_cards(slug: str, pack=None) -> list:
         ticket = ticket_of(title)
         if not ticket:
             continue
-        kind = (kinds.get(row["id"]) or {}).get("kind") if isinstance(kinds.get(row["id"]), dict) else None
+        entry = kinds.get(row["id"]) if isinstance(kinds.get(row["id"]), dict) else {}
+        kind = entry.get("kind")
         found.append({
             "id": row["id"],
             "title": title,
             "status": row["status"] if "status" in columns else "",
+            # Who ended it, when it was not its lane: cockpit sets "owner" when it closes a card for the
+            # human (a `stop` reply, a halt). A plugin watching its own cards reads this rather than
+            # guessing from the closing text, which says different things for different ways of ending.
+            "ended_by": entry.get("ended_by") or "",
             "assignee": row["assignee"] if "assignee" in columns else "",
             "ticket": ticket,
             "flow": _flow_of(kind, title, pack),
@@ -279,10 +297,6 @@ def open_card_rows(slug: str, pack=None) -> list:
                     "assignee": row["assignee"] if "assignee" in columns else "",
                     "ticket": entry.get("ticket") or ticket_of(title), "kind": kind, "flow": _flow_of(kind or None, title, pack),
                     "owner": owners.get(kind, ""), "created_at": row["created_at"] if "created_at" in columns else None,
-                    # What the card closed with. A reply beginning `stop` completes a card, so this is
-                    # how a reader — a plugin watching its own cards included — tells a card the owner
-                    # ended from one its lane finished.
-                    "result": (row["result"] if "result" in columns else "") or "",
                     "block_reason": "", "blocked_at": None}
             if row["status"] in ("blocked", "triage"):
                 card["block_reason"] = block_reason(connection, row["id"])
