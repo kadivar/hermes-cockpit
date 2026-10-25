@@ -505,3 +505,20 @@ def test_every_watcher_row_the_inbox_can_show_has_a_run_now_that_runs(env):
     assert known["advisories"] == "advisories.sh"
     for script in set(known.values()):
         assert os.path.isfile(os.path.join(PLUGIN_ROOT, "cron", script)), f"{script} is a job with no script"
+
+
+def test_a_blocked_card_says_its_ask_and_shows_the_report_it_is_about_whichever_way_the_lane_blocked():
+    import sqlite3 as db
+    from cockpitlib.kanban import ask_and_report
+    report = "### Unit split\n\n| Unit | AC |\n|---|---|\n| — | none |\n\n" + "evidence " * 120
+    connection = db.connect(":memory:")
+    connection.execute("create table task_comments (id integer primary key, task_id text, author text, body text, created_at integer)")
+    rows = [("c1", "analyst", "an old report from the round before " * 30, 1), ("c1", "human", "Human: go with changes", 2),
+            ("c1", "analyst", report, 3), ("c2", "analyst-2", "BLOCKED: needs_input: confirm no new units", 4)]
+    connection.executemany("insert into task_comments (task_id, author, body, created_at) values (?, ?, ?, ?)", rows)
+    # one line in the block, the report as a comment: the report since the owner last answered, not the older one
+    assert ask_and_report(connection, "c1", "analyst", "waiting for owner confirm") == ("waiting for owner confirm", report.strip())
+    # the whole report in the block and the ask in a BLOCKED comment
+    assert ask_and_report(connection, "c2", "analyst-2", report) == ("confirm no new units", report.strip())
+    # a short block and nothing else: the ask alone
+    assert ask_and_report(connection, "c3", "analyst", "which branch?") == ("which branch?", "")

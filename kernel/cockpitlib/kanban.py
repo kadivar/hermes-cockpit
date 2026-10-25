@@ -306,6 +306,12 @@ def open_card_rows(slug: str, pack=None) -> list:
                 # the question is the part the human has to read to answer, so it is rendered too.
                 from .render import markdown
                 card["question_html"] = markdown(card["question"] or "")
+                # What the lane asks, and the document it is asking about, whichever of them it put in the block
+                # and whichever it posted as a comment: one analyst blocks with its whole report and asks in a
+                # comment, another blocks with one line and leaves the report as a comment folded in the card.
+                ask, report = ask_and_report(connection, row["id"], card["assignee"], card["block_reason"])
+                card["ask"], card["ask_html"] = ask, markdown(ask)
+                card["report"], card["report_html"] = report, markdown(report) if report else ""
                 if "task_events" in tables:
                     at = connection.execute("select max(created_at) from task_events where task_id = ? and kind in "
                                             "('blocked', 'block_loop_detected')", (row["id"],)).fetchone()
@@ -333,6 +339,39 @@ def open_same(slug: str, title: str) -> str:
     finally:
         connection.close()
     return row[0] if row else ""
+
+
+SHORT_ASK = 600   # past this a block reason is a document, not a question
+
+
+def ask_and_report(connection, card_id: str, lane: str, reason: str) -> tuple:
+    """(ask, report) for a blocked card: the short question the lane put to the owner, and the document it asks
+    about — its report since the owner last answered. The ask is the lane's latest `BLOCKED:` comment, or the block
+    reason when that is short; the report is the block reason when that is long, else the lane's latest long
+    comment. Either may be empty; the report is never the ask again."""
+    comments = []
+    tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
+    if "task_comments" in tables:
+        comments = [(str(author or ""), str(body or "")) for author, body in connection.execute(
+            "select author, body from task_comments where task_id = ? order by created_at, id", (card_id,))]
+    last_human = max((i for i, (author, body) in enumerate(comments)
+                      if author == "human" or body.startswith("Human:")), default=-1)
+    mine = [body.strip() for author, body in comments[last_human + 1:] if author == lane and body.strip()]
+    blocked = [body for body in mine if body.upper().startswith("BLOCKED:")]
+    reason = str(reason or "").strip()
+    if blocked:
+        ask = blocked[-1].split(":", 1)[1].strip()
+        if ask.lower().startswith("needs_input:"):
+            ask = ask.split(":", 1)[1].strip()
+    elif len(reason) <= SHORT_ASK:
+        ask = reason
+    else:
+        ask = reason.split("\n\n", 1)[0].strip()[:SHORT_ASK]
+    if len(reason) > SHORT_ASK:
+        report = reason
+    else:
+        report = next((body for body in reversed(mine) if len(body) > SHORT_ASK and not body.upper().startswith("BLOCKED:")), "")
+    return ask, ("" if report.strip() == ask.strip() else report)
 
 
 def block_reason(connection, card_id: str) -> str:

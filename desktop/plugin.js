@@ -2004,7 +2004,16 @@ function BlockedCard({ c, refresh }) {
         "div",
         { className: "rounded-md border px-3 py-2 text-xs", style: { borderColor: "var(--ui-warning, #c98a00)", background: "rgba(201,138,0,.07)" } },
         h("div", { className: "cockpit-head mb-1", style: { color: "var(--ui-warning, #c98a00)" } }, `${c.assignee} asks`),
-        c.question_html ? h(RichMd, { html: c.question_html, className: "leading-relaxed" }) : h("div", { className: "whitespace-pre-wrap leading-relaxed" }, c.question)
+        // the short question when the backend found one; a backend without it sends the block reason as before
+        c.ask_html ? h(RichMd, { html: c.ask_html, className: "leading-relaxed" }) : c.question_html ? h(RichMd, { html: c.question_html, className: "leading-relaxed" }) : h("div", { className: "whitespace-pre-wrap leading-relaxed" }, c.question)
+      ) : null,
+      // What the answer decides: the lane's report, open and rendered, right under its question — not folded into
+      // the card's comments, where the reader had to go and find the plan they were approving.
+      c.report_html ? h(
+        "div",
+        { "data-report": "1", className: "rounded-md border px-3 py-2 text-xs", style: { borderColor: stroke } },
+        h("div", { className: "cockpit-head mb-1" }, `${c.assignee} reports`),
+        h(RichMd, { html: c.report_html, className: "leading-relaxed" })
       ) : null,
       notReady(c) ? h(
         "div",
