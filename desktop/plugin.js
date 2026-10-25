@@ -2009,11 +2009,11 @@ function BlockedCard({ c, refresh }) {
       ) : null,
       // What the answer decides: the lane's report, open and rendered, right under its question — not folded into
       // the card's comments, where the reader had to go and find the plan they were approving.
+      // the platform's card: a Section, open, the way the card view's Brief and Plan read
       c.report_html ? h(
         "div",
-        { "data-report": "1", className: "rounded-md border px-3 py-2 text-xs", style: { borderColor: stroke } },
-        h("div", { className: "cockpit-head mb-1" }, `${c.assignee} reports`),
-        h(RichMd, { html: c.report_html, className: "leading-relaxed" })
+        { "data-report": "1", className: "text-xs" },
+        h(Section, { title: `${c.assignee} reports`, open: true, color: "var(--ui-accent)" }, h(RichMd, { html: c.report_html, className: "leading-relaxed" }))
       ) : null,
       notReady(c) ? h(
         "div",
