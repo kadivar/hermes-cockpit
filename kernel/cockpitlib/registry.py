@@ -123,6 +123,9 @@ def kickoff_modes(pack=None) -> dict:
     for name, kind in lanes.items():
         if name in modes:
             modes[name] = {**modes[name], "lane_kind": kind}
+    for name, steps in ((((pack or {}).get("kickoff") or {}).get("preflight")) or {}).items():
+        if name in modes and isinstance(steps, list):
+            modes[name] = {**modes[name], "preflight": list(steps)}
     return modes
 
 
@@ -153,14 +156,23 @@ def owned_kinds(pack=None) -> dict:
 
 
 def check_kickoff(data) -> None:
-    """pack.yaml kickoff: {lanes: {mode: seat kind}}."""
+    """pack.yaml kickoff: {lanes: {mode: seat kind}, preflight: {mode: [steps]}}. preflight replaces a mode's own checks
+    before its card starts (PREFLIGHT); a mode the pack does not name keeps cockpit's."""
     raw = data.get("kickoff")
     if raw is None:
         return
     lanes = raw.get("lanes") if isinstance(raw, dict) else None
-    if not isinstance(raw, dict) or set(raw) - {"lanes"} or not isinstance(lanes or {}, dict):
-        raise PackError("kickoff takes lanes: {mode: seat kind}")
+    if not isinstance(raw, dict) or set(raw) - {"lanes", "preflight"} or not isinstance(lanes or {}, dict):
+        raise PackError("kickoff takes lanes: {mode: seat kind} and preflight: {mode: [steps]}")
     known = kickoff_modes({**data, "kickoff": None})
+    preflight = raw.get("preflight") or {}
+    if not isinstance(preflight, dict):
+        raise PackError("kickoff.preflight maps a mode to its steps")
+    for mode, steps in preflight.items():
+        if mode not in known:
+            raise PackError(f"kickoff.preflight.{mode}: no such kickoff mode")
+        if not isinstance(steps, list) or any(step not in PREFLIGHT for step in steps):
+            raise PackError(f"kickoff.preflight.{mode}: steps are {', '.join(PREFLIGHT)}")
     for mode, kind in (lanes or {}).items():
         if kind not in KICKOFF_ROLES:
             raise PackError(f"kickoff.lanes.{mode}: {kind} is not a seat a kickoff starts ({', '.join(KICKOFF_ROLES)})")

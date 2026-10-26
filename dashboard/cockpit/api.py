@@ -281,7 +281,8 @@ def publish(body: dict):
         save(row)
     if not receipt.get("ok") and not receipt.get("dry_run"):
         raise HTTPException(400, str(receipt.get("error") or "refused"))
-    return {"pack": pack["name"], "receipt": receipt}
+    done = "dry run" if receipt.get("dry_run") else "published"
+    return {"pack": pack["name"], "receipt": receipt, "out": f"{row.get('id') or ''} {done}".strip()}
 
 
 def held_slots(count: int) -> list:
@@ -368,10 +369,13 @@ def kickoff(body: dict):
     from cockpitlib.kickoff import start
     from cockpitlib.settings import load as load_settings
     try:
-        return start(pack, body.get("mode") or "intake", ticket=body.get("ticket") or "", prompt=body.get("prompt") or "",
+        made = start(pack, body.get("mode") or "intake", ticket=body.get("ticket") or "", prompt=body.get("prompt") or "",
                      repos=body.get("repos") or [], repo=body.get("repo") or "", prs=body.get("prs") or [],
                      chrome=bool(body.get("chrome")), seats=load_settings(pack)["seats"], environment=body.get("env") or "",
                      evidence=body.get("evidence") or [])
+        if isinstance(made, dict) and not made.get("out"):   # the toast says what started
+            made["out"] = f"{made.get('card_id') or ''} {made.get('title') or ''} for {made.get('lane') or 'a lane'}".strip()
+        return made
     except CockpitError as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -471,6 +475,14 @@ def needs_you():
         })
     if code_row():
         rows.append(code_row())
+    # The host gateway runs every cron and the dispatcher: while it is down nothing above can fail visibly. Only while
+    # cockpit is switched on (the human's own stop is no failure).
+    from cockpitlib.migration import _gateway_running
+    from cockpitlib.setup import gateway_status
+    if gateway_status() != "stopped" and not _gateway_running():
+        down = "the Hermes gateway is down: no cron or lane runs until it is back (hermes gateway start)"
+        rows.insert(0, {"name": "gateway", "ok": False, "reason": down, "summary": down, "fails": 1, "last_ok": None,
+                        "last_error": None, "error": ""})
     from cockpitlib.inbox import rows as plugin_rows
     from cockpitlib.kanban import open_card_rows
     from cockpitlib.lend import inbox_rows

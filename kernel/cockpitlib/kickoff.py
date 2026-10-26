@@ -31,6 +31,13 @@ def _decide_for_outside(ticket: str, mode: str) -> None:
                  "The ticket and its pull requests are the scope.", OUTSIDE_GO)
 
 
+def _outside(ticket: str) -> bool:
+    """The ticket's plan was recorded by a kickoff of work the pipeline never planned (OUTSIDE_GO)."""
+    from .plan import plan_path
+    path = plan_path(ticket) if ticket else ""
+    return bool(path) and os.path.isfile(path) and OUTSIDE_GO in open(path, encoding="utf-8").read()
+
+
 def own_idle_slot(pack, ticket: str, count: int, steps) -> int:
     """1 when the ticket already holds a lane slot nobody is working in and the mode takes no slot of its own: the card
     works in that ticket's worktree, so the slot is its seat. Without this, a ticket whose slot an open card of its own
@@ -105,6 +112,8 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
         raise Conflict(f"unknown kickoff mode {mode}")
     entry = modes[mode]
     steps = list(entry["preflight"])
+    if mode == "bumps" and not ticket and not [str(item).strip() for item in repos or () if str(item).strip()]:
+        ticket = batch_key(pack)   # one repo's bumps card belongs to the week's batch, like the cards a repo pick makes
     from .environments import pick
     place = pick(pack, environment) if (environment or entry["capacity_bucket"] == "test") else None
     if place is not None and not place["slot"]:
@@ -154,7 +163,7 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
         else:
             _decide_for_outside(ticket, mode)
         require_decision(ticket)
-    if "reviewer_ready" in steps:
+    if "reviewer_ready" in steps and not _outside(ticket):   # a teammate's PR has no tester of ours to wait for
         from .acts import open_test_rows, reviewer_ready
         try:
             reviewer_ready(pack, ticket)
@@ -173,6 +182,9 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
     from .acts import kickoff_text, take_bumps
     from .paths import platform_dir, qa
     text = kickoff_text(pack, ticket, mode, prompt)
+    picked = [str(item).strip() for item in prs or () if str(item).strip()]
+    if picked:   # the human's own pick: the lane works these and does not ask for the batch again
+        text += "Batch (the human's pick; do not ask for it again): " + ", ".join(picked) + "\n"
     if body:
         text += body if body.endswith("\n") else body + "\n"
     if place is not None:

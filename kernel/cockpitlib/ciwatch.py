@@ -132,7 +132,18 @@ def _card(pack, ticket, repo, sha, branch, run, forge) -> str:
     body = CARD_BODY.format(repo=repo, sha=sha[:9], branch=branch or "?", name=run.get("name"), attempt=run.get("run_attempt") or 1,
                             url=run.get("html_url") or "", ticket=ticket, run=run["id"], flaky=_flaky(ticket, repo, run.get("name")),
                             tail=_tail(forge, repo, run) or "(no failed job log)")
-    return open_analyst(pack, "ci", ticket, repos=[repo], sha=f"{sha[:9]} {run.get('name')} #{run.get('run_attempt') or 1}", body=body)
+    # One card per commit and workflow, not per attempt: a rerun that fails again belongs to the diagnosis already made
+    # (open: it hears about the attempt; done: its verdict stands, the flaky rerun or intake's plan carries on).
+    key = f"{sha[:9]} {run.get('name')}"
+    from .kanban import _index, board_cards
+    known = {card_id for card_id, entry in ((_index().get(pack["board"]) or {}).items())
+             if isinstance(entry, dict) and entry.get("kind") == "ci" and entry.get("ticket") == ticket and entry.get("key") == key}
+    if known:
+        cards = {card["id"]: card for card in board_cards(pack["board"]) if card["id"] in known}
+        live = [card_id for card_id, card in cards.items() if card.get("status") not in ("done", "archived")]
+        if not live and cards:
+            return ""
+    return open_analyst(pack, "ci", ticket, repos=[repo], sha=key, body=body)
 
 
 def _announce(pack, ticket: str, sha: str, what: str) -> str:

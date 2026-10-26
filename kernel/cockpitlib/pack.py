@@ -17,7 +17,7 @@ KNOWN = {
     "seat_config",
     "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
     "tracker", "forge", "outbox", "watchers", "perf", "export", "environments", "capacity", "prompts", "advisor", "awake",
-    "ide", "desktop", "board_done_days", "protected_branches",
+    "ide", "desktop", "board_done_days", "asks", "protected_branches",
 }
 # Fixes to the Hermes Desktop a pack may opt into by name (desktop.overrides); what each one writes lives in the
 # desktop half (desktop/src/lib/overrides.js), so a pack chooses among them and cannot write anything else.
@@ -108,6 +108,7 @@ def load(path: str) -> dict:
     _extra_plugins(data)
     _board_workdir(data)
     _testflow(data)
+    _asks(data)
     _slots(data)
     _providers(data)
     _ide(data)
@@ -438,6 +439,21 @@ SLOT_KEYS = {"provider", "max", "ports", "state_dir", "data_dir", "lock_wait_sec
              "exec_refuse", "toggles", "session", "stores"}
 
 
+def _asks(data) -> None:
+    """asks: {name: {mark, label, command, deny}}. A lane's block that starts with `mark` gets an Approve button in the Inbox,
+    which runs `command` as the human ({pack}, {lane}, {card}, {ticket} filled) and resumes the card with its output;
+    Deny answers the card with `deny`. The pack's own approvals, beside the kernel's (credentials, a privileged login)."""
+    raw = data.get("asks")
+    if raw is None:
+        return
+    if not isinstance(raw, dict):
+        raise PackError("asks maps a name to {mark, label, command, deny}")
+    for name, entry in raw.items():
+        if not isinstance(entry, dict) or set(entry) - {"mark", "label", "command", "deny"} or not str(entry.get("mark") or "").strip():
+            raise PackError(f"asks.{name} is {{mark, label, command, deny}} with a mark")
+        _argv(entry.get("command"), f"asks.{name}.command")
+
+
 def _argv(value, label) -> None:
     if not isinstance(value, list) or not value or not all(isinstance(word, str) and word for word in value):
         raise PackError(f"{label} must be a command: a list of words")
@@ -515,12 +531,15 @@ def _patterns_list(value, label) -> None:
 
 
 def _testflow(data) -> None:
-    """testflow: {never_write: [patterns]}. A pattern is matched against "METHOD URL"."""
+    """testflow: {never_write: [patterns], run_dir, review_mark}. A pattern is matched against "METHOD URL"; review_mark is the
+    words a tester's block uses to ask for the review of its run (default "ready for your review")."""
     raw = data.get("testflow")
     if raw is None:
         return
-    if not isinstance(raw, dict) or set(raw) - {"never_write", "run_dir"}:
-        raise PackError("testflow takes never_write and run_dir")
+    if not isinstance(raw, dict) or set(raw) - {"never_write", "run_dir", "review_mark"}:
+        raise PackError("testflow takes never_write, run_dir and review_mark")
+    if "review_mark" in raw and (not isinstance(raw["review_mark"], str) or not raw["review_mark"].strip()):
+        raise PackError("testflow.review_mark is the words of a tester's review request")
     if "run_dir" in raw and (not isinstance(raw["run_dir"], str) or not re.fullmatch(r"[\w.-]*\{n(:0\d+d)?\}[\w.-]*", raw["run_dir"])):
         raise PackError("testflow.run_dir is a folder name with {n} (or {n:03d})")
     never = raw.get("never_write") or []
@@ -1008,6 +1027,9 @@ def _advisor(data) -> None:
         answers = (entry or {}).get("answers") if isinstance(entry, dict) else None
         if not isinstance(answers, list) or not answers or not all(isinstance(item, str) and re.fullmatch(r"[A-Z][A-Z_-]*", item) for item in answers):
             raise PackError(f"advisor.checkpoints.{name}.answers is a list of upper-case words")
+        block_on = entry.get("block_on")   # the answers that hold the worker for the human (default: every answer but the first)
+        if block_on is not None and (not isinstance(block_on, list) or not set(block_on) <= set(answers)):
+            raise PackError(f"advisor.checkpoints.{name}.block_on lists some of its answers")
     if raw.get("command") is not None:
         _argv(raw["command"], "advisor.command")
     if raw.get("prompt") is not None:

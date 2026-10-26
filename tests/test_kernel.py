@@ -1099,8 +1099,8 @@ def test_staging_write_parsing_and_testflow_shape(env, tmp_path, monkeypatch):
     text = (copied / "pack.yaml").read_text(encoding="utf-8")
     line = 'testflow:\n  never_write: ["/billing/"]\n  run_dir: "pass-{n:02d}"\n'
     assert line in text
-    for new, message in (("testflow: []\n", "testflow takes never_write and run_dir"),
-                         ("testflow:\n  mood: x\n", "testflow takes never_write and run_dir"),
+    for new, message in (("testflow: []\n", "testflow takes never_write, run_dir and review_mark"),
+                         ("testflow:\n  mood: x\n", "testflow takes never_write, run_dir and review_mark"),
                          ("testflow:\n  run_dir: runs\n", "testflow.run_dir is a folder name with {n}"),
                          ("testflow:\n  never_write: x\n", "testflow.never_write must be a list of patterns"),
                          ('testflow:\n  never_write: ["("]\n', "testflow.never_write:")):

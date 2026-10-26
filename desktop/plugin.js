@@ -135,9 +135,14 @@ var fmtDur = (s) => {
   const d = Math.floor(hh / 24);
   return `${d}d ${hh % 24}h`;
 };
+var toMs = (v) => {
+  if (v === null || v === void 0 || v === "") return NaN;
+  const n = typeof v === "number" ? v : /^\d+(\.\d+)?$/.test(String(v)) ? Number(v) : NaN;
+  return Number.isNaN(n) ? new Date(v).getTime() : n < 1e12 ? n * 1e3 : n;
+};
 var ago = (iso) => {
   if (!iso) return "";
-  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1e3);
+  const s = Math.max(0, (Date.now() - toMs(iso)) / 1e3);
   return s < 3600 ? `${Math.round(s / 60)} min` : s < 86400 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} d`;
 };
 var REPEATABLE = /* @__PURE__ */ new Set(["/chat-open", "/chat-write", "/chat-resize", "/chat-end", "/open-file", "/open-ide", "/fetch", "/platform-seen", "/pr-seen", "/sweep", "/digest", "/pr-scan", "/platform-scan", "/verify", "/ack", "/bumps-dismiss", "/ci-dismiss", "/staging-credentials"]);
@@ -1929,19 +1934,22 @@ var credentialAsk = (q) => {
 function CredentialsForm({ c, ask, refresh }) {
   const [email, setEmail] = useState10(ask.email);
   const [pw, setPw] = useState10("");
+  const [key, setKey] = useState10("");
   const [busy, setBusy] = useState10(false);
+  const twoFactor = /^2FA\b/i.test(ask.why || "");
   const ok = Boolean(email.trim() && pw);
   const save = async () => {
     if (!ok || busy) return;
     setBusy(true);
     try {
-      const r = await post("/staging-credentials", { id: c.id, email: email.trim(), password: pw });
+      const r = await post("/staging-credentials", { id: c.id, email: email.trim(), password: pw, otp: key.replace(/\s+/g, "") || void 0 });
       host.notify({ kind: "success", title: `${c.ticket || c.id}: staging login stored`, message: r.out });
       refresh();
     } catch (e) {
       host.notifyError(e, "storing the login failed");
     } finally {
       setPw("");
+      setKey("");
       setBusy(false);
     }
   };
@@ -1955,6 +1963,12 @@ function CredentialsForm({ c, ask, refresh }) {
     h("label", { className: "flex flex-col gap-0.5" }, h("span", { style: sub }, "password"), field({ type: "password", value: pw, onChange: (e) => setPw(e.target.value), autoComplete: "new-password", autoFocus: true, onKeyDown: (e) => {
       if (e.key === "Enter") save();
     } })),
+    h(
+      "label",
+      { className: "flex flex-col gap-0.5" },
+      h("span", { style: sub }, twoFactor ? "authenticator key (the 2FA secret, not a code)" : "authenticator key (optional: only for a login with 2FA)"),
+      field({ type: "password", value: key, onChange: (e) => setKey(e.target.value), autoComplete: "off", spellCheck: false, autoFocus: twoFactor })
+    ),
     h("div", { style: sub }, `Stored only in this lane's Hermes vault, bound to ${ask.origin || "the origin in the pack"}. The lane fills it without seeing it; it never reaches the board or a log. Use a staging test account only.`),
     h(
       "div",
@@ -1968,6 +1982,36 @@ function CredentialsForm({ c, ask, refresh }) {
           host.notifyError(e, "stop failed");
         }
       }, { danger: true, title: "closes the card; nothing re-runs" })
+    )
+  );
+}
+function PackAskForm({ c, refresh }) {
+  const ask = c.pack_ask;
+  const [busy, setBusy] = useState10(false);
+  const [reason, setReason] = useState10("");
+  const act = async (fn, done) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await fn();
+      host.notify({ kind: "success", title: `${c.ticket || c.id}: ${done}`, message: r.out });
+      refresh();
+    } catch (e) {
+      host.notifyError(e, `${ask.name} failed`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h(
+    "div",
+    { className: "mt-2 flex flex-col gap-2 rounded-md border px-3 py-2 text-xs", style: { borderColor: "var(--ui-warning, #c98a00)", background: "rgba(201,138,0,.07)" } },
+    h("div", { className: "cockpit-head", style: { color: "var(--ui-warning, #c98a00)" } }, `${c.assignee || "the lane"} asks: ${ask.name}`),
+    h("input", { value: reason, onChange: (e) => setReason(e.target.value), placeholder: "reason for a denial (optional)", className: "w-full rounded border bg-transparent px-2 py-1 text-xs", style: { borderColor: stroke } }),
+    h(
+      "div",
+      { className: "flex items-center gap-2" },
+      h("button", { type: "button", disabled: busy, onClick: () => act(() => post("/ask-approve", { id: c.id }), "approved"), className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-warning, #c98a00)", color: "#fff" } }, busy ? "working" : ask.label),
+      btn("Deny", () => act(() => post("/answer", { id: c.id, text: ask.deny + (reason.trim() ? " \u2014 " + reason.trim() : "") }), "denied"), { disabled: busy })
     )
   );
 }
@@ -2033,7 +2077,7 @@ function BlockedCard({ c, refresh }) {
       h("div", { className: "rounded-md border px-3 py-2", style: { borderColor: stroke } }, h("div", { className: "cockpit-head mb-1" }, "the card"), cq.data ? h(CardView, { c: cq.data }) : h("div", { className: "text-xs", style: sub }, "loading the card"))
     ),
     // answer bar: pinned to the bottom of the pane (a staging login request gets the masked form instead)
-    credentialAsk(c.question) ? h(CredentialsForm, { c, ask: credentialAsk(c.question), refresh }) : h(
+    credentialAsk(c.question) ? h(CredentialsForm, { c, ask: credentialAsk(c.question), refresh }) : c.pack_ask && c.pack_ask.name ? h(PackAskForm, { c, refresh }) : h(
       "div",
       { className: "mt-2 flex flex-col gap-2 rounded-md border px-3 py-2", style: { borderColor: "var(--ui-accent)", background: "rgba(56,139,253,.06)" } },
       h("div", { className: "cockpit-head" }, "your answer"),
@@ -2115,12 +2159,12 @@ function ReReviewPanel({ ticket, pr, onDone }) {
       { className: "flex flex-col gap-3" },
       h(TicketTools, { ticket, part: "chat" }),
       (() => {
-        const quiet = pr.last_activity ? (Date.now() - new Date(pr.last_activity).getTime()) / 6e4 : null;
+        const quiet = pr.last_activity ? (Date.now() - toMs(pr.last_activity)) / 6e4 : null;
         const verdict = pr.re_requested ? ["The author re-requested your review: good time.", "var(--ui-success, #2a9d5c)"] : mt.total && mt.resolved === mt.total ? ["All your threads are resolved: good time.", "var(--ui-success, #2a9d5c)"] : quiet != null && quiet < 60 && (mt.replied || sr.commits) ? ["The author moved in the last hour: probably still patching.", "var(--ui-warning, #c98a00)"] : ["No signal that the author is done; re-review when you want a look anyway.", "var(--ui-text-tertiary)"];
         return h(Section, { title: "Brief", open: true, color: "var(--ui-accent)" }, h(BriefGrid, { fields: [
           { label: "Timing", text: verdict[0], color: verdict[1] },
           { label: "Your threads", text: `${mt.total || 0} opened \xB7 ${mt.resolved || 0} resolved \xB7 ${mt.replied || 0} replied by the author` },
-          { label: "Since review", text: sr.commits ? `${sr.commits} commit(s), ${sr.files} file(s) changed${sr.last_push ? ", last push " + ago(sr.last_push) + " ago" : ""}` : "nothing pushed" },
+          { label: "Since review", text: sr.commits ? `${sr.commits} commit(s), ${sr.files != null ? sr.files : "?"} file(s) changed${sr.last_push ? ", last push " + ago(sr.last_push) + " ago" : ""}` : "nothing pushed" },
           { label: "Last activity", text: pr.last_activity ? ago(pr.last_activity) + " ago" : "\u2013" },
           { label: "Re-review does", text: "the reviewer lane runs your pr-review skill's open verify on your threads (sufficient / insufficient / deferred), reviews only the diff since your last review with local-review and finding-moderation, and writes one review intent for your publish" }
         ] }));
@@ -2449,7 +2493,7 @@ function Inbox({ rows, refresh, openAll }) {
     seenRr.add(r.ticket + p.number);
     const mt = p.my_threads || {};
     const sr = p.since_review || {};
-    const quiet = p.last_activity ? (Date.now() - new Date(p.last_activity).getTime()) / 6e4 : null;
+    const quiet = p.last_activity ? (Date.now() - toMs(p.last_activity)) / 6e4 : null;
     const ready = p.rereview_ready !== void 0 ? Boolean(p.rereview_ready) : p.re_requested || mt.total && mt.resolved === mt.total || quiet != null && quiet > 120 && (mt.replied || sr.commits);
     if (!ready && !(mt.replied || sr.commits || p.re_requested)) continue;
     items.push({ key: "rr" + r.ticket + p.number, icon: "\u{1F50E}", ticket: r.ticket, what: `review in progress: ${p.repo} #${p.number} by ${r.pr && r.pr.author || "the author"} \u2014 ${mt.resolved || 0}/${mt.total || 0} of your threads resolved, ${mt.replied || 0} replied${sr.commits ? `, ${sr.commits} commit(s) since your review` : ", nothing pushed since"}${p.last_activity ? ` \xB7 last activity ${ago(p.last_activity)} ago` : ""}${p.re_requested ? " \xB7 AUTHOR RE-REQUESTED YOUR REVIEW" : ""}${ready ? "" : " \xB7 the author is still on it: the re-review starts by itself after two quiet hours"}`, action: "re-review", ts: p.last_activity || null, color: ready ? "var(--ui-accent)" : "var(--ui-text-tertiary)", rereview: { ticket: r.ticket, pr: p } });
@@ -2476,7 +2520,7 @@ function Inbox({ rows, refresh, openAll }) {
     color: "var(--ui-success, #2a9d5c)",
     merge: m
   });
-  for (const w of (q.data && q.data.watchers || []).filter((w2) => !w2.ok)) items.push(w.restart ? { key: "w" + w.name, icon: "\u21BB", ticket: "platform", what: w.reason, action: "restart needed", ts: w.last_error || w.last_ok, color: "var(--ui-accent)", watcher: w } : { key: "w" + w.name, icon: "\u26A0", ticket: "platform", what: `watcher ${w.name}: ${w.reason || "is not running properly"} \u2014 ${w.fails} failure(s) in a row, last success ${w.last_ok ? ago(w.last_ok) + " ago" : "never"}`, action: "fix watcher", ts: w.last_error || w.last_ok, color: "var(--ui-danger, #d33)", watcher: w });
+  for (const w of (q.data && q.data.watchers || []).filter((w2) => !w2.ok)) items.push(w.update ? { key: "w" + w.name, icon: "\u2B06", ticket: "platform", what: w.reason, action: "update", ts: "", color: "var(--ui-accent)", watcher: w } : w.restart ? { key: "w" + w.name, icon: "\u21BB", ticket: "platform", what: w.reason, action: "restart needed", ts: w.last_error || w.last_ok, color: "var(--ui-accent)", watcher: w } : { key: "w" + w.name, icon: "\u26A0", ticket: "platform", what: `watcher ${w.name}: ${w.reason || "is not running properly"} \u2014 ${w.fails} failure(s) in a row, last success ${w.last_ok ? ago(w.last_ok) + " ago" : "never"}`, action: "fix watcher", ts: w.last_error || w.last_ok, color: "var(--ui-danger, #d33)", watcher: w });
   const yours = new Set(items.flatMap((it) => it.group ? it.group.members.map((x) => x.row.id) : it.intent ? [it.intent] : []));
   const digestOrder = (a, b) => (a.type === "ticket-done" ? 0 : 1) - (b.type === "ticket-done" ? 0 : 1) || (a.digest_no || 999) - (b.digest_no || 999) || a.id.localeCompare(b.id);
   const leftAt = (r) => r.receipt && r.receipt.time || r.created_at || "";
@@ -2576,7 +2620,7 @@ function Inbox({ rows, refresh, openAll }) {
       } }) : sel && sel.rereview ? h(ReReviewPanel, { ticket: sel.rereview.ticket, pr: sel.rereview.pr, onDone: () => {
         refresh();
         setSel(null);
-      } }) : sel && sel.watcher ? h(WatcherPanel, { w: sel.watcher }) : sel && sel.merge ? h(MergePanel, { m: sel.merge }) : sel && sel.advisory ? h(AdvisoryPanel, { a: sel.advisory, onDone: () => {
+      } }) : sel && sel.watcher ? sel.watcher.update ? h(UpdatePanel, { w: sel.watcher }) : h(WatcherPanel, { w: sel.watcher }) : sel && sel.merge ? h(MergePanel, { m: sel.merge }) : sel && sel.advisory ? h(AdvisoryPanel, { a: sel.advisory, onDone: () => {
         aq.refetch && aq.refetch();
         refresh();
         setSel(null);
@@ -2659,6 +2703,34 @@ function PluginPanel({ row, initialDone = {} }) {
       ))
     ) : null,
     d.footer ? h("div", { style: sub }, d.footer) : null
+  );
+}
+function UpdatePanel({ w }) {
+  const [busy, setBusy] = useState10(false);
+  const apply = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await post("/update-apply", {});
+      host.notify({ kind: "success", title: "cockpit update", message: r.out || "updated" });
+    } catch (e) {
+      host.notifyError(e, "cockpit update failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h(
+    "div",
+    { className: "flex flex-col gap-2 p-3 text-xs" },
+    detailHead("cockpit update", { text: "update available", color: "var(--ui-accent)" }, ""),
+    h("div", null, w.reason),
+    h("div", { className: "flex items-center gap-2" }, h("button", {
+      type: "button",
+      disabled: busy,
+      onClick: apply,
+      className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40",
+      style: { background: "var(--ui-accent)", color: "#fff" }
+    }, busy ? "updating" : "Update now"))
   );
 }
 function WatcherPanel({ w }) {

@@ -6,7 +6,7 @@ import os
 
 from .errors import CockpitError
 
-DEFAULT_CHAIN = ("work", "test", "review")
+DEFAULT_CHAIN = ("work", "tester", "review")   # the chain's tester runs the approved plan's rows; `test` is a Test kickoff
 ROLE_OF = {"work": "worker", "rework": "worker", "test": "tester", "tester": "tester", "review": "reviewer"}
 DEFAULT_BODY = """{ticket}: {role} on {repo}.
 

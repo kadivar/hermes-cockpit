@@ -346,6 +346,14 @@ def open_card_rows(slug: str, pack=None) -> list:
                 ask, report = ask_and_report(connection, row["id"], card["assignee"], card["block_reason"])
                 card["ask"], card["ask_html"] = ask, markdown(ask)
                 card["report"], card["report_html"] = report, markdown(report) if report else ""
+                card["parked"] = row["status"] == "triage"   # Hermes's loop guard parked it: it still waits on the human
+                from .asks import row as ask_row
+                card["pack_ask"] = ask_row(pack, card["question"])   # one of the pack's own approvals (pack.yaml asks)
+                # A tester asking for the review of a run that is not finished: the Inbox offers Send back, not go.
+                card["not_ready"] = []
+                if str(card["assignee"] or "").startswith("tester") and card["ticket"]:
+                    from .testflow import run_not_ready
+                    card["not_ready"] = run_not_ready(pack, card["ticket"], card["question"])
                 if "task_events" in tables:
                     at = connection.execute("select max(created_at) from task_events where task_id = ? and kind in "
                                             "('blocked', 'block_loop_detected')", (row["id"],)).fetchone()
@@ -426,8 +434,20 @@ def block_reason(connection, card_id: str) -> str:
         reason = str(payload.get("reason") or "") if isinstance(payload, dict) else ""
         if reason and reason != "initial_status":
             return reason
-    if "result" in {row[1] for row in connection.execute("pragma table_info(tasks)")}:
+    columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
+    if "result" in columns:
         row = connection.execute("select result from tasks where id = ?", (card_id,)).fetchone()
+        if row and row[0]:
+            return str(row[0])
+    # A run that ended without a board call (a crash, a protocol violation) leaves no block reason: its error, else the
+    # card's last comment, is what the human has to read to decide.
+    if "last_failure_error" in columns:
+        row = connection.execute("select last_failure_error from tasks where id = ?", (card_id,)).fetchone()
+        if row and row[0]:
+            return str(row[0])
+    if "task_comments" in tables:
+        order = "created_at desc" if "created_at" in {item[1] for item in connection.execute("pragma table_info(task_comments)")} else "rowid desc"
+        row = connection.execute(f"select body from task_comments where task_id = ? order by {order} limit 1", (card_id,)).fetchone()
         if row and row[0]:
             return str(row[0])
     return ""

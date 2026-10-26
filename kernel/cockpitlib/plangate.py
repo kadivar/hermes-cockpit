@@ -18,9 +18,15 @@ def declared(body: str) -> str:
 
 
 def _deviated(pack, ticket: str, card: str) -> bool:
+    """An advisor answer at C0 that holds the worker: one the pack lists in C0's block_on, else any but the first."""
     from .advise import calls, config
-    first = ((((config(pack).get("checkpoints") or {}).get("C0") or {}).get("answers")) or [""])[0]
-    return any(row.get("card") == card and row.get("checkpoint") == "C0" and row.get("verdict") and row["verdict"] != first
+    entry = ((config(pack).get("checkpoints") or {}).get("C0") or {})
+    first = (entry.get("answers") or [""])[0]
+    block_on = entry.get("block_on")
+
+    def holds(verdict):
+        return verdict in block_on if isinstance(block_on, list) else verdict != first
+    return any(row.get("card") == card and row.get("checkpoint") == "C0" and row.get("verdict") and holds(row["verdict"])
                for row in calls(ticket))
 
 

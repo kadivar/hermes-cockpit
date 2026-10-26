@@ -439,7 +439,8 @@ def mount(router):
             raise HTTPException(400, str(exc)) from exc
         returned = row["returned"]
         return {"ok": True, "id": row["id"], "status": row["status"], "card_id": returned["card"], "lane": returned["lane"],
-                "chain": returned["chain"], "card_error": returned.get("card_error") or ""}
+                "chain": returned["chain"], "card_error": returned.get("card_error") or "",
+                "out": f"{row['id']} back to {returned['lane'] or 'its lane'} on {returned['card']}" + (f" ({returned['card_error']})" if returned.get("card_error") else "")}
 
     @router.post("/reply")
     def reply(body: dict):
@@ -774,8 +775,9 @@ def mount(router):
     @router.post("/pr-rereview")
     def pr_rereview(body: dict):
         pack = _guard()
-        from cockpitlib.acts import treat_pr
-        return _act(lambda: treat_pr(pack, body.get("ticket") or "", body.get("repo") or "", body.get("number") or 0, body.get("note") or "re-review"))
+        from cockpitlib.prwatch import request_rereview
+        return _act(lambda: request_rereview(pack, body.get("ticket") or "", body.get("repo") or "", body.get("number") or 0,
+                                             body.get("note") or "", supersede=body.get("supersede") or ""))
 
     @router.get("/pr")
     def pr(repo: str = "", number: int = 0, ticket: str = ""):
@@ -788,12 +790,17 @@ def mount(router):
     @router.get("/pr-diff")
     def pr_diff(repo: str = "", number: int = 0, ticket: str = "", mode: str = ""):
         pack = _guard()
-        from cockpitlib.acts import checkout_diff, pr_diff_text, pr_state
+        from cockpitlib.acts import checkout_diff, compare_diff_text, pr_diff_text, pr_state
         state = pr_state(ticket, repo, number) if ticket else {}
         reviewed = str(state.get("reviewed_sha") or "")
         head = str(state.get("head_sha") or "")
         if mode == "since" and reviewed and head == reviewed:
             return {"repo": repo, "number": number, "ticket": ticket, "diff": "", "files": [], "commits": []}
+        if mode == "since" and reviewed and head:
+            since = compare_diff_text(pack["github_org"], repo, reviewed, head)
+            if since.strip():   # only what the author pushed since my review; a rewritten history falls back to the whole PR
+                return {"repo": repo, "number": number, "ticket": ticket, "diff": since, "files": [], "commits": [f"{reviewed[:9]}..{head[:9]}"],
+                        "note": f"since your review at {reviewed[:9]}"}
         text = pr_diff_text(pack["github_org"], repo, number)
         if not text:
             text = checkout_diff(pack, ticket, repo)
@@ -944,11 +951,23 @@ def mount(router):
         slot = int((body or {}).get("slot") or 1)
         return _act(lambda: fill_login(lane, origin, email, slot, pack, (body or {}).get("card") or ""))
 
+    @router.post("/ask-approve")
+    def ask_approve(body: dict):
+        """The human approves one of the pack's own asks (pack.yaml asks) on the card that made it."""
+        pack = _guard()
+        from cockpitlib.asks import approve
+        return _act(lambda: approve(pack, str(body.get("id") or "")))
+
     @router.post("/staging-credentials")
     def staging_credentials(body: dict):
         pack = _guard()
         staging = _staging(pack)
-        origin = (staging.get("origins") or {}).get("app") or body.get("origin") or ""
+        email_in = str(body.get("email") or "").strip().lower()
+        from cockpitlib.accounts import manifest
+        listed = next((row.get("origin") for row in (manifest(pack).get("accounts") or [])
+                       if str(row.get("identifier") or "").lower() == email_in and row.get("origin")), "")
+        # the account's own origin from the pack's accounts (a customer logs in elsewhere than an editor), else the app's
+        origin = listed or body.get("origin") or (staging.get("origins") or {}).get("app") or ""
         from cockpitlib.ops import vault_put
         def go():
             from cockpitlib.lanevault import readers
@@ -959,8 +978,13 @@ def mount(router):
             email = body.get("email") or ""
             if not lane and not readers(pack, origin, email):
                 raise CockpitError("name the lane that owns this login, or list it in the pack's shared logins")
-            out = vault_put(pack, origin, email, body.get("password") or "", otp=body.get("otp") or None, lane=lane)
-            return {"ok": True, "out": f"{out} for {origin}", "origin": origin}
+            out = vault_put(pack, origin, email, body.get("password") or "", otp=body.get("otp") or body.get("otp_secret") or None, lane=lane)
+            resumed = ""
+            if body.get("id"):   # the card that asked resumes, parked in triage or blocked
+                from cockpitlib.acts import answer_card
+                answered = answer_card(pack, str(body["id"]), f"login stored for {email} on {origin}: continue")
+                resumed = f"; {body['id']} {answered.get('out') or 'resumed'}"
+            return {"ok": True, "out": f"{out} for {origin}{resumed}", "origin": origin}
         return _act(go)
 
     @router.get("/standup")
@@ -1052,25 +1076,30 @@ def mount(router):
 
     @router.get("/refusals")
     def refusals_get():
-        _guard()
-        data = _read(os.path.join(watch_dir(), "refusals.json")) or {"refusals": []}
-        data.setdefault("refusals", [])
-        return data
+        pack = _guard()
+        from cockpitlib.refusals import unresolved
+        return {"refusals": unresolved(pack)}
 
     @router.post("/refusal-dismiss")
     def refusal_dismiss(body: dict):
         _guard()
-        from cockpitlib.acts import dismiss_refusal
-        return dismiss_refusal(body.get("id") or body.get("key") or "")
+        from cockpitlib.refusals import dismiss
+        key = str(body.get("key") or body.get("id") or "")
+        return {"ok": dismiss(key), "id": key, "out": "refusal dismissed"}
 
     @router.post("/refusal-send-back")
     def refusal_send_back(body: dict):
         pack = _guard()
         from cockpitlib.kanban import card_title, open_cards, place_card
         from cockpitlib.lanes import free_lane
-        ticket = str(body.get("ticket") or "").strip()
+        from cockpitlib.refusals import dismiss, find
+        row = find(str(body.get("key") or ""))
+        ticket = str(body.get("ticket") or row.get("ticket") or "").strip()
         if not ticket:
             raise HTTPException(400, "missing ticket")
+        note = str(body.get("note") or "").strip()
+        why = (f"The {row.get('type')} you wrote on card {row.get('card') or '?'} was refused and nothing went out: {row.get('reason')}\n"
+               if row else "")
         from cockpitlib.halt import refuse
         try:
             refuse(ticket)
@@ -1078,15 +1107,20 @@ def mount(router):
             status = exc.exit_code if exc.exit_code >= 400 else 400
             raise HTTPException(status, str(exc)) from exc
         lane = free_lane("worker", pack, open_cards(pack["board"]))
-        card_id = place_card(pack["board"], card_title("rework", ticket, pack=pack), lane, "ready", kind="rework", ticket=ticket, pack=pack)
-        return {"ok": True, "card_id": card_id}
+        body_text = why + (f"Human: {note}\n" if note else "") + "Fix what the refusal names, then write the intent again."
+        card_id = place_card(pack["board"], card_title("rework", ticket, pack=pack), lane, "ready", body=body_text, kind="rework",
+                             ticket=ticket, pack=pack)
+        if row:
+            dismiss(row["key"])
+        return {"ok": True, "card_id": card_id, "out": f"{card_id} for {lane}"}
 
     @router.post("/watcher-run")
     def watcher_run(body: dict):
         _guard()
         from cockpitlib.acts import run_watcher
         record = _act(lambda: run_watcher(body.get("name") or "ci-watch"))
-        return {"ok": record["ok"], "watcher": record}
+        out = str(record.get("summary") or record.get("detail") or ("ok" if record.get("ok") else record.get("error") or "failed"))
+        return {"ok": record["ok"], "watcher": record, "out": out}
 
     @router.post("/plugin-act")
     def plugin_act(body: dict):

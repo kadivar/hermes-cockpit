@@ -177,7 +177,8 @@ def _chain(pack, intent, after: str, instruction: str) -> list:
     scope = card_scope(pack["board"], after)
     made = []
     parent = after
-    for kind, role, text in (("test", "tester", "Test what the rework card {after} changed, and what its instruction adds:"),
+    # `tester`, the chain's own kind: a tester card that follows a worker runs the plan's rows (a Test kickoff is `test`)
+    for kind, role, text in (("tester", "tester", "Test what the rework card {after} changed, and what its instruction adds:"),
                              ("review", "reviewer", "Review the change the rework card {after} made, against the plan and its instruction:")):
         lane = free_lane(role, pack, open_cards(pack["board"]))
         body = text.format(after=after) + f"\n\n{instruction}\n"

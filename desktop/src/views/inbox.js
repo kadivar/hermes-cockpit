@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { host, useQuery, CTX, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, ago, post, openFile, openIde, trow, SplitList, detailHead, BriefGrid, Section, prButtons, prList } from '../lib/sdk.js'
+import { host, useQuery, CTX, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, ago, toMs, post, openFile, openIde, trow, SplitList, detailHead, BriefGrid, Section, prButtons, prList } from '../lib/sdk.js'
 import { RichMd } from '../lib/markdown.js'
 import { DiffView, DiffPanel } from '../lib/diff.js'
 import { ReworkForm, Row, Detail, typeCell, prCell, ciCell, typeColor, riskColor, OUTBOX_COLS, COMPACT_COLS, LABELS, pickCells } from './outbox.js'
@@ -53,12 +53,13 @@ const credentialAsk = (q) => {
 
 // the masked form: the login goes into the tester lanes' Hermes vaults (model-blind autofill), never onto the board
 function CredentialsForm({ c, ask, refresh }) {
-  const [email, setEmail] = useState(ask.email); const [pw, setPw] = useState(''); const [busy, setBusy] = useState(false)
+  const [email, setEmail] = useState(ask.email); const [pw, setPw] = useState(''); const [key, setKey] = useState(''); const [busy, setBusy] = useState(false)
+  const twoFactor = /^2FA\b/i.test(ask.why || '')   // the lane met a code step: the authenticator key is what it needs
   const ok = Boolean(email.trim() && pw)
   const save = async () => {
     if (!ok || busy) return; setBusy(true)
-    try { const r = await post('/staging-credentials', { id: c.id, email: email.trim(), password: pw }); host.notify({ kind: 'success', title: `${c.ticket || c.id}: staging login stored`, message: r.out }); refresh() }
-    catch (e) { host.notifyError(e, 'storing the login failed') } finally { setPw(''); setBusy(false) }
+    try { const r = await post('/staging-credentials', { id: c.id, email: email.trim(), password: pw, otp: key.replace(/\s+/g, '') || undefined }); host.notify({ kind: 'success', title: `${c.ticket || c.id}: staging login stored`, message: r.out }); refresh() }
+    catch (e) { host.notifyError(e, 'storing the login failed') } finally { setPw(''); setKey(''); setBusy(false) }
   }
   const field = (props) => h('input', { ...props, className: 'w-full rounded border bg-transparent px-2 py-1 text-xs', style: { borderColor: stroke } })
   return h('div', { className: 'cockpit-creds mt-2 flex flex-col gap-2 rounded-md border px-3 py-2 text-xs', style: { borderColor: 'var(--ui-warning, #c98a00)', background: 'rgba(201,138,0,.07)' } },
@@ -66,10 +67,24 @@ function CredentialsForm({ c, ask, refresh }) {
     ask.why ? h('div', null, ask.why) : null,
     h('label', { className: 'flex flex-col gap-0.5' }, h('span', { style: sub }, 'test account (email)'), field({ type: 'email', value: email, onChange: (e) => setEmail(e.target.value), autoComplete: 'off', spellCheck: false })),
     h('label', { className: 'flex flex-col gap-0.5' }, h('span', { style: sub }, 'password'), field({ type: 'password', value: pw, onChange: (e) => setPw(e.target.value), autoComplete: 'new-password', autoFocus: true, onKeyDown: (e) => { if (e.key === 'Enter') save() } })),
+    h('label', { className: 'flex flex-col gap-0.5' }, h('span', { style: sub }, twoFactor ? 'authenticator key (the 2FA secret, not a code)' : 'authenticator key (optional: only for a login with 2FA)'),
+      field({ type: 'password', value: key, onChange: (e) => setKey(e.target.value), autoComplete: 'off', spellCheck: false, autoFocus: twoFactor })),
     h('div', { style: sub }, `Stored only in this lane's Hermes vault, bound to ${ask.origin || 'the origin in the pack'}. The lane fills it without seeing it; it never reaches the board or a log. Use a staging test account only.`),
     h('div', { className: 'flex items-center gap-2' },
       h('button', { type: 'button', disabled: !ok || busy, onClick: save, className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : 'Save to vault & resume'),
       btn('Stop', async () => { try { await post('/answer', { id: c.id, text: 'stop: no staging login; I will take it from here.' }); refresh() } catch (e) { host.notifyError(e, 'stop failed') } }, { danger: true, title: 'closes the card; nothing re-runs' })))
+}
+
+// one of the pack's own approvals (pack.yaml asks): Approve runs the pack's command as you and resumes the card; Deny answers it
+function PackAskForm({ c, refresh }) {
+  const ask = c.pack_ask; const [busy, setBusy] = useState(false); const [reason, setReason] = useState('')
+  const act = async (fn, done) => { if (busy) return; setBusy(true); try { const r = await fn(); host.notify({ kind: 'success', title: `${c.ticket || c.id}: ${done}`, message: r.out }); refresh() } catch (e) { host.notifyError(e, `${ask.name} failed`) } finally { setBusy(false) } }
+  return h('div', { className: 'mt-2 flex flex-col gap-2 rounded-md border px-3 py-2 text-xs', style: { borderColor: 'var(--ui-warning, #c98a00)', background: 'rgba(201,138,0,.07)' } },
+    h('div', { className: 'cockpit-head', style: { color: 'var(--ui-warning, #c98a00)' } }, `${c.assignee || 'the lane'} asks: ${ask.name}`),
+    h('input', { value: reason, onChange: (e) => setReason(e.target.value), placeholder: 'reason for a denial (optional)', className: 'w-full rounded border bg-transparent px-2 py-1 text-xs', style: { borderColor: stroke } }),
+    h('div', { className: 'flex items-center gap-2' },
+      h('button', { type: 'button', disabled: busy, onClick: () => act(() => post('/ask-approve', { id: c.id }), 'approved'), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-warning, #c98a00)', color: '#fff' } }, busy ? 'working' : ask.label),
+      btn('Deny', () => act(() => post('/answer', { id: c.id, text: ask.deny + (reason.trim() ? ' — ' + reason.trim() : '') }), 'denied'), { disabled: busy })))
 }
 
 // a tester asking for the review of a Test run that is not finished (rows blocked, not run or waiting for the human): the minute
@@ -110,7 +125,7 @@ function BlockedCard({ c, refresh }) {
           onlyShots(c) ? primary('go without screenshots', () => send('go without screenshots: the text evidence is accepted for this run'), { title: 'accept this run as it is: the text evidence stands for these rows, the results post may follow', bg: 'var(--ui-success, #2a9d5c)' }) : null)) : null,
       h('div', { className: 'rounded-md border px-3 py-2', style: { borderColor: stroke } }, h('div', { className: 'cockpit-head mb-1' }, 'the card'), cq.data ? h(CardView, { c: cq.data }) : h('div', { className: 'text-xs', style: sub }, 'loading the card'))),
     // answer bar: pinned to the bottom of the pane (a staging login request gets the masked form instead)
-    credentialAsk(c.question) ? h(CredentialsForm, { c, ask: credentialAsk(c.question), refresh }) : h('div', { className: 'mt-2 flex flex-col gap-2 rounded-md border px-3 py-2', style: { borderColor: 'var(--ui-accent)', background: 'rgba(56,139,253,.06)' } },
+    credentialAsk(c.question) ? h(CredentialsForm, { c, ask: credentialAsk(c.question), refresh }) : c.pack_ask && c.pack_ask.name ? h(PackAskForm, { c, refresh }) : h('div', { className: 'mt-2 flex flex-col gap-2 rounded-md border px-3 py-2', style: { borderColor: 'var(--ui-accent)', background: 'rgba(56,139,253,.06)' } },
       h('div', { className: 'cockpit-head' }, 'your answer'),
       h(ClearableTextarea, { value: text, onChange: (e) => setText(e.target.value), rows: 3, placeholder: 'go · go with changes: <what to change> · the information the lane asked for · stop (closes the card)', className: 'w-full rounded border bg-transparent px-2 py-1.5 text-xs', style: { borderColor: stroke, resize: 'vertical' }, onKeyDown: (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send() } }),
       h('div', { className: 'flex items-center gap-2' },
@@ -147,12 +162,12 @@ function ReReviewPanel({ ticket, pr, onDone }) {
     h('div', { className: 'flex items-center gap-1 self-start rounded border p-0.5', style: { borderColor: stroke } }, seg(tab, 'review', 'Review', setTab), seg(tab, 'diff', 'Diff (the PR since your review / vs the base branch)', setTab)),
     tab === 'diff' ? h(PrDiffPanel, { ticket, pr }) : h('div', { className: 'flex flex-col gap-3' },
     h(TicketTools, { ticket, part: 'chat' }),
-    (() => { const quiet = pr.last_activity ? (Date.now() - new Date(pr.last_activity).getTime()) / 60000 : null
+    (() => { const quiet = pr.last_activity ? (Date.now() - toMs(pr.last_activity)) / 60000 : null
       const verdict = pr.re_requested ? ['The author re-requested your review: good time.', 'var(--ui-success, #2a9d5c)'] : (mt.total && mt.resolved === mt.total) ? ['All your threads are resolved: good time.', 'var(--ui-success, #2a9d5c)'] : quiet != null && quiet < 60 && (mt.replied || sr.commits) ? ['The author moved in the last hour: probably still patching.', 'var(--ui-warning, #c98a00)'] : ['No signal that the author is done; re-review when you want a look anyway.', 'var(--ui-text-tertiary)']
       return h(Section, { title: 'Brief', open: true, color: 'var(--ui-accent)' }, h(BriefGrid, { fields: [
         { label: 'Timing', text: verdict[0], color: verdict[1] },
         { label: 'Your threads', text: `${mt.total || 0} opened · ${mt.resolved || 0} resolved · ${mt.replied || 0} replied by the author` },
-        { label: 'Since review', text: sr.commits ? `${sr.commits} commit(s), ${sr.files} file(s) changed${sr.last_push ? ', last push ' + ago(sr.last_push) + ' ago' : ''}` : 'nothing pushed' },
+        { label: 'Since review', text: sr.commits ? `${sr.commits} commit(s), ${sr.files != null ? sr.files : '?'} file(s) changed${sr.last_push ? ', last push ' + ago(sr.last_push) + ' ago' : ''}` : 'nothing pushed' },
         { label: 'Last activity', text: pr.last_activity ? ago(pr.last_activity) + ' ago' : '–' },
         { label: 'Re-review does', text: 'the reviewer lane runs your pr-review skill\'s open verify on your threads (sufficient / insufficient / deferred), reviews only the diff since your last review with local-review and finding-moderation, and writes one review intent for your publish' }] })) })(),
     h(TicketTools, { ticket, part: 'demo' }),
@@ -341,7 +356,7 @@ function Inbox({ rows, refresh, openAll }) {
     if (rows.some((x) => x.ticket === r.ticket && x.type === 'pr-review-submit' && OPEN.has(x.status) && x.payload && String(x.payload.number) === String(p.number))) { seenRr.add(r.ticket + p.number); continue }   // a review of yours for this PR is waiting at the gate: that row is the action
     seenRr.add(r.ticket + p.number)
     const mt = p.my_threads || {}; const sr = p.since_review || {}
-    const quiet = p.last_activity ? (Date.now() - new Date(p.last_activity).getTime()) / 60000 : null
+    const quiet = p.last_activity ? (Date.now() - toMs(p.last_activity)) / 60000 : null
     const ready = p.rereview_ready !== undefined ? Boolean(p.rereview_ready) : p.re_requested || (mt.total && mt.resolved === mt.total) || (quiet != null && quiet > 120 && (mt.replied || sr.commits))   // cockpit watch-pr.rereview_ready, the one rule; older states: the same rule here
     if (!ready && !(mt.replied || sr.commits || p.re_requested)) continue   // nothing moved since your review: nothing to look at yet
     items.push({ key: 'rr' + r.ticket + p.number, icon: '🔎', ticket: r.ticket, what: `review in progress: ${p.repo} #${p.number} by ${r.pr && r.pr.author || 'the author'} — ${mt.resolved || 0}/${mt.total || 0} of your threads resolved, ${mt.replied || 0} replied${sr.commits ? `, ${sr.commits} commit(s) since your review` : ', nothing pushed since'}${p.last_activity ? ` · last activity ${ago(p.last_activity)} ago` : ''}${p.re_requested ? ' · AUTHOR RE-REQUESTED YOUR REVIEW' : ''}${ready ? '' : ' · the author is still on it: the re-review starts by itself after two quiet hours'}`, action: 're-review', ts: p.last_activity || null, color: ready ? 'var(--ui-accent)' : 'var(--ui-text-tertiary)', rereview: { ticket: r.ticket, pr: p } })
@@ -359,7 +374,9 @@ function Inbox({ rows, refresh, openAll }) {
   for (const m of ((q.data && q.data.merge_ready) || [])) items.push({ key: `merge:${m.repo}#${m.number}`, icon: '👍', ticket: m.tickets[0] || 'platform',
     what: `${m.repo.split('.')[0]} #${m.number} is ready to merge (${m.tickets.join(', ')}) — merge when you are ready; the final ack follows the merge`,
     action: 'merge', ts: '', color: 'var(--ui-success, #2a9d5c)', merge: m })
-  for (const w of ((q.data && q.data.watchers) || []).filter((w) => !w.ok)) items.push(w.restart
+  for (const w of ((q.data && q.data.watchers) || []).filter((w) => !w.ok)) items.push(w.update
+    ? { key: 'w' + w.name, icon: '⬆', ticket: 'platform', what: w.reason, action: 'update', ts: '', color: 'var(--ui-accent)', watcher: w }
+    : w.restart
     ? { key: 'w' + w.name, icon: '↻', ticket: 'platform', what: w.reason, action: 'restart needed', ts: w.last_error || w.last_ok, color: 'var(--ui-accent)', watcher: w }
     : { key: 'w' + w.name, icon: '⚠', ticket: 'platform', what: `watcher ${w.name}: ${w.reason || 'is not running properly'} — ${w.fails} failure(s) in a row, last success ${w.last_ok ? ago(w.last_ok) + ' ago' : 'never'}`, action: 'fix watcher', ts: w.last_error || w.last_ok, color: 'var(--ui-danger, #d33)', watcher: w })
   // the gate behind your rows: what is in flight, what left, what was dropped — the Outbox, under the to-do, collapsed
@@ -420,7 +437,7 @@ function Inbox({ rows, refresh, openAll }) {
         : sel && sel.refusal ? h(RefusalPanel, { r: sel.refusal, onDone: () => { rfq.refetch && rfq.refetch(); refresh(); setSel(null) } })
         : sel && sel.standup ? h(StandupPanel, { d: sel.standup, onDone: () => { stq.refetch && stq.refetch(); refresh(); setSel(null) } })
         : sel && sel.rereview ? h(ReReviewPanel, { ticket: sel.rereview.ticket, pr: sel.rereview.pr, onDone: () => { refresh(); setSel(null) } })
-        : sel && sel.watcher ? h(WatcherPanel, { w: sel.watcher })
+        : sel && sel.watcher ? (sel.watcher.update ? h(UpdatePanel, { w: sel.watcher }) : h(WatcherPanel, { w: sel.watcher }))
         : sel && sel.merge ? h(MergePanel, { m: sel.merge })
         : sel && sel.advisory ? h(AdvisoryPanel, { a: sel.advisory, onDone: () => { aq.refetch && aq.refetch(); refresh(); setSel(null) } })
         : sel && sel.privileged ? h(PrivilegedPanel, { row: sel.privileged, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
@@ -489,6 +506,21 @@ function PluginPanel({ row, initialDone = {} }) {   // initialDone: tests only
     d.footer ? h('div', { style: sub }, d.footer) : null)
 }
 
+function UpdatePanel({ w }) {
+  // a newer cockpit in its repository: the same update the Settings page runs (fast-forward, refresh, gateway restart)
+  const [busy, setBusy] = useState(false)
+  const apply = async () => {
+    if (busy) return
+    setBusy(true)
+    try { const r = await post('/update-apply', {}); host.notify({ kind: 'success', title: 'cockpit update', message: r.out || 'updated' }) }
+    catch (e) { host.notifyError(e, 'cockpit update failed') } finally { setBusy(false) }
+  }
+  return h('div', { className: 'flex flex-col gap-2 p-3 text-xs' },
+    detailHead('cockpit update', { text: 'update available', color: 'var(--ui-accent)' }, ''),
+    h('div', null, w.reason),
+    h('div', { className: 'flex items-center gap-2' }, h('button', { type: 'button', disabled: busy, onClick: apply, className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40',
+      style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'updating' : 'Update now')))
+}
 function WatcherPanel({ w }) {
   const [running, setRunning] = useState(false)   // one run at a time from here; the server refuses a second too
   const run = async () => {

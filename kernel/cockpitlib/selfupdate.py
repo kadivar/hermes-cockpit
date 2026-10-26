@@ -146,7 +146,8 @@ def inbox_row() -> dict:
     if check_.get("local") and check_.get("local") != current:
         return {}
     text = f"cockpit is {behind} commit(s) behind its repository ({str(check_.get('short') or '')}): Settings → Update, or `cockpit update apply`"
-    return {"name": "update", "ok": False, "reason": text, "summary": text, "fails": 0, "last_ok": None, "last_error": None, "error": ""}
+    return {"name": "update", "update": True, "ok": False, "reason": text, "summary": text, "fails": 0, "last_ok": None, "last_error": None,
+            "error": ""}   # `update`: an update to apply, not a watcher that failed (the Inbox offers the update, not a run)
 
 
 def _spawn(argv: list) -> None:

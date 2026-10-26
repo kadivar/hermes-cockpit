@@ -118,7 +118,9 @@ const CSS = `
 
 // a duration in seconds as people read it: 45s · 12m · 1h 05m · 2d 4h
 const fmtDur = (s) => { if (s == null || isNaN(s) || s < 0) return '–'; s = Math.round(s); if (s < 60) return `${s}s`; const m = Math.round(s / 60); if (m < 60) return `${m}m`; const hh = Math.floor(m / 60); const mm = m % 60; if (hh < 24) return `${hh}h ${String(mm).padStart(2, '0')}m`; const d = Math.floor(hh / 24); return `${d}d ${hh % 24}h` }
-const ago = (iso) => { if (!iso) return ''; const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000); return s < 3600 ? `${Math.round(s / 60)} min` : s < 86400 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} d` }
+// a time as the backend sends it: an ISO string, or epoch seconds (a watcher's last_ok, a PR's last_activity), never ms
+const toMs = (v) => { if (v === null || v === undefined || v === '') return NaN; const n = typeof v === 'number' ? v : (/^\d+(\.\d+)?$/.test(String(v)) ? Number(v) : NaN); return Number.isNaN(n) ? new Date(v).getTime() : (n < 1e12 ? n * 1000 : n) }
+const ago = (iso) => { if (!iso) return ''; const s = Math.max(0, (Date.now() - toMs(iso)) / 1000); return s < 3600 ? `${Math.round(s / 60)} min` : s < 86400 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} d` }
 // POSTs that may run twice without harm (streams, scans, marks): every other POST dispatches work, so the same call is refused while
 // one is in flight and for a moment after it returns — a double click or a lagging view must never dispatch twice.
 const REPEATABLE = new Set(['/chat-open', '/chat-write', '/chat-resize', '/chat-end', '/open-file', '/open-ide', '/fetch', '/platform-seen', '/pr-seen', '/sweep', '/digest', '/pr-scan', '/platform-scan', '/verify', '/ack', '/bumps-dismiss', '/ci-dismiss', '/staging-credentials'])
@@ -184,7 +186,7 @@ function Section({ title, open: initial = false, color, extra, children }) {
 function setCTX(ctx) { CTX = ctx }
 
 export { host, haptic, useQuery, useQueryClient, ROUTES_AREA, SIDEBAR_NAV_AREA, SandboxedFrame, jsx }
-export { CTX, setCTX, KEY, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, CSS, ago, fmtDur, post, openIde, openFile, prButtons, prList, useList, thead, trow, closeBtn, Pane, SplitList, detailHead, tabs, BriefGrid, Section }
+export { CTX, setCTX, KEY, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, CSS, ago, toMs, fmtDur, post, openIde, openFile, prButtons, prList, useList, thead, trow, closeBtn, Pane, SplitList, detailHead, tabs, BriefGrid, Section }
 
 // who checks and who endorsed: the lane, never a model name (the record keeps the model for the history)
 export const gateOf = () => 'gatekeeper'

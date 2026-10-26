@@ -835,6 +835,7 @@ STEPS = (
     ("resweep-held", resweep_held),
     ("recard", recard),
     ("ticket-ready", ticket_ready),
+    ("release-reviewers", lambda pack: __import__("cockpitlib.acts", fromlist=["release_reviewers"]).release_reviewers(pack)),
     ("update-check", lambda pack: __import__("cockpitlib.selfupdate", fromlist=["check_if_due"]).check_if_due()),
 )
 

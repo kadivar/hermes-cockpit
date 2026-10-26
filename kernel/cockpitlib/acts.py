@@ -159,9 +159,36 @@ def _release_waiting_reviewer(connection, ticket: str) -> None:
             continue
         if card_status != "blocked":
             continue
-        if not str(assignee).startswith("reviewer") and ": review" not in str(title):
+        # only a review card the kickoff blocked to wait for the tester: not the worker's "review the PR", not another question
+        from .kanban import block_reason
+        if not str(assignee).startswith("reviewer") or block_reason(connection, card_id) != WAITING_FOR_TESTER:
             continue
         _status(connection, card_id, "ready", "")
+
+
+WAITING_FOR_TESTER = "waiting for the tester"
+
+
+def release_reviewers(pack) -> str:
+    """Housekeeping: a review card waiting for the tester starts once the ticket has no open tester card, whoever finished it."""
+    from .kanban import board_cards
+    cards = board_cards(pack["board"])
+    waiting = {card.get("ticket") for card in cards if str(card.get("assignee") or "").startswith("reviewer") and card.get("status") == "blocked"}
+    released = 0
+    for ticket in sorted(item for item in waiting if item):
+        if any(card.get("ticket") == ticket and str(card.get("assignee") or "").startswith("tester") and card.get("status") not in ("done", "archived")
+               for card in cards):
+            continue
+        connection = _open(pack["board"])
+        if connection is None:
+            return "0"
+        try:
+            _release_waiting_reviewer(connection, ticket)
+            connection.commit()
+            released += 1   # tickets whose waiting reviews were looked at
+        finally:
+            connection.close()
+    return str(released)
 
 
 def answer_card(pack, card_id, text, unblock=True) -> dict:
@@ -182,7 +209,11 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
             from .testflow import accept_block
             accept_block(text)
             _logout_ticket(pack, row["title"] if "title" in row.keys() else "")
-        lifted = text.lower().startswith("go with changes") and "rerun" not in text.lower()
+        # A go with changes on a tester's card lifts a test rule, and one that names a path reads it back: both restate
+        # first. Any other go with changes (intake's plan, a patch plan) is the human's instruction, commented and resumed.
+        from .testflow import named_path
+        tester_card = str(row["assignee"] if "assignee" in row.keys() else "").startswith("tester")
+        lifted = text.lower().startswith("go with changes") and "rerun" not in text.lower() and (tester_card or bool(named_path(text)))
         restated = False
         if lifted:
             from .testflow import require_restatement
@@ -215,6 +246,16 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         status = row["status"] if "status" in row.keys() else ""
         if status not in ("blocked", "triage"):
             raise Conflict(f"card {card_id} is {status}: not waiting for an answer")
+        waived = re.match(r"^\s*go\s+without\s+screenshots\b", text, re.I)
+        if (re.match(r"^\s*go\s*[.!]?\s*$", text, re.I) or waived) and str(row["assignee"] if "assignee" in row.keys() else "").startswith("tester"):
+            # a plain go accepts a run: only a finished one ("go without screenshots" waives only the missing screenshots)
+            from .kanban import block_reason, ticket_of
+            from .testflow import run_not_ready
+            still = run_not_ready(pack, ticket_of(row["title"] if "title" in row.keys() else ""), block_reason(connection, card_id))
+            if waived:
+                still = [item for item in still if not item.endswith("·screenshot")]
+            if still:
+                raise Conflict("not ready for your go: rows " + ", ".join(still) + " are not finished. Send it back instead.")
         if text.lower().startswith("complete"):
             assignee_done = row["assignee"] if "assignee" in row.keys() else ""
             title_done = row["title"] if "title" in row.keys() else ""
@@ -270,9 +311,15 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         if "title" in row.keys():
             from .kanban import ticket_of
             ticket = ticket_of(row["title"] or "")
-        if ticket and ": test" in title and text.strip() == "go":
+        from .kanban import _index
+        recorded = ((_index().get(pack["board"]) or {}).get(card_id) or {})
+        kind = recorded.get("kind") if isinstance(recorded, dict) else ""
+        # Only a Test kickoff's own cards (its plan, its run) end in the test run's ticket-done: a tester card that follows a
+        # worker in the dev chain ("<ticket>: tester") is accepted by the plan's flow, and its plain go makes no intent.
+        standalone = kind in ("test", "test-kickoff") if kind else (": test" in title and ": tester" not in title)
+        if ticket and standalone and text.strip() == "go":
             from .testflow import plain_go
-            kickoff = "test kickoff" in title
+            kickoff = kind == "test-kickoff" or "test kickoff" in title
             if kickoff and not _plan_accepted(ticket):
                 _accept_plan(ticket, pack)
             elif plain_go(text):
@@ -1877,6 +1924,21 @@ def forget_pr(ticket, repo, number) -> dict:
     return {"ok": True, "ticket": ticket, "repo": repo, "number": number, "removed": removed}
 
 
+def compare_diff_text(org, repo, base, head, runner=None) -> str:
+    """What changed between two commits of a repo, as the forge's unified diff: a re-review reads only what the author
+    pushed since the review. Empty when the forge cannot compare them (a history rewritten since) or during tests."""
+    if runner is not None:
+        return runner(org, repo, base, head)
+    if os.environ.get("PYTEST_CURRENT_TEST") or not (base and head):
+        return ""
+    try:
+        done = subprocess.run(["gh", "api", f"repos/{org}/{repo}/compare/{base}...{head}", "-H", "Accept: application/vnd.github.diff"],
+                              capture_output=True, text=True, timeout=15, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return done.stdout if done.returncode == 0 else ""
+
+
 def pr_diff_text(org, repo, number, runner=None) -> str:
     """The forge diff. A missing forge returns an empty body with no network during tests unless a file was stored."""
     stored = os.path.join(platform_dir(), f"pr-{repo}-{number}.diff")
@@ -2336,7 +2398,8 @@ def session_handoff(pack, slot, lane) -> str:
         from .lanes import free_lane
         work = place_card(pack["board"], card_title("work", ticket, pack=pack), seat, "ready", kind="work", ticket=ticket, pack=pack)
         tester = free_lane("tester", pack, open_cards(pack["board"]))
-        test = place_card(pack["board"], card_title("test", ticket, pack=pack), tester, "ready", parents=[work], kind="test", ticket=ticket, pack=pack)
+        test = place_card(pack["board"], card_title("tester", ticket, pack=pack), tester, "ready", parents=[work], kind="tester", ticket=ticket,
+                          pack=pack)   # the chain's tester, not a Test kickoff
         reviewer = free_lane("reviewer", pack, open_cards(pack["board"]))
         place_card(pack["board"], card_title("review", ticket, pack=pack), reviewer, "ready", parents=[test], kind="review", ticket=ticket, pack=pack)
         _set_push_mode(pack, ticket, False)

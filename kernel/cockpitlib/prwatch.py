@@ -299,6 +299,25 @@ def normal(record: dict) -> dict:
     return out
 
 
+def _since_review(forge, repo: str, record: dict, previous: dict) -> dict:
+    """What the author pushed since my review: commits and changed files, from the forge's compare of the reviewed sha and
+    the head. It is read once per head; without a review, or at the reviewed head, there is nothing."""
+    reviewed, head = record.get("reviewed_sha") or "", record.get("head_sha") or ""
+    if not reviewed or not head or head == reviewed:
+        return {"commits": 0, "files": 0}
+    kept = previous.get("since_review") if isinstance(previous.get("since_review"), dict) else {}
+    if kept.get("head") == head and kept.get("reviewed") == reviewed:
+        return kept
+    found = {"commits": 1, "files": 0, "head": head, "reviewed": reviewed}
+    try:
+        compared = forge.get(f"repos/{forge.repo(repo)}/compare/{reviewed}...{head}") or {}
+        found["commits"] = int(compared.get("total_commits") or 1)
+        found["files"] = len(compared.get("files") or [])
+    except Exception:   # a history rewritten since the review compares to nothing: still one push to look at
+        pass
+    return found
+
+
 def read(pack, forge, ticket: str, repo: str, number, now: float) -> dict:
     """Read one PR and merge it into its record."""
     path = record_path(ticket, repo, number)
@@ -357,13 +376,14 @@ def read(pack, forge, ticket: str, repo: str, number, now: float) -> dict:
     if previous and record["head_sha"] != previous.get("head_sha"):
         activity = max(activity, now)   # a push is activity too, and the forge gives no time for it here
     record["last_activity"] = max(activity, _epoch(previous.get("last_activity")))
-    record["since_review"] = {"commits": 1 if record["reviewed_sha"] and record["head_sha"] != record["reviewed_sha"] else 0}
+    record["since_review"] = _since_review(forge, repo, record, previous)
     _write(path, record)
     return record
 
 
-def _rereview(pack, record, now: float) -> str:
-    """One re-review card per head, to a reviewer, once the human's part is answered and the PR has been quiet."""
+def _rereview(pack, record, now: float, force: bool = False) -> str:
+    """One re-review card per head, to a reviewer, once the human's part is answered and the PR has been quiet. `force`:
+    the human asked for it now (the Inbox's Re-review), quiet or not."""
     from .kanban import card_title, open_cards, open_twin, place_card
     from .lanes import free_lane
     if record["role"] != "reviewer" or record["state"] != "open" or not record.get("reviewed_sha"):
@@ -373,7 +393,7 @@ def _rereview(pack, record, now: float) -> str:
         or record.get("re_requested")
     record["rereview_ready"] = bool(answered) and now - _epoch(record.get("last_activity")) >= QUIET_SECONDS
     done = record.get("rereview") or {}
-    if not record["rereview_ready"] or done.get("head") == record["head_sha"]:
+    if not force and (not record["rereview_ready"] or done.get("head") == record["head_sha"]):
         return ""
     key = f"{record['repo']}#{record['number']}@{record['head_sha'][:12]}"
     title = card_title("review", record["ticket"], pack=pack)
@@ -387,6 +407,25 @@ def _rereview(pack, record, now: float) -> str:
                           pack=pack, repos=[record["repo"]])
     record["rereview"] = {"head": record["head_sha"], "card": card, "time": iso()}
     return card
+
+
+def request_rereview(pack, ticket: str, repo: str, number, note: str = "", supersede: str = "") -> dict:
+    """The human's Re-review. On a PR the human reviewed, a reviewer re-reviews what changed since that review (the review
+    intent it replaces is dropped); on the human's own PR it is the author's side: the new comments are treated."""
+    record = _read(record_path(ticket, repo, number))
+    if record.get("role") != "reviewer":
+        from .acts import treat_pr
+        return treat_pr(pack, ticket, repo, number, note or "re-review")
+    record = normal(record)
+    card = _rereview(pack, record, time.time(), force=True)
+    _write(record_path(ticket, repo, number), record)
+    dropped = []
+    if supersede:
+        from .outbox import drop
+        drop(supersede, note=f"superseded by the re-review on {card}")
+        dropped.append(supersede)
+    return {"ok": bool(card), "card_id": card, "dropped": dropped,
+            "out": f"re-review of {repo}#{number} on {card}" + (f"; {', '.join(dropped)} dropped" if dropped else "")}
 
 
 def _ticket_done(pack, ticket: str) -> str:

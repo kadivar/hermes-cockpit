@@ -286,3 +286,25 @@ def post_problems(pack, intent) -> list:
     if said != want:
         return [f"the post says {said!r} but the rows call for {want!r}"]
     return []
+
+
+REVIEW_MARK = "ready for your review"
+
+
+def run_not_ready(pack, ticket: str, question: str) -> list:
+    """What keeps a tester's run from the human's review, when its block asks for that review: each open row ("n·open"),
+    each row without its screenshot ("n·screenshot"), or "(no results table)". Any other question has nothing to say."""
+    mark = str(((pack or {}).get("testflow") or {}).get("review_mark") or REVIEW_MARK).lower()
+    if not ticket or mark not in (question or "").lower():
+        return []
+    from .paths import qa
+    from .qaview import parse_results
+    folder = os.path.join(qa(), ticket)
+    runs = [os.path.join(folder, run, "test-results.md") for run in run_folders(pack, folder)]
+    runs = [path for path in runs if os.path.isfile(path)] or [path for path in (os.path.join(folder, "test-results.md"),) if os.path.isfile(path)]
+    rows = parse_results(runs[-1])["rows"] if runs else []   # the newest run's results, else the ticket's own file
+    if not rows:
+        return ["(no results table)"]
+    return unfinished([{"n": row["n"], "result": row.get("result") or "",
+                        "evidence": " ".join(link.get("rel") or "" for link in row.get("evidence") or [])} for row in rows])
+
