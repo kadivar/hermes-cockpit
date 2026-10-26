@@ -802,6 +802,36 @@ test('platform: the time window reads 24 h · 1 week · 2 weeks · 1 month, 24 h
   assert.deepEqual(win.map(text), ['24 h', '1 week', '2 weeks', '1 month'])
   assert.match(win[0].attrs.style, /background:var\(--ui-accent\)/)
 })
+test('chip: an alertable advisory counts as a need and notifies once; an acknowledged one does not', () => {
+  const run = (advs) => {
+    setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, advisories: { advisories: advs, sources: {} } })
+    notes.length = 0
+    const html = render(chip.render())
+    for (const fn of globalThis.__cockpitEffects.splice(0)) fn()
+    return { html, notes: [...notes] }
+  }
+  const alerting = run([advisory()])
+  assert.match(alerting.html, /cockpit · 1 need you/)
+  assert.match(alerting.html, /1 advisories/)
+  assert.ok(alerting.notes.some((n) => n.title === 'Stack advisory: a component we run is vulnerable' && /OSV-aaaa-bbbb-cccc/.test(n.body)))
+  const quiet = run([advisory({ acknowledged: { time: ago(5), note: 'not reachable' } }), advisory({ id: 'CVE-2026-1', alert: false })])
+  assert.doesNotMatch(quiet.html, /need you/)
+  assert.ok(!quiet.notes.some((n) => /advisory/.test(n.title)))
+})
+test('advisories: the pane links every source the advisory names', () => {
+  const html = render(createElement(AdvisoryPanel, { a: advisory({ sources: [{ name: 'osv.dev', url: 'https://osv.example/a' }, { name: 'nvd', url: 'https://nvd.example/a' }, { name: 'no link' }] }), onDone() {} }))
+  assert.match(html, /osv\.dev/)
+  assert.match(html, /href="https:\/\/nvd\.example\/a"/)
+  assert.doesNotMatch(html, /no link/)
+})
+test('outbox: an endorsed stage that waits for the one before it says so in its row', () => {
+  const rows = [intent({ ticket: 'TASK-402', type: 'open-pr', status: 'endorsed', endorsed: endorsed(), waits: { id: 'TASK-402/001-push-branch', type: 'push-branch', status: 'pending' } }),
+    intent({ ticket: 'TASK-403', type: 'push-branch', status: 'endorsed', endorsed: endorsed(), waits: { id: 'CI', status: 'running' } })]
+  setFx({ list: { counts: { endorsed: 2 }, rows }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false } })
+  const html = render(createElement(OutboxPage, { initialView: 'inbox', openGroups: true }))
+  assert.match(html, /next after 001-push-branch \(pending\)/)
+  assert.match(html, /next after CI running/)
+})
 test('chip: no notification for rc changes (the platform feed), while the outbox ones still fire', () => {
   const run = (withPlatform) => {
     const fx = { list: { counts: { endorsed: 1 }, rows: [intent({ ticket: 'TASK-401', status: 'endorsed', endorsed: endorsed() })] }, 'needs-you': { cards: [], watchers: [] } }

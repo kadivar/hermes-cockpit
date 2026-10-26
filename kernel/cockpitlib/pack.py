@@ -439,7 +439,7 @@ def _board_workdir(data) -> None:
 SLOT_VERBS = ("up", "down", "reset", "warm", "ready", "status", "exec", "login", "frontend_start", "frontend_stop",
               "browser_start", "browser_stop", "test", "gc_probe")
 SLOT_KEYS = {"provider", "max", "ports", "state_dir", "data_dir", "lock_wait_seconds", "idle_minutes", "gc_minutes", "commands",
-             "exec_refuse", "toggles", "session", "stores"}
+             "exec_refuse", "toggles", "session", "stores", "close", "start_repo"}
 
 
 def _lanes(data) -> None:
@@ -516,9 +516,15 @@ def _slots(data) -> None:
             raise PackError(f"slots.toggles.{name} is {{on, off, status}}")
         for action, argv in entry.items():
             _argv(argv, f"slots.toggles.{name}.{action}")
+    if raw.get("start_repo") is not None:
+        _argv(raw["start_repo"], "slots.start_repo")   # the Demo card's Start on one app: {slot}, {ticket} and {repo} are filled in
+    close = ({} if raw.get("close") is None else raw["close"])
+    if not isinstance(close, dict) or set(close) - {"human_only", "keep_stack", "keep_runs"} or any(not isinstance(value, bool) for value in close.values()):
+        raise PackError("slots.close takes human_only, keep_stack and keep_runs, each true or false (human_only: only a manual session closes; "
+                        "keep_stack: the slot's stack stays up for the cleanup; keep_runs: the tester runs of the ticket are not failed)")
     session = ({} if raw.get("session") is None else raw["session"])
-    if not isinstance(session, dict) or set(session) - {"open", "close"}:
-        raise PackError("slots.session takes open and close")
+    if not isinstance(session, dict) or set(session) - {"open", "close", "handoff"}:
+        raise PackError("slots.session takes open and close (and handoff)")
     for action, argv in session.items():
         _argv(argv, f"slots.session.{action}")
     stores = ([] if raw.get("stores") is None else raw["stores"])
@@ -586,10 +592,10 @@ def _records_dir(data) -> None:
 
 
 def _hours(data) -> None:
-    """hours: each job's time, a whole hour or "HH:MM"; the *_minutes and *_hours keys are counts."""
+    """hours: each job's time, a whole hour or "HH:MM"; the *_minutes, *_hours and *_seconds keys are counts."""
     from .window import clock
     for name, value in (data.get("hours") or {}).items():
-        if name.endswith(("_minutes", "_hours")):
+        if name.endswith(("_minutes", "_hours", "_seconds")):
             if not isinstance(value, (int, float)) or value <= 0:
                 raise PackError(f"hours.{name} is a number above zero")
             continue
@@ -736,9 +742,15 @@ def _providers(data) -> None:
         glob_text = chat.get("session_glob")
         if glob_text is not None and (not isinstance(glob_text, str) or "{session}" not in glob_text):
             raise PackError("providers.chat.session_glob must name {session}")
-        unknown = [key for key in chat if key not in ("command", "resume", "fork", "session_glob", "display_name")]
+        unknown = [key for key in chat if key not in ("command", "resume", "fork", "session_glob", "display_name", "cwd", "env")]
         if unknown:
             raise PackError(f"providers.chat: unknown key {unknown[0]}")
+        if chat.get("cwd") is not None and (not isinstance(chat["cwd"], str) or not chat["cwd"]):
+            raise PackError("providers.chat.cwd is a folder: {ticket}, {wt}, {workspace} and {root} are filled in")
+        chat_env = chat.get("env")
+        if chat_env is not None and (not isinstance(chat_env, dict) or not all(isinstance(key, str) and key and isinstance(value, str)
+                                                                              for key, value in chat_env.items())):
+            raise PackError("providers.chat.env maps a variable to a text ({PATH} is the current PATH)")
     roles = data["roles"]
     if not isinstance(roles, dict):
         raise PackError("roles must be a mapping")
@@ -959,7 +971,8 @@ VALIDATOR = "cockpit_pack.py"
 
 TRACKER_KEYS = {"kind", "url", "project", "auth_env", "issue_type", "command", "summary_max", "connector"}
 TRACKER_KINDS = ("connector", "rest", "jira", "command")
-FORGE_KEYS = {"org", "human_login", "human_emails", "bots", "mention_tags", "review_labels", "ready_labels", "bump_batch"}
+FORGE_KEYS = {"org", "human_login", "human_emails", "bots", "mention_tags", "review_labels", "ready_labels", "bump_batch",
+              "skip_outdated", "rereview_at_once", "discover_prs", "bumps_shipped_only", "bump_push_prefix"}
 
 
 def _tracker(data) -> None:
@@ -998,8 +1011,16 @@ def _outbox_policy(data) -> None:
     if raw is None:
         return
     from .intents import TYPES
-    if not isinstance(raw, dict) or set(raw) - {"auto"} or not isinstance(raw.get("auto", []), list):
-        raise PackError("outbox takes auto: [{scope, types}]")
+    if not isinstance(raw, dict) or set(raw) - {"auto", "amend_on_treat", "ci_rework_chain", "comment_card", "missing_skill"} or not isinstance(raw.get("auto", []), list):
+        raise PackError("outbox takes auto: [{scope, types}], amend_on_treat, ci_rework_chain, comment_card and missing_skill")
+    for key, meaning in (("ci_rework_chain", "false: a CI rework card is not followed by a tester and a reviewer card"),
+                         ("comment_card", "true: a hold or a send back comments the card that wrote the intent")):
+        if raw.get(key) is not None and not isinstance(raw[key], bool):
+            raise PackError(f"outbox.{key} is true or false ({meaning})")
+    if raw.get("missing_skill") not in (None, "hold", "rework"):
+        raise PackError("outbox.missing_skill is hold (the intent waits for the lane) or rework (it goes back to the lane with a card)")
+    if raw.get("amend_on_treat") is not None and not isinstance(raw["amend_on_treat"], bool):
+        raise PackError("outbox.amend_on_treat is true or false (false: new comments leave the open intents as they are, endorsements included)")
     for rule in raw.get("auto") or []:
         if not isinstance(rule, dict) or set(rule) != {"scope", "types"} or not isinstance(rule["scope"], str) or not rule["scope"]:
             raise PackError("outbox.auto lists {scope, types}")
@@ -1027,6 +1048,7 @@ def _watchers(data) -> None:
 
 
 ADVISOR_KEYS = {"command", "prompt", "max_calls", "checkpoints", "report_line", "in_tool"}
+ADVISOR_OPTIONAL = {"report_on"}
 
 
 def _advisor(data) -> None:
@@ -1034,8 +1056,11 @@ def _advisor(data) -> None:
     raw = data.get("advisor")
     if raw is None:
         return
-    if not isinstance(raw, dict) or set(raw) - ADVISOR_KEYS:
-        raise PackError(f"advisor takes {', '.join(sorted(ADVISOR_KEYS))}")
+    if not isinstance(raw, dict) or set(raw) - ADVISOR_KEYS - ADVISOR_OPTIONAL:
+        raise PackError(f"advisor takes {', '.join(sorted(ADVISOR_KEYS))} (and report_on)")
+    report_on = raw.get("report_on")
+    if report_on is not None and (not isinstance(report_on, list) or not all(isinstance(kind, str) and kind for kind in report_on)):
+        raise PackError("advisor.report_on lists the card kinds whose finishing report carries the advisor's line (work, rework, ...)")
     checkpoints = raw.get("checkpoints")
     if not isinstance(checkpoints, dict) or not checkpoints:
         raise PackError("advisor.checkpoints names each checkpoint and the answers it may give")
@@ -1136,6 +1161,11 @@ def _forge(data) -> None:
         value = raw.get(field)
         if value is not None and (not isinstance(value, list) or not all(isinstance(item, str) and item for item in value)):
             raise PackError(f"forge.{field} is a list of names")
+    for field in ("skip_outdated", "rereview_at_once", "discover_prs", "bumps_shipped_only"):
+        if raw.get(field) is not None and not isinstance(raw[field], bool):
+            raise PackError(f"forge.{field} is true or false")
+    if raw.get("bump_push_prefix") is not None and (not isinstance(raw["bump_push_prefix"], str) or not raw["bump_push_prefix"]):
+        raise PackError("forge.bump_push_prefix is a branch prefix such as dependabot/")
     if raw.get("bump_batch") is not None:
         try:
             sample = str(raw["bump_batch"]).format(project=data.get("jira_project") or "BATCH", week="2026W01", month="202601", date="20260101")
@@ -1219,8 +1249,17 @@ def _cards(data) -> None:
     cards = data["skills"].get("cards")
     if cards is None:
         return
-    if not isinstance(cards, dict) or set(cards) - {"skills", "titles", "body", "decompose"}:
-        raise PackError("skills.yaml cards takes skills, titles, body and decompose")
+    if not isinstance(cards, dict) or set(cards) - {"skills", "titles", "body", "decompose", "analyst"}:
+        raise PackError("skills.yaml cards takes skills, titles, body and decompose (and analyst)")
+    analyst = cards.get("analyst")
+    if analyst is not None:
+        if not isinstance(analyst, dict) or not all(isinstance(kind, str) and isinstance(text, str) and text.strip() for kind, text in analyst.items()):
+            raise PackError("skills.yaml cards.analyst maps an analyst card kind (base, ci, advisory) to the text of its body")
+        for kind, text in analyst.items():
+            try:
+                text.format(ticket="T-1", repo="r", change="r#1", sha="abc", id="x")
+            except (KeyError, IndexError, ValueError) as exc:
+                raise PackError(f"skills.yaml cards.analyst.{kind}: {exc} (fields: ticket, repo, change, sha, id)") from exc
     chain = cards.get("decompose")
     if chain is not None:
         from .decompose import ROLE_OF

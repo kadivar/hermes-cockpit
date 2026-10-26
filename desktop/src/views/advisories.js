@@ -55,6 +55,7 @@ function AdvisoryPanel({ a, onDone }) {
         : [h('div', { key: 'none', className: 'px-2 py-1', style: sub }, 'no component of the stack matched (a name-only candidate)')])),
     h('div', null, h('span', { style: sub }, 'fix: '), fixLine(a)),
     h('div', { className: 'flex flex-wrap items-center gap-2' }, h('span', { style: sub }, 'sources: '), (a.via || [a.source]).filter(Boolean).join(', '),
+      ...(Array.isArray(a.sources) ? a.sources.filter((s) => s && s.url).map((s) => h('a', { key: s.url, href: s.url, title: s.url, onClick: (e) => { e.preventDefault(); CTX.os.openExternal(s.url) }, style: { color: ACCENT } }, s.name || s.url)) : []),
       a.url ? h('a', { href: a.url, onClick: (e) => { e.preventDefault(); CTX.os.openExternal(a.url) }, style: { color: ACCENT } }, 'open the advisory') : null),
     a.bump_prs && a.bump_prs.length ? h('div', { className: 'flex flex-wrap items-center gap-1' }, h('span', { style: sub }, 'bump PR(s) in flight: '), ...a.bump_prs.map(bumpPill)) : null,
     a.acknowledged

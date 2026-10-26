@@ -1101,7 +1101,9 @@ function DecidePanel({ r, onDone }) {
 }
 
 // src/views/outbox.js
+var waitsText = (w) => w.id === "CI" ? `CI ${w.status}` : `${String(w.id).split("/").pop()} (${w.status})`;
 function statusMark(r) {
+  if (r.status === "endorsed" && r.waits) return { text: `\u22EF next after ${waitsText(r.waits)}`, color: "var(--ui-text-tertiary)" };
   if (r.status === "endorsed") return { text: "\u2713 endorsed", color: "var(--ui-success, #2a9d5c)" };
   if (r.status === "held") return { text: "\u23F8 held", color: "var(--ui-warning, #c98a00)" };
   if (r.type === "ticket-done" && r.status === "pending") return { text: "\u{1F3C1} awaiting your ack", color: "var(--ui-accent)" };
@@ -1847,6 +1849,10 @@ function AdvisoryPanel({ a, onDone }) {
       { className: "flex flex-wrap items-center gap-2" },
       h("span", { style: sub }, "sources: "),
       (a.via || [a.source]).filter(Boolean).join(", "),
+      ...Array.isArray(a.sources) ? a.sources.filter((s) => s && s.url).map((s) => h("a", { key: s.url, href: s.url, title: s.url, onClick: (e) => {
+        e.preventDefault();
+        CTX.os.openExternal(s.url);
+      }, style: { color: ACCENT } }, s.name || s.url)) : [],
       a.url ? h("a", { href: a.url, onClick: (e) => {
         e.preventDefault();
         CTX.os.openExternal(a.url);
@@ -4498,6 +4504,7 @@ function OutboxPage({ initialView, openGroups } = {}) {
 function Chip() {
   const q = useList();
   const nq = useQuery({ queryKey: ["cockpit", "needs-you"], queryFn: () => CTX.rest("/needs-you"), refetchInterval: POLL_MS, retry: 1 });
+  const aq = useQuery({ queryKey: ["cockpit", "advisories"], queryFn: () => CTX.rest("/advisories"), refetchInterval: POLL_MS * 6, retry: 0 });
   const rows = q.data && q.data.rows || [];
   const endorsedIds = rows.filter((r) => r.status === "endorsed" && r.type !== "ticket-done" && !r.waits).map((r) => r.id);
   const prNew = rows.filter((r) => r.pr && r.pr.new_count && r.pr.role !== "reviewer").map((r) => `${r.ticket}#${r.pr.number}:${r.pr.new.map((c) => c.id).join("+")}`);
@@ -4508,6 +4515,7 @@ function Chip() {
   const approved = [...new Set(rows.filter((r) => r.pr && !r.pr.merged && r.pr.approvals && r.pr.approvals.length).map((r) => `${r.ticket}#${r.pr.number}`))];
   const watchersBad = (nq.data && nq.data.watchers || []).filter((w) => !w.ok).map((w) => w.name);
   const blocked = (nq.data && nq.data.cards || []).filter((c) => c.status === "blocked" || c.status === "triage").map((c) => c.id);
+  const advisories = (aq.data && aq.data.advisories || []).filter((a) => a.alert && !a.acknowledged).map((a) => a.id);
   const watch = (key, ids, title, body) => useEffect11(() => {
     if (!q.data) return;
     const seen = new Set(CTX.storage.get(key, []));
@@ -4524,8 +4532,9 @@ function Chip() {
   watch("seenReReq", reReq, "A PR you review is ready for re-review", (f) => f.map((k) => k.split(":")[0]).join(", "));
   watch("seenWatchers", watchersBad, "A watcher is failing", (f) => f.join(", "));
   watch("seenBlocked", blocked, "A lane needs your answer", (f) => `${f.length} blocked card(s) \u2014 answer in the Outbox`);
+  watch("seenAdvisories", advisories, "Stack advisory: a component we run is vulnerable", (f) => f.join(", "));
   const open = q.data && q.data.counts ? (q.data.counts.pending || 0) + (q.data.counts.endorsed || 0) + (q.data.counts.held || 0) + (q.data.counts.returned || 0) : 0;
-  const needs = endorsedIds.length + blocked.length + acks.length + ciFail.length + prNew.length + posted.length + approved.length + watchersBad.length + reReq.length;
+  const needs = endorsedIds.length + blocked.length + acks.length + ciFail.length + prNew.length + posted.length + approved.length + watchersBad.length + reReq.length + advisories.length;
   if (!q.data) return null;
   return h("button", {
     type: "button",
@@ -4534,7 +4543,7 @@ function Chip() {
       host.navigate("/cockpit");
     },
     className: "px-1.5 text-[0.6875rem]",
-    title: `outbox: ${open} open \xB7 needs you: ${endorsedIds.length} to publish, ${blocked.length} questions, ${acks.length} acks, ${ciFail.length} CI failures, ${prNew.length} PRs with new comments`,
+    title: `outbox: ${open} open \xB7 needs you: ${endorsedIds.length} to publish, ${blocked.length} questions, ${acks.length} acks, ${ciFail.length} CI failures, ${prNew.length} PRs with new comments, ${advisories.length} advisories`,
     style: { color: needs ? blocked.length || ciFail.length ? "var(--ui-warning, #c98a00)" : "var(--ui-success, #2a9d5c)" : "var(--ui-text-tertiary)" }
   }, needs ? `cockpit \xB7 ${needs} need you` : `cockpit \xB7 ${open} at the gate`);
 }

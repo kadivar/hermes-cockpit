@@ -51,11 +51,16 @@ def _steps(intent) -> dict:
     return intent.setdefault("receipt_steps", {})
 
 
-def _keep(intent, name: str, value, dry_run: bool) -> None:
+def _keep(intent, name: str, value, dry_run: bool, body: str = "") -> None:
     if dry_run:
         return
-    _steps(intent)[name] = {"time": iso(), "value": value}
+    _steps(intent)[name] = {"time": iso(), "value": value, **({"body": _digest(body)} if body else {})}
     save(intent)
+
+
+def _digest(text: str) -> str:
+    import hashlib
+    return hashlib.sha256((text or "").encode("utf-8")).hexdigest()[:16]
 
 
 def _done(intent, name: str) -> bool:
@@ -209,14 +214,16 @@ def _thread(forge, intent, repo, number, comment_id, thread_id, reply, react, re
     out = []
     if reply:
         name = f"{key}reply"
-        if _done(intent, name):
+        sent = _steps(intent).get(name) or {}
+        revised = bool(sent.get("body")) and sent["body"] != _digest(reply)   # the draft changed after its reply went: the new text goes
+        if _done(intent, name) and not revised:
             out.append("reply already sent")
-        elif mine:
+        elif mine and not revised:
             out.append("reply skipped: you already replied")
         else:
             made = forge.write("POST", f"{prefix}/pulls/{number}/comments/{comment_id}/replies", {"body": reply})
-            _keep(intent, name, made.get("html_url") or "", dry_run)
-            out.append("replied")
+            _keep(intent, name, made.get("html_url") or "", dry_run, body=reply)
+            out.append("replied again with the revised text" if revised else "replied")
     if others and (react or resolve):
         out.append(f"left open: {others[-1]['author']['login']} wrote after the plan")
         react = resolve = False

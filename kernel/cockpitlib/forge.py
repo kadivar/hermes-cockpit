@@ -10,7 +10,7 @@ import tempfile
 from .errors import CockpitError
 
 THREADS = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100)"
-           "{nodes{id isResolved comments(first:100){nodes{databaseId url createdAt author{login}}}}}}}}")
+           "{nodes{id isResolved isOutdated comments(first:100){nodes{databaseId url createdAt author{login}}}}}}}}")
 RESOLVE = "mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}"
 ADD_THREAD = ("mutation($review:ID!,$path:String!,$body:String!,$line:Int!,$side:DiffSide){addPullRequestReviewThread(input:"
               "{pullRequestReviewId:$review,path:$path,body:$body,line:$line,side:$side}){thread{id comments(first:1){nodes{databaseId}}}}}")

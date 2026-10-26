@@ -235,7 +235,7 @@ def graphql(state, body):
         nodes = []
         for thread in pull["threads"]:
             comments = [pull["review_comments"][str(cid)] for cid in thread["comments"]]
-            nodes.append({"id": thread["id"], "isResolved": thread["isResolved"], "comments": {"nodes": [
+            nodes.append({"id": thread["id"], "isResolved": thread["isResolved"], "isOutdated": bool(thread.get("isOutdated")), "comments": {"nodes": [
                 {"databaseId": row["id"], "url": row["html_url"], "createdAt": "", "author": row["user"]} for row in comments]}})
         return {"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": nodes}}}}}
     if "resolveReviewThread" in query:

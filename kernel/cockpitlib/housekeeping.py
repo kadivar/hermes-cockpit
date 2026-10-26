@@ -775,6 +775,8 @@ def warm_waiting(pack) -> str:
         if kind not in ("worker", "tester"):
             continue
         ticket = (title or "").split(":", 1)[0].strip()
+        if re.search(r":\s*test on staging\b", title or "", re.I):   # a staging run needs nothing of this machine
+            continue
         if _has_slot(ticket, slots):
             continue
         if not pool:
@@ -806,6 +808,8 @@ def slot_assign(pack) -> str:
     for card in board_cards(pack["board"]):
         kind = str(card.get("assignee") or "").split("-")[0]
         if card.get("status") != "ready" or kind not in ("worker", "tester"):
+            continue
+        if re.search(r":\s*test on staging\b", card.get("title") or "", re.I):
             continue
         ticket = card["ticket"]
         human = next((number for number in range(1, slots + 1) if read_ticket(number) == ticket and read_owner(number) == "human"), 0)

@@ -62,6 +62,7 @@ FLAGS = {
     "worktree": {"--from"},
     "ide": {"--file"},
     "plan": {"--file", "--decision"},
+    "watch-base": {"--file"},
     "gate": {"--repo", "--wait", "--run-id", "--baseline", "--background"},
     "helper": {"--choice", "--run-id", "--background", "--group", "--json"},
 }
@@ -124,7 +125,7 @@ def main(argv=None) -> int:
         if flag:
             _header("unknown option " + flag, EXAMPLES.get(argv[0], "cockpit " + argv[0]))
             return 2
-        if argv[0] in ZERO_ARGS and argv[1:]:
+        if argv[0] in ZERO_ARGS and argv[1:] and argv[:2] != ["watch-base", "verdict"]:
             _header("stray argument", EXAMPLES.get(argv[0], "cockpit " + argv[0]))
             return 2
         return handler(argv[1:])
@@ -449,6 +450,8 @@ def cmd_outbox(argv) -> int:
         problems = verify(words[0], pack=data)
         print("\n".join(problems) if problems else "ok")
         return 1 if problems else 0
+    from .outbox import human_gate
+    human_gate("ack")
     ack(words[0])
     print("acknowledged")
     return 0
@@ -531,7 +534,10 @@ def cmd_ci(argv) -> int:
         from .acts import continue_ticket
         repo = found.get("--repo", "")
         instruction = f"CI failed at {words[2][:9]}" + (f" in {repo}" if repo else "") + ": fix what the analyst's card names."
-        print(json.dumps(continue_ticket(_pack(), words[1], instruction, kind="rework", repos=[repo] if repo else None)))
+        pack = _pack()
+        mechanical = (pack.get("outbox") or {}).get("ci_rework_chain")
+        print(json.dumps(continue_ticket(pack, words[1], instruction, kind="rework", repos=[repo] if repo else None,
+                                         chain=mechanical is not False)))
         return 0
     from .acts import mark_ci
     marked = mark_ci(_pack(), words[1], words[2], words[0], found.get("--repo", ""), found.get("--run-id", ""))
@@ -855,8 +861,25 @@ def cmd_watch_ci(_argv) -> int:
     return _run_watched("ci-watch", lambda: watch_ci(_pack()))
 
 
-def cmd_watch_base(_argv) -> int:
+def cmd_watch_base(argv) -> int:
+    """cockpit watch-base: one pass. cockpit watch-base verdict <repo> <number> (--file <path> | <text>): the analyst's verdict
+    on one change of the base branch."""
     from .ops import watch_base
+    if argv and argv[0] == "verdict":
+        usage = "cockpit watch-base verdict <repo> <number> (--file <path> | <text>)"
+        if len(argv) < 4 or not argv[2].isdigit():
+            _header("verdict takes a repo, a number and the verdict", usage)
+            return 2
+        if argv[3] == "--file":
+            if len(argv) != 5 or not os.path.isfile(argv[4]):
+                _header("--file takes one existing file", usage)
+                return 2
+            text = open(argv[4], encoding="utf-8").read()
+        else:
+            text = " ".join(argv[3:])
+        from .acts import write_verdict
+        print(json.dumps(write_verdict(argv[1], int(argv[2]), text)))
+        return 0
     return _run_watched("base-watch", lambda: watch_base(_pack()))
 
 
@@ -1120,9 +1143,13 @@ def cmd_session(argv) -> int:
         return 2
     data = _pack()
     if argv[0] == "open":
-        if _fits(argv, 3, 3, "cockpit session open <slot> <ticket>"):
+        if _fits(argv, 3, 40, "cockpit session open <slot> <ticket> [repo...]"):
             return 2
-        print(session_open(data, argv[1], argv[2]))
+        known = {repo["name"] for repo in data["repos"]["repos"]}
+        if any(word not in known for word in argv[3:]):   # a word after the ticket is a repo of the pack, else it is refused before anything runs
+            _header("stray argument", "cockpit session open <slot> <ticket> [repo...]")
+            return 2
+        print(session_open(data, argv[1], argv[2], argv[3:]))
         return 0
     if argv[0] == "close":
         if _fits(argv, 2, 2, "cockpit session close <slot>"):
@@ -1338,8 +1365,14 @@ def cmd_export(argv) -> int:
 
 
 def cmd_digest(_argv) -> int:
+    """Records the digest, then prints its rows: the one screen the human asked for."""
     from .ops import morning_digest
-    return _run_watched("morning-digest", lambda: morning_digest(_pack()))
+    from .paths import platform_dir
+    status = _run_watched("morning-digest", lambda: morning_digest(_pack()))
+    path = os.path.join(platform_dir(), "digest.md")
+    if os.path.isfile(path):
+        print(open(path, encoding="utf-8").read().rstrip())
+    return status
 
 
 def cmd_perf(_argv) -> int:

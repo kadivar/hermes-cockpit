@@ -29,10 +29,19 @@ def _agent_home() -> str:
     return ""
 
 
+def _filled(text: str, ticket: str) -> str:
+    return text.replace("{ticket}", ticket).replace("{wt}", wt()).replace("{workspace}", workspace()).replace("{root}", root())
+
+
 def chat_cwd(ticket: str) -> str:
-    """own is the bound workspace. A ticket coding tool starts in the pack's agent home."""
+    """own is the bound workspace. A ticket coding tool starts in the pack's providers.chat.cwd when that folder exists, else
+    in the pack's agent home."""
     if ticket in ("", "own"):
         return workspace()
+    spec = _providers().get("chat")
+    wanted = _filled(spec["cwd"], ticket) if isinstance(spec, dict) and isinstance(spec.get("cwd"), str) else ""
+    if wanted and os.path.isdir(wanted):
+        return wanted
     home = _agent_home()
     if home:
         return home
@@ -134,6 +143,13 @@ def _chat_spec() -> dict:
     return spec if spec["command"] else {}
 
 
+def chat_env(ticket: str) -> dict:
+    """The pack's providers.chat.env for a chat on this ticket: {PATH} stands for the PATH the chat would have had."""
+    spec = _providers().get("chat")
+    table = spec.get("env") if isinstance(spec, dict) and isinstance(spec.get("env"), dict) else {}
+    return {str(key): _filled(str(value), ticket).replace("{PATH}", os.environ.get("PATH", "")) for key, value in table.items()}
+
+
 def _chat_command() -> list:
     """The pack's own chat command (providers.chat.command), when it names one."""
     return _chat_spec().get("command") or []
@@ -211,7 +227,7 @@ def _argv(ticket: str = "") -> list:
 
 
 class Term:
-    def __init__(self, argv, cwd, cols, rows, fork=""):
+    def __init__(self, argv, cwd, cols, rows, fork="", env=None):
         import fcntl
         import pty
         import struct
@@ -228,6 +244,7 @@ class Term:
             try:
                 os.chdir(cwd)
                 os.environ["TERM"] = "xterm-256color"
+                os.environ.update(env or {})
                 if fork:
                     os.environ["COCKPIT_FORK_FROM"] = fork
                 os.execvp(argv[0], argv)
@@ -743,7 +760,7 @@ def open_chat(ticket: str, cols: int = 120, rows: int = 36, reset: bool = False,
             elif not _personal(ticket):
                 fork = record.get("source") or ""
             source = os.path.splitext(os.path.basename(fork))[0] if fork else ""
-            current = Term(chat_argv(ticket, record.get("session") or "", source), cwd, cols, rows, fork)
+            current = Term(chat_argv(ticket, record.get("session") or "", source), cwd, cols, rows, fork, chat_env(ticket))
             _TERMS[ticket] = current
             attached = False
         else:

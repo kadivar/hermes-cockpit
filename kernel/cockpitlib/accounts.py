@@ -47,6 +47,8 @@ def manifest(pack) -> dict:
         raise PackError("accounts manifest: command must be a list of words")
     if not isinstance(rows, list):
         raise PackError("accounts manifest: accounts must be a list")
+    if data.get("verify_command") is not None and not isinstance(data["verify_command"], bool):
+        raise PackError("accounts manifest: verify_command is true or false (true: verify also asks the command to check each account)")
     seen = set()
     for row in rows:
         if not isinstance(row, dict) or set(row) - KEYS or not row.get("origin") or not row.get("identifier"):
@@ -57,7 +59,7 @@ def manifest(pack) -> dict:
         if key in seen:
             raise PackError(f"accounts manifest: {row['identifier']} is listed twice")
         seen.add(key)
-    return {"command": command, "accounts": rows, "_dir": os.path.dirname(path)}
+    return {"command": command, "accounts": rows, "verify_command": bool(data.get("verify_command")), "_dir": os.path.dirname(path)}
 
 
 def readers(pack, origin: str, identifier: str) -> list:
@@ -219,8 +221,12 @@ def verify(pack) -> list:
         if not row["stored"]:
             findings.append(f"not created: {row['identifier']}")
             continue
-        for lane in sorted(set(row["expected"]) - set(row["seats"])):
-            findings.append(f"missing on {lane}: {row['identifier']}")
-        for lane in sorted(set(row["seats"]) - set(row["expected"])):
-            findings.append(f"extra on {lane}: {row['identifier']}")
+        found = [f"missing on {lane}: {row['identifier']}" for lane in sorted(set(row["expected"]) - set(row["seats"]))]
+        found += [f"extra on {lane}: {row['identifier']}" for lane in sorted(set(row["seats"]) - set(row["expected"]))]
+        findings.extend(found)
+        if manifest(pack).get("verify_command") and not found:   # placed right: the manifest's command checks the account itself
+            try:
+                _run_command(pack, "verify", row)
+            except CockpitError as exc:
+                findings.append(str(exc))
     return findings

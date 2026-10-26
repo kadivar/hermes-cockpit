@@ -216,6 +216,8 @@ def _skip(pack, me: str, comment: dict, closed=None) -> str:
             return "no finding tag and no suggestion: informational, its inline comments are counted"
         return ""
     if closed and comment.get("id") in closed:
+        if comment.get("id") in getattr(closed, "outdated", ()):
+            return "in an outdated thread (the code it points at changed)"
         return "in a resolved thread" if closed_reason(comment, closed) else "answered in its thread"
     if body.strip().lower().rstrip("!. ") in PRAISE:
         return "praise"
@@ -233,13 +235,15 @@ def closed_reason(comment: dict, closed) -> bool:
 class ThreadMarks(set):
     """The inline ids that are no open question, with the resolved ones apart so the reason can say which."""
 
-    def __init__(self, resolved=(), answered=()):
-        super().__init__(set(resolved) | set(answered))
+    def __init__(self, resolved=(), answered=(), outdated=()):
+        super().__init__(set(resolved) | set(answered) | set(outdated))
         self.resolved = set(resolved)
+        self.outdated = set(outdated)
 
 
-def thread_marks(threads) -> "ThreadMarks":
-    resolved, answered = set(), set()
+def thread_marks(threads, skip_outdated: bool = False) -> "ThreadMarks":
+    """`skip_outdated` (the pack's forge.skip_outdated): a thread the code moved away from (isOutdated) is no open question."""
+    resolved, answered, outdated = set(), set(), set()
     for thread in threads or []:
         if not isinstance(thread, dict):
             continue
@@ -247,9 +251,11 @@ def thread_marks(threads) -> "ThreadMarks":
         ids = [f"inline:{comment['databaseId']}" for comment in nodes]
         if thread.get("isResolved"):
             resolved.update(ids)
+        elif skip_outdated and thread.get("isOutdated"):
+            outdated.update(ids)
         else:
             answered.update(ids[:-1])
-    return ThreadMarks(resolved, answered)
+    return ThreadMarks(resolved, answered, outdated)
 
 
 def _stamp(text: str) -> float:
@@ -338,7 +344,7 @@ def read(pack, forge, ticket: str, repo: str, number, now: float) -> dict:
     else:
         baseline = known_ids(previous)
     threads = forge.threads(repo, number)
-    closed = thread_marks(threads)
+    closed = thread_marks(threads, bool(((pack or {}).get("forge") or {}).get("skip_outdated")))
     news = [comment for comment in comments if comment["id"] not in baseline]
     # the comments kept as new so far are read again by today's rules: a thread resolved since, an approval, a verdict
     # without a tag leave; a comment the human has seen (seen/treat emptied the list) does not come back
@@ -381,17 +387,37 @@ def read(pack, forge, ticket: str, repo: str, number, now: float) -> dict:
     return record
 
 
-def _rereview(pack, record, now: float, force: bool = False) -> str:
+def _review_alive(ticket: str, record: dict) -> bool:
+    """A review of mine for a head newer than the one I reviewed is already written, at the gate, posted or published:
+    nothing to re-review yet."""
+    head = record.get("head_sha") or ""
+    if head == record.get("reviewed_sha"):
+        return False
+    return any(row.get("type") == "pr-review-submit" and row.get("status") in OPEN_STATUSES + ("published",)
+               and (row.get("payload") or {}).get("sha") == head and str((row.get("payload") or {}).get("number")) == str(record.get("number"))
+               for row in all_intents(ticket))
+
+
+def _rereview(pack, record, now: float, force: bool = False, note: str = "") -> str:
     """One re-review card per head, to a reviewer, once the human's part is answered and the PR has been quiet. `force`:
-    the human asked for it now (the Inbox's Re-review), quiet or not."""
+    the human asked for it now (the Inbox's Re-review), quiet or not. Not while the PR is approved, merged or closed, the ticket
+    is halted, or a review of mine for this head is alive. `hours.rereview_quiet_minutes` sets the quiet time (default two hours);
+    `forge.rereview_at_once: true` starts it at once when the author re-requested the review or every thread of mine is resolved."""
+    from .halt import halted
     from .kanban import card_title, open_cards, open_twin, place_card
     from .lanes import free_lane
     if record["role"] != "reviewer" or record["state"] != "open" or not record.get("reviewed_sha"):
         return ""
+    if not force and (record.get("my_review_state") == "APPROVED" or halted(record["ticket"]) or _review_alive(record["ticket"], record)):
+        record["rereview_ready"] = False
+        return ""
     threads = record.get("my_threads") or {}
-    answered = (threads.get("total") and threads.get("resolved") == threads.get("total")) or record["head_sha"] != record["reviewed_sha"] \
-        or record.get("re_requested")
-    record["rereview_ready"] = bool(answered) and now - _epoch(record.get("last_activity")) >= QUIET_SECONDS
+    resolved = bool(threads.get("total") and threads.get("resolved") == threads.get("total"))
+    moved = record["head_sha"] != record["reviewed_sha"] or bool(threads.get("replied"))
+    answered = resolved or moved or record.get("re_requested")
+    quiet = float(((pack or {}).get("hours") or {}).get("rereview_quiet_minutes") or QUIET_SECONDS / 60) * 60
+    at_once = bool(((pack or {}).get("forge") or {}).get("rereview_at_once")) and (resolved or record.get("re_requested"))
+    record["rereview_ready"] = bool(answered) and (at_once or now - _epoch(record.get("last_activity")) >= quiet)
     done = record.get("rereview") or {}
     if not force and (not record["rereview_ready"] or done.get("head") == record["head_sha"]):
         return ""
@@ -399,9 +425,22 @@ def _rereview(pack, record, now: float, force: bool = False) -> str:
     title = card_title("review", record["ticket"], pack=pack)
     card = open_twin(pack["board"], "review", record["ticket"], key, title)
     if not card:
-        body = (f"Re-review {record['repo']}#{record['number']} at {record['head_sha'][:9]} (you reviewed {record['reviewed_sha'][:9]}).\n"
-                f"{record['url']}\n\nYour threads: {threads.get('resolved', 0)}/{threads.get('total', 0)} resolved. Write the review "
-                f"intent (cockpit outbox new {record['ticket']} pr-review-submit ...) for the new head.\n")
+        since, head = record["reviewed_sha"][:9], record["head_sha"][:9]
+        counts = record.get("since_review") or {}
+        body = (f"PR: {record['url']}\n\nRe-review request on {record['repo']}#{record['number']} (author {record.get('author') or '?'}). "
+                f"Your last review stood at {since}; the head is now {head}: {counts.get('commits', '?')} commit(s), "
+                f"{counts.get('files', '?')} file(s) since.\nYour threads: {threads.get('total', 0)} total, {threads.get('resolved', 0)} resolved, "
+                f"{threads.get('replied', 0)} replied.\n")
+        if note:
+            body += f"\n## The human's note\n\n{note}\n"
+        body += (f"\n## Your job\n\nRefresh the checkout to the PR head (`cockpit worktree add {record['ticket']} {record['repo']} --from {record.get('head') or head}`). "
+                 f"Load skill `pr-review`.\n1. `open verify` on YOUR threads: for each, is the patch or reply sufficient? (sufficient ✅ / insufficient ❌ "
+                 f"with a one-clause reason / acknowledged deferral —). Run `finding-moderation` on every ❌.\n"
+                 f"2. Review ONLY what changed since your review: `git diff {since}..{head}` (and `local-review` on it): new B:/CS:/Q: findings only for new "
+                 f"code, never re-judge what you already accepted.\n"
+                 f"3. Post the sufficiency table and the new findings as a comment on this card, then write ONE pr-review-submit intent "
+                 f"(`cockpit outbox new {record['ticket']} pr-review-submit --repo {record['repo']} --number {record['number']} --sha {record['head_sha']} "
+                 f"--event ... --body-file ... --threads-file ...`, with `--review-id <your pending review id>` to append to a pending review).\n")
         lane = free_lane("reviewer", pack, open_cards(pack["board"]))
         card = place_card(pack["board"], title, lane, "ready", body=body, kind="review", ticket=record["ticket"], key=key,
                           pack=pack, repos=[record["repo"]])
@@ -417,7 +456,7 @@ def request_rereview(pack, ticket: str, repo: str, number, note: str = "", super
         from .acts import treat_pr
         return treat_pr(pack, ticket, repo, number, note or "re-review")
     record = normal(record)
-    card = _rereview(pack, record, time.time(), force=True)
+    card = _rereview(pack, record, time.time(), force=True, note=note)
     _write(record_path(ticket, repo, number), record)
     dropped = []
     if supersede:
@@ -440,13 +479,45 @@ def _ticket_done(pack, ticket: str) -> str:
     if not records or not all(row.get("merged") for row in records):
         return ""
     intents = all_intents(ticket)
-    if any(row["type"] == "ticket-done" for row in intents):
+    numbers = sorted({str(row["number"]) for row in records})
+    # a ticket-done row covers the PRs it names (`numbers`); one written before that field covers everything it saw, and one
+    # still waiting for the ack covers what is merged now. A PR merged after the human's ack (a reopened ticket) gets a new row.
+    if any(row["type"] == "ticket-done" and (row.get("status") in OPEN_STATUSES or not (row.get("payload") or {}).get("numbers")
+                                            or set(numbers) <= set((row.get("payload") or {}).get("numbers") or ())) for row in intents):
         return ""
     if any(row.get("status") in OPEN_STATUSES for row in intents) or any(status in OPEN for _card, status, _done in _ticket_cards(pack, ticket)):
         return ""
     made = create(pack, ticket, "ticket-done", "pr-watch", "every PR merged and nothing is open",
-                  {"repo": records[0]["repo"], "number": records[0]["number"], "url": records[0].get("url") or ""})
+                  {"repo": records[0]["repo"], "number": records[0]["number"], "url": records[0].get("url") or "", "numbers": numbers})
     return made["id"]
+
+
+def discover(pack, forge) -> list:
+    """With the pack's forge.discover_prs: the open pull requests the human opened by hand on a branch the pipeline pushed (a
+    published push-branch), each given a record so the watch follows it like one the pipeline opened. [(ticket, repo, number)]."""
+    if not ((pack or {}).get("forge") or {}).get("discover_prs"):
+        return []
+    found = []
+    for intent in all_intents():
+        payload = intent.get("payload") or {}
+        if intent.get("type") != "push-branch" or not str(intent.get("status") or "").startswith("published") or not payload.get("repo"):
+            continue
+        branch = payload.get("publish_as") or payload.get("branch") or ""
+        if not branch:
+            continue
+        try:
+            owner = forge.repo(payload["repo"]).split("/", 1)[0]
+            listed = forge.get(f"repos/{forge.repo(payload['repo'])}/pulls?state=open&head={owner}:{branch}") or []
+        except CockpitError:
+            continue
+        for pull in listed:
+            number = pull.get("number")
+            path = record_path(intent["ticket"], payload["repo"], number)
+            if number and not os.path.isfile(path):
+                _write(path, {"ticket": intent["ticket"], "repo": payload["repo"], "number": int(number), "role": "author", "state": "open",
+                              "url": pull.get("html_url") or ""})
+                found.append((intent["ticket"], payload["repo"], int(number)))
+    return found
 
 
 def watch(pack, now=None) -> dict:
@@ -458,6 +529,7 @@ def watch(pack, now=None) -> dict:
     stale = float(((pack or {}).get("hours") or {}).get("pr_stale_hours") or STALE_HOURS) * 3600
     result = {"rows": [], "cards": [], "done": [], "errors": []}
     tickets = set()
+    discover(pack, forge)   # the PRs the human opened by hand on a pushed branch, when the pack asks
     for ticket, repo, number in watched():
         try:
             record = read(pack, forge, ticket, repo, number, moment)
@@ -473,6 +545,7 @@ def watch(pack, now=None) -> dict:
         card = _rereview(pack, record, moment)
         if card:
             result["cards"].append(card)
+            notify(pack, "rereview", f"{repo}#{number}@{record['head_sha'][:12]}", f"{repo}#{number}: re-review started (card {card})\n{record['url']}\n", ticket=ticket)
         if record["role"] == "author" and record["state"] == "open" and record["last_activity"] and moment - record["last_activity"] >= stale:
             notify(pack, "pr_stale", f"{repo}#{number}@{record['head_sha'][:12]}",
                    f"{repo}#{number} has been quiet since {iso_of(record['last_activity'])}\n{record['url']}\n", ticket=ticket)
@@ -481,6 +554,7 @@ def watch(pack, now=None) -> dict:
         made = _ticket_done(pack, ticket)
         if made:
             result["done"].append(made)
+            notify(pack, "ticket_done", ticket, f"{ticket}: every PR is merged and nothing is open; its acknowledgement waits for you ({made})\n", ticket=ticket)
     return result
 
 

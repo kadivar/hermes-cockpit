@@ -340,7 +340,8 @@ def post_problems(pack, intent) -> list:
             if any(phrase in body for phrase in ("Tested and Ok", "Tested and Not Ok")) and not human_go_after_review(pack, ticket):
                 return ["the newest review has no \"go\" from the human yet (a results post leaves after the human accepted the run)"]
     said = min(((body.find(phrase), phrase) for phrase in BANNERS if phrase in body), default=(-1, ""))[1]
-    if not said:
+    final = any(phrase in body for phrase in ("Tested and Ok", "Tested and Not Ok"))
+    if not said or (said == "In progress" and not final):   # an init says In progress whatever the rows are: only a final banner is held to them
         return []
     text = results_text(pack, intent.get("ticket") or "")
     if not text:

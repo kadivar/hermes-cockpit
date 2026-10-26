@@ -347,11 +347,11 @@ def confirm(iid, pack=None) -> dict:
 OWNER = "owner"
 
 
-def human_gate() -> None:
-    """Hold and drop are human acts. A lane does not take them."""
+def human_gate(what: str = "hold and drop") -> None:
+    """Hold, drop and ack are human acts. A lane does not take them."""
     if os.environ.get("COCKPIT_LANE"):
         from .errors import CockpitError
-        raise CockpitError("hold and drop stay with the human")
+        raise CockpitError(f"{what} stay with the human")
 
 
 REDO_WITH_SKILL = re.compile(r"(?i)^\s*redo with skills? ([a-z0-9_:, -]+?) loaded")
@@ -378,6 +378,9 @@ def hold(iid, reason, waits="human", rework="", ask="", options=None, chain=Fals
     }
     intent.pop("endorsement", None)
     save(intent)
+    if pack is not None and (pack.get("outbox") or {}).get("comment_card") and intent.get("card_id") and not rework:
+        from .acts import note_card
+        note_card(pack, intent["card_id"], "gatekeeper", f"{iid} is held ({'waits for ' + intent['hold']['waits']}): {reason[:600]}")
     skills = REDO_WITH_SKILL.match(reason or "")
     if pack is not None and rework and not ask:
         from .gate import return_intent
@@ -525,6 +528,7 @@ def verify(iid=None, head_sha=None, remote_tip=None, intent=None, pack=None) -> 
         problems.append(f"git could not be read when the intent was written: {payload['probe_error']}")
     if pack and intent.get("type") in PUSHES and payload.get("repo"):
         problems.extend(_push_problems(pack, intent))
+        problems.extend(_bump_push_problems(pack, intent))
     if intent.get("type") == "pr-patch-apply" and payload.get("threads_file"):
         from .patchapply import rows
         try:
@@ -532,6 +536,22 @@ def verify(iid=None, head_sha=None, remote_tip=None, intent=None, pack=None) -> 
         except CockpitError as exc:
             problems.append(f"manifest: {exc}")
     return problems
+
+
+def _bump_push_problems(pack, intent) -> list:
+    """With the pack's forge.bump_push_prefix, a push of a bump batch's ticket goes only to a branch with that prefix (the
+    dependabot branch the bump already lives on): a bump never opens a branch of its own."""
+    forge = (pack or {}).get("forge") or {}
+    prefix, batch = forge.get("bump_push_prefix") or "", forge.get("bump_batch") or ""
+    if not prefix or not batch:
+        return []
+    marker = "\0"
+    head = batch.format(project=str(pack.get("jira_project") or "BATCH"), week=marker, month=marker, date=marker).upper().split(marker, 1)[0]
+    ticket = intent.get("ticket") or ""
+    target = (intent.get("payload") or {}).get("publish_as") or (intent.get("payload") or {}).get("branch") or ""
+    if head and ticket.startswith(head) and target and not target.startswith(prefix):
+        return [f"a bump pushes only to a `{prefix}` branch, not to {target}"]
+    return []
 
 
 def _missing_files(payload) -> list:
@@ -619,6 +639,9 @@ def _maybe_hold_skills(pack, intent) -> dict:
         return intent
     intent.pop("skills_deferred", None)
     save(intent)
+    if (pack.get("outbox") or {}).get("missing_skill") == "rework":
+        return hold(intent["id"], "missing skill: " + ", ".join(gaps), waits="lane", pack=pack, chain=False,
+                    rework=f"Load {', '.join(gaps)} first, then redo this draft and amend it.")
     return hold(intent["id"], "missing skill: " + ", ".join(gaps), waits="lane")
 
 

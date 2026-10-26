@@ -80,6 +80,11 @@ def _under(*roots):
     return check
 
 
+def _login_origins(origins) -> list:
+    """Where an account may log in: the app origin first, then the pack's others."""
+    return [url for url in [origins.get("app"), *[value for name, value in origins.items() if name != "app"]] if url]
+
+
 def _staging(pack):
     path = os.path.join(pack["_dir"], "staging.yaml")
     if not os.path.isfile(path):
@@ -1280,11 +1285,13 @@ def mount(router):
         else:
             from cockpitlib.acts import origins_up
             up = origins_up(origins)
-        origin = origins.get("app") or ""
         secret = ""
-        if account and origin:
+        if account:
             from cockpitlib.vault import human_secret
-            secret = human_secret(origin, account, pack)
+            for candidate in _login_origins(origins):   # the app first, then the others: a portal account logs in on the portal
+                secret = human_secret(candidate, account, pack)
+                if secret:
+                    break
         slot = record.get("slot") or (1 if path and os.path.isfile(path) else None)
         if not secret and recorded_login.get("password"):
             secret = str(recorded_login["password"])
@@ -1299,8 +1306,9 @@ def mount(router):
             login = {"username": account, "email": account, "password": secret}
         if os.environ.get("COCKPIT_LANE") and isinstance(login, dict):
             login = {key: value for key, value in login.items() if key != "password"}
+        slot_env = next((item["name"] for item in pack.get("environments") or [] if item.get("slot")), "")
         return {
-            "env": record.get("env") or "staging",
+            "env": record.get("env") or (slot_env if record.get("slot") and slot_env else "staging"),
             "ticket": ticket,
             "account": account,
             "slot": slot,
@@ -1354,9 +1362,12 @@ def mount(router):
         user = body.get("user") or ""
         login = provider_for(pack.get("slot_provider"), pack).login(ticket, user)
         slot = int(body.get("slot") or 1)
-        origin = (_staging(pack).get("origins") or {}).get("app") or ""
         from cockpitlib.vault import human_secret
-        secret = human_secret(origin, user) if origin and user else ""
+        secret = ""
+        for candidate in _login_origins(_staging(pack).get("origins") or {}) if user else []:
+            secret = human_secret(candidate, user)
+            if secret:
+                break
         password = secret or login.get("password") or ""
         if not password:   # never store an empty password for the slot: the login command's answer had none
             raise HTTPException(409, "the pack's login command returned no password: nothing was set")
@@ -1374,6 +1385,13 @@ def mount(router):
         from cockpitlib.slots import provider_for
         provider = provider_for(pack.get("slot_provider"), pack)
         number = _act(lambda: resolve_slot(pack, body.get("slot") or "auto"))
+        words = (pack.get("slots") or {}).get("start_repo")
+        if words and body.get("repo"):   # the pack starts the one app the card names, not the slot's whole stack
+            from cockpitlib.slots import CommandProvider
+            ran = _act(lambda: CommandProvider(pack).run("start-repo", number, body.get("ticket") or "", words=words, repo=str(body["repo"])))
+            if ran["state"] not in ("ok", "working"):
+                raise HTTPException(409, f"start {ran['state']}: {ran['tail']}".strip(": "))
+            return {"ok": True, "repo": body.get("repo"), "out": "started", "slot": number, "runtime": ran["out"]}
         started = _act(lambda: provider.up(number, body.get("ticket") or ""))
         return {"ok": True, "repo": body.get("repo"), "out": "started", "slot": number, "runtime": started}
 

@@ -135,6 +135,7 @@ function OutboxPage({ initialView, openGroups } = {}) {   // initialView / openG
 function Chip() {
   const q = useList()
   const nq = useQuery({ queryKey: ['cockpit', 'needs-you'], queryFn: () => CTX.rest('/needs-you'), refetchInterval: POLL_MS, retry: 1 })
+  const aq = useQuery({ queryKey: ['cockpit', 'advisories'], queryFn: () => CTX.rest('/advisories'), refetchInterval: POLL_MS * 6, retry: 0 })
   const rows = (q.data && q.data.rows) || []
   const endorsedIds = rows.filter((r) => r.status === 'endorsed' && r.type !== 'ticket-done' && !r.waits).map((r) => r.id)
   const prNew = rows.filter((r) => r.pr && r.pr.new_count && r.pr.role !== 'reviewer').map((r) => `${r.ticket}#${r.pr.number}:${r.pr.new.map((c) => c.id).join('+')}`)
@@ -145,6 +146,7 @@ function Chip() {
   const approved = [...new Set(rows.filter((r) => r.pr && !r.pr.merged && r.pr.approvals && r.pr.approvals.length).map((r) => `${r.ticket}#${r.pr.number}`))]
   const watchersBad = ((nq.data && nq.data.watchers) || []).filter((w) => !w.ok).map((w) => w.name)
   const blocked = ((nq.data && nq.data.cards) || []).filter((c) => c.status === 'blocked' || c.status === 'triage').map((c) => c.id)
+  const advisories = ((aq.data && aq.data.advisories) || []).filter((a) => a.alert && !a.acknowledged).map((a) => a.id)   // once per newly alertable advisory; an acknowledged one never
   const watch = (key, ids, title, body) => useEffect(() => {
     if (!q.data) return
     const seen = new Set(CTX.storage.get(key, [])); const fresh = ids.filter((x) => !seen.has(x))
@@ -160,10 +162,11 @@ function Chip() {
   watch('seenReReq', reReq, 'A PR you review is ready for re-review', (f) => f.map((k) => k.split(':')[0]).join(', '))
   watch('seenWatchers', watchersBad, 'A watcher is failing', (f) => f.join(', '))
   watch('seenBlocked', blocked, 'A lane needs your answer', (f) => `${f.length} blocked card(s) — answer in the Outbox`)
+  watch('seenAdvisories', advisories, 'Stack advisory: a component we run is vulnerable', (f) => f.join(', '))
   const open = (q.data && q.data.counts) ? ((q.data.counts.pending || 0) + (q.data.counts.endorsed || 0) + (q.data.counts.held || 0) + (q.data.counts.returned || 0)) : 0
-  const needs = endorsedIds.length + blocked.length + acks.length + ciFail.length + prNew.length + posted.length + approved.length + watchersBad.length + reReq.length
+  const needs = endorsedIds.length + blocked.length + acks.length + ciFail.length + prNew.length + posted.length + approved.length + watchersBad.length + reReq.length + advisories.length
   if (!q.data) return null
-  return h('button', { type: 'button', onClick: () => { haptic('tap'); host.navigate('/cockpit') }, className: 'px-1.5 text-[0.6875rem]', title: `outbox: ${open} open · needs you: ${endorsedIds.length} to publish, ${blocked.length} questions, ${acks.length} acks, ${ciFail.length} CI failures, ${prNew.length} PRs with new comments`,
+  return h('button', { type: 'button', onClick: () => { haptic('tap'); host.navigate('/cockpit') }, className: 'px-1.5 text-[0.6875rem]', title: `outbox: ${open} open · needs you: ${endorsedIds.length} to publish, ${blocked.length} questions, ${acks.length} acks, ${ciFail.length} CI failures, ${prNew.length} PRs with new comments, ${advisories.length} advisories`,
     style: { color: needs ? (blocked.length || ciFail.length ? 'var(--ui-warning, #c98a00)' : 'var(--ui-success, #2a9d5c)') : 'var(--ui-text-tertiary)' } }, needs ? `cockpit · ${needs} need you` : `cockpit · ${open} at the gate`)
 }
 

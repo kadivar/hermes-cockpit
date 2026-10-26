@@ -51,7 +51,7 @@ FIELDS = {
     "remove_labels": "list", "related": "list", "body": "text", "body_file": "file", "threads_file": "file",
     "patch_file": "file", "patch_comments": "file", "review_body_update": "file", "attach": "files", "after": "intent",
     "rebase_only": "bool", "react": "bool", "resolve": "bool", "ready": "bool", "url": "text", "merged_at": "text",
-    "waits_for": "intent",
+    "waits_for": "intent", "numbers": "list",
 }
 EVENTS = ("REQUEST_CHANGES", "COMMENT", "APPROVE")
 # type: (required fields, optional fields, one of these must be given). A body is a file, or inline text from cockpit itself.
@@ -71,7 +71,7 @@ SCHEMAS = {
     "jira-transition": (("to",), ("issue", "issue_from", "assignee", "after"), ()),
     "infra-note": ((), ("repo", "body", "body_file"), ()),
     "ci-rerun": (("repo", "run_id"), ("workflow", "sha"), ()),
-    "ticket-done": ((), ("repo", "number", "merged_at", "url"), ()),
+    "ticket-done": ((), ("repo", "number", "merged_at", "url", "numbers"), ()),
 }
 EXAMPLES = {
     "push-branch": "--repo api --branch work/TASK-1",

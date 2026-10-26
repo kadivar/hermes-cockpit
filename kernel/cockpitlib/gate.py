@@ -229,6 +229,10 @@ def return_intent(pack, iid: str, instruction: str, assignee: str = "", evidence
     intent.pop("endorsement", None)
     save(intent)
     log(f"RETURN {iid} → {lane} card={card or '-'}: {instruction}")
+    if (pack.get("outbox") or {}).get("comment_card") and intent.get("card_id"):
+        from .acts import note_card
+        note_card(pack, intent["card_id"], "cockpit", f"{iid} was sent back to {lane}"
+                  + (f" (card {card})" if card else "") + f": {instruction[:600]}")
     return intent
 
 

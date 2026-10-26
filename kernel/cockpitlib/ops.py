@@ -91,11 +91,14 @@ def watch_ci(pack=None, now=None):
     return f"ci-watch {len(done['failed'])}"
 
 
-def _once(action):
-    """A timeout or a 5xx gets one more try. Any other result is returned as it is."""
+def _once(action, pack=None):
+    """A timeout or a 5xx gets one more try, after the pack's hours.retry_seconds (default at once). Any other result is
+    returned as it is."""
     from .health import transient
     message = action()
     if transient(str(message)):
+        import time as _time
+        _time.sleep(float(((pack or {}).get("hours") or {}).get("retry_seconds") or 0))
         return action()
     return message
 
@@ -111,12 +114,12 @@ def _finish(name, message) -> str:
 
 def watch_base(pack):
     from .acts import scan_base
-    return _finish("base-watch", _once(lambda: scan_base(pack)))
+    return _finish("base-watch", _once(lambda: scan_base(pack), pack))
 
 
 def bumps_scan(pack):
     from .acts import scan_bumps
-    return _finish("bumps", _once(lambda: scan_bumps(pack)))
+    return _finish("bumps", _once(lambda: scan_bumps(pack), pack))
 
 
 def advisories_scan(pack, fetch=None) -> str:

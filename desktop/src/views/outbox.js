@@ -7,7 +7,10 @@ import { TicketTools, intentCard } from './demo.js'
 import { gateOf, endorserOf } from '../lib/sdk.js'
 import { DecidePanel } from './decide.js'
 
+// a stage of a sequence (payload.waits_for): endorsed, but offered only once the stage before it is out
+const waitsText = (w) => w.id === 'CI' ? `CI ${w.status}` : `${String(w.id).split('/').pop()} (${w.status})`
 function statusMark(r) {
+  if (r.status === 'endorsed' && r.waits) return { text: `⋯ next after ${waitsText(r.waits)}`, color: 'var(--ui-text-tertiary)' }
   if (r.status === 'endorsed') return { text: '✓ endorsed', color: 'var(--ui-success, #2a9d5c)' }
   if (r.status === 'held') return { text: '⏸ held', color: 'var(--ui-warning, #c98a00)' }
   if (r.type === 'ticket-done' && r.status === 'pending') return { text: '🏁 awaiting your ack', color: 'var(--ui-accent)' }

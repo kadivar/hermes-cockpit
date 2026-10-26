@@ -755,8 +755,16 @@ def _advisor_report(name: str, tool_input, pack) -> str:
     """A worker's board complete must carry the advisor's line when the pack's advisor runs inside the coding tool."""
     if name != "kanban_complete" or (os.environ.get("COCKPIT_LANE") or "").split("-")[0] != "worker":
         return ""
-    if not ((pack or {}).get("advisor") or {}).get("in_tool"):
+    advisor = (pack or {}).get("advisor") or {}
+    if not advisor.get("in_tool"):
         return ""
+    kinds = advisor.get("report_on")
+    if kinds is not None:   # only the card kinds the pack names (a packaging-only rework runs no advisor)
+        from .kanban import _index
+        entry = (_index().get(str(pack.get("board") or "")) or {}).get(os.environ.get("HERMES_KANBAN_TASK") or "") or {}
+        kind = entry.get("kind") if isinstance(entry, dict) else ""
+        if kind and kind not in kinds:
+            return ""
     from .advise import report_refusal
     fields = tool_input if isinstance(tool_input, dict) else {}
     return report_refusal(pack, "\n".join(str(fields.get(key) or "") for key in ("summary", "result")))

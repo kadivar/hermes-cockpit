@@ -41,8 +41,8 @@ def check(pack, ticket: str, breakdown) -> list:
     seen = set()
     found = []
     for row in rows:
-        if not isinstance(row, dict) or set(row) - {"repo", "slot", "prs", "plan_gate", "model", "note"}:
-            raise CockpitError("each breakdown row takes repo, slot, prs, plan_gate, model and note")
+        if not isinstance(row, dict) or set(row) - {"repo", "slot", "prs", "plan_gate", "model", "note", "after"}:
+            raise CockpitError("each breakdown row takes repo, slot, prs, plan_gate, model, note and after")
         repo = str(row.get("repo") or "")
         if repo not in known:
             raise CockpitError(f"{repo or 'a row'} is not a repo of this pack ({', '.join(sorted(known))})")
@@ -56,8 +56,27 @@ def check(pack, ticket: str, breakdown) -> list:
         if not isinstance(prs, list):
             raise CockpitError("prs is a list")
         found.append({"repo": repo, "slot": str(row.get("slot") or "auto"), "prs": [str(item) for item in prs], "plan_gate": gate,
-                      "model": str(row.get("model") or ""), "note": str(row.get("note") or "")})
-    return found
+                      "model": str(row.get("model") or ""), "note": str(row.get("note") or ""),
+                      **({"after": str(row["after"])} if row.get("after") else {})})
+    return _in_order(found)
+
+
+def _in_order(rows: list) -> list:
+    """A row with `after: <repo>` is made once that repo's row is, and its first card waits for that repo's last card (the backend
+    before the frontend). Rows without it keep their order."""
+    repos = {row["repo"] for row in rows}
+    for row in rows:
+        if row.get("after") and (row["after"] not in repos or row["after"] == row["repo"]):
+            raise CockpitError(f"{row['repo']} comes after {row['after']}, which is not another row of this breakdown")
+    ordered = []
+    pending = list(rows)
+    while pending:
+        ready = [row for row in pending if not row.get("after") or row["after"] in {done["repo"] for done in ordered}]
+        if not ready:
+            raise CockpitError("the rows come after each other in a loop")
+        ordered.append(ready[0])
+        pending.remove(ready[0])
+    return ordered
 
 
 def decompose(pack, ticket: str, breakdown) -> dict:
@@ -72,8 +91,9 @@ def decompose(pack, ticket: str, breakdown) -> dict:
     _board, parent_card = current_card()
     template = body_template(pack)
     made = []
+    last = {}
     for row in rows:
-        parent = parent_card if parent_card else ""
+        parent = last.get(row.get("after")) or (parent_card if parent_card else "")
         for kind in chain(pack):
             role = ROLE_OF.get(kind, "worker")
             lane = free_lane(role, pack, open_cards(pack["board"]), ticket=ticket)
@@ -88,6 +108,7 @@ def decompose(pack, ticket: str, breakdown) -> dict:
                               model_override=row["model"] if role == "worker" else "")
             made.append({"repo": row["repo"], "kind": kind, "lane": lane, "card": card, "parent": parent})
             parent = card
+        last[row["repo"]] = parent
     from .paths import qa
     folder = os.path.join(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
