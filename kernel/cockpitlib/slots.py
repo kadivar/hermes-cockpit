@@ -62,11 +62,6 @@ def write_owner(slot: int, owner: str) -> None:
     os.makedirs(state_dir(slot), exist_ok=True)
     open(os.path.join(state_dir(slot), "owner"), "w", encoding="utf-8").write(owner + "\n")
     _mirror(slot, "owner", owner + "\n")
-    if owner != "free":   # the slot is in use again: a stack kept by an earlier close is no longer the cleanup's to take down
-        try:
-            os.remove(os.path.join(state_dir(slot), "stack-kept"))
-        except FileNotFoundError:
-            pass
 
 
 def write_ticket(slot: int, ticket: str) -> None:

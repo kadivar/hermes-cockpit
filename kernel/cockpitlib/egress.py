@@ -364,16 +364,19 @@ def _tee_targets(words: list) -> list:
 
 def _write_targets(command: str) -> list:
     """Every path a shell line writes: a redirection, tee's files, the last argument of cp/mv/install/rsync/ln, an in-place
-    sed or perl. A relative target is read from the folder an earlier `cd` moved to, as the shell would, but only while the
-    hook can be sure of that folder; otherwise it is UNRESOLVED and refused. The whole-line scan of the kernel before this
+    sed or perl. A relative target is read from the folder an earlier `cd` moved to, as the shell would: a cd that runs
+    unconditionally into a folder that exists holds for every later command, a cd before `&&` holds along that chain, and any
+    other directory change (conditional, piped, in the background or a subshell, cd -, pushd) makes the folder unknown, so a
+    relative target after it is UNRESOLVED and refused. The whole-line scan of the kernel before this
     parser stays the floor for every target that does not depend on the folder."""
     text = str(command or "")
     found = []
     subshell = bool(re.search(r"[()`]|\$\(", text))
-    moved = False
+    redefined = set(re.findall(r"(?:^|[\s;&|(])(?:export\s+|local\s+|declare\s+(?:-\S+\s+)*)?([A-Za-z_]\w*)=", text))
     # "" = the hook's own folder; None = unknown (a directory change inside a subshell cannot be followed)
     cwd = None if subshell and re.search(r"(?:^|[\s;&|(`])(?:cd|pushd|popd)\b", text) else ""
-    redefined = set(re.findall(r"(?:^|[\s;&|(])(?:export\s+|local\s+|declare\s+(?:-\S+\s+)*)?([A-Za-z_]\w*)=", text))
+    certain = True        # the folder holds for every later command, not only along an && chain
+    conditional = False   # this segment runs only if an earlier one succeeded or failed
     for segment, after in _pieces(text):
         words = segment.split()
         if not words:
@@ -390,13 +393,22 @@ def _write_targets(command: str) -> list:
         for target in targets:
             found.append(_resolve(cwd, target, redefined))
         if tool in ("cd", "pushd", "popd", "chdir"):
-            moved = True
             plain = tool == "cd" and len(words) == 2 and not words[1].startswith("-") and not targets and not subshell
-            cwd = _from(cwd, words[1]) if plain and cwd is not None else None
-            if after not in ("&&", "|"):
-                cwd = None if after else cwd
-        elif moved and after in ("||", ";", "\n", "&"):
-            cwd = None   # a later command may run although an earlier cd failed, or in a background shell
+            folder = _from(cwd, words[1]) if plain and cwd is not None else None
+            exists = folder is not None and os.path.isdir(os.path.expanduser(folder))
+            if folder is None or after in ("|", "&"):
+                cwd = None                         # cd -, a bare cd, pushd, or a cd in a pipe or in the background
+            elif exists and not conditional and certain:
+                cwd = folder                       # it runs and succeeds: the shell is there for every later command
+            elif after == "&&":
+                cwd, certain = folder, False       # the chain runs there only if it succeeded; past the chain, unknown
+            else:
+                cwd = None
+            conditional = conditional and after not in (";", "\n", "")
+            continue
+        if after in (";", "\n", "||", "&") and not certain:
+            cwd = None                             # a later command may run although the chain's cd failed
+        conditional = after in ("&&", "||") or (conditional and after == "|")
     for match in _FLOOR.finditer(text):
         target = match.group(1).strip("'\"")
         if target.startswith(("/", "~", "$")):

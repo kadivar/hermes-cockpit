@@ -57,6 +57,7 @@ def test_a_read_only_seat_cannot_write_outside_its_roots_by_any_shell_form(env, 
     monkeypatch.setenv("COCKPIT_LANE", "reviewer-1")
     pack = load(pack_file)
     mine = os.path.join(qa(), "T-1")
+    os.makedirs(mine, exist_ok=True)
     refused = [
         "cd /tmp\necho x > /etc/f", "cd /tmp & echo x > /etc/f", "cd . > /etc/f", "echo x | timeout 5 tee /etc/f",
         "echo x | xargs tee /etc/f", f"cd {mine}; cd; echo x >> .bashrc", f"cd {mine}; pushd /etc; echo x > f",
@@ -68,7 +69,10 @@ def test_a_read_only_seat_cannot_write_outside_its_roots_by_any_shell_form(env, 
         assert egress._readonly_write(command, pack) == "blocked", command
         assert egress.explained("blocked").startswith("blocked: a write"), command
     allowed = [f"cd {mine} && npm test > out.log", f"cd {mine} && a | tee -a log.txt", f"echo ok > {mine}/out.log",
-               f"cd {mine} && a | b > r.txt", f"cmd > {mine}/o 2>&1"]
+               f"cd {mine} && a | b > r.txt", f"cmd > {mine}/o 2>&1",
+               # a cd that runs into a folder that exists holds for every later command, as the shell does
+               f"cd {mine}; npm test > out.log", f"cd {mine}\nnpm test > out.log", f"cd {mine} || exit 1; cmd > out"]
+    assert egress._readonly_write(f"cd {mine}-missing && a > o; b > p", pack) == "blocked"   # past a failed chain: unknown
     for command in allowed:
         assert egress._readonly_write(command, pack) == "", command
 
@@ -89,6 +93,24 @@ def test_the_plan_gate_opens_only_on_the_human_s_go_after_the_plan(env, pack_fil
     _comment(pack["board"], card, "worker-1", "Human: go")                     # a lane writing the human's words
     assert plangate.waits(pack, card)
     _comment(pack["board"], card, "human", "Human: go with changes: keep the endpoint name")
+    assert plangate.waits(pack, card) == ""
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_an_in_tool_advisor_line_recorded_after_the_go_does_not_hold_the_plan(env, pack_file, monkeypatch):
+    """PP's advisor runs in the coding tool; its C0 line may be recorded (`advise --said`) after the human answered the plan."""
+    from cockpitlib import advise, plangate
+    from cockpitlib.kanban import BoardWrites, place_card
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    ticket = f"{pack['jira_project']}-912"
+    card = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready", body="Plan gate: human\n")
+    writes = BoardWrites(pack["board"])
+    writes.block(card, "plan ready: the outline is in the plan, waiting for plan ok")
+    writes.flush()
+    _comment(pack["board"], card, "human", "Human: go")
+    advise._record(ticket, {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 120)), "checkpoint": "C0",
+                            "verdict": "DEVIATES", "card": card, "reason": "", "query": ""})
     assert plangate.waits(pack, card) == ""
 
 
@@ -204,7 +226,8 @@ def test_the_test_run_go_counts_the_screenshot_waiver_and_never_a_lane_s_word(en
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_tester_is_sent_back_only_for_unfinished_rows(env, pack_file, monkeypatch):
+def test_a_tester_is_sent_back_for_every_gap_its_run_still_has(env, pack_file, monkeypatch):
+    """testflow.send_back keeps the old pipeline's rule (pp-board unfinished_runs): a row without its screenshot is unfinished."""
     from cockpitlib import housekeeping
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = {**load(pack_file), "testflow": {"send_back": 0}}
@@ -217,8 +240,8 @@ def test_a_tester_is_sent_back_only_for_unfinished_rows(env, pack_file, monkeypa
     monkeypatch.setattr(housekeeping.BoardWrites, "comment", lambda self, card, author, body: sent.append((card, body)))
     monkeypatch.setattr(housekeeping.BoardWrites, "unblock", lambda self, card: None)
     monkeypatch.setattr(housekeeping.BoardWrites, "flush", lambda self: [])
-    assert housekeeping._send_back_testers(pack) == 1
-    assert [card for card, _body in sent] == ["t_b"] and "2" in sent[0][1] and "screenshot" not in sent[0][1]
+    assert housekeeping._send_back_testers(pack) == 2
+    assert [card for card, _body in sent] == ["t_a", "t_b"] and "3 screenshot" in sent[0][1]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -333,13 +356,12 @@ def test_a_ticket_owed_its_done_row_is_asked_again_after_its_pr_left_the_watch(e
     assert asked == [ticket]
 
 
-def test_a_slot_taken_again_drops_its_kept_stack_mark_and_a_slow_git_is_no_error(env, monkeypatch):
+def test_a_kept_stack_stays_marked_for_the_cleanup_and_a_slow_git_is_no_error(env, monkeypatch):
     from cockpitlib import slots, worktree
     slots.write_owner(1, "free")
     slots.keep_stack(1)
+    slots.write_owner(1, "worker-1")   # a busy slot is the cleanup's again once it is idle; the mark stays for that
     assert os.path.isfile(os.path.join(slots.state_dir(1), "stack-kept"))
-    slots.write_owner(1, "worker-1")
-    assert not os.path.isfile(os.path.join(slots.state_dir(1), "stack-kept"))
 
     def slow(*_a, **_k):
         raise subprocess.TimeoutExpired("git", 20)

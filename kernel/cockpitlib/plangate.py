@@ -41,7 +41,8 @@ def gate(pack, card: str) -> str:
 
 
 def _plan_asked_at(pack, connection, card: str) -> float:
-    """When the card stopped at its plan: its first C0 advisor call, else its first block that names the plan, else 0."""
+    """When the card stopped at its plan: the earliest of its first C0 advisor call and its first block that names the plan,
+    else 0. The earliest, because an in-tool advisor's line may be recorded after the human already answered the plan."""
     found = _card(pack, card)
     from .advise import calls
     from datetime import datetime
@@ -52,17 +53,13 @@ def _plan_asked_at(pack, connection, card: str) -> float:
                 times.append(datetime.fromisoformat(str(row["time"]).replace("Z", "+00:00")).timestamp())
             except ValueError:
                 continue
-    if times:
-        return min(times)
     try:
         blocks = connection.execute("select payload, created_at from task_events where task_id = ? and kind = 'blocked' "
                                     "order by id", (card,)).fetchall()
     except sqlite3.Error:
-        return 0.0
-    for payload, at in blocks:
-        if "plan" in str(payload or "").lower():
-            return float(at or 0)
-    return 0.0
+        blocks = []
+    times.extend(float(at or 0) for payload, at in blocks if "plan" in str(payload or "").lower())
+    return min(times) if times else 0.0
 
 
 def said_ok(pack, card: str) -> bool:

@@ -1014,9 +1014,9 @@ def mount(router):
                       if str(row.get("identifier") or "").lower() == email_in and row.get("origin")]
             known = {str(value) for value in (staging.get("origins") or {}).values() if value} | set(listed)
             asked = str(body.get("origin") or "")
-            # the origin the lane asked for when the pack knows it; else the account's one origin in the pack's accounts (a
+            # the origin the lane asked for when the pack knows it; else the account's origin in the pack's accounts (a
             # customer logs in elsewhere than an editor); else the app's. An origin the pack does not know is never stored.
-            origin = (asked if asked in known else "") or (listed[0] if len(set(listed)) == 1 else "") \
+            origin = (asked if asked in known else "") or (listed[0] if listed else "") \
                 or (staging.get("origins") or {}).get("app") or ""
             from cockpitlib.lanevault import readers
             lane = str(body.get("lane") or "").strip()
