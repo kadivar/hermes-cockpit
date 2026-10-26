@@ -491,7 +491,7 @@ def needs_you():
     if pending_update:
         rows.append(pending_update)
     from cockpitlib.prwatch import merge_ready
-    return {"rows": rows, "cards": open_card_rows(pack["board"], pack), "watchers": rows, "privileged": inbox_rows(),
+    return {"rows": rows, "cards": open_card_rows(pack["board"], pack), "watchers": rows, "privileged": inbox_rows(pack),
             "plugins": plugin_rows(), "merge_ready": merge_ready()}
 
 

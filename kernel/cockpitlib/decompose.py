@@ -76,7 +76,7 @@ def decompose(pack, ticket: str, breakdown) -> dict:
         parent = parent_card if parent_card else ""
         for kind in chain(pack):
             role = ROLE_OF.get(kind, "worker")
-            lane = free_lane(role, pack, open_cards(pack["board"]))
+            lane = free_lane(role, pack, open_cards(pack["board"]), ticket=ticket)
             title = card_title(kind, ticket, pack=pack, repo=row["repo"])
             if row["repo"] not in title:
                 title = f"{title} ({row['repo']})"

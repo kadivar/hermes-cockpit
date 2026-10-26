@@ -37,7 +37,9 @@ def advisor_seat(pack) -> bool:
     return bool(advisor.get("checkpoints")) and not advisor.get("command") and not advisor.get("in_tool")
 
 
-def free_lane(kind: str, pack, open_cards: dict) -> str:
+def free_lane(kind: str, pack, open_cards: dict, ticket: str = "") -> str:
+    """The seat for the next card of a kind: the least loaded. With the pack's `lanes.by_slot: true`, a worker or tester card
+    of a ticket that holds a slot goes to that slot's seat (worker-N, tester-N), which has the worktree and the slot data."""
     from .errors import CockpitError
     from .settings import frozen, load
     per_slot = kind in ("worker", "tester")
@@ -47,6 +49,11 @@ def free_lane(kind: str, pack, open_cards: dict) -> str:
     names = [name for name in lanes_of(kind, count, per_slot) if name not in blocked]
     if not names:
         raise CockpitError(f"no seat for {kind}")
+    if per_slot and ticket and ((pack or {}).get("lanes") or {}).get("by_slot"):
+        from .slots import slot_of
+        own = slot_of(ticket, count)
+        if own and f"{kind}-{own}" in names:
+            return f"{kind}-{own}"
     return min(names, key=lambda name: (open_cards.get(name, 0), names.index(name)))
 
 

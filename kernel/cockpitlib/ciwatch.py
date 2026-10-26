@@ -135,7 +135,7 @@ def _card(pack, ticket, repo, sha, branch, run, forge) -> str:
     # One card per commit and workflow, not per attempt: a rerun that fails again belongs to the diagnosis already made
     # (open: it hears about the attempt; done: its verdict stands, the flaky rerun or intake's plan carries on).
     key = f"{sha[:9]} {run.get('name')}"
-    from .kanban import _index, board_cards
+    from .kanban import BoardWrites, _index, board_cards
     known = {card_id for card_id, entry in ((_index().get(pack["board"]) or {}).items())
              if isinstance(entry, dict) and entry.get("kind") == "ci" and entry.get("ticket") == ticket and entry.get("key") == key}
     if known:
@@ -143,6 +143,10 @@ def _card(pack, ticket, repo, sha, branch, run, forge) -> str:
         live = [card_id for card_id, card in cards.items() if card.get("status") not in ("done", "archived")]
         if not live and cards:
             return ""
+        if live:   # the open diagnosis hears about the attempt that failed again
+            writes = BoardWrites(pack["board"])
+            writes.comment(live[0], "cockpit", f"{run.get('name')} failed again: attempt {run.get('run_attempt') or 1} of run {run['id']}. {run.get('html_url') or ''}")
+            writes.flush()
     return open_analyst(pack, "ci", ticket, repos=[repo], sha=key, body=body)
 
 
@@ -162,8 +166,14 @@ def watch(pack, now=None) -> dict:
         path = record_path(ticket, repo, sha)
         record = _read(path) or {"ticket": ticket, "repo": repo, "sha": sha, "branch": branch, "first_seen": moment,
                                  "cards": {}, "announced": [], "runs": []}
-        if record.get("settled") or record.get("dismissed") or _dismissed(ticket, repo, sha):
+        if record.get("dismissed") or _dismissed(ticket, repo, sha):
             continue
+        if record.get("settled"):
+            # a settled commit is read again every `hours.ci_reread_minutes` (a run started by hand on the forge is a new
+            # attempt); without the setting it is not read again
+            again = ((pack or {}).get("hours") or {}).get("ci_reread_minutes")
+            if not again or moment - _stamp(record.get("last_check")) < float(again) * 60:
+                continue
         try:
             listed = forge.get(f"repos/{forge.repo(repo)}/actions/runs?head_sha={sha}&per_page=100") or {}
         except CockpitError as exc:
@@ -197,6 +207,9 @@ def watch(pack, now=None) -> dict:
             card = _card(pack, ticket, repo, sha, branch, run, forge)
             record["cards"][key] = card
             done["cards"].append(card)
+            if "failed" not in record["announced"]:
+                _announce(pack, ticket, sha, "failed")   # the pack's notify.ci_failed, when it has one
+                record["announced"].append("failed")
         if failures:
             record.update(state="failed", summary=", ".join(sorted({str(run.get("name")) for run in failures})))
             done["failed"].append({"ticket": ticket, "sha": sha})
@@ -277,3 +290,11 @@ def forget(ticket: str, sha: str) -> dict:
             os.remove(os.path.join(_folder(ticket), name))
             removed.append(name)
     return {"ok": True, "ticket": ticket, "sha": sha, "removed": removed}
+
+
+def _stamp(value) -> float:
+    import datetime
+    try:
+        return datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0

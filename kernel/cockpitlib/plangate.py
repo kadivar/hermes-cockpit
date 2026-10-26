@@ -4,7 +4,7 @@ import re
 import sqlite3
 
 GATE_LINE = re.compile(r"^\s*Plan gate:\s*(auto|human)\s*$", re.M | re.I)
-PLAN_OK = re.compile(r"^human:\s*plan ok\b", re.I)
+PLAN_OK = re.compile(r"^human:\s*(?:plan ok|go)\b", re.I)   # the Inbox's answer to a blocked card is "go" (or "go with changes: ...")
 
 
 def _card(pack, card: str) -> dict:

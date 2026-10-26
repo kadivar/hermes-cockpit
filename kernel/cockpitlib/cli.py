@@ -61,6 +61,7 @@ FLAGS = {
     "slot": {"--json"},
     "worktree": {"--from"},
     "ide": {"--file"},
+    "plan": {"--file", "--decision"},
     "gate": {"--repo", "--wait", "--run-id", "--baseline", "--background"},
     "helper": {"--choice", "--run-id", "--background", "--group", "--json"},
 }
@@ -612,11 +613,42 @@ def cmd_reply(argv) -> int:
     return 1 if any("stopped here" in line for line in lines) else 0
 
 
+def _plan_words(argv):
+    """`plan init|append` take the text as an argument, or `--file <path>` (`/dev/stdin` for a pipe) in its place, and the decision as
+    `--decision <text>`: the forms a lane writing a long outline reaches for. None (usage printed) when a flag is wrong."""
+    if argv[0] not in ("init", "append"):
+        return argv
+    words, taken = [argv[0]], {}
+    rest = list(argv[1:])
+    while rest:
+        word = rest.pop(0)
+        if word in ("--file", "--decision"):
+            if not rest:
+                _header("missing argument", EXAMPLES["plan"])
+                return None
+            taken[word] = rest.pop(0)
+        else:
+            words.append(word)
+    if "--file" in taken:
+        try:
+            text = open(taken["--file"], encoding="utf-8").read()   # `--file /dev/stdin` reads a pipe
+        except OSError as exc:
+            _header(f"cannot read {taken['--file']}: {exc.strerror}", EXAMPLES["plan"])
+            return None
+        words.insert(2, text) if argv[0] == "init" else words.append(text)   # init: ticket, text; append: ticket, section, text
+    if "--decision" in taken:
+        words.append(taken["--decision"])
+    return words
+
+
 def cmd_plan(argv) -> int:
     from .plan import append, init, sections, show
     allowed = {"init": (3, 4), "append": (4, 4), "show": (2, 2), "sections": (2, 2)}
     if not argv or argv[0] not in allowed:
         _header("missing argument" if not argv else "invalid value", EXAMPLES["plan"])
+        return 2
+    argv = _plan_words(argv)
+    if argv is None:
         return 2
     low, high = allowed[argv[0]]
     if _fits(argv, low, high, EXAMPLES["plan"]):
@@ -1316,9 +1348,10 @@ def cmd_perf(_argv) -> int:
 
 
 def cmd_advise(argv) -> int:
-    """cockpit advise <checkpoint> [note] [--ticket T] [--card C]: ask the advisor; exit 1 when it gave no verdict."""
+    """cockpit advise <checkpoint> [note] [--ticket T] [--card C] [--said LINE]: ask the advisor, or with --said record the line an
+    in-tool advisor gave the worker; exit 1 when there is no verdict."""
     try:
-        words, found = _split_flags(list(argv), {"--ticket", "--card"}, set(), set())
+        words, found = _split_flags(list(argv), {"--ticket", "--card", "--said"}, set(), set())
     except CockpitError as exc:
         _header(str(exc), EXAMPLES["advise"])
         return 2
@@ -1326,7 +1359,8 @@ def cmd_advise(argv) -> int:
         _header("stray argument" if words else "missing argument", EXAMPLES["advise"])
         return 2
     from .advise import advise
-    result = advise(_pack(), words[0], words[1] if len(words) > 1 else "", found.get("--ticket", ""), found.get("--card", ""))
+    result = advise(_pack(), words[0], words[1] if len(words) > 1 else "", found.get("--ticket", ""), found.get("--card", ""),
+                    said=found.get("--said", ""))
     print(json.dumps({key: value for key, value in result.items() if key != "reply"}))
     return 0 if result["ok"] else 1
 

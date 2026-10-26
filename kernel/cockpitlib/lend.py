@@ -68,9 +68,34 @@ def note_block(text: str, card: str = "") -> str:
     return "asked"
 
 
-def inbox_rows() -> list:
+def _asks_on_the_board(pack) -> list:
+    """The cards blocked with a privileged-login request: [{card, text, step, why}]. The board is the source, so a lane's
+    block shows without any record having been written first."""
+    if not pack:
+        try:
+            from .pack import load
+            from .paths import pack_path
+            pack = load(pack_path())
+        except Exception:
+            return []
+    from .kanban import open_card_rows
+    found = []
+    for card in open_card_rows(pack["board"], pack):
+        if card.get("status") not in ("blocked", "triage"):
+            continue
+        parsed = ask(card.get("question") or "")
+        if parsed:
+            found.append({"card": card["id"], "text": card["question"], "environment": parsed[0], "step": parsed[1], "why": parsed[2]})
+    return found
+
+
+def inbox_rows(pack=None) -> list:
     rows = []
-    for row in _read("blocks.json"):
+    seen = set()
+    for row in [*_asks_on_the_board(pack), *_read("blocks.json")]:
+        if row.get("card") in seen:
+            continue
+        seen.add(row.get("card"))
         rows.append({
             "name": "privileged",
             "ok": False,
@@ -168,7 +193,7 @@ def approve(card: str, lane: str, slot: int = 1, pack=None) -> str:
                  source.get("otp") or "", kind="lent", card=card)
     rebuild()
     number = int(slot or 1)
-    step = _step_for(card)
+    step = _step_for(card, pack)
     rows = [row for row in _read("admin-lends.json") if row.get("card") != card]
     rows.append({
         "card": card,
@@ -182,12 +207,19 @@ def approve(card: str, lane: str, slot: int = 1, pack=None) -> str:
     _write("admin-lends.json", rows)
     _log(f"LEND {card} → {lane}")
     _write("blocks.json", [row for row in _read("blocks.json") if row.get("card") != card])
+    if pack and card:   # the card that asked resumes: it is told what was lent and for which step, as its soul describes
+        from .acts import answer_card
+        try:
+            answer_card(pack, card, f"approved: the privileged login is lent to you for this card and this step only: {step or 'the step you asked'}. "
+                                    f"It shows in browser_vault_list; it is taken back when the card blocks again or ends, or after {LEND_MINUTES} minutes.")
+        except (CockpitError, Conflict):
+            pass
     return "lent"
 
 
-def _step_for(card: str) -> str:
+def _step_for(card: str, pack=None) -> str:
     """The step named on this card's privileged-login request. Empty when there is none."""
-    for row in _read("blocks.json"):
+    for row in [*_read("blocks.json"), *_asks_on_the_board(pack)]:
         if row.get("card") == card:
             return str(row.get("step") or "")
     return ""
@@ -225,10 +257,14 @@ def deny(card: str, pack=None) -> str:
         environment = str((pack.get("privileged") or {}).get("environment") or "")
     text = f"missing the privileged step in {environment}. who: the human".strip()
     accept_block(text)
+    resume = bool(pack) and str((pack.get("privileged") or {}).get("on_deny") or "block") == "resume"
     if pack and card:
         from .acts import answer_card
         try:
-            answer_card(pack, card, f"block {text}", unblock=False)
+            if resume:   # the lane carries on and records the row as blocked, as its soul says for a denial
+                answer_card(pack, card, f"denied: no privileged login for {environment}. Record the row that needed it as blocked and carry on.")
+            else:
+                answer_card(pack, card, f"block {text}", unblock=False)
         except (CockpitError, Conflict):
             pass
     rows = _read("denies.json")

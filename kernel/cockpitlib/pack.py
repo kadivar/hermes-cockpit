@@ -17,7 +17,7 @@ KNOWN = {
     "seat_config",
     "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
     "tracker", "forge", "outbox", "watchers", "perf", "export", "environments", "capacity", "prompts", "advisor", "awake",
-    "ide", "desktop", "board_done_days", "asks", "protected_branches",
+    "ide", "desktop", "board_done_days", "asks", "protected_branches", "lanes",
 }
 # Fixes to the Hermes Desktop a pack may opt into by name (desktop.overrides); what each one writes lives in the
 # desktop half (desktop/src/lib/overrides.js), so a pack chooses among them and cannot write anything else.
@@ -41,6 +41,8 @@ def policy(pack) -> dict:
         raise PackError("refused, allowed, and privileged must be mappings")
     if not isinstance(logins, dict) or not isinstance(notify, dict):
         raise PackError("logins and notify must be mappings")
+    if privileged.get("on_deny") not in (None, "block", "resume"):
+        raise PackError("privileged.on_deny is block (the row stays blocked) or resume (the lane carries on and records the row)")
     from .notify import EVENT
     for event, argv in notify.items():
         if not isinstance(event, str) or not EVENT.match(event):
@@ -108,6 +110,7 @@ def load(path: str) -> dict:
     _extra_plugins(data)
     _board_workdir(data)
     _testflow(data)
+    _lanes(data)
     _asks(data)
     _slots(data)
     _providers(data)
@@ -439,6 +442,15 @@ SLOT_KEYS = {"provider", "max", "ports", "state_dir", "data_dir", "lock_wait_sec
              "exec_refuse", "toggles", "session", "stores"}
 
 
+def _lanes(data) -> None:
+    """lanes: {by_slot: true}. A worker or tester card of a ticket that holds a slot goes to that slot's seat."""
+    raw = data.get("lanes")
+    if raw is None:
+        return
+    if not isinstance(raw, dict) or set(raw) - {"by_slot"} or not isinstance(raw.get("by_slot", False), bool):
+        raise PackError("lanes takes by_slot: true or false")
+
+
 def _asks(data) -> None:
     """asks: {name: {mark, label, command, deny}}. A lane's block that starts with `mark` gets an Approve button in the Inbox,
     which runs `command` as the human ({pack}, {lane}, {card}, {ticket} filled) and resumes the card with its output;
@@ -536,8 +548,12 @@ def _testflow(data) -> None:
     raw = data.get("testflow")
     if raw is None:
         return
-    if not isinstance(raw, dict) or set(raw) - {"never_write", "run_dir", "review_mark"}:
-        raise PackError("testflow takes never_write, run_dir and review_mark")
+    if not isinstance(raw, dict) or set(raw) - {"never_write", "run_dir", "review_mark", "send_back", "test_run_posts"}:
+        raise PackError("testflow takes never_write, run_dir and review_mark (and, optionally, send_back and test_run_posts)")
+    if raw.get("test_run_posts") not in (None, "kickoff"):
+        raise PackError("testflow.test_run_posts is kickoff (a Test Run report needs a Test kickoff and the human's go)")
+    if "send_back" in raw and not isinstance(raw["send_back"], int):
+        raise PackError("testflow.send_back is the seconds a tester's review request of an unfinished run waits before housekeeping sends it back")
     if "review_mark" in raw and (not isinstance(raw["review_mark"], str) or not raw["review_mark"].strip()):
         raise PackError("testflow.review_mark is the words of a tester's review request")
     if "run_dir" in raw and (not isinstance(raw["run_dir"], str) or not re.fullmatch(r"[\w.-]*\{n(:0\d+d)?\}[\w.-]*", raw["run_dir"])):

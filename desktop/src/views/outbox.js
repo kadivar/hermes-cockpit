@@ -233,7 +233,7 @@ function Detail({ id }) {
       btn('Open intent file', () => openIde({ id: r.id, file: r.path }), { title: r.path }),
       btn('Reveal', () => CTX.os.revealPath(r.path), { title: 'show in Finder' }),
       canAct ? h('span', { className: 'mx-1', style: sub }, '|') : null,
-      canAct ? btn('Verify sha', () => act('/verify', { id: r.id }), { title: 'cockpit outbox verify: intent sha vs the worktree HEAD' }) : null,
+      canAct ? btn('Verify sha', async () => { setBusy(true); try { const res = await post('/verify', { id: r.id }); if (res && res.ok === false) host.notifyError(new Error((res.problems || ['not verified']).join(' · ')), 'verify: not ok'); else host.notify({ kind: 'success', message: (res && res.out) || 'verified' }) } catch (e) { host.notifyError(e, 'cockpit outbox: action failed') } finally { setBusy(false) } }, { title: 'cockpit outbox verify: intent sha vs the worktree HEAD' }) : null,
       canAct && r.status !== 'returned' ? btn('Send back', () => { setAsk('return'); if (r.hold && r.hold.rework) setReason((r.hold.ask ? `Decision: \n\n` : '') + r.hold.rework) }, { accent: true, title: 'tell the lane what to change; it reworks on the same branch and amends this intent' }) : null,
       // a hold that waits on you and asks nothing (commits by another author, say): you check it, then confirm it as yours;
       // Publish is then your next step, and nothing publishes it for you

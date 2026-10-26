@@ -3,6 +3,7 @@ import json
 import os
 import re
 import sqlite3
+import time
 
 from .errors import CockpitError
 from .gate import auto_publish, recard, resweep_held, sweep, ticket_ready
@@ -132,7 +133,32 @@ def return_unfinished(pack) -> str:
         writes.unblock(card_id)
     connection.close()
     answers = writes.flush()
-    return str(sum(1 for unblocked in answers[1::2] if unblocked))
+    sent = sum(1 for unblocked in answers[1::2] if unblocked)
+    return str(sent + _send_back_testers(pack))
+
+
+def _send_back_testers(pack) -> int:
+    """A tester whose block asks for the review of a run that is not finished is sent back to finish it, once
+    `testflow.send_back` seconds have passed (the human should not be asked for a review of rows still open)."""
+    wait = (pack.get("testflow") or {}).get("send_back")
+    if wait is None:
+        return 0
+    from .kanban import open_card_rows
+    writes = BoardWrites(pack["board"])
+    owned = _owned_cards(pack)
+    cards = []
+    for card in open_card_rows(pack["board"], pack):
+        if card.get("status") != "blocked" or card.get("parked") or not str(card.get("assignee") or "").startswith("tester"):
+            continue
+        if not card.get("not_ready") or time.time() - float(card.get("blocked_at") or 0) < float(wait) or _hand_over(owned, card["id"]):
+            continue
+        rows = ", ".join(str(item).replace("·", " ") for item in card["not_ready"])
+        writes.comment(card["id"], "cockpit", f"Not ready for the human's review: {rows}. Finish those rows (rerun them once unblocked, make a row only a "
+                                              "person can run a 👤 row, or ask about those rows only), then ask for the review again.")
+        writes.unblock(card["id"])
+        cards.append(card["id"])
+    writes.flush()
+    return len(cards)
 
 
 def note_other_session(lane: str, account: str, own: str) -> dict:

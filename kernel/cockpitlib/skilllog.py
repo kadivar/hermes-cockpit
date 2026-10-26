@@ -114,9 +114,14 @@ def missing(pack, intent) -> list:
     if lane in ("human", "") or not required:
         return []
     have = set(loaded(intent["ticket"], lane))
-    card = card_of(str(pack["board"]), intent.get("card_id") or "")
-    if card.get("assignee") == lane:
-        have.update(card.get("skills") or [])
+    # the cards that produced this content: the intent's own card, and the rework card a return or a treatment made (its run
+    # amended the draft, so the skills it carried count)
+    produced = [intent.get("card_id") or "", (intent.get("returned") or {}).get("card") or "",
+                *[str(row.get("card") or "") for row in intent.get("treatments") or [] if isinstance(row, dict)]]
+    for card_id in produced:
+        card = card_of(str(pack["board"]), card_id) if card_id else {}
+        if card.get("assignee") == lane:
+            have.update(card.get("skills") or [])
     gaps = []
     for entry in required:
         options = entry if isinstance(entry, list) else [entry]

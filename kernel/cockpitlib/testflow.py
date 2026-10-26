@@ -17,14 +17,22 @@ def row_state(cell: str) -> str:
     return "open"  # a result that is neither pass, fail, nor an open marker
 
 
+HUMAN = "👤"
+COVERED = re.compile(r"covered by row\b", re.I)
+PROOF = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".mcp.json")   # a screenshot, or the call an API-only row kept
+
+
 def results_still_open(text: str) -> bool:
-    """A row is still open, blocked, or waiting on the human. A cleared row is not."""
+    """A row is still open, blocked, or waiting on the human. A cleared row is not: a 👤 row the human gave a verdict, a row
+    another row covers."""
     for line in (text or "").splitlines():
         stripped = line.strip()
         if not stripped:
             continue
         lowered = stripped.lower()
-        if "Not run" in stripped or "👤" in stripped:
+        if "Not run" in stripped and not COVERED.search(stripped):
+            return True
+        if HUMAN in stripped and not (PASS.search(stripped) or FAIL.search(stripped)):
             return True
         if "waiting on the human" in lowered and "no longer waiting on the human" not in lowered:
             return True
@@ -34,15 +42,22 @@ def results_still_open(text: str) -> bool:
 
 
 def unfinished(rows) -> list:
-    """rows are dicts with keys n, result, evidence."""
+    """rows are dicts with keys n, result, evidence (and optionally scenario, note). A row is open without a verdict (a row
+    another row covers is not); a verdict row needs a screenshot or the API call it kept, except a 👤 row, whose proof is the
+    human's."""
     open_rows = []
     for row in rows:
-        state = row_state(row.get("result") or "")
+        result = row.get("result") or ""
+        state = row_state(result)
         if state == "open":
+            if COVERED.search(f"{result} {row.get('note') or ''}"):
+                continue
             open_rows.append(f"{row.get('n')}·open")
             continue
+        if HUMAN in f"{row.get('scenario') or ''} {result}":
+            continue
         evidence = row.get("evidence") or ""
-        if "evidences/" not in evidence or not evidence.endswith(".png"):
+        if not any("evidences/" in part and part.lower().endswith(PROOF) for part in evidence.split()):
             open_rows.append(f"{row.get('n')}·screenshot")
     return open_rows
 
@@ -268,12 +283,62 @@ def results_text(pack, ticket: str) -> str:
     return open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
 
 
+def _test_cards(pack, ticket: str, tester_only: bool = False) -> list:
+    """The ticket's board cards [(id, title, assignee, created_at)]: its Test kickoff cards (`<ticket>: test`, `<ticket>: test kickoff`)
+    or, with tester_only, every card of a tester lane."""
+    import sqlite3
+    from .kanban import db_path
+    try:
+        connection = sqlite3.connect(f"file:{db_path(pack['board'])}?mode=ro", uri=True)
+        rows = connection.execute("select id, title, assignee, created_at from tasks where title like ?", (f"{ticket}:%",)).fetchall()
+        connection.close()
+    except sqlite3.Error:
+        return []
+    if tester_only:
+        return [row for row in rows if str(row[2] or "").startswith("tester")]
+    return [row for row in rows if (row[1] or "") == f"{ticket}: test" or (row[1] or "").startswith(f"{ticket}: test kickoff")]
+
+
+def human_go_after_review(pack, ticket: str) -> bool:
+    """The human answered "go" after the newest block of a tester card that asked for the review of a run."""
+    import re as _re
+    import sqlite3
+    from .kanban import db_path
+    mark = str(((pack or {}).get("testflow") or {}).get("review_mark") or REVIEW_MARK).lower()
+    ids = [row[0] for row in _test_cards(pack, ticket, tester_only=True)]
+    if not ids:
+        return False
+    try:
+        connection = sqlite3.connect(f"file:{db_path(pack['board'])}?mode=ro", uri=True)
+        marks = ",".join("?" * len(ids))
+        blocks = [at for at, payload in connection.execute(
+            f"select created_at, payload from task_events where task_id in ({marks}) and kind like '%block%' and kind not like '%unblock%' order by created_at", ids)
+            if mark in str(payload or "").lower()]
+        if not blocks:
+            return False
+        gos = [at for at, body in connection.execute(f"select created_at, body from task_comments where task_id in ({marks}) and created_at >= ?", (*ids, blocks[-1]))
+               if _re.match(r"^\s*(?:human:\s*)?go\s*[.!]?\s*$", str(body or ""), _re.I)]
+        connection.close()
+    except sqlite3.Error:
+        return False
+    return bool(gos)
+
+
 def post_problems(pack, intent) -> list:
-    """Why a test results comment may not leave yet: a row still open, or a banner the rows do not call for."""
+    """Why a test results comment may not leave yet: a row still open, or a banner the rows do not call for. With the pack's
+    `testflow.test_run_posts: kickoff`, a Test Run report also needs a Test kickoff card on the ticket (a dev ticket reports on
+    its card) and, once rows are done, the human's go on the newest review."""
     if (intent or {}).get("type") != "jira-comment":
         return []
     from .outbox import _body_text
     body = _body_text(intent.get("payload") or {})
+    if str(((pack or {}).get("testflow") or {}).get("test_run_posts") or "") == "kickoff":
+        ticket = intent.get("ticket") or ""
+        if re.search(r"^\s*(?:h[1-3]\.\s*|#{1,3}\s*)?Test Run\b", body or "", re.M) or (intent.get("payload") or {}).get("probe_title") == "Test Run":
+            if not _test_cards(pack, ticket):
+                return [f"a Test Run comment belongs to a Test kickoff (a card '{ticket}: test'); {ticket} has none, so its test results stay on the card"]
+            if any(phrase in body for phrase in ("Tested and Ok", "Tested and Not Ok")) and not human_go_after_review(pack, ticket):
+                return ["the newest review has no \"go\" from the human yet (a results post leaves after the human accepted the run)"]
     said = min(((body.find(phrase), phrase) for phrase in BANNERS if phrase in body), default=(-1, ""))[1]
     if not said:
         return []
@@ -305,6 +370,6 @@ def run_not_ready(pack, ticket: str, question: str) -> list:
     rows = parse_results(runs[-1])["rows"] if runs else []   # the newest run's results, else the ticket's own file
     if not rows:
         return ["(no results table)"]
-    return unfinished([{"n": row["n"], "result": row.get("result") or "",
+    return unfinished([{"n": row["n"], "result": row.get("result") or "", "scenario": row.get("scenario") or "", "note": row.get("note") or "",
                         "evidence": " ".join(link.get("rel") or "" for link in row.get("evidence") or [])} for row in rows])
 

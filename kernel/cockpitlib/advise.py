@@ -108,9 +108,19 @@ def _run(pack, query_file: str, report_file: str, checkpoint: str, ticket: str) 
     return reply, ""
 
 
-def advise(pack, checkpoint: str, note: str = "", ticket: str = "", card: str = "") -> dict:
+def parse_said(answers: list, checkpoint: str, said: str) -> str:
+    """The verdict in the line an in-tool advisor left for the worker: `<checkpoint>=<ANSWER>` anywhere in it
+    (`ADVISOR: C0=APPROVED ... C2=CLEAN`), else the first line that starts with an answer."""
+    for answer in answers:
+        if re.search(rf"\b{re.escape(checkpoint)}\s*[=:]\s*{re.escape(answer)}\b", said or ""):
+            return answer
+    return parse(answers, said)
+
+
+def advise(pack, checkpoint: str, note: str = "", ticket: str = "", card: str = "", said: str = "") -> dict:
     """Ask the advisor at a checkpoint. {checkpoint, verdict, ok, reason, reply}. A failed or unparsable answer
-    blocks the card; the call after max_calls is refused before it is made."""
+    blocks the card; the call after max_calls is refused before it is made. `said`: the line an advisor that runs inside the
+    coding tool gave the worker; it is recorded as that checkpoint's answer, so the plan gate and the plan see it."""
     from .skilllog import current_card, current_ticket
     cfg = config(pack)
     checkpoints = cfg.get("checkpoints") or {}
@@ -120,22 +130,27 @@ def advise(pack, checkpoint: str, note: str = "", ticket: str = "", card: str = 
     card = card or current_card()[1]
     if not ticket:
         raise CockpitError("advise needs the ticket (run it from the ticket's card)")
-    if cfg.get("in_tool"):
-        raise CockpitError("this pack's advisor runs inside the coding tool: its line goes in the finishing report")
-    limit = int(cfg.get("max_calls") or 0)
-    made = calls(ticket)
-    if limit and len(made) >= limit:
-        raise CockpitError(f"advisor limit: {limit} calls on {ticket} already made")
-    folder = _folder(ticket)
-    os.makedirs(folder, exist_ok=True)
-    number = len(made) + 1
-    query_file = os.path.join(folder, f"{number:02d}-{checkpoint}.md")
-    report_file = os.path.join(folder, f"{number:02d}-{checkpoint}.report.json")
-    with open(query_file, "w", encoding="utf-8") as handle:
-        handle.write(_prompt(pack, checkpoint, ticket, note))
-    reply, error = _run(pack, query_file, report_file, checkpoint, ticket)
+    if cfg.get("in_tool") and not said:
+        raise CockpitError("this pack's advisor runs inside the coding tool: put its line in the finishing report, and record it "
+                           f"with `cockpit advise {checkpoint} --said \"<its line>\"`")
     answers = checkpoints[checkpoint].get("answers") or []
-    verdict = "" if error else parse(answers, reply)
+    if said:
+        reply, error, query_file = said, "", ""
+        verdict = parse_said(answers, checkpoint, said)
+    else:
+        limit = int(cfg.get("max_calls") or 0)
+        made = calls(ticket)
+        if limit and len(made) >= limit:
+            raise CockpitError(f"advisor limit: {limit} calls on {ticket} already made")
+        folder = _folder(ticket)
+        os.makedirs(folder, exist_ok=True)
+        number = len(made) + 1
+        query_file = os.path.join(folder, f"{number:02d}-{checkpoint}.md")
+        report_file = os.path.join(folder, f"{number:02d}-{checkpoint}.report.json")
+        with open(query_file, "w", encoding="utf-8") as handle:
+            handle.write(_prompt(pack, checkpoint, ticket, note))
+        reply, error = _run(pack, query_file, report_file, checkpoint, ticket)
+        verdict = "" if error else parse(answers, reply)
     reason = error or ("" if verdict else f"the advisor's answer names none of {', '.join(answers)}")
     from .timeutil import iso
     row = {"time": iso(), "checkpoint": checkpoint, "verdict": verdict, "card": card, "reason": reason, "query": query_file}

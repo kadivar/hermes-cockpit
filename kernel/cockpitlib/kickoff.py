@@ -173,7 +173,7 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
     if "manual_plan" in steps:
         from .acts import start_manual_plan
         start_manual_plan(pack, ticket)
-    lane = free_lane(entry["lane_kind"], pack, open_cards(pack["board"]))
+    lane = free_lane(entry["lane_kind"], pack, open_cards(pack["board"]), ticket=ticket)
     if "slot" in steps and seats["slots"]:
         from .acts import begin_change
         begin_change({**pack, "seats": seats}, ticket, prompt, lane)

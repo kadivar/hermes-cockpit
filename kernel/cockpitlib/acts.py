@@ -191,6 +191,19 @@ def release_reviewers(pack) -> str:
     return str(released)
 
 
+def proposal_path(ticket: str) -> str:
+    """The intake's proposal file for a ticket: qa/<ticket>/proposal.md (what finish_intake writes), else the newest
+    qa/<ticket>/intake/proposal*.md (an intake lane that files its proposals by date). Empty when there is none."""
+    from .paths import qa
+    direct = os.path.join(qa(), ticket, "proposal.md")
+    if os.path.isfile(direct):
+        return direct
+    folder = os.path.join(qa(), ticket, "intake")
+    found = sorted((os.path.join(folder, name) for name in os.listdir(folder) if name.startswith("proposal") and name.endswith(".md")),
+                   key=os.path.getmtime) if os.path.isdir(folder) else []
+    return found[-1] if found else ""
+
+
 def answer_card(pack, card_id, text, unblock=True) -> dict:
     """Comment, then unblock. `stop` completes the card. A card parked in triage is released to ready."""
     card_id = (card_id or "").strip()
@@ -334,9 +347,9 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
             if intake and (text.strip() == "go" or text.lower().startswith("go with changes")):
                 from .plan import init
                 from .paths import qa
-                proposal = os.path.join(qa(), ticket, "proposal.md")
                 body = ""
-                if os.path.isfile(proposal):
+                proposal = proposal_path(ticket)
+                if proposal:
                     body = open(proposal, encoding="utf-8").read()
                 init(ticket, body, text.strip())
             if rerun:
@@ -589,7 +602,7 @@ def post_test_plan(pack, ticket: str, body: str) -> dict:
     rows = rows_from_plan(body or "")
     if any(row.get("human") for row in rows):
         handover_human_rows(ticket, rows)
-    lane = free_lane("tester", pack, open_cards(pack["board"]))
+    lane = free_lane("tester", pack, open_cards(pack["board"]), ticket=ticket)
     card = place_card(pack["board"], card_title("test-kickoff", ticket, pack=pack), lane, "blocked", body=body or None,
                       reason="waiting for go on the test plan", kind="test-kickoff", ticket=ticket, pack=pack)
     intent = create(pack, ticket, "jira-comment", card, "tracker", {"body": "test kickoff started"})
@@ -958,7 +971,7 @@ def continue_ticket(pack, ticket: str, prompt: str, evidence=None, kind: str = "
     closed = [card["id"] for card in board_cards(pack["board"]) if card.get("ticket") == ticket and card.get("status") in ("done", "archived")]
     if mode == "rework":
         title = card_title("rework", ticket, pack=pack)
-        lane = free_lane("worker", pack, open_cards(pack["board"]))
+        lane = free_lane("worker", pack, open_cards(pack["board"]), ticket=ticket)
         status = "ready"
     else:
         title = card_title("reopened", ticket, pack=pack)
@@ -1013,7 +1026,7 @@ def _rework_per_repo(pack, ticket: str, title: str, body: str, instruction: str,
     chosen = named or _ticket_repos(pack, ticket) or [""]
     made = []
     for repo in chosen:
-        lane = free_lane("worker", pack, open_cards(pack["board"]))
+        lane = free_lane("worker", pack, open_cards(pack["board"]), ticket=ticket)
         named_title = f"{title} ({repo})" if repo and len(chosen) > 1 else title
         card = place_card(pack["board"], named_title, lane, "ready", body=body + (f"\nRepo: {repo}\n" if repo else ""),
                           skills=card_skills(pack, "rework", repos=[repo] if repo else []), kind="rework", ticket=ticket, pack=pack,
@@ -2006,7 +2019,7 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
     from .ops import worktree_add
     kept = worktree_add(pack, ticket, repo)
     _set_push_mode(pack, ticket, False)
-    lane = free_lane("worker", pack, open_cards(pack["board"]))
+    lane = free_lane("worker", pack, open_cards(pack["board"]), ticket=ticket)
     from .intents import all_intents
     from .outbox import amend
     amended = []
@@ -2170,8 +2183,38 @@ def _mark_flaky(pack, ticket: str, sha: str, repo: str, run_id: str) -> dict:
         raise CockpitError("repo")
     if not run_id:
         raise CockpitError("flaky needs the id of the failed run, to start its failed jobs again")
-    row = create(pack, ticket, "ci-rerun", "ci", f"rerun {sha[:9]}", {"repo": repo, "sha": sha, "run_id": run_id})
+    row = create(pack, ticket, "ci-rerun", _diagnosis_card(pack, ticket, sha) or "ci", f"rerun {sha[:9]}", {"repo": repo, "sha": sha, "run_id": run_id})
     return {"ok": True, "verdict": "flaky", "intent": row["id"], "created": True}
+
+
+def _diagnosis_card(pack, ticket: str, sha: str) -> str:
+    """The analyst's diagnosis card of this commit, newest first, else empty."""
+    from .kanban import _index
+    cards = [cid for cid, entry in (_index().get(pack["board"]) or {}).items()
+             if isinstance(entry, dict) and entry.get("kind") == "ci" and entry.get("ticket") == ticket and str(entry.get("key") or "").startswith(sha[:9])]
+    return sorted(cards)[-1] if cards else ""
+
+
+def _diagnosis_of(pack, ticket: str, sha: str) -> str:
+    """What the analyst wrote on the diagnosis card of this commit (its last comment), so intake plans the fix from it."""
+    if not (ticket and sha):
+        return ""
+    import sqlite3
+    from .kanban import _index, db_path
+    cards = [cid for cid, entry in (_index().get(pack["board"]) or {}).items()
+             if isinstance(entry, dict) and entry.get("kind") == "ci" and entry.get("ticket") == ticket and str(entry.get("key") or "").startswith(sha[:9])]
+    if not cards:
+        return ""
+    try:
+        connection = sqlite3.connect(f"file:{db_path(pack['board'])}?mode=ro", uri=True)
+        marks = ",".join("?" * len(cards))
+        row = connection.execute(f"select task_id, body from task_comments where task_id in ({marks}) and author like 'analyst%' order by created_at desc limit 1", cards).fetchone()
+        connection.close()
+    except sqlite3.Error:
+        return ""
+    if not row or not (row[1] or "").strip():
+        return ""
+    return f"\n\nThe analyst's diagnosis (card {row[0]}):\n\n{row[1].strip()[:6000]}\n"
 
 
 def _mark_real(pack, ticket: str, sha: str = "", repo: str = "") -> dict:
@@ -2188,7 +2231,7 @@ def _mark_real(pack, ticket: str, sha: str = "", repo: str = "") -> dict:
     from .kanban import BoardWrites, open_cards, open_twin, place_card
     from .lanes import free_lane
     where = f" at {sha[:9]}" + (f" in {repo}" if repo else "") if sha else ""
-    body = CI_REAL_BODY.format(ticket=ticket, where=where)
+    body = CI_REAL_BODY.format(ticket=ticket, where=where) + _diagnosis_of(pack, ticket, sha)
     title = card_title("intake", ticket, pack=pack)
     existing = open_twin(pack["board"], "intake", ticket, title=title)
     if existing:

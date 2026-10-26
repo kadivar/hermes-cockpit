@@ -475,6 +475,31 @@ def mount(router):
         if not ticket:
             raise HTTPException(400, "missing ticket")
         name = os.path.basename(body.get("name") or "note.txt")
+        if "b64" in body:   # a file chosen or pasted in the page (bytes): qa/<ticket>/human/<stamp>/<name>
+            import base64
+            import binascii
+            import datetime
+            import re
+            try:
+                raw = base64.b64decode(body["b64"], validate=False)
+            except (binascii.Error, ValueError) as exc:
+                raise HTTPException(400, "the file could not be read") from exc
+            if not raw:
+                raise HTTPException(400, "empty file")
+            if len(raw) > MAX_BYTES:
+                raise HTTPException(400, "file is over 40 MB")
+            try:
+                if _secret(raw.decode("utf-8")):
+                    raise HTTPException(400, "file contains a secret")
+            except UnicodeDecodeError:
+                pass
+            name = re.sub(r"[^A-Za-z0-9._ -]", "_", name)[:120].strip(". ") or "file"
+            folder = os.path.join(qa(), ticket, "human", datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, name)
+            with open(path, "wb") as handle:
+                handle.write(raw)
+            return {"ok": True, "path": path, "size": len(raw), "pack": pack["name"]}
         folder = os.path.join(qa(), ticket)
         os.makedirs(folder, exist_ok=True)
         path = os.path.join(folder, name)
@@ -524,7 +549,7 @@ def mount(router):
             problems = do_verify(body.get("id"))
         except FileNotFoundError as exc:
             raise HTTPException(400, str(exc)) from exc
-        return {"ok": not problems, "problems": problems}
+        return {"ok": not problems, "problems": problems, "out": "verify ok" if not problems else "verify: " + " · ".join(problems)}
 
     @router.post("/digest")
     def digest():
@@ -1106,9 +1131,13 @@ def mount(router):
         except CockpitError as exc:
             status = exc.exit_code if exc.exit_code >= 400 else 400
             raise HTTPException(status, str(exc)) from exc
-        lane = free_lane("worker", pack, open_cards(pack["board"]))
+        # back to the kind of lane that wrote the refused intent (a tester's report goes back to a tester, not to a worker)
+        wrote = str(row.get("lane") or "").split("-")[0] if row else ""
+        kind_of = {"worker": "rework", "tester": "tester", "reviewer": "review", "intake": "reopened", "analyst": "analyst"}
+        kind = kind_of.get(wrote, "rework")
+        lane = free_lane(wrote if wrote in kind_of else "worker", pack, open_cards(pack["board"]))
         body_text = why + (f"Human: {note}\n" if note else "") + "Fix what the refusal names, then write the intent again."
-        card_id = place_card(pack["board"], card_title("rework", ticket, pack=pack), lane, "ready", body=body_text, kind="rework",
+        card_id = place_card(pack["board"], card_title(kind, ticket, pack=pack), lane, "ready", body=body_text, kind=kind,
                              ticket=ticket, pack=pack)
         if row:
             dismiss(row["key"])
@@ -1328,10 +1357,13 @@ def mount(router):
         origin = (_staging(pack).get("origins") or {}).get("app") or ""
         from cockpitlib.vault import human_secret
         secret = human_secret(origin, user) if origin and user else ""
+        password = secret or login.get("password") or ""
+        if not password:   # never store an empty password for the slot: the login command's answer had none
+            raise HTTPException(409, "the pack's login command returned no password: nothing was set")
         write_slot_secret(slot, {
             "email": login.get("user") or user,
             "username": login.get("user") or user,
-            "password": secret or login.get("password") or "",
+            "password": password,
         })
         return {"ok": True, "user": login.get("user") or user, "slot": slot, "out": "set on the slot"}
 

@@ -15,6 +15,38 @@ def state_dir(slot: int) -> str:
     return os.path.join(volumes(), f"slot-{slot}")
 
 
+_STATE_TEMPLATES: dict = {}
+
+
+def pack_state_dir(slot: int) -> str:
+    """The folder the pack's `slots.state_dir` names for this slot, else empty. The scripts behind a pack's slot commands read
+    owner and ticket there (the kernel keeps its own record under volumes/slot-N), so a change the kernel makes alone (a session
+    handoff or close) is written to both."""
+    try:
+        from .pack import load
+        from .paths import pack_path, root, workspace
+        path = pack_path()
+        stamp = (path, os.path.getmtime(path))
+        if stamp not in _STATE_TEMPLATES:
+            _STATE_TEMPLATES.clear()
+            _STATE_TEMPLATES[stamp] = str(((load(path).get("slots") or {}).get("state_dir")) or "")
+        template = _STATE_TEMPLATES[stamp]
+        return template.format(slot=slot, root=root(), workspace=workspace()) if template else ""
+    except Exception:
+        return ""
+
+
+def _mirror(slot: int, name: str, text: str) -> None:
+    folder = pack_state_dir(slot)
+    if not folder or os.path.realpath(folder) == os.path.realpath(state_dir(slot)):
+        return
+    try:
+        os.makedirs(folder, exist_ok=True)
+        open(os.path.join(folder, name), "w", encoding="utf-8").write(text)
+    except OSError:
+        pass
+
+
 def read_owner(slot: int) -> str:
     path = os.path.join(state_dir(slot), "owner")
     if not os.path.isfile(path):
@@ -25,11 +57,13 @@ def read_owner(slot: int) -> str:
 def write_owner(slot: int, owner: str) -> None:
     os.makedirs(state_dir(slot), exist_ok=True)
     open(os.path.join(state_dir(slot), "owner"), "w", encoding="utf-8").write(owner + "\n")
+    _mirror(slot, "owner", owner + "\n")
 
 
 def write_ticket(slot: int, ticket: str) -> None:
     os.makedirs(state_dir(slot), exist_ok=True)
     open(os.path.join(state_dir(slot), "ticket"), "w", encoding="utf-8").write(ticket + "\n")
+    _mirror(slot, "ticket", ticket + "\n")
 
 
 def _runtime_path(slot: int) -> str:
