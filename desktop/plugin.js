@@ -145,7 +145,7 @@ var ago = (iso) => {
   const s = Math.max(0, (Date.now() - toMs(iso)) / 1e3);
   return s < 3600 ? `${Math.round(s / 60)} min` : s < 86400 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} d`;
 };
-var REPEATABLE = /* @__PURE__ */ new Set(["/chat-open", "/chat-write", "/chat-resize", "/chat-end", "/open-file", "/open-ide", "/fetch", "/platform-seen", "/pr-seen", "/sweep", "/digest", "/pr-scan", "/platform-scan", "/verify", "/ack", "/bumps-dismiss", "/ci-dismiss", "/staging-credentials"]);
+var REPEATABLE = /* @__PURE__ */ new Set(["/chat-open", "/chat-write", "/chat-resize", "/chat-end", "/open-file", "/open-ide", "/fetch", "/platform-seen", "/pr-seen", "/sweep", "/digest", "/pr-scan", "/platform-scan", "/verify", "/ack", "/bumps-dismiss", "/ci-dismiss"]);
 var inflight = /* @__PURE__ */ new Map();
 var COOLDOWN_MS = 2e3;
 var post = (path, body) => {

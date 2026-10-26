@@ -244,7 +244,11 @@ def list_worktrees(ticket: str = "") -> list:
 
 
 def _git_out(folder: str, *args) -> str:
-    done = subprocess.run(["git", "-C", folder, *args], check=False, capture_output=True, text=True, timeout=20)
+    """git's output in a checkout; empty when git fails or is slow (one stuck checkout never fails the Tickets page)."""
+    try:
+        done = subprocess.run(["git", "-C", folder, *args], check=False, capture_output=True, text=True, timeout=20)
+    except (subprocess.TimeoutExpired, OSError):
+        return ""
     return done.stdout.strip() if done.returncode == 0 else ""
 
 

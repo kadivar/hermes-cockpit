@@ -3,8 +3,12 @@ Approve and Deny. Approve runs the pack's command as the human and resumes the c
 kernel knows nothing of what the command does. Deny answers the card with the pack's words."""
 import os
 import subprocess
+import threading
 
 from .errors import CockpitError
+
+_RUNNING = set()   # cards whose approval command runs now: a second Approve is refused, never run twice
+_LOCK = threading.Lock()
 
 
 def entries(pack) -> dict:
@@ -51,7 +55,19 @@ def approve(pack, card_id: str, timeout: int = 600) -> dict:
               "ticket": ticket_of(card.get("title") or "")}
     argv = [str(word).format(**values) for word in entry["command"]]
     env = {**os.environ, "COCKPIT_HUMAN": "1", "COCKPIT_ASK_QUESTION": question}
-    done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False, env=env, cwd=pack.get("_dir") or None)
+    with _LOCK:
+        if card_id in _RUNNING:
+            raise CockpitError(f"{name}: the approval for {card_id} is already running")
+        _RUNNING.add(card_id)
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False, env=env, cwd=pack.get("_dir") or None)
+    except subprocess.TimeoutExpired as exc:
+        raise CockpitError(f"{name}: the approval command did not finish within {timeout}s") from exc
+    except OSError as exc:
+        raise CockpitError(f"{name}: the approval command could not start: {exc}") from exc
+    finally:
+        with _LOCK:
+            _RUNNING.discard(card_id)
     said = (done.stdout or "").strip()
     if done.returncode != 0:
         tail = ((done.stderr or "") + "\n" + said).strip().splitlines()[-4:]

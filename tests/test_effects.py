@@ -18,7 +18,6 @@ from cockpitlib.acts import (
     diff_repo,
     dismiss_bumps,
     dismiss_ci,
-    dismiss_refusal,
     drop_branches,
     fetch_ref,
     halt_ticket,
@@ -365,10 +364,6 @@ def test_settings_vault_session_standup_and_runtime(env, monkeypatch):
     with pytest.raises(CockpitError, match="no watcher script"):
         run_watcher("ghost")
     assert run_watcher("ci-watch")["script"] == "ci-watch.sh"
-    dismiss_refusal("r1")
-    folder = env["workspace"] / "hermes" / "watch"
-    (folder / "refusals.json").write_text(json.dumps({"refusals": [{"id": "r1"}, "r2", {"id": "r3"}]}), encoding="utf-8")
-    assert dismiss_refusal("r1")["ok"] is True
     client = _client()
     assert client.post("/settings", json={"seats": {"slots": 1, "intake": 1, "reviewer": 1, "analyst": 1}}).status_code == 200
     assert client.post("/session", json={"action": "handoff", "slot": 1, "lane": "worker-1"}).status_code == 200

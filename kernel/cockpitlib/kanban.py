@@ -446,8 +446,12 @@ def block_reason(connection, card_id: str) -> str:
         if row and row[0]:
             return str(row[0])
     if "task_comments" in tables:
-        order = "created_at desc" if "created_at" in {item[1] for item in connection.execute("pragma table_info(task_comments)")} else "rowid desc"
-        row = connection.execute(f"select body from task_comments where task_id = ? order by {order} limit 1", (card_id,)).fetchone()
+        found = {item[1] for item in connection.execute("pragma table_info(task_comments)")}
+        order = "created_at desc" if "created_at" in found else "rowid desc"
+        # the lane's last word, never the human's own answer read back as the lane's question
+        mine = " and coalesce(author, '') != 'human'" if "author" in found else ""
+        row = connection.execute(f"select body from task_comments where task_id = ?{mine} and body not like 'Human:%' "
+                                 f"order by {order} limit 1", (card_id,)).fetchone()
         if row and row[0]:
             return str(row[0])
     return ""

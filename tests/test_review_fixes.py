@@ -1,0 +1,347 @@
+"""Fixes from the review of PRs #13-#19 (2026-10-26): the write check keeps its old floor, the plan gate counts only the human's
+go after the plan, an outside go covers only outside work, a re-review that starts no card keeps the human's review, the bump
+guard reads the batch the way the sequence does, and the smaller fixes beside them. Both fixture packs."""
+import base64
+import os
+import shutil
+import sqlite3
+import subprocess
+import time
+
+import pytest
+import yaml
+
+from cockpitlib.errors import CockpitError, PackError
+from cockpitlib.pack import load
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
+
+
+def _copy_pack(pack_file, tmp_path, change) -> str:
+    copied = tmp_path / "packs" / os.path.basename(os.path.dirname(pack_file))
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    data = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    change(data, copied)
+    (copied / "pack.yaml").write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    return str(copied / "pack.yaml")
+
+
+def _client():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from dashboard.cockpit.api import router
+    app = FastAPI()
+    app.include_router(router)
+    return TestClient(app)
+
+
+def _comment(board, card, author, body, at=None):
+    from cockpitlib.kanban import BoardWrites
+    writes = BoardWrites(board)
+    writes.comment(card, author, body)
+    writes.flush()
+    if at is not None:
+        from boards import raw
+        connection = raw(board)
+        connection.execute("update task_comments set created_at = ? where task_id = ? and body = ?", (int(at), card, body))
+        connection.commit()
+        connection.close()
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_read_only_seat_cannot_write_outside_its_roots_by_any_shell_form(env, pack_file, monkeypatch):
+    from cockpitlib import egress
+    from cockpitlib.paths import qa
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.setenv("COCKPIT_LANE", "reviewer-1")
+    pack = load(pack_file)
+    mine = os.path.join(qa(), "T-1")
+    refused = [
+        "cd /tmp\necho x > /etc/f", "cd /tmp & echo x > /etc/f", "cd . > /etc/f", "echo x | timeout 5 tee /etc/f",
+        "echo x | xargs tee /etc/f", f"cd {mine}; cd; echo x >> .bashrc", f"cd {mine}; pushd /etc; echo x > f",
+        f"cd {mine} | cat; echo x > f", f"false && cd {mine}; echo x > f", f"cd {mine}; cd -P /etc; echo x > f",
+        "export COCKPIT_TEST_ROOT=/etc; echo x > $COCKPIT_TEST_ROOT/f", f"(cd {mine} && echo x > f)", "cmd 2>/etc/e",
+        "cmd &> /etc/h", "echo x >/etc/g",
+    ]
+    for command in refused:
+        assert egress._readonly_write(command, pack) == "blocked", command
+        assert egress.explained("blocked").startswith("blocked: a write"), command
+    allowed = [f"cd {mine} && npm test > out.log", f"cd {mine} && a | tee -a log.txt", f"echo ok > {mine}/out.log",
+               f"cd {mine} && a | b > r.txt", f"cmd > {mine}/o 2>&1"]
+    for command in allowed:
+        assert egress._readonly_write(command, pack) == "", command
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_plan_gate_opens_only_on_the_human_s_go_after_the_plan(env, pack_file, monkeypatch):
+    from cockpitlib import advise, plangate
+    from cockpitlib.kanban import place_card
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    ticket = f"{pack['jira_project']}-901"
+    card = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready", body="Plan gate: human\n")
+    now = time.time()
+    _comment(pack["board"], card, "human", "Human: go", at=now - 600)          # an earlier, unrelated question
+    advise._record(ticket, {"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 300)), "checkpoint": "C0",
+                            "verdict": "CHANGES", "card": card, "reason": "", "query": ""})
+    assert plangate.waits(pack, card)
+    _comment(pack["board"], card, "worker-1", "Human: go")                     # a lane writing the human's words
+    assert plangate.waits(pack, card)
+    _comment(pack["board"], card, "human", "Human: go with changes: keep the endpoint name")
+    assert plangate.waits(pack, card) == ""
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_an_outside_review_s_go_never_starts_a_rework(env, pack_file, monkeypatch):
+    from cockpitlib import api
+    from cockpitlib.acts import archive_card
+    from cockpitlib.kickoff import OUTSIDE_GO
+    from cockpitlib.plan import show
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    ticket = f"{pack['jira_project']}-902"
+    started = api.start_card("review", ticket, pack=pack)
+    assert OUTSIDE_GO in show(ticket)
+    archive_card(pack, started["card_id"])
+    with pytest.raises(CockpitError, match="plan has no decision: the plan was recorded for outside work"):
+        api.start_card("rework", ticket, pack=pack)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_re_review_that_starts_no_card_keeps_the_human_s_review(env, pack_file, monkeypatch):
+    from cockpitlib import outbox, prwatch
+    from cockpitlib.intents import load as load_intent
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    ticket = f"{pack['jira_project']}-903"
+    record = {"ticket": ticket, "repo": "api", "number": 8, "role": "reviewer", "state": "open", "head_sha": "b" * 40, "url": ""}
+    prwatch._write(prwatch.record_path(ticket, "api", 8), record)
+    review = outbox.create(pack, ticket, "pr-review-submit", "reviewer-1", "my review",
+                           {"repo": "api", "number": 8, "sha": "a" * 40, "event": "COMMENT", "body": "x"})
+    answer = prwatch.request_rereview(pack, ticket, "api", 8, supersede=review["id"])
+    assert answer["ok"] is False and answer["dropped"] == [] and "no review of mine" in answer["out"]
+    assert load_intent(review["id"])["status"] != "dropped"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_bump_guard_reads_the_batch_as_the_sequence_does(env, pack_file):
+    from cockpitlib.outbox import _bump_push_problems as problems
+    pack = load(pack_file)
+    project = pack["jira_project"]
+    weekly = {**pack, "forge": {**(pack.get("forge") or {}), "bump_push_prefix": "dependabot/", "bump_batch": "{project}-{week}"}}
+    assert problems(weekly, {"ticket": f"{project}-123", "payload": {"branch": "work/x"}}) == []
+    assert problems(weekly, {"ticket": f"{project}-2026W44", "payload": {"branch": "work/x"}})
+    assert problems(weekly, {"ticket": f"{project}-2026W44", "payload": {"branch": "dependabot/npm/x"}}) == []
+    default = {**pack, "forge": {**(pack.get("forge") or {}), "bump_push_prefix": "dependabot/"}}
+    default["forge"].pop("bump_batch", None)
+    assert problems(default, {"ticket": f"{project}-BUMPS", "payload": {"branch": "work/mine"}})
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_pack_writes_its_own_re_review_job(env, pack_file, monkeypatch, tmp_path):
+    from cockpitlib import prwatch
+    path = _copy_pack(pack_file, tmp_path, lambda data, _c: data.setdefault("forge", {}).update(
+        rereview_job="Load `local-review`; diff {since}..{head} on {repo}#{number} for {ticket}."))
+    monkeypatch.setenv("COCKPIT_PACK", path)
+    pack = load(path)
+    ticket = f"{pack['jira_project']}-904"
+    record = prwatch.normal({"ticket": ticket, "repo": "api", "number": 9, "role": "reviewer", "state": "open",
+                             "head_sha": "c" * 40, "reviewed_sha": "d" * 40, "url": "u", "head": "work/x"})
+    card = prwatch._rereview(pack, record, time.time(), force=True)
+    from cockpitlib.kanban import board_cards
+    body = next(item for item in board_cards(pack["board"]) if item["id"] == card)["body"]
+    assert "Load `local-review`; diff ddddddddd..ccccccccc on api#9" in body and "pr-review" not in body
+    assert "Load skill `pr-review`" in prwatch.REREVIEW_JOB
+    with pytest.raises(PackError, match="rereview_job"):
+        load(_copy_pack(pack_file, tmp_path / "bad", lambda data, _c: data.setdefault("forge", {}).update(rereview_job="{nope}")))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_intake_s_outline_keeps_its_sections_and_plan_words_refuse_what_they_cannot_read(env, pack_file, monkeypatch, tmp_path):
+    from cockpitlib import cli
+    from cockpitlib.plan import init, sections, show
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    ticket = f"{pack['jira_project']}-905"
+    init(ticket, "", "go")
+    init(ticket, f"# Plan {ticket}\n\nthe outline\n\n## Scope\n\nthe api\n\n## Steps\n\n1. add it\n", "go", outline=True)
+    assert {"Scope", "Steps", "Decision"} <= set(sections(ticket)) and "the outline" in show(ticket)
+    said = []
+    monkeypatch.setattr(cli, "_header", lambda message, _example: said.append(message))
+    text = tmp_path / "plan.md"
+    text.write_text("# P\n", encoding="utf-8")
+    assert cli._plan_words(["init", "T-1", "--decision", "go"]) is None and "needs the plan text" in said[-1]
+    assert cli._plan_words(["init", "T-1", "inline", "--file", str(text)]) is None and "not both" in said[-1]
+    assert cli._plan_words(["append", "T-1", "S", "--decision", "go"]) is None and "no --decision" in said[-1]
+    assert cli._plan_words(["init", "T-1", "--file", str(text), "--decision", "go"]) == ["init", "T-1", "# P\n", "go"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_denied_privileged_login_does_not_come_back_until_the_lane_asks_again(env, pack_file, monkeypatch):
+    from cockpitlib import lend
+    from cockpitlib.kanban import BoardWrites, place_card
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    pack = {**pack, "privileged": {**(pack.get("privileged") or {}), "environment": "staging"}}
+    ticket = f"{pack['jira_project']}-906"
+    card = place_card(pack["board"], f"{ticket}: test", "tester-1", "ready")
+    asked = "PRIVILEGED LOGIN NEEDED · staging · open the admin page · the row needs it"
+    assert lend.ask(asked)
+    writes = BoardWrites(pack["board"])
+    writes.block(card, asked)
+    writes.flush()
+    assert [row["card"] for row in lend.inbox_rows(pack)] == [card]
+    lend.deny(card, pack)
+    assert [row for row in lend.inbox_rows(pack) if row["card"] == card] == []
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_test_run_go_counts_the_screenshot_waiver_and_never_a_lane_s_word(env, pack_file, monkeypatch):
+    from cockpitlib import testflow
+    assert testflow.HUMAN_GO.match("Human: go without screenshots") and testflow.HUMAN_GO.match("go")
+    assert not testflow.HUMAN_GO.match("Human: gone")
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_tester_is_sent_back_only_for_unfinished_rows(env, pack_file, monkeypatch):
+    from cockpitlib import housekeeping
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = {**load(pack_file), "testflow": {"send_back": 0}}
+    rows = [{"id": "t_a", "status": "blocked", "assignee": "tester-1", "not_ready": ["3·screenshot"], "blocked_at": 0},
+            {"id": "t_b", "status": "blocked", "assignee": "tester-1", "not_ready": ["2", "3·screenshot"], "blocked_at": 0}]
+    monkeypatch.setattr("cockpitlib.kanban.open_card_rows", lambda *_a, **_k: rows)
+    monkeypatch.setattr(housekeeping, "_owned_cards", lambda _p: {})
+    monkeypatch.setattr(housekeeping, "_hand_over", lambda _o, _c: False)
+    sent = []
+    monkeypatch.setattr(housekeeping.BoardWrites, "comment", lambda self, card, author, body: sent.append((card, body)))
+    monkeypatch.setattr(housekeeping.BoardWrites, "unblock", lambda self, card: None)
+    monkeypatch.setattr(housekeeping.BoardWrites, "flush", lambda self: [])
+    assert housekeeping._send_back_testers(pack) == 1
+    assert [card for card, _body in sent] == ["t_b"] and "2" in sent[0][1] and "screenshot" not in sent[0][1]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_refusal_shows_only_when_a_lane_can_put_it_right_and_an_amend_settles_it(env, pack_file, monkeypatch):
+    from cockpitlib import refusals
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    ticket = f"{pack['jira_project']}-907"
+    refusals.record(ticket, "pr-comment", "pr-watch", "pr-watch", "a kernel write")
+    refusals.record(ticket, "jira-comment", "", "human", "the human's own act")
+    assert refusals.unresolved(pack) == []
+    refusals.record(ticket, "push-branch", "", "worker-1", "the lease moved")
+    stamp = refusals.find(refusals.unresolved(pack)[0]["key"])["at"]
+    monkeypatch.setattr("cockpitlib.intents.all_intents", lambda *a: [
+        {"ticket": ticket, "type": "push-branch", "created_at": stamp - 50,
+         "amended_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(stamp + 5))}])
+    assert refusals.unresolved(pack) == []
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_blocked_card_never_reads_the_human_s_answer_as_its_question(env, pack_file):
+    from boards import put_card, raw
+    from cockpitlib.kanban import block_reason
+    pack = load(pack_file)
+    card = put_card(pack["board"], f"{pack['jira_project']}-908: work", "worker-1", "triage")
+    _comment(pack["board"], card, "worker-1", "which repo holds the schema?", at=time.time() - 60)
+    _comment(pack["board"], card, "human", "Human: go")
+    connection = raw(pack["board"])
+    try:
+        assert block_reason(connection, card) == "which repo holds the schema?"
+    finally:
+        connection.close()
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_pack_ask_is_checked_at_load_and_a_slow_command_is_an_answer(env, pack_file, monkeypatch, tmp_path):
+    from cockpitlib import asks
+    with pytest.raises(PackError, match="asks.deploy.command"):
+        load(_copy_pack(pack_file, tmp_path, lambda data, _c: data.update(
+            asks={"deploy": {"mark": "DEPLOY", "command": ["echo", "{nope}"]}})))
+    monkeypatch.setattr("cockpitlib.skilllog.card_of", lambda _b, _c: {"status": "blocked", "assignee": "worker-1", "title": "T-1: work"})
+    monkeypatch.setattr("cockpitlib.kanban.block_reason", lambda _c, _i: "DEPLOY please")
+    monkeypatch.setattr("cockpitlib.kanban.db_path", lambda _b: str(tmp_path / "none.db"))
+    sqlite3.connect(str(tmp_path / "none.db")).close()
+
+    def slow(*_a, **_k):
+        raise subprocess.TimeoutExpired("x", 1)
+    monkeypatch.setattr(asks.subprocess, "run", slow)
+    pack = {"board": "b", "asks": {"deploy": {"mark": "DEPLOY", "command": ["true"]}}}
+    with pytest.raises(CockpitError, match="did not finish within 1s"):
+        asks.approve(pack, "t_1", timeout=1)
+    assert asks._RUNNING == set()
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_ci_retries_a_failed_notify_and_an_answered_attempt_is_handled(env, pack_file, monkeypatch):
+    from cockpitlib import ciwatch
+    monkeypatch.setattr("cockpitlib.notify.notify", lambda *a, **k: {"ok": False, "out": "slack down"})
+    assert ciwatch._announce({}, "T-1", "a" * 40, "failed") is False
+    monkeypatch.setattr("cockpitlib.notify.notify", lambda *a, **k: {"ok": True, "out": "sent"})
+    assert ciwatch._announce({}, "T-1", "a" * 40, "failed") is True
+    pack = load(pack_file)
+    ticket = f"{pack['jira_project']}-909"
+    ciwatch._write(ciwatch.record_path(ticket, "api", "b" * 40), {"state": "failed", "cards": {"1-1": ""}, "sha": "b" * 40})
+    assert ciwatch.state_for(ticket, "api", "b" * 40, pack)["handled"] is True
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_an_upload_names_a_ticket_never_a_path_and_keeps_both_files_of_one_name(env, pack_file, monkeypatch):
+    from cockpitlib.paths import qa
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    client = _client()
+    data = base64.b64encode(b"hello").decode()
+    assert client.post("/upload", json={"ticket": "../../etc", "name": "x.txt", "b64": data}).status_code == 400
+    assert client.post("/upload", json={"ticket": "T-1", "name": "x.txt", "b64": "not base64!"}).status_code == 400
+    ticket = f"{pack['jira_project']}-910"
+    first = client.post("/upload", json={"ticket": ticket, "name": "x.txt", "b64": data}).json()["path"]
+    second = client.post("/upload", json={"ticket": ticket, "name": "x.txt", "b64": data}).json()["path"]
+    assert first != second and os.path.isfile(first) and os.path.isfile(second) and first.startswith(qa())
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_pack_keeps_demo_logins_to_its_own_origins(env, pack_file, tmp_path):
+    from dashboard.cockpit.routes import _login_origins
+    origins = {"app": "http://app.local", "api": "https://api.stg", "portal": "https://portal.stg"}
+    assert _login_origins(origins) == ["http://app.local", "https://api.stg", "https://portal.stg"]
+    assert _login_origins(origins, {"demo_login_origins": ["app"]}) == ["http://app.local"]
+    assert load(_copy_pack(pack_file, tmp_path, lambda data, _c: data.update(demo_login_origins=["app"])))["demo_login_origins"] == ["app"]
+    with pytest.raises(PackError, match="demo_login_origins"):
+        load(_copy_pack(pack_file, tmp_path / "bad", lambda data, _c: data.update(demo_login_origins="app")))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_ticket_owed_its_done_row_is_asked_again_after_its_pr_left_the_watch(env, pack_file, monkeypatch):
+    from cockpitlib import prwatch
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    ticket = f"{pack['jira_project']}-911"
+    prwatch._write(prwatch.record_path(ticket, "api", 12), {"ticket": ticket, "repo": "api", "number": 12, "role": "author",
+                                                            "state": "merged", "merged": True})
+    assert prwatch._owes_done(ticket) is True
+    assert prwatch._has_record(ticket, "api") and not prwatch._has_record(ticket, "ap")
+    monkeypatch.setattr(prwatch, "watched", lambda: [])
+    monkeypatch.setattr(prwatch, "discover", lambda _p, _f: [])
+    monkeypatch.setattr("cockpitlib.publish.forge_for", lambda _p: None)
+    asked = []
+    monkeypatch.setattr(prwatch, "_ticket_done", lambda _p, t: asked.append(t) or "")
+    from cockpitlib.paths import platform_dir
+    prwatch._write(os.path.join(platform_dir(), "ticket-done-owed.json"), {"tickets": [ticket]})
+    prwatch.watch(pack)
+    assert asked == [ticket]
+
+
+def test_a_slot_taken_again_drops_its_kept_stack_mark_and_a_slow_git_is_no_error(env, monkeypatch):
+    from cockpitlib import slots, worktree
+    slots.write_owner(1, "free")
+    slots.keep_stack(1)
+    assert os.path.isfile(os.path.join(slots.state_dir(1), "stack-kept"))
+    slots.write_owner(1, "worker-1")
+    assert not os.path.isfile(os.path.join(slots.state_dir(1), "stack-kept"))
+
+    def slow(*_a, **_k):
+        raise subprocess.TimeoutExpired("git", 20)
+    monkeypatch.setattr(worktree.subprocess, "run", slow)
+    assert worktree._git_out("/tmp", "status") == ""

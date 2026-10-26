@@ -357,7 +357,7 @@ def human_gate(what: str = "hold and drop") -> None:
 REDO_WITH_SKILL = re.compile(r"(?i)^\s*redo with skills? ([a-z0-9_:, -]+?) loaded")
 
 
-def hold(iid, reason, waits="human", rework="", ask="", options=None, chain=False, pack=None) -> dict:
+def hold(iid, reason, waits="human", rework="", ask="", options=None, chain=False, pack=None, skills=()) -> dict:
     """The gatekeeper's hold. --waits lane: the ticket's cards still deliver (re-checked when one completes). --rework with no
     --ask: nothing to decide, so the intent goes straight back to its lane. --ask: one question only the human answers.
     "redo with skill X loaded": back to the lane with that skill on its card."""
@@ -384,7 +384,8 @@ def hold(iid, reason, waits="human", rework="", ask="", options=None, chain=Fals
     skills = REDO_WITH_SKILL.match(reason or "")
     if pack is not None and rework and not ask:
         from .gate import return_intent
-        return return_intent(pack, iid, f"{rework}\n\n(The gatekeeper held it: {reason[:600]})", chain=chain, actor="gatekeeper (rework)")
+        return return_intent(pack, iid, f"{rework}\n\n(The gatekeeper held it: {reason[:600]})", chain=chain, actor="gatekeeper (rework)",
+                             extra_skills=list(skills or ()))
     if pack is not None and skills and not ask:
         from .gate import return_intent
         names = [name for name in re.split(r"[ ,]+(?:and )?", skills.group(1)) if name and name != "and"]
@@ -425,6 +426,7 @@ def amend(iid, summary="", payload=None, created_by="lane", pack=None, top_level
     intent.pop("endorsement", None)
     intent.pop("hold", None)
     advance(intent, "pending", created_by)
+    intent["amended_at"] = iso()   # a refusal of this ticket and type made before is settled by it
     save(intent)
     log(f"AMEND {iid} by {created_by}")
     if waits:
@@ -638,8 +640,9 @@ def _maybe_hold_skills(pack, intent) -> dict:
     intent.pop("skills_deferred", None)
     save(intent)
     if (pack.get("outbox") or {}).get("missing_skill") == "rework":
+        # back to the lane on a card that carries the missing skills, so the redone draft is not held again for the same gap
         return hold(intent["id"], "missing skill: " + ", ".join(gaps), waits="lane", pack=pack, chain=False,
-                    rework=f"Load {', '.join(gaps)} first, then redo this draft and amend it.")
+                    rework=f"Load {', '.join(gaps)} first, then redo this draft and amend it.", skills=gaps)
     return hold(intent["id"], "missing skill: " + ", ".join(gaps), waits="lane")
 
 

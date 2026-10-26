@@ -480,6 +480,20 @@ def request_rereview(pack, ticket: str, repo: str, number, note: str = "", super
             "out": f"re-review of {repo}#{number} on {card}" + (f"; {', '.join(dropped)} dropped" if dropped else "")}
 
 
+def _owes_done(ticket: str) -> bool:
+    """Every author PR of the ticket merged and no ticket-done row covers them yet."""
+    from .paths import qa
+    folder = os.path.join(qa(), ticket, "pr")
+    records = [_read(os.path.join(folder, name)) for name in sorted(os.listdir(folder)) if name.endswith(".json")] if os.path.isdir(folder) else []
+    records = [row for row in records if row.get("number") and row.get("role", "author") == "author"]
+    if not records or not all(row.get("merged") for row in records):
+        return False
+    numbers = {str(row["number"]) for row in records}
+    return not any(row["type"] == "ticket-done" and (not (row.get("payload") or {}).get("numbers")
+                                                     or numbers <= set((row.get("payload") or {}).get("numbers") or ()))
+                   for row in all_intents(ticket))
+
+
 def _ticket_done(pack, ticket: str) -> str:
     """Every PR of the ticket merged and nothing of it open: one ticket-done row for the human's ack."""
     from .gate import _ticket_cards
@@ -505,19 +519,32 @@ def _ticket_done(pack, ticket: str) -> str:
     return made["id"]
 
 
+def _has_record(ticket: str, repo: str) -> bool:
+    """The ticket already has a PR record of this repo (opened by the pipeline or found before)."""
+    from .paths import qa
+    folder = os.path.join(qa(), ticket, "pr")
+    pattern = re.compile(rf"^{re.escape(repo)}-\d+\.json$")
+    return os.path.isdir(folder) and any(pattern.match(name) for name in os.listdir(folder))
+
+
 def discover(pack, forge) -> list:
     """With the pack's forge.discover_prs: the open pull requests the human opened by hand on a branch the pipeline pushed (a
     published push-branch), each given a record so the watch follows it like one the pipeline opened. [(ticket, repo, number)]."""
     if not ((pack or {}).get("forge") or {}).get("discover_prs"):
         return []
     found = []
-    for intent in all_intents():
+    intents = all_intents()
+    over = {intent["ticket"] for intent in intents if intent.get("type") == "ticket-done" and intent.get("status") not in OPEN_STATUSES}
+    asked = set()
+    for intent in intents:
         payload = intent.get("payload") or {}
         if intent.get("type") != "push-branch" or not str(intent.get("status") or "").startswith("published") or not payload.get("repo"):
             continue
         branch = payload.get("publish_as") or payload.get("branch") or ""
-        if not branch:
+        # one forge call per branch, and none for a ticket whose lifecycle the human acknowledged or whose PR is already known
+        if not branch or intent["ticket"] in over or (intent["ticket"], payload["repo"], branch) in asked or _has_record(intent["ticket"], payload["repo"]):
             continue
+        asked.add((intent["ticket"], payload["repo"], branch))
         try:
             owner = forge.repo(payload["repo"]).split("/", 1)[0]
             listed = forge.get(f"repos/{forge.repo(payload['repo'])}/pulls?state=open&head={owner}:{branch}") or []
@@ -563,11 +590,22 @@ def watch(pack, now=None) -> dict:
             notify(pack, "pr_stale", f"{repo}#{number}@{record['head_sha'][:12]}",
                    f"{repo}#{number} has been quiet since {iso_of(record['last_activity'])}\n{record['url']}\n", ticket=ticket)
         _write(record_path(ticket, repo, number), record)
-    for ticket in sorted(tickets):
+    # a ticket whose last PR merged while something of it was still open is owed its row: asked again on later passes,
+    # after the merged PR has left the watch
+    from .paths import platform_dir
+    owed_path = os.path.join(platform_dir(), "ticket-done-owed.json")
+    owed = set(_read(owed_path).get("tickets") or [])
+    for ticket in sorted(tickets | owed):
         made = _ticket_done(pack, ticket)
+        if made or not _owes_done(ticket):
+            owed.discard(ticket)
+        else:
+            owed.add(ticket)
         if made:
             result["done"].append(made)
             notify(pack, "ticket_done", ticket, f"{ticket}: every PR is merged and nothing is open; its acknowledgement waits for you ({made})\n", ticket=ticket)
+    if owed or os.path.isfile(owed_path):
+        _write(owed_path, {"tickets": sorted(owed)})
     return result
 
 

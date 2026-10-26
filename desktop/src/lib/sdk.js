@@ -123,7 +123,7 @@ const toMs = (v) => { if (v === null || v === undefined || v === '') return NaN;
 const ago = (iso) => { if (!iso) return ''; const s = Math.max(0, (Date.now() - toMs(iso)) / 1000); return s < 3600 ? `${Math.round(s / 60)} min` : s < 86400 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} d` }
 // POSTs that may run twice without harm (streams, scans, marks): every other POST dispatches work, so the same call is refused while
 // one is in flight and for a moment after it returns — a double click or a lagging view must never dispatch twice.
-const REPEATABLE = new Set(['/chat-open', '/chat-write', '/chat-resize', '/chat-end', '/open-file', '/open-ide', '/fetch', '/platform-seen', '/pr-seen', '/sweep', '/digest', '/pr-scan', '/platform-scan', '/verify', '/ack', '/bumps-dismiss', '/ci-dismiss', '/staging-credentials'])
+const REPEATABLE = new Set(['/chat-open', '/chat-write', '/chat-resize', '/chat-end', '/open-file', '/open-ide', '/fetch', '/platform-seen', '/pr-seen', '/sweep', '/digest', '/pr-scan', '/platform-scan', '/verify', '/ack', '/bumps-dismiss', '/ci-dismiss'])
 const inflight = new Map(); const COOLDOWN_MS = 2000
 const post = (path, body) => {
   if (REPEATABLE.has(path)) return CTX.rest(path, { method: 'POST', body })

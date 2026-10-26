@@ -335,6 +335,7 @@ def test_a_missing_skill_sends_the_draft_back_when_the_pack_says_rework(env, pac
     monkeypatch.setattr(outbox, "hold", lambda iid, reason, **kw: seen.update(reason=reason, **kw) or {"status": "returned"})
     assert outbox._maybe_hold_skills(pack, intent)["status"] == "returned"
     assert seen["reason"] == "missing skill: pr-review" and seen["rework"].startswith("Load pr-review first") and seen["chain"] is False
+    assert seen["skills"] == ["pr-review"]   # the returned card carries the skill, so the redone draft is not held again
     plain = load(pack_file)
     seen.clear()
     outbox._maybe_hold_skills(plain, intent)

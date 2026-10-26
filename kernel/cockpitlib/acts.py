@@ -2219,12 +2219,28 @@ def _mark_flaky(pack, ticket: str, sha: str, repo: str, run_id: str) -> dict:
     return {"ok": True, "verdict": "flaky", "intent": row["id"], "created": True}
 
 
-def _diagnosis_card(pack, ticket: str, sha: str) -> str:
-    """The analyst's diagnosis card of this commit, newest first, else empty."""
-    from .kanban import _index
+def _diagnosis_cards(pack, ticket: str, sha: str) -> list:
+    """The analyst's diagnosis cards of this commit, newest first (card ids are random: the board's creation time orders them)."""
+    import sqlite3
+    from .kanban import _index, db_path
     cards = [cid for cid, entry in (_index().get(pack["board"]) or {}).items()
              if isinstance(entry, dict) and entry.get("kind") == "ci" and entry.get("ticket") == ticket and str(entry.get("key") or "").startswith(sha[:9])]
-    return sorted(cards)[-1] if cards else ""
+    if len(cards) < 2:
+        return cards
+    try:
+        connection = sqlite3.connect(f"file:{db_path(pack['board'])}?mode=ro", uri=True)
+        marks = ",".join("?" * len(cards))
+        made = dict(connection.execute(f"select id, created_at from tasks where id in ({marks})", cards).fetchall())
+        connection.close()
+    except sqlite3.Error:
+        made = {}
+    return sorted(cards, key=lambda card: (float(made.get(card) or 0), card), reverse=True)
+
+
+def _diagnosis_card(pack, ticket: str, sha: str) -> str:
+    """The analyst's newest diagnosis card of this commit, else empty."""
+    cards = _diagnosis_cards(pack, ticket, sha)
+    return cards[0] if cards else ""
 
 
 def _diagnosis_of(pack, ticket: str, sha: str) -> str:
@@ -2232,9 +2248,8 @@ def _diagnosis_of(pack, ticket: str, sha: str) -> str:
     if not (ticket and sha):
         return ""
     import sqlite3
-    from .kanban import _index, db_path
-    cards = [cid for cid, entry in (_index().get(pack["board"]) or {}).items()
-             if isinstance(entry, dict) and entry.get("kind") == "ci" and entry.get("ticket") == ticket and str(entry.get("key") or "").startswith(sha[:9])]
+    from .kanban import db_path
+    cards = _diagnosis_cards(pack, ticket, sha)
     if not cards:
         return ""
     try:
@@ -2300,15 +2315,6 @@ def sweep_state() -> dict:
     running = os.path.exists(serving)
     since = os.path.getmtime(serving) if running else None
     return {"running": running, "requested": requested, "since": since}
-
-
-def dismiss_refusal(refusal_id) -> dict:
-    path = os.path.join(watch_dir(), "refusals.json")
-    data = _read(path) or {"refusals": []}
-    rows = data.get("refusals") or []
-    data["refusals"] = [row for row in rows if (row.get("id") if isinstance(row, dict) else row) != refusal_id]
-    _write(path, data)
-    return {"ok": True, "id": refusal_id, "out": "refusal dismissed"}
 
 
 def run_watcher(name) -> dict:

@@ -17,7 +17,7 @@ KNOWN = {
     "seat_config",
     "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
     "tracker", "forge", "outbox", "watchers", "perf", "export", "environments", "capacity", "prompts", "advisor", "awake",
-    "ide", "desktop", "board_done_days", "asks", "protected_branches", "lanes",
+    "ide", "desktop", "board_done_days", "asks", "protected_branches", "lanes", "demo_login_origins",
 }
 # Fixes to the Hermes Desktop a pack may opt into by name (desktop.overrides); what each one writes lives in the
 # desktop half (desktop/src/lib/overrides.js), so a pack chooses among them and cannot write anything else.
@@ -122,6 +122,7 @@ def load(path: str) -> dict:
     _seats(data)
     _plugin_blocks(data)
     _tracker(data)
+    _demo_login_origins(data)
     _forge(data)
     _outbox_policy(data)
     _watchers(data)
@@ -464,6 +465,10 @@ def _asks(data) -> None:
         if not isinstance(entry, dict) or set(entry) - {"mark", "label", "command", "deny"} or not str(entry.get("mark") or "").strip():
             raise PackError(f"asks.{name} is {{mark, label, command, deny}} with a mark")
         _argv(entry.get("command"), f"asks.{name}.command")
+        try:
+            [word.format(pack="", lane="", card="", ticket="") for word in entry["command"]]
+        except (KeyError, IndexError, ValueError) as exc:
+            raise PackError(f"asks.{name}.command: {exc} (fields: pack, lane, card, ticket; a literal brace is {{{{ or }}}})") from exc
 
 
 def _argv(value, label) -> None:
@@ -1148,6 +1153,14 @@ def _perf_export(data) -> None:
         raise PackError("export.commands is a list of argv")
     for index, argv in enumerate(commands):
         _argv(argv, f"export.commands[{index}]")
+
+
+def _demo_login_origins(data) -> None:
+    """demo_login_origins: the staging.yaml origin names a demo login looks in for the account's password, in order (default:
+    the app's, then every other origin, e.g. a portal account). A pack whose origins are different environments lists only its own."""
+    raw = data.get("demo_login_origins")
+    if raw is not None and (not isinstance(raw, list) or not raw or not all(isinstance(name, str) and name for name in raw)):
+        raise PackError("demo_login_origins is a list of origin names from staging.yaml, such as [app]")
 
 
 def _forge(data) -> None:

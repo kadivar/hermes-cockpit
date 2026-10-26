@@ -80,8 +80,11 @@ def _under(*roots):
     return check
 
 
-def _login_origins(origins) -> list:
-    """Where an account may log in: the app origin first, then the pack's others."""
+def _login_origins(origins, pack=None) -> list:
+    """Where an account may log in: the pack's demo_login_origins in order, else the app origin first, then the pack's others."""
+    names = (pack or {}).get("demo_login_origins")
+    if names:
+        return [origins[name] for name in names if origins.get(name)]
     return [url for url in [origins.get("app"), *[value for name, value in origins.items() if name != "app"]] if url]
 
 
@@ -310,12 +313,12 @@ _CLOSED_CARD = {"done", "archived", "cancelled"}
 
 
 def _qa_summary(ticket):
-    """The ticket's records folder and how many test runs it holds."""
-    from cockpitlib.paths import qa
-    folder = os.path.join(qa(), ticket) if ticket else ""
-    if not folder or not os.path.isdir(folder):
+    """The ticket's records folder and how many test runs it holds (the QA page's own reading of both)."""
+    from cockpitlib.qaview import _runs_of, qa_dir
+    folder = qa_dir(ticket)
+    if not folder:
         return {"dir": None, "runs": 0}
-    return {"dir": folder, "runs": len([name for name in os.listdir(folder) if name.startswith("test_run_")])}
+    return {"dir": folder, "runs": len(_runs_of(folder))}
 
 
 def _ticket_row(ticket, intents, cards):
@@ -360,17 +363,20 @@ def _ticket_row(ticket, intents, cards):
     }
 
 
-def _ticket_index(pack):
+def _ticket_index(pack, only: str = ""):
+    """Every ticket's row; `only` builds just that ticket's (each row reads its checkouts with git)."""
     from cockpitlib.intents import all_intents
     from cockpitlib.kanban import board_cards
     grouped_intents = {}
     for row in all_intents():
         key = row.get("ticket") or ""
-        if not key:
+        if not key or (only and key != only):
             continue
         grouped_intents.setdefault(key, []).append(row)
     grouped_cards = {}
     for card in board_cards(pack["board"], pack):
+        if only and card["ticket"] != only:
+            continue
         grouped_cards.setdefault(card["ticket"], []).append(card)
     keys = sorted(set(grouped_intents) | set(grouped_cards))
     from cockpitlib.tracker import titles
@@ -479,6 +485,9 @@ def mount(router):
         ticket = str(body.get("ticket") or "").strip()
         if not ticket:
             raise HTTPException(400, "missing ticket")
+        from cockpitlib.intents import TICKET_RE
+        if not TICKET_RE.match(ticket):   # the ticket names a folder under qa/: never a path
+            raise HTTPException(400, f"bad ticket {ticket!r}")
         name = os.path.basename(body.get("name") or "note.txt")
         if "b64" in body:   # a file chosen or pasted in the page (bytes): qa/<ticket>/human/<stamp>/<name>
             import base64
@@ -486,7 +495,7 @@ def mount(router):
             import datetime
             import re
             try:
-                raw = base64.b64decode(body["b64"], validate=False)
+                raw = base64.b64decode(body["b64"], validate=True)
             except (binascii.Error, ValueError) as exc:
                 raise HTTPException(400, "the file could not be read") from exc
             if not raw:
@@ -502,6 +511,11 @@ def mount(router):
             folder = os.path.join(qa(), ticket, "human", datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
             os.makedirs(folder, exist_ok=True)
             path = os.path.join(folder, name)
+            stem, ext = os.path.splitext(name)
+            count = 1
+            while os.path.exists(path):   # two files of one name in the same second are both kept
+                count += 1
+                path = os.path.join(folder, f"{stem}-{count}{ext}")
             with open(path, "wb") as handle:
                 handle.write(raw)
             return {"ok": True, "path": path, "size": len(raw), "pack": pack["name"]}
@@ -872,7 +886,7 @@ def mount(router):
     def ticket(ticket: str):
         pack = _guard()
         from cockpitlib.halt import halted
-        row = _ticket_index(pack).get(ticket) or _ticket_row(ticket, [], [])
+        row = _ticket_index(pack, only=ticket).get(ticket) or _ticket_row(ticket, [], [])
         row["halted"] = bool(halted(ticket))
         from cockpitlib.activity import ticket_activity
         from cockpitlib.plan import _parse, brief_of, show
@@ -993,13 +1007,17 @@ def mount(router):
         pack = _guard()
         staging = _staging(pack)
         email_in = str(body.get("email") or "").strip().lower()
-        from cockpitlib.accounts import manifest
-        listed = next((row.get("origin") for row in (manifest(pack).get("accounts") or [])
-                       if str(row.get("identifier") or "").lower() == email_in and row.get("origin")), "")
-        # the account's own origin from the pack's accounts (a customer logs in elsewhere than an editor), else the app's
-        origin = listed or body.get("origin") or (staging.get("origins") or {}).get("app") or ""
         from cockpitlib.ops import vault_put
         def go():
+            from cockpitlib.accounts import manifest
+            listed = [str(row["origin"]) for row in (manifest(pack).get("accounts") or [])
+                      if str(row.get("identifier") or "").lower() == email_in and row.get("origin")]
+            known = {str(value) for value in (staging.get("origins") or {}).values() if value} | set(listed)
+            asked = str(body.get("origin") or "")
+            # the origin the lane asked for when the pack knows it; else the account's one origin in the pack's accounts (a
+            # customer logs in elsewhere than an editor); else the app's. An origin the pack does not know is never stored.
+            origin = (asked if asked in known else "") or (listed[0] if len(set(listed)) == 1 else "") \
+                or (staging.get("origins") or {}).get("app") or ""
             from cockpitlib.lanevault import readers
             lane = str(body.get("lane") or "").strip()
             if not lane and body.get("id"):
@@ -1140,7 +1158,7 @@ def mount(router):
         wrote = str(row.get("lane") or "").split("-")[0] if row else ""
         kind_of = {"worker": "rework", "tester": "tester", "reviewer": "review", "intake": "reopened", "analyst": "analyst"}
         kind = kind_of.get(wrote, "rework")
-        lane = free_lane(wrote if wrote in kind_of else "worker", pack, open_cards(pack["board"]))
+        lane = free_lane(wrote if wrote in kind_of else "worker", pack, open_cards(pack["board"]), ticket=ticket)
         body_text = why + (f"Human: {note}\n" if note else "") + "Fix what the refusal names, then write the intent again."
         card_id = place_card(pack["board"], card_title(kind, ticket, pack=pack), lane, "ready", body=body_text, kind=kind,
                              ticket=ticket, pack=pack)
@@ -1288,7 +1306,7 @@ def mount(router):
         secret = ""
         if account:
             from cockpitlib.vault import human_secret
-            for candidate in _login_origins(origins):   # the app first, then the others: a portal account logs in on the portal
+            for candidate in _login_origins(origins, pack):   # the app first, then the others: a portal account logs in on the portal
                 secret = human_secret(candidate, account, pack)
                 if secret:
                     break
@@ -1364,7 +1382,7 @@ def mount(router):
         slot = int(body.get("slot") or 1)
         from cockpitlib.vault import human_secret
         secret = ""
-        for candidate in _login_origins(_staging(pack).get("origins") or {}) if user else []:
+        for candidate in _login_origins(_staging(pack).get("origins") or {}, pack) if user else []:
             secret = human_secret(candidate, user)
             if secret:
                 break

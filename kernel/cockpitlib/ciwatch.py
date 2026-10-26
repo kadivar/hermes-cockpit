@@ -150,9 +150,11 @@ def _card(pack, ticket, repo, sha, branch, run, forge) -> str:
     return open_analyst(pack, "ci", ticket, repos=[repo], sha=key, body=body)
 
 
-def _announce(pack, ticket: str, sha: str, what: str) -> str:
+def _announce(pack, ticket: str, sha: str, what: str) -> bool:
+    """Notify the pack's ci_<what>. False when the notify command failed: the next pass tries again (the ledger keeps a
+    sent one from going twice)."""
     from .notify import notify
-    return notify(pack, f"ci_{what}", f"{ticket}@{sha}", f"{ticket}: CI is {what} on {sha[:9]}\n", ticket=ticket, sha=sha)["out"]
+    return bool(notify(pack, f"ci_{what}", f"{ticket}@{sha}", f"{ticket}: CI is {what} on {sha[:9]}\n", ticket=ticket, sha=sha)["ok"])
 
 
 def watch(pack, now=None) -> dict:
@@ -207,8 +209,7 @@ def watch(pack, now=None) -> dict:
             card = _card(pack, ticket, repo, sha, branch, run, forge)
             record["cards"][key] = card
             done["cards"].append(card)
-            if "failed" not in record["announced"]:
-                _announce(pack, ticket, sha, "failed")   # the pack's notify.ci_failed, when it has one
+            if "failed" not in record["announced"] and _announce(pack, ticket, sha, "failed"):   # the pack's notify.ci_failed
                 record["announced"].append("failed")
         if failures:
             record.update(state="failed", summary=", ".join(sorted({str(run.get("name")) for run in failures})))
@@ -221,8 +222,7 @@ def watch(pack, now=None) -> dict:
             if not record.get("completed_at"):
                 record["completed_at"] = moment
             if moment - float(record["completed_at"]) >= _minutes(pack, "ci_settle_minutes", SETTLE_MINUTES) * 60:
-                if "green" not in record["announced"]:
-                    _announce(pack, ticket, sha, "green")
+                if "green" not in record["announced"] and _announce(pack, ticket, sha, "green"):
                     record["announced"].append("green")
                     done["green"].append(sha)
                 record["settled"] = True
@@ -241,9 +241,11 @@ def state_for(ticket: str, repo: str, sha: str, pack=None) -> dict:
     if pack is not None and record.get("cards"):
         from .kanban import board_cards
         known = {card["id"]: card["status"] for card in board_cards(pack["board"], pack)}
-        statuses = {card: known.get(card, "") for card in record["cards"].values()}
+        statuses = {card: known.get(card, "") for card in record["cards"].values() if card}
     finished = ("done", "archived")
-    handled = bool(record.get("dismissed")) or (bool(statuses) and all(status in finished for status in statuses.values()))
+    # an attempt whose diagnosis card had already finished stores no card: that verdict stands, the attempt is handled
+    answered = bool(record.get("cards")) and not statuses
+    handled = bool(record.get("dismissed")) or answered or (bool(statuses) and all(status in finished for status in statuses.values()))
     analysing = any(status and status not in finished for status in statuses.values())
     return {**{key: record.get(key) for key in ("state", "summary", "sha", "branch", "last_check", "runs", "cards", "dismissed", "repo")},
             "sha": sha[:12], "handled": handled, "analysing": analysing, "card_status": statuses}

@@ -32,7 +32,7 @@ def pack_state_dir(slot: int) -> str:
             _STATE_TEMPLATES[stamp] = str(((load(path).get("slots") or {}).get("state_dir")) or "")
         template = _STATE_TEMPLATES[stamp]
         return template.format(slot=slot, root=root(), workspace=workspace()) if template else ""
-    except Exception:
+    except (OSError, KeyError, IndexError, ValueError, CockpitError):   # no bound pack (a test, a bare call): no mirror
         return ""
 
 
@@ -42,7 +42,11 @@ def _mirror(slot: int, name: str, text: str) -> None:
         return
     try:
         os.makedirs(folder, exist_ok=True)
-        open(os.path.join(folder, name), "w", encoding="utf-8").write(text)
+        target = os.path.join(folder, name)
+        temporary = f"{target}.{os.getpid()}.tmp"
+        with open(temporary, "w", encoding="utf-8") as handle:   # whole or not at all: a slot script never reads half a file
+            handle.write(text)
+        os.replace(temporary, target)
     except OSError:
         pass
 
@@ -58,6 +62,11 @@ def write_owner(slot: int, owner: str) -> None:
     os.makedirs(state_dir(slot), exist_ok=True)
     open(os.path.join(state_dir(slot), "owner"), "w", encoding="utf-8").write(owner + "\n")
     _mirror(slot, "owner", owner + "\n")
+    if owner != "free":   # the slot is in use again: a stack kept by an earlier close is no longer the cleanup's to take down
+        try:
+            os.remove(os.path.join(state_dir(slot), "stack-kept"))
+        except FileNotFoundError:
+            pass
 
 
 def write_ticket(slot: int, ticket: str) -> None:
