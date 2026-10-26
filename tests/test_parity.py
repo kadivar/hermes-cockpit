@@ -286,7 +286,11 @@ def test_a_ci_failure_of_a_commit_already_diagnosed_makes_no_second_card(env, pa
     connection.execute("update tasks set status = 'done' where id = ?", (first,))
     connection.commit()
     connection.close()
-    assert ciwatch._card(pack, ticket, "api", "abcdef1234567", "work", {**run, "id": 9, "run_attempt": 3}, None) == ""
+    # its verdict stands: the finished card answers the attempt (so the commit is handled), and no second card is made
+    from cockpitlib.kanban import board_cards
+    before = len(board_cards(pack["board"]))
+    assert ciwatch._card(pack, ticket, "api", "abcdef1234567", "work", {**run, "id": 9, "run_attempt": 3}, None) == first
+    assert len(board_cards(pack["board"])) == before
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
