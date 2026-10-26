@@ -243,6 +243,48 @@ def list_worktrees(ticket: str = "") -> list:
     return found
 
 
+def _git_out(folder: str, *args) -> str:
+    done = subprocess.run(["git", "-C", folder, *args], check=False, capture_output=True, text=True, timeout=20)
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def worktree_status(ticket: str) -> list:
+    """Each checkout of a ticket: {repo, dir, branch, unpushed, dirty}. `unpushed` counts the commits no remote branch has
+    (a detached checkout, a pull request read at its author's head, has nothing of ours to push); `dirty` the changed files."""
+    found = []
+    for path in list_worktrees(ticket):
+        if not os.path.exists(os.path.join(path, ".git")):
+            continue
+        branch = _git_out(path, "rev-parse", "--abbrev-ref", "HEAD")
+        ahead = "0" if branch in ("", "HEAD") else _git_out(path, "rev-list", "--count", "HEAD", "--not", "--remotes")
+        changed = [line for line in _git_out(path, "status", "--porcelain", "--untracked-files=all").splitlines() if line.strip()]
+        found.append({"repo": os.path.basename(path), "dir": path, "branch": branch, "unpushed": int(ahead) if ahead.isdigit() else 0,
+                      "dirty": len(changed)})
+    return found
+
+
+def card_checkout(ticket: str, workspace: str = "", repos=(), body: str = "") -> dict:
+    """{ticket, repo} of the checkout a card works in, or {}: its workspace when that is one checkout (wt/<ticket>/<repo>),
+    else the first of its repos that is checked out (its pull requests', then a `Repo:` line of its body), else the ticket's
+    only checkout. The card shows that checkout's diff, the patch left for the human's review included."""
+    if not ticket:
+        return {}
+    base = os.path.realpath(os.path.join(wt(), ticket))
+    if workspace:
+        parts = os.path.relpath(os.path.realpath(workspace), base).split(os.sep)
+        if len(parts) == 1 and parts[0] not in (".", "..") and os.path.exists(os.path.join(base, parts[0], ".git")):
+            return {"ticket": ticket, "repo": parts[0]}
+    import re
+    named = [str(repo) for repo in repos or () if repo] + re.findall(r"(?m)^\s*Repo:\s*([A-Za-z0-9_.-]+)", body or "")
+    for repo in named:
+        if os.path.exists(os.path.join(base, repo, ".git")):
+            return {"ticket": ticket, "repo": repo}
+    checkouts = [path for path in list_worktrees(ticket) if os.path.exists(os.path.join(path, ".git"))]
+    if len(checkouts) == 1:
+        return {"ticket": ticket, "repo": os.path.basename(checkouts[0])}
+    return {}
+
+
 def repo_source(pack, name: str) -> str:
     for repo in pack["repos"]["repos"]:
         if repo["name"] == name:

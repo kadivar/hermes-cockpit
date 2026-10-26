@@ -273,12 +273,17 @@ def _card_detail(pack, card_id):
     from cockpitlib.kanban import ticket_of
     from cockpitlib.prwatch import card_prs
     attached = card_attachments(task, comments, blocks)
+    ticket = ticket_of(task.get("title") or "")
+    prs = card_prs(pack, card_id, ticket)
+    from cockpitlib.worktree import card_checkout
+    checkout = card_checkout(ticket, task.get("workspace_path") or "", [pr.get("repo") for pr in prs if isinstance(pr, dict)],
+                             task.get("body") or "")
     return {
         "id": task.get("id") or card_id,
         "title": task.get("title") or "",
         "status": task.get("status") or "",
         "assignee": task.get("assignee") or "",
-        "prs": card_prs(pack, card_id, ticket_of(task.get("title") or "")),
+        "prs": prs,
         "created": _iso(task.get("created_at")),
         "started": _iso(task.get("started_at")),
         "completed": _iso(task.get("completed_at")),
@@ -287,7 +292,7 @@ def _card_detail(pack, card_id):
         "error": task.get("last_failure_error") or "",
         "skills": skills,
         "workspace": task.get("workspace_path") or "",
-        "worktree": None,
+        "worktree": checkout or None,   # the checkout it works in: the card shows its diff and opens the IDE on it
         "comments": comments,
         "events": events,
         "brief": attached.get("brief"),
@@ -299,7 +304,17 @@ _OPEN_INTENT = {"pending", "endorsed", "held", "returned", "posted"}
 _CLOSED_CARD = {"done", "archived", "cancelled"}
 
 
+def _qa_summary(ticket):
+    """The ticket's records folder and how many test runs it holds."""
+    from cockpitlib.paths import qa
+    folder = os.path.join(qa(), ticket) if ticket else ""
+    if not folder or not os.path.isdir(folder):
+        return {"dir": None, "runs": 0}
+    return {"dir": folder, "runs": len([name for name in os.listdir(folder) if name.startswith("test_run_")])}
+
+
 def _ticket_row(ticket, intents, cards):
+    from cockpitlib.worktree import worktree_status
     counts = {}
     for card in cards:
         status = card.get("status") or ""
@@ -330,11 +345,11 @@ def _ticket_row(ticket, intents, cards):
         "card_list": [{"id": card["id"], "title": card["title"], "status": card["status"], "assignee": card["assignee"]} for card in cards],
         "cards_total": len(cards),
         "cards_open": len(open_cards),
-        "worktrees": [],
+        "worktrees": worktree_status(ticket),
         "phase": phase,
         "flow": flows[0] if flows else "",
         "flows": flows,
-        "qa": {"runs": 0},
+        "qa": _qa_summary(ticket),
         "started": started,
         "last_card": {key: last.get(key) for key in ("id", "title", "status", "flow", "assignee")} if last else None,
     }

@@ -98,6 +98,10 @@ def _status(connection, card_id, status, result=""):
     if status == "done":
         if current == "running":
             writes.reclaim(card_id, result or None)
+        if current == "triage":
+            # Hermes completes no card it parked in triage: release it first, as the answer to a parked card does
+            writes.specify(card_id)
+            writes.promote(card_id)
         writes.complete(card_id, result=result or None)
         return
     if status == "archived":

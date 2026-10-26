@@ -1338,6 +1338,59 @@ def test_a_ticket_that_has_a_slot_is_not_warmed_again(env, pack_file, monkeypatc
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_stop_closes_a_card_hermes_parked_in_triage(env, pack_file):
+    """Hermes completes no card it parked in triage: the human's stop releases it first, then completes it."""
+    from cockpitlib.acts import answer_card
+    from cockpitlib.kanban import BoardWrites, board_cards, place_card
+
+    pack = load(pack_file)
+    board = pack["board"]
+    card = place_card(board, f"{pack['jira_project']}-331: intake", "intake")
+    for _ in range(2):   # the same block twice is Hermes's loop guard: triage
+        writes = BoardWrites(board)
+        writes.block(card, "go? the plan is on the card")
+        writes.flush()
+        if {item["id"]: item["status"] for item in board_cards(board)}[card] == "blocked":
+            writes = BoardWrites(board)
+            writes.unblock(card)
+            writes.flush()
+    assert {item["id"]: item["status"] for item in board_cards(board)}[card] == "triage"
+    answer_card(pack, card, "stop: do not continue; I will take it from here.")
+    assert {item["id"]: item["status"] for item in board_cards(board)}[card] == "done"
+
+
+def test_a_card_shows_the_checkout_it_works_in_and_a_ticket_its_checkouts(env, tmp_path):
+    """The Inbox card's Diff and Open IDE need the checkout a card works in; the Tickets page needs each checkout's branch,
+    unpushed commits and changed files."""
+    import subprocess
+    from cockpitlib.paths import wt
+    from cockpitlib.worktree import card_checkout, worktree_status
+
+    def repo(ticket, name):
+        folder = os.path.join(wt(), ticket, name)
+        os.makedirs(folder)
+        for argv in (["init", "-q", "-b", "work"], ["config", "user.email", "t@example.test"], ["config", "user.name", "t"],
+                     ["commit", "-q", "--allow-empty", "-m", "one"]):
+            subprocess.run(["git", "-C", folder, *argv], check=True, capture_output=True)
+        return folder
+
+    api = repo("TASK-7", "api")
+    assert card_checkout("TASK-7", os.path.join(wt(), "TASK-7")) == {"ticket": "TASK-7", "repo": "api"}   # the only checkout
+    repo("TASK-7", "web")
+    assert card_checkout("TASK-7", os.path.join(wt(), "TASK-7")) == {}   # two checkouts and nothing names one
+    assert card_checkout("TASK-7", api) == {"ticket": "TASK-7", "repo": "api"}   # the card's workspace is one checkout
+    assert card_checkout("TASK-7", "", ["web"]) == {"ticket": "TASK-7", "repo": "web"}   # its pull request's repo
+    assert card_checkout("TASK-7", "", [], "Slot: 1\nRepo: web · branch x\n") == {"ticket": "TASK-7", "repo": "web"}
+    assert card_checkout("TASK-7", "", ["missing"]) == {} and card_checkout("", api) == {}
+
+    open(os.path.join(api, "note.txt"), "w").write("x")
+    rows = {row["repo"]: row for row in worktree_status("TASK-7")}
+    assert rows["api"]["branch"] == "work" and rows["api"]["unpushed"] == 1 and rows["api"]["dirty"] == 1
+    assert rows["web"]["dirty"] == 0 and rows["api"]["dir"] == api
+    assert worktree_status("TASK-404") == []
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_hermes_login_block_is_answered_once_per_block(env, pack_file):
     """Each block is answered once. A second block of the same kind is Hermes's loop guard: triage, for a human."""
     from cockpitlib.housekeeping import unblock_logins
