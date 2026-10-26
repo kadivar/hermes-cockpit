@@ -19,7 +19,7 @@ def register(ctx):
 
     # Hermes calls hooks by keyword (tool_name=, args=, ...) and keeps a block only when it carries a message.
     def on_tool(tool_name=None, args=None, **_kwargs):
-        from cockpitlib.egress import DELEGATE_TOOLS, check_delegate, check_tool
+        from cockpitlib.egress import DELEGATE_TOOLS, check_delegate, check_tool, explained
         if tool_name in DELEGATE_TOOLS:
             reason = check_delegate(args if isinstance(args, dict) else {})
             if reason:
@@ -27,7 +27,7 @@ def register(ctx):
             return None
         reason = check_tool(tool_name or "", args)
         if reason:
-            return {"action": "block", "message": reason}
+            return {"action": "block", "message": explained(reason)}
         return None
 
     def _scrubbed(text):

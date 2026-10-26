@@ -228,6 +228,23 @@ def _commit_skips_hooks(text: str) -> bool:
     return False
 
 
+# The rule behind the last refusal. The verdict stays the bare word `blocked` that every caller compares; the message a lane
+# sees names the rule (`explained`), so it takes the allowed route instead of retrying variants of a refused command.
+_WHY = [""]
+
+
+def _blocked(why: str) -> str:
+    _WHY[0] = why
+    return "blocked"
+
+
+def explained(reason: str) -> str:
+    """The message for a refusal: `blocked` with the rule that refused it; any other reason as it is."""
+    if reason == "blocked" and _WHY[0]:
+        return f"blocked: {_WHY[0]}"
+    return reason
+
+
 def check(command: str, extra_deny=(), production_hosts=(), sacred=(), infra_paths=()) -> str:
     """Return a block reason, or '' when the command may run."""
     if command is None:
@@ -235,18 +252,20 @@ def check(command: str, extra_deny=(), production_hosts=(), sacred=(), infra_pat
     text = str(command)
     for pattern in list(KERNEL_DENY) + list(extra_deny or []):
         if re.search(pattern, text):
-            return "blocked"
-    if _wide_search(text) or _commit_skips_hooks(text):
-        return "blocked"
+            return _blocked(f"a denied command (rule {pattern[:80]})")
+    if _wide_search(text):
+        return _blocked("a search of a whole disk or home folder: search one project root")
+    if _commit_skips_hooks(text):
+        return _blocked("a commit that skips the git hooks")
     for pattern in production_hosts or []:
         if pattern and re.search(pattern, text):
-            return "blocked"
+            return _blocked(f"a production host ({pattern[:60]})")
     for path in infra_paths or []:
         if path and str(path) in text:
-            return "blocked"
+            return _blocked(f"an infrastructure path ({path})")
     for name in sacred or []:
         if name and re.search(rf"\b(docker|kubectl|helm)\b[\s\S]*\b{re.escape(str(name))}\b", text):
-            return "blocked"
+            return _blocked(f"a container of the main stack ({name})")
     return ""
 
 
@@ -319,24 +338,37 @@ def _editor_target(words: list) -> str:
 
 
 def _write_targets(command: str) -> list:
+    """Every path a shell line writes: a redirection, tee's files, the last argument of cp/mv/install/rsync/ln, an in-place
+    sed or perl. A relative target is read from the folder an earlier `cd` on the line moved to, as the shell would."""
     found = []
-    text = str(command or "")
-    for match in re.finditer(r"(?:>>?|tee)\s+(\S+)", text):
-        found.append(match.group(1))
-    for segment in re.split(r"&&|\|\||;|\|", text):
+    cwd = ""
+    for segment in re.split(r"&&|\|\||;|\|", str(command or "")):
         words = segment.split()
         if not words:
             continue
+        tool = os.path.basename(words[0])
+        if tool == "cd" and len(words) > 1:
+            cwd = _from(cwd, words[1])
+            continue
+        targets = [match.group(1) for match in re.finditer(r">>?\s+(\S+)", segment)]
         edited = _editor_target(words)
         if edited:
-            found.append(edited)
-        tool = os.path.basename(words[0])
-        if tool not in ("cp", "mv", "install", "rsync", "ln"):
-            continue
+            targets.append(edited)
         args = [word for word in words[1:] if not word.startswith("-")]
-        if args:
-            found.append(args[-1])
+        if tool == "tee":
+            targets.extend(args)
+        elif tool in ("cp", "mv", "install", "rsync", "ln") and args:
+            targets.append(args[-1])
+        found.extend(_from(cwd, target) for target in targets)
     return found
+
+
+def _from(cwd: str, path: str) -> str:
+    """`path` seen from `cwd`, the folder a `cd` moved to. A path from the root, from home or from a variable stays as it is."""
+    path = path.strip("'\"")
+    if not cwd or path.startswith(("/", "~", "$")):
+        return path
+    return os.path.join(cwd, path)
 
 
 # Where each seat kind may write besides its pack's egress.write_roots. A worker writes in its ticket checkouts.
@@ -354,7 +386,7 @@ def pack_write_roots(pack, kind: str) -> list:
 
 
 def _inside(target: str, roots) -> bool:
-    real = os.path.realpath(os.path.abspath(os.path.expanduser(target)))
+    real = os.path.realpath(os.path.abspath(os.path.expandvars(os.path.expanduser(target))))
     for root in roots:
         base = os.path.realpath(os.path.abspath(root))
         if real == base or real.startswith(base + os.sep):
@@ -377,7 +409,7 @@ def _readonly_write(command: str, pack) -> str:
             roots.append(scratch)
     for target in _write_targets(command):
         if not _inside(target, roots):
-            return "blocked"
+            return _blocked(f"a write outside your roots ({target}); a {kind} writes under: {', '.join(roots)}")
     return ""
 
 
@@ -388,7 +420,7 @@ def _role_deny(texts, pack) -> str:
     for text in texts:
         for pattern in patterns:
             if re.search(pattern, text):
-                return "blocked"
+                return _blocked(f"refused to a {kind} (rule {pattern[:80]})")
     return ""
 
 
@@ -458,7 +490,7 @@ def _secret_read(text: str) -> str:
         expanded = os.path.expandvars(os.path.expanduser(cleaned))
         candidate = expanded if os.path.isabs(expanded) else os.path.abspath(expanded)
         if protected(os.path.realpath(candidate)):
-            return "blocked"
+            return _blocked("a read of a protected secret file")
     return ""
 
 
@@ -481,7 +513,9 @@ def check_bound(command: str) -> str:
     reason = check(command, list(deny) + literal_commands, list(hosts) + literal_hosts, sacred, paths)
     if reason:
         return reason
-    if _http_write(str(command or ""), forge_hosts(pack)) or _role_deny([str(command or "")], pack):
+    if _http_write(str(command or ""), forge_hosts(pack)):
+        return _blocked("a write to the forge over HTTP: publishing goes through the outbox")
+    if _role_deny([str(command or "")], pack):
         return "blocked"
     shared = _shared_browser(command, pack)
     if shared:
@@ -612,7 +646,7 @@ def _refused_host(texts, pack) -> str:
     for text in texts:
         for pattern in hosts:
             if pattern and re.search(pattern, text):
-                return "blocked"
+                return _blocked(f"a refused host ({pattern[:60]})")
     return ""
 
 
@@ -664,6 +698,7 @@ def check_tool(name: str, tool_input) -> str:
     """Every tool's input. A shell line, code, and browser scripts get every check; a URL or any other argument is
     checked for refused hosts; file paths are fenced. A worker edit outside a ticket checkout is refused."""
     name = str(name or "")
+    _WHY[0] = ""
     down = pack_down(name)
     if down:
         return down
@@ -685,7 +720,7 @@ def check_tool(name: str, tool_input) -> str:
             if _secret_read(str(tool_input.get(key) or "")):
                 return "blocked"
         if name == "search_files" and wide_root(str(tool_input.get("path") or "")):
-            return "blocked"
+            return _blocked("a search of a whole disk or home folder: search one project root")
     for text in runs or [""]:
         reason = check_bound(text) if text else ""
         if reason:
@@ -706,8 +741,9 @@ def check_tool(name: str, tool_input) -> str:
     if not target:
         _note_review_read(name, tool_input)
         return ""
-    if any(path and str(path) in target for path in pack_rules()[3]):
-        return "blocked"
+    for path in pack_rules()[3]:
+        if path and str(path) in target:
+            return _blocked(f"an infrastructure path ({path})")
     fenced = "> " + target
     worker = _worker_write(fenced, pack)
     if worker:
@@ -737,7 +773,7 @@ def _worker_write(command: str, pack) -> str:
     roots = _checkout_roots(pack) + pack_write_roots(pack, "worker")
     for target in targets:
         if not _inside(target, roots):
-            return "blocked"
+            return _blocked(f"a write outside your ticket checkouts ({target}); records change through cockpit verbs")
     return ""
 
 
@@ -840,17 +876,17 @@ def _shared_browser(command: str, pack) -> str:
         except (OSError, json.JSONDecodeError):
             record = {}
     if not isinstance(record, dict) or not record.get("ticket"):
-        return "blocked"
+        return _blocked("the human's Chrome is not lent to a ticket")
     from .skilllog import current_ticket
     if current_ticket() != record.get("ticket"):
         return "the browser is lent to another ticket"
     if _loan_expired(record, pack):
-        return "blocked"
+        return _blocked("the loan of the human's Chrome has expired")
     if not _card_says_lent(pack, str(record.get("ticket") or "")):
-        return "blocked"
+        return _blocked("the card does not say `chrome: shared`")
     tabs = [str(item) for item in (record.get("tabs") or [])]
     if any(tab not in tabs for tab in closing):
-        return "blocked"
+        return _blocked("a tab of the human's Chrome you did not open")
     added = [tab for tab in opening if tab not in tabs]
     if added:
         tabs.extend(added)
@@ -858,7 +894,7 @@ def _shared_browser(command: str, pack) -> str:
         try:
             json.dump(record, open(path, "w", encoding="utf-8"))
         except OSError:
-            return "blocked"
+            return _blocked("the loan record of the human's Chrome cannot be written")
     return ""
 
 

@@ -56,10 +56,11 @@ def main() -> int:
             print(json.dumps({"action": "block", "message": reason, "reason": reason}))
             return 2
         return 0
-    from cockpitlib.egress import check_tool
+    from cockpitlib.egress import check_tool, explained
     reason = check_tool(name, tool_input)
     if reason:
-        print(json.dumps({"action": "block", "message": reason, "reason": reason}))
+        message = explained(reason)
+        print(json.dumps({"action": "block", "message": message, "reason": message}))
         return 2
     return 0
 

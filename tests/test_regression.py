@@ -5893,6 +5893,49 @@ def test_mcp_writes_seat_denies_and_write_roots_follow_the_pack(env, pack_file, 
     assert check_tool("write_file", {"path": os.path.join(qa(), "TASK-1", "x.md"), "content": "x"}) == "blocked"
 
 
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_refusal_keeps_its_verdict_and_tells_the_lane_the_rule(env, pack_file, monkeypatch):
+    """The verdict callers compare stays `blocked`; the lane reads which rule refused it, through the shell hook and the
+    plugin alike, so it takes the allowed route instead of retrying variants. A write target's $VARIABLES are expanded."""
+    import subprocess
+    from cockpitlib.egress import check_tool, explained
+    from cockpitlib.paths import qa
+    from tests.hermes_contract import block_message, call
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.setenv("COCKPIT_LANE", "gatekeeper")
+    assert check_tool("write_file", {"path": "/etc/cockpit-test", "content": "x"}) == "blocked"
+    told = explained("blocked")
+    assert told.startswith("blocked: a write outside your roots (/etc/cockpit-test); a gatekeeper writes under: ")
+    assert check_tool("write_file", {"path": os.path.join(qa(), "TASK-1", "x.md"), "content": "x"}) == "blocked"
+    assert check_tool("terminal", {"command": "ls"}) == "" and explained("") == ""   # a pass leaves no stale rule behind
+    assert explained("the browser is lent to another ticket") == "the browser is lent to another ticket"
+
+    monkeypatch.setenv("COCKPIT_LANE", "reviewer")
+    monkeypatch.setenv("COCKPIT_TEST_ROOT", qa())
+    assert check_tool("terminal", {"command": "echo x > $COCKPIT_TEST_ROOT/TASK-1/x.md"}) == ""
+    assert check_tool("terminal", {"command": "echo x > ${COCKPIT_TEST_ROOT}/TASK-1/x.md"}) == ""
+    assert check_tool("terminal", {"command": "echo x > $COCKPIT_NOT_SET/x.md"}) == "blocked"
+    # A relative target is read from the folder an earlier `cd` moved to; a segment's own punctuation is not part of it.
+    assert check_tool("terminal", {"command": f"cd {qa()}/TASK-1 && gh run view 1 --log > job.log 2>&1; wc -l job.log"}) == ""
+    assert check_tool("terminal", {"command": "cd /etc && echo x > cockpit-test"}) == "blocked"
+    assert explained("blocked").startswith("blocked: a write outside your roots (/etc/cockpit-test)")
+    assert check_tool("terminal", {"command": f"echo x | tee -a {qa()}/TASK-1/x.md"}) == ""
+    assert check_tool("terminal", {"command": "echo x | tee -a /etc/cockpit-test"}) == "blocked"
+    assert check_tool("terminal", {"command": "echo guarantee done"}) == ""   # "tee" inside a word is no tee
+
+    pre = _plugin_hooks("cockpit_plugin_reasons")["pre_tool_call"]
+    monkeypatch.setenv("COCKPIT_LANE", "gatekeeper")
+    message = block_message(call(pre, "pre_tool_call", tool_name="write_file", args={"path": "/etc/cockpit-test", "content": "x"}))
+    assert message and message.startswith("blocked: a write outside your roots (/etc/cockpit-test)")
+
+    shell = os.path.join(ROOT, "hooks", "egress.py")
+    done = subprocess.run([sys.executable, shell], input=json.dumps({"tool_name": "write_file", "tool_input": {"path": "/etc/cockpit-test", "content": "x"}}),
+                          capture_output=True, text=True, env={**os.environ})
+    assert done.returncode == 2
+    answer = json.loads(done.stdout)
+    assert answer["action"] == "block" and answer["message"].startswith("blocked: a write outside your roots") and answer["reason"] == answer["message"]
+
 # Each fixture's staging origin and never-write path, its human browser port, and its local domain.
 STAGING = {
     "acme": {"origin": "staging.acme.test", "never": "/billing/", "domain": "build.acme.internal"},
