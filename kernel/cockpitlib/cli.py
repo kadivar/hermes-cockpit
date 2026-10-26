@@ -639,14 +639,27 @@ def _plan_words(argv):
             taken[word] = rest.pop(0)
         else:
             words.append(word)
+    if argv[0] == "append" and "--decision" in taken:
+        _header("append takes no --decision", EXAMPLES["plan"])
+        return None
     if "--file" in taken:
+        # the text comes from the file: an inline text as well is ambiguous, never read as the decision
+        if len(words) > (2 if argv[0] == "init" else 3):
+            _header("pass the text or --file, not both", EXAMPLES["plan"])
+            return None
         try:
             text = open(taken["--file"], encoding="utf-8").read()   # `--file /dev/stdin` reads a pipe
         except OSError as exc:
             _header(f"cannot read {taken['--file']}: {exc.strerror}", EXAMPLES["plan"])
             return None
-        words.insert(2, text) if argv[0] == "init" else words.append(text)   # init: ticket, text; append: ticket, section, text
+        words.append(text)   # init: ticket, text; append: ticket, section, text
+    if argv[0] == "init" and len(words) < 3:
+        _header("init needs the plan text (an argument or --file)", EXAMPLES["plan"])
+        return None
     if "--decision" in taken:
+        if len(words) > 3:
+            _header("pass the decision once (--decision or the last argument)", EXAMPLES["plan"])
+            return None
         words.append(taken["--decision"])
     return words
 

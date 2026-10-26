@@ -40,19 +40,47 @@ def gate(pack, card: str) -> str:
     return "auto"
 
 
+def _plan_asked_at(pack, connection, card: str) -> float:
+    """When the card stopped at its plan: its first C0 advisor call, else its first block that names the plan, else 0."""
+    found = _card(pack, card)
+    from .advise import calls
+    from datetime import datetime
+    times = []
+    for row in calls((found or {}).get("ticket") or ""):
+        if row.get("card") == card and row.get("checkpoint") == "C0" and row.get("time"):
+            try:
+                times.append(datetime.fromisoformat(str(row["time"]).replace("Z", "+00:00")).timestamp())
+            except ValueError:
+                continue
+    if times:
+        return min(times)
+    try:
+        blocks = connection.execute("select payload, created_at from task_events where task_id = ? and kind = 'blocked' "
+                                    "order by id", (card,)).fetchall()
+    except sqlite3.Error:
+        return 0.0
+    for payload, at in blocks:
+        if "plan" in str(payload or "").lower():
+            return float(at or 0)
+    return 0.0
+
+
 def said_ok(pack, card: str) -> bool:
+    """The human said "plan ok" (or the Inbox's "go") on this card after it stopped at its plan. A comment a lane writes
+    (any author but `human`) never counts, nor a "go" that answered an earlier, unrelated question."""
     from .kanban import db_path
     try:
         connection = sqlite3.connect(f"file:{db_path(pack['board'])}?mode=ro", uri=True)
     except sqlite3.Error:
         return False
     try:
-        rows = connection.execute("select body from task_comments where task_id = ?", (card,)).fetchall()
+        rows = connection.execute("select author, body, created_at from task_comments where task_id = ?", (card,)).fetchall()
+        since = _plan_asked_at(pack, connection, card)
     except sqlite3.Error:
-        rows = []
+        rows, since = [], 0.0
     finally:
         connection.close()
-    return any(PLAN_OK.match(str(row[0] or "")) for row in rows)
+    return any(author == "human" and PLAN_OK.match(str(body or "")) and float(at or 0) >= since for author, body, at in rows)
 
 
 def waits(pack, card: str) -> str:

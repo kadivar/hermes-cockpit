@@ -91,8 +91,10 @@ def init(ticket: str, body: str, decision: str, outline: bool = False) -> str:
         if outline and (body or "").strip():
             _head, found = _parse(show(ticket))
             if {name for name, _body in found} <= {"Decision", CHANGES}:
-                new_head, _sections = _parse(body)
-                open(path, "w", encoding="utf-8").write(_render(new_head, found))
+                new_head, sections = _parse(body)
+                names = {name for name, _body in sections}
+                kept = sections + [section for section in found if section[0] not in names]   # the outline's sections, then the go
+                open(path, "w", encoding="utf-8").write(_render(new_head, kept))
         return path
     os.makedirs(os.path.dirname(path), exist_ok=True)
     head, found = _parse(show(ticket)) if os.path.isfile(path) else ("", [])

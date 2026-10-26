@@ -163,6 +163,10 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
         else:
             _decide_for_outside(ticket, mode)
         require_decision(ticket)
+        if policy != "release" and mode not in OUTSIDE_MODES and _outside(ticket):
+            # an outside review's or test's recorded go covers that review or test, never work the human did not plan
+            raise CockpitError("plan has no decision: the plan was recorded for outside work; a "
+                               f"{mode} needs the human's go on a plan")
     if "reviewer_ready" in steps and not _outside(ticket):   # a teammate's PR has no tester of ours to wait for
         from .acts import open_test_rows, reviewer_ready
         try:

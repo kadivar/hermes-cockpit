@@ -3,6 +3,7 @@ import json
 import os
 import re
 import subprocess
+import threading
 import time
 
 KERNEL_DENY = (
@@ -230,18 +231,20 @@ def _commit_skips_hooks(text: str) -> bool:
 
 # The rule behind the last refusal. The verdict stays the bare word `blocked` that every caller compares; the message a lane
 # sees names the rule (`explained`), so it takes the allowed route instead of retrying variants of a refused command.
-_WHY = [""]
+# Per thread: the gateway answers hook calls concurrently, and one call must not show another's rule.
+_WHY = threading.local()
 
 
 def _blocked(why: str) -> str:
-    _WHY[0] = why
+    _WHY.text = why
     return "blocked"
 
 
 def explained(reason: str) -> str:
     """The message for a refusal: `blocked` with the rule that refused it; any other reason as it is."""
-    if reason == "blocked" and _WHY[0]:
-        return f"blocked: {_WHY[0]}"
+    why = getattr(_WHY, "text", "")
+    if reason == "blocked" and why:
+        return f"blocked: {why}"
     return reason
 
 
@@ -337,29 +340,67 @@ def _editor_target(words: list) -> str:
     return args[-1]
 
 
+# A write whose folder the hook cannot follow: a relative target after a directory change that may not have happened (a
+# `cd` the next command does not depend on, `cd -`, a bare `cd`, pushd/popd, a subshell), or a variable the line redefines.
+UNRESOLVED = "\0unresolved:"
+_SEPARATORS = re.compile(r"(&&|\|\||;|\n|\||&(?![>&])(?<![<>]&))")
+_REDIRECT = re.compile(r"(?:\d*|&)>>?(?!&)\s*([^\s;&|()<>]+)")
+_FLOOR = re.compile(r"(?:>>?|\btee\b(?:\s+-\S+)*)\s*([^\s;&|()<>]+)")
+
+
+def _pieces(command: str) -> list:
+    """(segment, separator after it) for a shell line, newlines and background `&` included."""
+    parts = _SEPARATORS.split(str(command or ""))
+    return [(parts[i], parts[i + 1] if i + 1 < len(parts) else "") for i in range(0, len(parts), 2)]
+
+
+def _tee_targets(words: list) -> list:
+    """tee's files wherever tee stands in the segment (after timeout, env, xargs, sudo ...)."""
+    for index, word in enumerate(words):
+        if os.path.basename(word.strip("'\"()")) == "tee":
+            return [arg for arg in words[index + 1:] if not arg.startswith("-")]
+    return []
+
+
 def _write_targets(command: str) -> list:
     """Every path a shell line writes: a redirection, tee's files, the last argument of cp/mv/install/rsync/ln, an in-place
-    sed or perl. A relative target is read from the folder an earlier `cd` on the line moved to, as the shell would."""
+    sed or perl. A relative target is read from the folder an earlier `cd` moved to, as the shell would, but only while the
+    hook can be sure of that folder; otherwise it is UNRESOLVED and refused. The whole-line scan of the kernel before this
+    parser stays the floor for every target that does not depend on the folder."""
+    text = str(command or "")
     found = []
-    cwd = ""
-    for segment in re.split(r"&&|\|\||;|\|", str(command or "")):
+    subshell = bool(re.search(r"[()`]|\$\(", text))
+    moved = False
+    # "" = the hook's own folder; None = unknown (a directory change inside a subshell cannot be followed)
+    cwd = None if subshell and re.search(r"(?:^|[\s;&|(`])(?:cd|pushd|popd)\b", text) else ""
+    redefined = set(re.findall(r"(?:^|[\s;&|(])(?:export\s+|local\s+|declare\s+(?:-\S+\s+)*)?([A-Za-z_]\w*)=", text))
+    for segment, after in _pieces(text):
         words = segment.split()
         if not words:
             continue
         tool = os.path.basename(words[0])
-        if tool == "cd" and len(words) > 1:
-            cwd = _from(cwd, words[1])
-            continue
-        targets = [match.group(1) for match in re.finditer(r">>?\s+(\S+)", segment)]
+        targets = [match.group(1) for match in _REDIRECT.finditer(segment)]
+        targets.extend(_tee_targets(words))
         edited = _editor_target(words)
         if edited:
             targets.append(edited)
         args = [word for word in words[1:] if not word.startswith("-")]
-        if tool == "tee":
-            targets.extend(args)
-        elif tool in ("cp", "mv", "install", "rsync", "ln") and args:
+        if tool in ("cp", "mv", "install", "rsync", "ln") and args:
             targets.append(args[-1])
-        found.extend(_from(cwd, target) for target in targets)
+        for target in targets:
+            found.append(_resolve(cwd, target, redefined))
+        if tool in ("cd", "pushd", "popd", "chdir"):
+            moved = True
+            plain = tool == "cd" and len(words) == 2 and not words[1].startswith("-") and not targets and not subshell
+            cwd = _from(cwd, words[1]) if plain and cwd is not None else None
+            if after not in ("&&", "|"):
+                cwd = None if after else cwd
+        elif moved and after in ("||", ";", "\n", "&"):
+            cwd = None   # a later command may run although an earlier cd failed, or in a background shell
+    for match in _FLOOR.finditer(text):
+        target = match.group(1).strip("'\"")
+        if target.startswith(("/", "~", "$")):
+            found.append(_resolve("", target, redefined))
     return found
 
 
@@ -369,6 +410,16 @@ def _from(cwd: str, path: str) -> str:
     if not cwd or path.startswith(("/", "~", "$")):
         return path
     return os.path.join(cwd, path)
+
+
+def _resolve(cwd, path: str, redefined=()) -> str:
+    path = path.strip("'\"")
+    names = re.findall(r"\$\{?([A-Za-z_]\w*)", path)
+    if any(name in redefined for name in names):
+        return UNRESOLVED + path
+    if cwd is None and not path.startswith(("/", "~", "$")):
+        return UNRESOLVED + path
+    return _from(cwd, path)
 
 
 # Where each seat kind may write besides its pack's egress.write_roots. A worker writes in its ticket checkouts.
@@ -386,6 +437,8 @@ def pack_write_roots(pack, kind: str) -> list:
 
 
 def _inside(target: str, roots) -> bool:
+    if target.startswith(UNRESOLVED):
+        return False
     real = os.path.realpath(os.path.abspath(os.path.expandvars(os.path.expanduser(target))))
     for root in roots:
         base = os.path.realpath(os.path.abspath(root))
@@ -408,6 +461,9 @@ def _readonly_write(command: str, pack) -> str:
         if scratch:
             roots.append(scratch)
     for target in _write_targets(command):
+        if target.startswith(UNRESOLVED):
+            return _blocked(f"a write whose folder or variable this line changes ({target[len(UNRESOLVED):]}); write to a "
+                            f"full path under: {', '.join(roots)}")
         if not _inside(target, roots):
             return _blocked(f"a write outside your roots ({target}); a {kind} writes under: {', '.join(roots)}")
     return ""
@@ -698,7 +754,7 @@ def check_tool(name: str, tool_input) -> str:
     """Every tool's input. A shell line, code, and browser scripts get every check; a URL or any other argument is
     checked for refused hosts; file paths are fenced. A worker edit outside a ticket checkout is refused."""
     name = str(name or "")
-    _WHY[0] = ""
+    _WHY.text = ""
     down = pack_down(name)
     if down:
         return down

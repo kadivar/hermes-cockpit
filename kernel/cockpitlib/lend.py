@@ -79,9 +79,12 @@ def _asks_on_the_board(pack) -> list:
         except Exception:
             return []
     from .kanban import open_card_rows
+    denied = {(row.get("card"), row.get("text")) for row in _read("denies.json") if row.get("text")}
     found = []
     for card in open_card_rows(pack["board"], pack):
         if card.get("status") not in ("blocked", "triage"):
+            continue
+        if (card["id"], card.get("question") or "") in denied:   # the human denied this request; a new one shows again
             continue
         parsed = ask(card.get("question") or "")
         if parsed:
@@ -251,6 +254,7 @@ def use_step(card: str, step: str) -> str:
 def deny(card: str, pack=None) -> str:
     """Deny leaves the row blocked. Undoing that denial is a new request."""
     from .testflow import accept_block
+    asked = next((row.get("text") for row in _asks_on_the_board(pack) if row.get("card") == card), "") if card else ""
     _write("blocks.json", [row for row in _read("blocks.json") if row.get("card") != card])
     environment = ""
     if pack:
@@ -268,7 +272,7 @@ def deny(card: str, pack=None) -> str:
         except (CockpitError, Conflict):
             pass
     rows = _read("denies.json")
-    rows.append({"card": card, "undo": "a new request", "environment": environment})
+    rows.append({"card": card, "undo": "a new request", "environment": environment, **({"text": asked} if asked else {})})
     _write("denies.json", rows)
     _log(f"DENY {card}")
     return "denied"

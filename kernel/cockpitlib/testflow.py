@@ -302,12 +302,13 @@ def _test_cards(pack, ticket: str, tester_only: bool = False) -> list:
         return []
     if tester_only:
         return [row for row in rows if str(row[2] or "").startswith("tester")]
-    return [row for row in rows if (row[1] or "") == f"{ticket}: test" or (row[1] or "").startswith(f"{ticket}: test kickoff")]
+    from .kanban import card_title
+    titles = {f"{ticket}: test", f"{ticket}: test kickoff", card_title("test", ticket, pack=pack), card_title("test-kickoff", ticket, pack=pack)}
+    return [row for row in rows if (row[1] or "") in titles or (row[1] or "").startswith(f"{ticket}: test kickoff")]
 
 
 def human_go_after_review(pack, ticket: str) -> bool:
     """The human answered "go" after the newest block of a tester card that asked for the review of a run."""
-    import re as _re
     import sqlite3
     from .kanban import db_path
     mark = str(((pack or {}).get("testflow") or {}).get("review_mark") or REVIEW_MARK).lower()
@@ -322,8 +323,10 @@ def human_go_after_review(pack, ticket: str) -> bool:
             if mark in str(payload or "").lower()]
         if not blocks:
             return False
-        gos = [at for at, body in connection.execute(f"select created_at, body from task_comments where task_id in ({marks}) and created_at >= ?", (*ids, blocks[-1]))
-               if _re.match(r"^\s*(?:human:\s*)?go\s*[.!]?\s*$", str(body or ""), _re.I)]
+        # the human's go, or the go that waives only the screenshots; never a lane's own comment
+        gos = [at for at, author, body in connection.execute(
+            f"select created_at, author, body from task_comments where task_id in ({marks}) and created_at >= ?", (*ids, blocks[-1]))
+            if author == "human" and HUMAN_GO.match(str(body or ""))]
         connection.close()
     except sqlite3.Error:
         return False
@@ -361,6 +364,7 @@ def post_problems(pack, intent) -> list:
 
 
 REVIEW_MARK = "ready for your review"
+HUMAN_GO = re.compile(r"^\s*(?:human:\s*)?go(?:\s+without\s+screenshots)?\s*[.!]?\s*$", re.I)
 
 
 def run_not_ready(pack, ticket: str, question: str) -> list:

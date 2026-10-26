@@ -972,7 +972,8 @@ VALIDATOR = "cockpit_pack.py"
 TRACKER_KEYS = {"kind", "url", "project", "auth_env", "issue_type", "command", "summary_max", "connector"}
 TRACKER_KINDS = ("connector", "rest", "jira", "command")
 FORGE_KEYS = {"org", "human_login", "human_emails", "bots", "mention_tags", "review_labels", "ready_labels", "bump_batch",
-              "skip_outdated", "rereview_at_once", "discover_prs", "bumps_shipped_only", "bump_push_prefix"}
+              "skip_outdated", "rereview_at_once", "discover_prs", "bumps_shipped_only", "bump_push_prefix", "rereview_job"}
+REREVIEW_FIELDS = {"ticket": "T-1", "repo": "api", "number": 1, "since": "abc", "head": "def", "head_ref": "work/x", "head_sha": "def0"}
 
 
 def _tracker(data) -> None:
@@ -1164,6 +1165,14 @@ def _forge(data) -> None:
     for field in ("skip_outdated", "rereview_at_once", "discover_prs", "bumps_shipped_only"):
         if raw.get(field) is not None and not isinstance(raw[field], bool):
             raise PackError(f"forge.{field} is true or false")
+    if raw.get("rereview_job") is not None:
+        # rereview_job: the "Your job" text of a re-review card, the pack's own review skills (the kernel's text otherwise)
+        try:
+            if not str(raw["rereview_job"]).strip():
+                raise ValueError("empty")
+            str(raw["rereview_job"]).format(**REREVIEW_FIELDS)
+        except (KeyError, IndexError, ValueError) as exc:
+            raise PackError(f"forge.rereview_job: {exc} (fields: {', '.join(sorted(REREVIEW_FIELDS))})") from exc
     if raw.get("bump_push_prefix") is not None and (not isinstance(raw["bump_push_prefix"], str) or not raw["bump_push_prefix"]):
         raise PackError("forge.bump_push_prefix is a branch prefix such as dependabot/")
     if raw.get("bump_batch") is not None:

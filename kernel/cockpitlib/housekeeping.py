@@ -150,9 +150,11 @@ def _send_back_testers(pack) -> int:
     for card in open_card_rows(pack["board"], pack):
         if card.get("status") != "blocked" or card.get("parked") or not str(card.get("assignee") or "").startswith("tester"):
             continue
-        if not card.get("not_ready") or time.time() - float(card.get("blocked_at") or 0) < float(wait) or _hand_over(owned, card["id"]):
+        # rows missing only their screenshot stay the human's call ("go without screenshots"); unfinished rows go back
+        gaps = [item for item in card.get("not_ready") or [] if not str(item).endswith("·screenshot")]
+        if not gaps or time.time() - float(card.get("blocked_at") or 0) < float(wait) or _hand_over(owned, card["id"]):
             continue
-        rows = ", ".join(str(item).replace("·", " ") for item in card["not_ready"])
+        rows = ", ".join(str(item).replace("·", " ") for item in gaps)
         writes.comment(card["id"], "cockpit", f"Not ready for the human's review: {rows}. Finish those rows (rerun them once unblocked, make a row only a "
                                               "person can run a 👤 row, or ask about those rows only), then ask for the review again.")
         writes.unblock(card["id"])

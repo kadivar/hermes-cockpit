@@ -398,6 +398,19 @@ def _review_alive(ticket: str, record: dict) -> bool:
                for row in all_intents(ticket))
 
 
+# The "Your job" text of a re-review card; a pack names its own review skills with forge.rereview_job (same fields).
+REREVIEW_JOB = (
+    "Refresh the checkout to the PR head (`cockpit worktree add {ticket} {repo} --from {head_ref}`). "
+    "Load skill `pr-review`.\n1. `open verify` on YOUR threads: for each, is the patch or reply sufficient? (sufficient ✅ / insufficient ❌ "
+    "with a one-clause reason / acknowledged deferral —). Run `finding-moderation` on every ❌.\n"
+    "2. Review ONLY what changed since your review: `git diff {since}..{head}` (and `local-review` on it): new B:/CS:/Q: findings only for new "
+    "code, never re-judge what you already accepted.\n"
+    "3. Post the sufficiency table and the new findings as a comment on this card, then write ONE pr-review-submit intent "
+    "(`cockpit outbox new {ticket} pr-review-submit --repo {repo} --number {number} --sha {head_sha} "
+    "--event ... --body-file ... --threads-file ...`, with `--review-id <your pending review id>` to append to a pending review).\n"
+)
+
+
 def _rereview(pack, record, now: float, force: bool = False, note: str = "") -> str:
     """One re-review card per head, to a reviewer, once the human's part is answered and the PR has been quiet. `force`:
     the human asked for it now (the Inbox's Re-review), quiet or not. Not while the PR is approved, merged or closed, the ticket
@@ -433,14 +446,10 @@ def _rereview(pack, record, now: float, force: bool = False, note: str = "") -> 
                 f"{threads.get('replied', 0)} replied.\n")
         if note:
             body += f"\n## The human's note\n\n{note}\n"
-        body += (f"\n## Your job\n\nRefresh the checkout to the PR head (`cockpit worktree add {record['ticket']} {record['repo']} --from {record.get('head') or head}`). "
-                 f"Load skill `pr-review`.\n1. `open verify` on YOUR threads: for each, is the patch or reply sufficient? (sufficient ✅ / insufficient ❌ "
-                 f"with a one-clause reason / acknowledged deferral —). Run `finding-moderation` on every ❌.\n"
-                 f"2. Review ONLY what changed since your review: `git diff {since}..{head}` (and `local-review` on it): new B:/CS:/Q: findings only for new "
-                 f"code, never re-judge what you already accepted.\n"
-                 f"3. Post the sufficiency table and the new findings as a comment on this card, then write ONE pr-review-submit intent "
-                 f"(`cockpit outbox new {record['ticket']} pr-review-submit --repo {record['repo']} --number {record['number']} --sha {record['head_sha']} "
-                 f"--event ... --body-file ... --threads-file ...`, with `--review-id <your pending review id>` to append to a pending review).\n")
+        fields = {"ticket": record["ticket"], "repo": record["repo"], "number": record["number"], "since": since, "head": head,
+                  "head_ref": record.get("head") or head, "head_sha": record["head_sha"]}
+        job = ((pack or {}).get("forge") or {}).get("rereview_job") or REREVIEW_JOB
+        body += "\n## Your job\n\n" + str(job).format(**fields).rstrip("\n") + "\n"
         lane = free_lane("reviewer", pack, open_cards(pack["board"]))
         card = place_card(pack["board"], title, lane, "ready", body=body, kind="review", ticket=record["ticket"], key=key,
                           pack=pack, repos=[record["repo"]])
@@ -458,12 +467,16 @@ def request_rereview(pack, ticket: str, repo: str, number, note: str = "", super
     record = normal(record)
     card = _rereview(pack, record, time.time(), force=True, note=note)
     _write(record_path(ticket, repo, number), record)
+    if not card:
+        # nothing replaces the human's review intent: it stays, and the page says why no card started
+        why = "the PR is not open" if record.get("state") != "open" else "no review of mine on this PR to re-review from"
+        return {"ok": False, "card_id": "", "dropped": [], "out": f"no re-review of {repo}#{number}: {why}"}
     dropped = []
     if supersede:
         from .outbox import drop
         drop(supersede, note=f"superseded by the re-review on {card}")
         dropped.append(supersede)
-    return {"ok": bool(card), "card_id": card, "dropped": dropped,
+    return {"ok": True, "card_id": card, "dropped": dropped,
             "out": f"re-review of {repo}#{number} on {card}" + (f"; {', '.join(dropped)} dropped" if dropped else "")}
 
 
