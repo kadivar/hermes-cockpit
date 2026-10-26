@@ -13639,3 +13639,10 @@ def test_a_plugin_reads_a_cards_thread_and_decides_held_items_on_the_humans_beha
     with pytest.raises(CockpitError, match="only a held item"):
         api.decide_intent(first["id"], "drop", by="supervisor-brain")
     assert api.held_intents([ticket]) == [] and load_intent(second["id"])["status"] == "dropped"
+    # an answered card that cites a PR resumes on another seat of its kind
+    from cockpitlib.lanefeed import card as card_view
+    from cockpitlib.settings import load as load_settings, save as save_settings
+    save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 2}})
+    before = card_view(pack, started["card_id"])["assignee"]
+    moved = api.hand_over_card(started["card_id"])
+    assert moved and moved != before and card_view(pack, started["card_id"])["assignee"] == moved

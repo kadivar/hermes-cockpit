@@ -11,6 +11,7 @@
     "done_waiting": "(tickets) -> list",
     "drop_inbox_row": "(plugin: str, row_id: str) -> bool",
     "halted": "(ticket: str) -> str",
+    "hand_over_card": "(card: str, pack=None) -> str",
     "held_intents": "(tickets) -> list",
     "helper_run": "(name: str, verb: str, choice: str = '', background: bool = True, pack=None) -> dict",
     "helper_status": "(group: str = '', pack=None) -> dict",

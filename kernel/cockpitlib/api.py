@@ -188,9 +188,38 @@ def card_thread(card: str, pack=None) -> dict:
     shown = card_view(_pack(pack), card)
     # waiting since it blocked, or since Hermes parked a repeated block in triage
     blocked = [event["ts"] for event in shown.get("events") or [] if event.get("kind") in ("blocked", "block_loop_detected")]
+    events = shown.get("events") or []
+    # Hermes keeps declining to restart it (the last thing on it is a respawn guard): an answered card that is not moving
+    guarded = bool(events) and events[-1].get("kind") == "respawn_guarded"
     return {"id": card, "title": shown.get("title") or "", "status": shown.get("status") or "", "block_kind": shown.get("block_kind") or "",
-            "blocked_at": blocked[-1] if blocked else "",
+            "blocked_at": blocked[-1] if blocked else "", "guarded": guarded,
             "comments": [{"author": item["author"], "body": item["body"], "at": item["ts"]} for item in shown.get("comments") or []]}
+
+
+def hand_over_card(card: str, pack=None) -> str:
+    """Move a card to another seat of its kind, the least busy one; the new seat, or '' when it has none. Hermes does
+    not restart a card whose recent comments carry a PR link unless another seat takes it over, so an answered
+    analyst card that cites PRs resumes this way."""
+    import re as _re
+    from .kanban import BoardWrites, open_cards
+    from .lanefeed import card as card_view
+    from .lanes import lanes_of
+    from .settings import load as load_settings
+    data = _pack(pack)
+    current = str(card_view(data, card).get("assignee") or "")
+    kind = _re.sub(r"-\d+$", "", current)
+    per_slot = kind in ("worker", "tester")
+    seats = load_settings(data)["seats"]
+    count = seats.get("slots" if per_slot else kind) or 0
+    others = [lane for lane in lanes_of(kind, int(count), per_slot) if lane != current]
+    if not current or not others:
+        return ""
+    busy = open_cards(str(data["board"]))
+    lane = min(others, key=lambda name: (busy.get(name, 0), others.index(name)))
+    writes = BoardWrites(str(data["board"]))
+    writes.assign(card, lane)
+    writes.flush()
+    return lane
 
 
 def held_intents(tickets) -> list:
