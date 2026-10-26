@@ -479,7 +479,7 @@ def start_manual_plan(pack, ticket: str) -> dict:
     tester_slot(pack, ticket)
     from .gates import run_gates
     from .paths import qa
-    code, lines = run_gates(pack)
+    code, lines = run_gates(pack, ticket=ticket)
     if code != 0:
         from .slots import _tester_slot_for
         from .vault import logout

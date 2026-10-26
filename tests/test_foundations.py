@@ -208,7 +208,8 @@ def test_pack_policy_plan_once_and_write_fence(env, monkeypatch):
     from fastapi.testclient import TestClient
     app = FastAPI()
     app.include_router(router)
-    assert TestClient(app).post("/kickoff", json={"ticket": "TASK-500", "mode": "review"}).status_code == 409
+    refused = TestClient(app).post("/kickoff", json={"ticket": "TASK-500", "mode": "rework"})   # a rework needs a plan
+    assert refused.status_code == 409 and "plan has no decision" in refused.text
 
 
 def test_housekeeping_runs_every_step_and_bumps_do_not_double_start(env):

@@ -3,18 +3,32 @@
 Halt and twin checks, the mode's preflight steps (registry.KICKOFF_MODES), seat capacity, the lane the pack picks,
 a slot for the ticket, the browser loan, then the card. policy="release" is a scope that runs without the human's
 go: the go is recorded on the plan, and the intake wait is passed, both saying so, instead of being skipped quietly.
+A review or a test of work the pipeline never planned (a colleague's pull request, a ticket that never went through
+intake: no plan file at all) records that on a new plan instead of waiting for a go nobody will give.
 """
 import os
 
 from .errors import CockpitError, Conflict
 
 RELEASE_GO = "go: release scope (recorded by the release policy)"
+OUTSIDE_GO = "go: outside work, no intake plan (recorded by the kickoff)"
+OUTSIDE_MODES = ("review", "test")
 
 
 def _decide_for_release(ticket: str, mode: str) -> None:
     from .plan import decided, init
     if not decided(ticket):
         init(ticket, f"{mode} card started in release scope", RELEASE_GO)
+
+
+def _decide_for_outside(ticket: str, mode: str) -> None:
+    """A review or a test of work this pipeline never planned: no plan file, so no intake to wait for. A plan that
+    exists without a decision is still an intake waiting for the human's go, and stays refused."""
+    from .plan import init, plan_path
+    if mode not in OUTSIDE_MODES or not ticket or os.path.isfile(plan_path(ticket)):
+        return
+    init(ticket, f"# Plan {ticket}\n\nOutside work: this {mode} was kicked off for a ticket the pipeline did not plan. "
+                 "The ticket and its pull requests are the scope.", OUTSIDE_GO)
 
 
 def own_idle_slot(pack, ticket: str, count: int, steps) -> int:
@@ -137,6 +151,8 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
         from .plan import require_decision
         if policy == "release":
             _decide_for_release(ticket, mode)
+        else:
+            _decide_for_outside(ticket, mode)
         require_decision(ticket)
     if "reviewer_ready" in steps:
         from .acts import open_test_rows, reviewer_ready

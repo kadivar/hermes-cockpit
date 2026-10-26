@@ -208,11 +208,12 @@ def _repos(pack, repo_name: str) -> list:
     return repos
 
 
-def run_gates(pack, repo_name: str = "", record_baseline: bool = False, run_id: str = "") -> tuple:
-    """Run every gate of the ticket's repos (or the one named). (exit code, lines)."""
+def run_gates(pack, repo_name: str = "", record_baseline: bool = False, run_id: str = "", ticket: str = "") -> tuple:
+    """Run every gate of the ticket's repos (or the one named). (exit code, lines). The ticket is the one given, else
+    the caller's card's; each gate runs with COCKPIT_TICKET set to it."""
     from .skilllog import current_ticket
     from .slots import touch_ticket
-    ticket = current_ticket()
+    ticket = ticket or current_ticket()
     repos = _repos(pack, repo_name)
     if repo_name and not repos:
         return 2, [f"unknown repo {repo_name}"]
@@ -220,6 +221,8 @@ def run_gates(pack, repo_name: str = "", record_baseline: bool = False, run_id: 
     if live and live.get("id") != run_id:
         return 1, [f"gate already running ({live['id']})"]
     roots = [_gate_folder(pack, repo, ticket) for repo in repos]
+    if not repo_name:
+        repos, roots = _ticket_repos(repos, roots, ticket)
     for repo, root in zip(repos, roots):
         for command in repo.get("gates") or []:
             if _outside(command, [root]):
@@ -251,6 +254,20 @@ def run_gates(pack, repo_name: str = "", record_baseline: bool = False, run_id: 
     return code, lines + [f"log: {log_path}"]
 
 
+def _ticket_repos(repos, roots, ticket: str) -> tuple:
+    """The repos a gate run covers: the ones the ticket has a checkout of (or a mounted source on its branch). A repo
+    that falls back to the workspace holds nothing of the ticket's to gate, and its tools fail there. When the ticket
+    has no checkout at all, every repo runs, as before."""
+    if not ticket:
+        return repos, roots
+    from .paths import workspace
+    base = os.path.realpath(workspace())
+    kept = [(repo, root) for repo, root in zip(repos, roots) if os.path.realpath(root) != base]
+    if not kept:
+        return repos, roots
+    return [repo for repo, _root in kept], [root for _repo, root in kept]
+
+
 def _run(pack, repos, roots, log_path, record, ticket) -> tuple:
     lines = []
     failing = []
@@ -263,7 +280,8 @@ def _run(pack, repos, roots, log_path, record, ticket) -> tuple:
                 log.write(f"$ ({repo.get('name')}) {command}\n")
                 log.flush()
                 proc = subprocess.Popen(["bash", "-o", "pipefail", "-c", command], cwd=folder, stdout=subprocess.PIPE,
-                                        stderr=subprocess.STDOUT, text=True, start_new_session=True)
+                                        stderr=subprocess.STDOUT, text=True, start_new_session=True,
+                                        env={**os.environ, "COCKPIT_TICKET": ticket} if ticket else None)
                 record["child"] = proc.pid
                 _write(_record_path(ticket, record["id"]), record)
                 output, _ = proc.communicate()

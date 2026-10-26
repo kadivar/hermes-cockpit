@@ -9541,6 +9541,60 @@ def test_a_plugin_starts_and_follows_cards_through_cockpits_policy(env, pack_fil
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_review_or_test_of_work_the_pipeline_never_planned_starts_and_says_so(env, pack_file, monkeypatch):
+    """A colleague's pull request has no plan: its review starts, and its new plan records why. A plan that waits for the
+    human's go is still refused, and a rework still needs a plan."""
+    from cockpitlib import api
+    from cockpitlib.kickoff import OUTSIDE_GO, _decide_for_outside
+    from cockpitlib.plan import decided, plan_path, show
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    outside = f"{pack['jira_project']}-606"
+    assert not os.path.isfile(plan_path(outside))
+    started = api.start_card("review", outside, pack=pack)
+    assert started["lane"].startswith("reviewer") and OUTSIDE_GO in show(outside) and "did not plan" in show(outside)
+    from cockpitlib.acts import archive_card
+    archive_card(pack, started["card_id"])   # the fixture's one review seat is free again
+
+    waiting = f"{pack['jira_project']}-607"
+    os.makedirs(os.path.dirname(plan_path(waiting)), exist_ok=True)
+    with open(plan_path(waiting), "w", encoding="utf-8") as handle:
+        handle.write(f"# Plan {waiting}\n\nthe proposal, before the go\n")
+    with pytest.raises(CockpitError, match="plan has no decision"):
+        api.start_card("review", waiting, pack=pack)
+    with pytest.raises(CockpitError, match="plan has no decision"):
+        api.start_card("rework", f"{pack['jira_project']}-608", pack=pack)
+    assert not os.path.isfile(plan_path(f"{pack['jira_project']}-608"))
+
+    tested = f"{pack['jira_project']}-609"
+    _decide_for_outside(tested, "test")
+    assert decided(tested) and "this test was kicked off" in show(tested)
+    _decide_for_outside(f"{pack['jira_project']}-610", "analyst")
+    assert not os.path.isfile(plan_path(f"{pack['jira_project']}-610"))
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_gate_run_covers_the_ticket_s_checkouts_and_tells_each_gate_the_ticket(env, pack_file, monkeypatch):
+    """A repo the ticket never checked out falls back to the workspace, where its tools can only fail: it is not gated.
+    Each gate learns its ticket (COCKPIT_TICKET), also when the run is started for a ticket, not from its card."""
+    import copy
+    from cockpitlib.gates import run_gates
+    from cockpitlib.paths import wt
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_TICKET", raising=False)
+    pack = copy.deepcopy(load(pack_file))
+    first, second = pack["repos"]["repos"][:2]
+    first["gates"] = ['printf "%s" "$COCKPIT_TICKET" > gate-ticket.txt']
+    second["gates"] = ["exit 9"]
+    ticket = f"{pack['jira_project']}-611"
+    checkout = os.path.join(wt(), ticket, first["name"])
+    os.makedirs(checkout)
+    code, lines = run_gates(pack, ticket=ticket)
+    assert code == 0 and not any(line.startswith(second["name"] + ":") for line in lines)
+    assert open(os.path.join(checkout, "gate-ticket.txt"), encoding="utf-8").read() == ticket
+    code, lines = run_gates(pack, ticket=f"{pack['jira_project']}-612")   # no checkout at all: every repo runs, as before
+    assert code != 0 and any(line.startswith(second["name"] + ":") for line in lines)
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_ticket_s_own_idle_slot_is_the_seat_of_its_next_card(env, pack_file, monkeypatch):
     from cockpitlib import api
     from cockpitlib.errors import Conflict
