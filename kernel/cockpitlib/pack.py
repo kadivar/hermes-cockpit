@@ -17,7 +17,7 @@ KNOWN = {
     "seat_config",
     "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
     "tracker", "forge", "outbox", "watchers", "perf", "export", "environments", "capacity", "prompts", "advisor", "awake",
-    "ide", "desktop", "board_done_days",
+    "ide", "desktop", "board_done_days", "protected_branches",
 }
 # Fixes to the Hermes Desktop a pack may opt into by name (desktop.overrides); what each one writes lives in the
 # desktop half (desktop/src/lib/overrides.js), so a pack chooses among them and cannot write anything else.
@@ -95,6 +95,7 @@ def load(path: str) -> dict:
     data["_dir"] = os.path.dirname(path)
     _require(data)
     _ticket_pattern(data)
+    _protected_branches(data)
     data["skills_dir"] = _skills(data)
     _grooming(data)
     _bump_sequence(data)
@@ -161,6 +162,17 @@ def _ticket_pattern(data) -> None:
             raise PackError(f"ticket_pattern is looser than the kernel ({sample})")
     data["ticket_pattern"] = pattern
     data["workspace_branch"] = str(data.get("workspace_branch") or "").strip()
+
+
+def _protected_branches(data) -> None:
+    """Branches only the human writes, in every repo that has them (beside each repo's own base)."""
+    raw = data.get("protected_branches")
+    if raw is None:
+        data["protected_branches"] = []
+        return
+    if not isinstance(raw, list) or not all(isinstance(item, str) and item.strip() for item in raw):
+        raise PackError("protected_branches must be a list of branch names")
+    data["protected_branches"] = [item.strip() for item in raw]
 
 
 def _runtime(data) -> None:

@@ -476,11 +476,15 @@ def _auto_refusal(pack, intent) -> str:
     if wait:
         return said(intent, wait)
     if intent["type"] in PUSHES:
-        from .gitpush import repo_entry
+        from .gitpush import protected
         target = payload.get("publish_as") or payload.get("branch") or ""
-        bases = {repo_entry(pack, payload["repo"]).get("base"), pack.get("base_branch"), pack.get("workspace_branch")}
-        if target in bases - {None, ""}:
-            return f"{target} is a base branch: only the human pushes it"
+        if target in protected(pack, payload["repo"]):
+            return f"{target} is a protected branch: only the human pushes it"
+    if intent["type"] in ("open-pr", "pr-edit") and payload.get("base"):
+        from .gitpush import repo_branch
+        own = repo_branch(pack, payload.get("repo") or "")
+        if payload["base"] != own:
+            return f"a PR into {payload['base']} is the human's: {payload.get('repo')} works on {own}"
     from .outbox import _body_text, _payload_text
     from .scrub import holds_secret
     if holds_secret([_payload_text(payload), _body_text(payload)]):

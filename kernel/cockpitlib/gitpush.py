@@ -47,6 +47,24 @@ def base_ref(pack, name: str) -> str:
     return f"{REMOTE}/{branch}"
 
 
+def repo_branch(pack, name: str) -> str:
+    """The branch a repo's work starts from and its PRs target: its repos.yaml base, else the pack's base_branch."""
+    try:
+        entry = repo_entry(pack, name)
+    except CockpitError:
+        entry = {}
+    return entry.get("base") or (pack or {}).get("base_branch") or "main"
+
+
+def protected(pack, name: str) -> set:
+    """The branches of a repo only the human writes: the pack's protected branches, the repo's base, the pack's base
+    and the workspace branch."""
+    pack = pack or {}
+    found = set(pack.get("protected_branches") or ())
+    found |= {repo_branch(pack, name), pack.get("base_branch"), pack.get("workspace_branch")}
+    return found - {None, ""}
+
+
 def publish_name(pack, name: str, branch: str) -> str:
     """The remote branch a local branch publishes as: the repo's held-branch suffix comes off."""
     suffix = repo_entry(pack, name).get("branch_suffix_when_held") or ""

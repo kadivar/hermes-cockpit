@@ -53,7 +53,8 @@ def push_shape(row: dict, pack=None) -> tuple:
     try:
         from .diffs import checkout_of, git, ref_ok
         folder = checkout_of(row.get("ticket") or "", repo)
-        base = payload.get("base") if ref_ok(str(payload.get("base") or "")) else "origin/" + ((pack or {}).get("base_branch") or "main")
+        from .gitpush import repo_branch
+        base = payload.get("base") if ref_ok(str(payload.get("base") or "")) else "origin/" + repo_branch(pack, repo)
         try:
             merge_base = git(folder, "merge-base", base, sha).strip()
         except Exception:

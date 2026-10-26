@@ -1194,7 +1194,8 @@ def fetch_ref(pack, repo_name, branch, ticket="") -> dict:
             folder = candidate
     if not folder:
         folder = repo_source(pack, repo_name)
-    ref = branch or pack.get("base_branch") or "main"
+    from .gitpush import repo_branch
+    ref = branch or repo_branch(pack, repo_name)
     remotes = _git(folder, ["remote"]).stdout.split()
     if "origin" not in remotes:
         return {"ok": False, "fetched": False, "out": f"no origin in {folder}", "repo": repo_name}
@@ -1645,7 +1646,7 @@ def scan_base(pack, runner=None, days=7, now=None) -> str:
         if not name:
             continue
         try:
-            listed = list_prs(org, name, "merged", runner=runner, base=base)
+            listed = list_prs(org, name, "merged", runner=runner, base=repo.get("base") or base)
         except ForgeError as exc:
             errors.append(f"{name}: {exc}")
             continue
@@ -1900,7 +1901,8 @@ def checkout_diff(pack, ticket: str, repo: str) -> str:
         folder = _checkout(ticket, repo)
     except CockpitError:
         return ""
-    base = (pack or {}).get("base_branch") or "main"
+    from .gitpush import repo_branch
+    base = repo_branch(pack, repo)
     probe = subprocess.run(["git", "-C", folder, "rev-parse", "--verify", "--quiet", base], check=False, capture_output=True, text=True)
     spec = [f"{base}...HEAD"] if probe.returncode == 0 else ["HEAD~1", "HEAD"]
     done = subprocess.run(["git", "-C", folder, "diff", *spec], check=False, capture_output=True, text=True)

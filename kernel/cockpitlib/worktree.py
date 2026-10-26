@@ -107,7 +107,7 @@ def _checkout(ticket: str, repo: str) -> str:
     raise CockpitError(f"no worktree {side}")
 
 
-def checkout_in_place(ticket: str, prefix: str, source: str, base: str = "") -> str:
+def checkout_in_place(ticket: str, prefix: str, source: str, base: str = "", branch_from: str = "") -> str:
     """Check the ticket branch out in the repo Helm already mounts. A side directory is invisible to the cluster."""
     if not os.path.isdir(os.path.join(source, ".git")) and not os.path.isfile(os.path.join(source, ".git")):
         raise CockpitError(f"no repo at {source}")
@@ -117,11 +117,8 @@ def checkout_in_place(ticket: str, prefix: str, source: str, base: str = "") -> 
         _run(["git", "-C", source, "checkout", branch])
         _lane_push(source)
         return source
-    start = "HEAD"
-    if base:
-        probe = subprocess.run(["git", "-C", source, "rev-parse", "--verify", "--quiet", base], check=False, capture_output=True)
-        if probe.returncode == 0:
-            start = base
+    # the fetched origin/<base> (a stale or missing local base never becomes the start silently); --from wins
+    start = _start_point(source, base, branch_from) if (base or branch_from) else "HEAD"
     _run(["git", "-C", source, "checkout", "-b", branch, start])
     _lane_push(source)
     return source
@@ -157,7 +154,7 @@ def add(ticket: str, repo: str, prefix: str, source: str, branch_from: str = "",
     """One checkout for this ticket and repo, on its own branch. A branch the human's checkout holds is used under
     the repo's branch_suffix_when_held name; then the repo's copy, hooks_path, worktree_files, and after_add apply."""
     if in_place:
-        checked = checkout_in_place(ticket, prefix, source, base or branch_from)
+        checked = checkout_in_place(ticket, prefix, source, base=base, branch_from=branch_from)
         _remember(ticket, repo, checked)
         return checked
     target = dest(ticket, repo)

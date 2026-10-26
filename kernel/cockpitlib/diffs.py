@@ -136,10 +136,15 @@ def origin_diff_payload(repo_dir: str, local_ref: str, remote_branch: str, base_
     return _cut(out)
 
 
-def _base_ref(pack, folder: str):
-    """origin/<base branch> when the checkout knows it, else the local base branch, else None (a checkout with no
+def _base_name(pack, repo: str) -> str:
+    from .gitpush import repo_branch
+    return repo_branch(pack, repo)
+
+
+def _base_ref(pack, folder: str, repo: str = ""):
+    """origin/<the repo's base> when the checkout knows it, else the local base branch, else None (a checkout with no
     history to compare against)."""
-    name = (pack or {}).get("base_branch") or "main"
+    name = _base_name(pack, repo)
     for ref in (f"origin/{name}", name):
         if _ok(folder, "rev-parse", "--verify", "-q", ref + "^{commit}"):
             return ref
@@ -174,9 +179,9 @@ def intent_diff(pack, row: dict, rows: list, mode: str = "rc") -> dict:
         if not (source and os.path.isdir(source) and _ok(source, "cat-file", "-e", f"{payload['sha']}^{{commit}}")):
             raise
         folder = source
-    base_ref = _base_ref(pack, folder)
+    base_ref = _base_ref(pack, folder, repo)
     if base_ref is None or not _ok(folder, "rev-parse", "--verify", "-q", "HEAD^{commit}"):
-        return {**_bare(folder, ticket, repo, f"the checkout at {folder} has no {(pack or {}).get('base_branch') or 'main'} to compare against yet"), "intent": row.get("id"), "mode": mode}
+        return {**_bare(folder, ticket, repo, f"the checkout at {folder} has no {_base_name(pack, repo)} to compare against yet"), "intent": row.get("id"), "mode": mode}
     # the commit the intent is about: what a push sends, what a patch applies, the head a CI run is rerun on
     sha = payload.get("sha") if row.get("type") in ("push-branch", "pr-patch-apply", "ci-rerun") and SHA.match(str(payload.get("sha") or "")) else ""
     local = sha or "HEAD"
@@ -236,9 +241,9 @@ def intent_diff(pack, row: dict, rows: list, mode: str = "rc") -> dict:
 def checkout_diff(pack, ticket: str, repo: str, mode: str = "rc") -> dict:
     """The diff pane of a ticket checkout: against the base, or against origin."""
     folder = checkout_of(ticket, repo)
-    base_ref = _base_ref(pack, folder)
+    base_ref = _base_ref(pack, folder, repo)
     if base_ref is None or not _ok(folder, "rev-parse", "--verify", "-q", "HEAD^{commit}"):
-        return _bare(folder, ticket, repo, f"the checkout at {folder} has no {(pack or {}).get('base_branch') or 'main'} to compare against yet")
+        return _bare(folder, ticket, repo, f"the checkout at {folder} has no {_base_name(pack, repo)} to compare against yet")
     if mode == "origin":
         branch = git(folder, "rev-parse", "--abbrev-ref", "HEAD").strip()
         out = origin_diff_payload(folder, "HEAD", remote_branch_of(branch), base_ref, include_uncommitted=True)

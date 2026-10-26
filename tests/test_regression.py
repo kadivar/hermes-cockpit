@@ -11276,7 +11276,7 @@ def test_a_release_scope_intent_publishes_with_no_click_and_nothing_else_does(en
     assert jira.issues[ticket]["fields"]["assignee"] == {"accountId": jira.account}
     assert load_intent(waits["id"])["status"] == "pending" and "auto" not in load_intent(waits["id"])
     assert load_intent(approve["id"])["status"] == "pending" and "the human's" in load_intent(approve["id"])["auto"]["waits"]
-    assert load_intent(base["id"])["status"] == "pending" and "is a base branch" in load_intent(base["id"])["auto"]["waits"]
+    assert load_intent(base["id"])["status"] == "pending" and "is a protected branch" in load_intent(base["id"])["auto"]["waits"]
     # A body holding a secret waits; a check that fails keeps the intent for the gatekeeper and records why.
     secret = f"token-{pack['name']}-1"
     monkeypatch.setattr("cockpitlib.scrub.holds_secret", lambda texts: any(secret in text for text in texts))
