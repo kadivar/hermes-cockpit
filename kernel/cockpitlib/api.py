@@ -234,9 +234,28 @@ def held_intents(tickets) -> list:
         payload = row.get("payload") or {}
         found.append({"id": row["id"], "ticket": row["ticket"], "type": row.get("type") or "", "summary": row.get("agent_summary") or "",
                       "created_by": row.get("created_by") or "", "hold": {key: hold.get(key) for key in ("reason", "ask", "options", "time")},
-                      "payload": {key: payload.get(key) for key in ("repo", "branch", "publish_as", "sha", "commits", "files", "diffstat",
-                                                                     "foreign", "fixups", "remote_sha")}})
+                      "protected": _protected_target(row),
+                      "payload": {key: payload.get(key) for key in ("repo", "branch", "publish_as", "base", "sha", "commits", "files",
+                                                                     "diffstat", "foreign", "fixups", "remote_sha")}})
     return found
+
+
+def _protected_target(row, pack=None) -> bool:
+    """The item writes a protected branch, or opens or retargets a PR into a base other than its repo's own: the human's
+    decision alone, never a plugin's on their behalf."""
+    from .gitpush import protected, repo_branch
+    from .intents import PUSHES
+    payload = row.get("payload") or {}
+    try:
+        pack = _pack(pack)
+    except Exception:
+        return True   # unknown means it stays with the human
+    repo = payload.get("repo") or ""
+    if row.get("type") in PUSHES:
+        return (payload.get("publish_as") or payload.get("branch") or "") in protected(pack, repo)
+    if row.get("type") in ("open-pr", "pr-edit") and payload.get("base"):
+        return payload["base"] != repo_branch(pack, repo)
+    return False
 
 
 def decide_intent(iid: str, decision: str, note: str = "", by: str = "plugin", pack=None) -> dict:
@@ -248,6 +267,9 @@ def decide_intent(iid: str, decision: str, note: str = "", by: str = "plugin", p
     if intent.get("status") != "held":
         raise CockpitError(f"{iid} is {intent.get('status')}: only a held item is decided")
     data = _pack(pack)
+    from .outbox import OWNER
+    if decision == "confirm" and by != OWNER and _protected_target(intent, data):
+        raise CockpitError(f"{iid} writes a protected branch or picks a PR base: only the human confirms it")
     if decision == "confirm":
         reason = (intent.get("hold") or {}).get("reason") or "held"
         return endorse(iid, intent.get("risk_hint") or "low", f"confirmed by {by}: {reason}" + (f" — {note}" if note else ""), by,

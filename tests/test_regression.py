@@ -13639,6 +13639,17 @@ def test_a_plugin_reads_a_cards_thread_and_decides_held_items_on_the_humans_beha
     with pytest.raises(CockpitError, match="only a held item"):
         api.decide_intent(first["id"], "drop", by="supervisor-brain")
     assert api.held_intents([ticket]) == [] and load_intent(second["id"])["status"] == "dropped"
+    # a held PR into another base (a release PR, a retarget) is the human's alone: listed as protected, refused to a plugin
+    repo = pack["repos"]["repos"][0]
+    own = repo.get("base") or pack.get("base_branch") or "main"
+    release = create(pack, ticket, "open-pr", started["card_id"], "release PR", {"repo": repo["name"], "title": "Release 1.0.0",
+                                                                                "head": "elsewhere", "base": f"{own}-release"})
+    hold(release["id"], "a PR into another base", waits="human")
+    shown = next(row for row in api.held_intents([ticket]) if row["id"] == release["id"])
+    assert shown["protected"] is True and shown["payload"]["base"] == f"{own}-release"
+    with pytest.raises(CockpitError, match="only the human confirms it"):
+        api.decide_intent(release["id"], "confirm", by="supervisor-brain")
+    assert api.decide_intent(release["id"], "confirm", by="owner")["status"] == "endorsed"
     # an answered card that cites a PR resumes on another seat of its kind
     from cockpitlib.lanefeed import card as card_view
     from cockpitlib.settings import load as load_settings, save as save_settings
