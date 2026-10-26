@@ -142,7 +142,7 @@ def _card(pack, ticket, repo, sha, branch, run, forge) -> str:
         cards = {card["id"]: card for card in board_cards(pack["board"]) if card["id"] in known}
         live = [card_id for card_id, card in cards.items() if card.get("status") not in ("done", "archived")]
         if not live and cards:
-            return ""
+            return sorted(cards)[0]   # its verdict stands: the attempt is handled by that finished card
         if live:   # the open diagnosis hears about the attempt that failed again
             writes = BoardWrites(pack["board"])
             writes.comment(live[0], "cockpit", f"{run.get('name')} failed again: attempt {run.get('run_attempt') or 1} of run {run['id']}. {run.get('html_url') or ''}")
@@ -241,11 +241,10 @@ def state_for(ticket: str, repo: str, sha: str, pack=None) -> dict:
     if pack is not None and record.get("cards"):
         from .kanban import board_cards
         known = {card["id"]: card["status"] for card in board_cards(pack["board"], pack)}
-        statuses = {card: known.get(card, "") for card in record["cards"].values() if card}
+        statuses = {card: known.get(card, "") for card in record["cards"].values()}
     finished = ("done", "archived")
-    # an attempt whose diagnosis card had already finished stores no card: that verdict stands, the attempt is handled
-    answered = bool(record.get("cards")) and not statuses
-    handled = bool(record.get("dismissed")) or answered or (bool(statuses) and all(status in finished for status in statuses.values()))
+    # no card ("" : a halted ticket, nothing could be made) is not handled: its row stays for the human
+    handled = bool(record.get("dismissed")) or (bool(statuses) and all(status in finished for status in statuses.values()))
     analysing = any(status and status not in finished for status in statuses.values())
     return {**{key: record.get(key) for key in ("state", "summary", "sha", "branch", "last_check", "runs", "cards", "dismissed", "repo")},
             "sha": sha[:12], "handled": handled, "analysing": analysing, "card_status": statuses}

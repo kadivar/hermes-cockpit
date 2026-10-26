@@ -81,13 +81,18 @@ def _put(found: list, name: str, body: str, add: bool = False) -> None:
     found.append([name, body])
 
 
+OUTSIDE_MARK = "outside work, no intake plan"   # in kickoff.OUTSIDE_GO, the decision a kickoff of outside work records
+
+
 def init(ticket: str, body: str, decision: str, outline: bool = False) -> str:
     """Write the plan once. A later go keeps it. A go with changes keeps every section (Delivered, Tested, ...),
     records the changes under their own heading and replaces the decision. `outline`: intake writes the approved outline
     after the go recorded the proposal; while nothing but the decision is recorded, the outline takes the proposal's place."""
     path = plan_path(ticket)
     changes = str(decision).startswith("go with changes")
-    if decided(ticket) and not changes:
+    # a review or test kickoff of outside work recorded its own go; the human's go on an intake plan replaces it
+    outside = decided(ticket) and OUTSIDE_MARK in show(ticket) and OUTSIDE_MARK not in str(decision)
+    if decided(ticket) and not changes and not outside:
         if outline and (body or "").strip():
             _head, found = _parse(show(ticket))
             if {name for name, _body in found} <= {"Decision", CHANGES}:

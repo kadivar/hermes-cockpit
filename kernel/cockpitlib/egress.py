@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shlex
 import subprocess
 import threading
 import time
@@ -341,79 +342,171 @@ def _editor_target(words: list) -> str:
 
 
 # A write whose folder the hook cannot follow: a relative target after a directory change that may not have happened (a
-# `cd` the next command does not depend on, `cd -`, a bare `cd`, pushd/popd, a subshell), or a variable the line redefines.
+# cd that may fail before `;`, cd -, a bare cd, pushd/popd, a cd in a pipe, the background or a subshell), or a variable the
+# line redefines. It is refused with its reason.
 UNRESOLVED = "\0unresolved:"
-_SEPARATORS = re.compile(r"(&&|\|\||;|\n|\||&(?![>&])(?<![<>]&))")
-_REDIRECT = re.compile(r"(?:\d*|&)>>?(?!&)\s*([^\s;&|()<>]+)")
-_FLOOR = re.compile(r"(?:>>?|\btee\b(?:\s+-\S+)*)\s*([^\s;&|()<>]+)")
+_OPERATORS = {";", "&&", "||", "|", "&", "|&", ";;"}
+_REDIRECTS = {">", ">>", "&>", "&>>", ">|"}
+_WRAPPERS = {"sudo", "xargs", "env", "timeout", "nice", "ionice", "stdbuf", "command", "exec", "time", "nohup"}
+_HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][\w-]*)\1")
 
 
-def _pieces(command: str) -> list:
-    """(segment, separator after it) for a shell line, newlines and background `&` included."""
-    parts = _SEPARATORS.split(str(command or ""))
-    return [(parts[i], parts[i + 1] if i + 1 < len(parts) else "") for i in range(0, len(parts), 2)]
-
-
-def _tee_targets(words: list) -> list:
-    """tee's files wherever tee stands in the segment (after timeout, env, xargs, sudo ...)."""
-    for index, word in enumerate(words):
-        if os.path.basename(word.strip("'\"()")) == "tee":
-            return [arg for arg in words[index + 1:] if not arg.startswith("-")]
-    return []
-
-
-def _write_targets(command: str) -> list:
-    """Every path a shell line writes: a redirection, tee's files, the last argument of cp/mv/install/rsync/ln, an in-place
-    sed or perl. A relative target is read from the folder an earlier `cd` moved to, as the shell would: a cd that runs
-    unconditionally into a folder that exists holds for every later command, a cd before `&&` holds along that chain, and any
-    other directory change (conditional, piped, in the background or a subshell, cd -, pushd) makes the folder unknown, so a
-    relative target after it is UNRESOLVED and refused. The whole-line scan of the kernel before this
-    parser stays the floor for every target that does not depend on the folder."""
-    text = str(command or "")
+def _legacy_targets(command: str) -> list:
+    """Every path a line writes, as the kernel read it before the shell reader (whitespace after `>`, tee first in a
+    segment, a cd followed along the line). Code (execute_code, a browser script) is read this way: it is no shell line."""
     found = []
-    subshell = bool(re.search(r"[()`]|\$\(", text))
-    redefined = set(re.findall(r"(?:^|[\s;&|(])(?:export\s+|local\s+|declare\s+(?:-\S+\s+)*)?([A-Za-z_]\w*)=", text))
-    # "" = the hook's own folder; None = unknown (a directory change inside a subshell cannot be followed)
-    cwd = None if subshell and re.search(r"(?:^|[\s;&|(`])(?:cd|pushd|popd)\b", text) else ""
-    certain = True        # the folder holds for every later command, not only along an && chain
-    conditional = False   # this segment runs only if an earlier one succeeded or failed
-    for segment, after in _pieces(text):
+    cwd = ""
+    for segment in re.split(r"&&|\|\||;|\|", str(command or "")):
         words = segment.split()
         if not words:
             continue
         tool = os.path.basename(words[0])
-        targets = [match.group(1) for match in _REDIRECT.finditer(segment)]
-        targets.extend(_tee_targets(words))
+        if tool == "cd" and len(words) > 1:
+            cwd = _from(cwd, words[1])
+            continue
+        targets = [match.group(1) for match in re.finditer(r">>?\s+(\S+)", segment)]
         edited = _editor_target(words)
         if edited:
             targets.append(edited)
         args = [word for word in words[1:] if not word.startswith("-")]
-        if tool in ("cp", "mv", "install", "rsync", "ln") and args:
+        if tool == "tee":
+            targets.extend(args)
+        elif tool in ("cp", "mv", "install", "rsync", "ln") and args:
             targets.append(args[-1])
-        for target in targets:
-            found.append(_resolve(cwd, target, redefined))
-        if tool in ("cd", "pushd", "popd", "chdir"):
-            plain = tool == "cd" and len(words) == 2 and not words[1].startswith("-") and not targets and not subshell
-            folder = _from(cwd, words[1]) if plain and cwd is not None else None
-            exists = folder is not None and os.path.isdir(os.path.expanduser(folder))
-            if folder is None or after in ("|", "&"):
-                cwd = None                         # cd -, a bare cd, pushd, or a cd in a pipe or in the background
-            elif exists and not conditional and certain:
-                cwd = folder                       # it runs and succeeds: the shell is there for every later command
-            elif after == "&&":
-                cwd, certain = folder, False       # the chain runs there only if it succeeded; past the chain, unknown
-            else:
-                cwd = None
-            conditional = conditional and after not in (";", "\n", "")
-            continue
-        if after in (";", "\n", "||", "&") and not certain:
-            cwd = None                             # a later command may run although the chain's cd failed
-        conditional = after in ("&&", "||") or (conditional and after == "|")
-    for match in _FLOOR.finditer(text):
-        target = match.group(1).strip("'\"")
-        if target.startswith(("/", "~", "$")):
-            found.append(_resolve("", target, redefined))
+        found.extend(_from(cwd, target) for target in targets)
     return found
+
+
+def _without_heredocs(text: str) -> str:
+    """The line without here-document bodies: their text is data, never a command."""
+    lines = text.split("\n")
+    kept, until = [], []
+    for line in lines:
+        if until:
+            if line.strip() == until[0]:
+                until.pop(0)
+            continue
+        kept.append(line)
+        until.extend(match.group(2) for match in _HEREDOC.finditer(line))
+    return "\n".join(kept)
+
+
+def _tokens(line: str) -> list:
+    """The words and operators of one shell line as the shell splits them: quotes kept together, operators apart."""
+    lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|<>()")
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    return list(lexer)
+
+
+def _tee_targets(words: list) -> list:
+    """tee's files when tee is the command (alone, or after sudo, xargs, env, timeout N, nice ...)."""
+    index = 0
+    while index < len(words):
+        word = os.path.basename(words[index])
+        if word == "tee":
+            return [arg for arg in words[index + 1:] if not arg.startswith("-")]
+        if word in _WRAPPERS or words[index].startswith("-") or re.fullmatch(r"[\w.]+=.*|\d+[smhd]?", words[index]):
+            index += 1
+            continue
+        return []
+    return []
+
+
+def _write_targets(command: str, shell: bool = True) -> list:
+    """Every path a line writes: a redirection, tee's files, the last argument of cp/mv/install/rsync/ln, an in-place sed
+    or perl. A shell line is read as the shell reads it (quoted text is data, here-documents too). A relative target is read
+    from the folder an earlier cd moved to: a cd that runs unconditionally into a folder that exists (or that the line made
+    with mkdir -p) holds for every later command, a cd before `&&` holds along that chain, and any other directory change
+    makes the folder unknown, so a relative target after it is UNRESOLVED and refused. Code is read as before."""
+    text = str(command or "")
+    if not shell:
+        return _legacy_targets(text)
+    body = _without_heredocs(text)
+    try:
+        lines = [_tokens(line) for line in body.split("\n")]
+    except ValueError:   # an unbalanced quote: the kernel's earlier reading, and any absolute target the line names
+        floor = [match.group(1) for match in re.finditer(r"(?:\d*|&)>>?\s*(/[^\s'\";&|<>]+|~[^\s'\";&|<>]*)", body)]
+        return _legacy_targets(text) + floor
+    redefined = set(re.findall(r"(?:^|[\s;&|(])(?:export\s+|local\s+|declare\s+(?:-\S+\s+)*)?([A-Za-z_]\w*)=", body))
+    # a directory change inside ( ), $( ) or backticks happens in another shell: the line's folder cannot be followed
+    moved_inside = bool(re.search(r"(?:\(|`)[^)`]*\b(?:cd|pushd|popd)\b", body))
+    cwd = None if moved_inside else ""   # "" = the hook's own folder; None = unknown
+    certain = True        # the folder holds for every later command, not only along an && chain
+    conditional = False   # this command runs only if an earlier one succeeded or failed
+    made = set()          # folders this line makes with mkdir -p before it moves there
+    found = []
+    for tokens in lines:
+        segments, current = [], []
+        for token in tokens:
+            if token in _OPERATORS:
+                segments.append((current, token))
+                current = []
+            else:
+                current.append(token)
+        segments.append((current, "\n"))
+        for words_and_redirects, after in segments:
+            words, targets, index = [], [], 0
+            while index < len(words_and_redirects):
+                token = words_and_redirects[index]
+                if token in _REDIRECTS or token in ("<", "<<", "<<<", ">&", "<&", "<>"):
+                    target = words_and_redirects[index + 1] if index + 1 < len(words_and_redirects) else ""
+                    if token in _REDIRECTS and target:
+                        targets.append(target)
+                    if words and re.fullmatch(r"\d+", words[-1]):
+                        words.pop()   # the descriptor of 2>, not an argument
+                    index += 2
+                    continue
+                if token in ("(", ")"):
+                    index += 1
+                    continue
+                words.append(token)
+                index += 1
+            if not words and not targets:
+                continue
+            tool = os.path.basename(words[0]) if words else ""
+            targets.extend(_tee_targets(words))
+            edited = _editor_target(words) if words else ""
+            if edited:
+                targets.append(edited)
+            args = [word for word in words[1:] if not word.startswith("-")]
+            if tool in ("cp", "mv", "install", "rsync", "ln") and args:
+                targets.append(args[-1])
+            for target in targets:
+                found.append(_resolve(cwd, target, redefined))
+            if tool == "mkdir" and "-p" in words and cwd is not None:
+                for arg in args:   # mkdir -p makes the folder and every folder above it
+                    folder = os.path.normpath(_expand(_from(cwd, arg), redefined))
+                    while folder not in made and folder not in (os.sep, "."):
+                        made.add(folder)
+                        folder = os.path.dirname(folder)
+            if tool in ("cd", "pushd", "popd", "chdir"):
+                plain = tool == "cd" and len(words) == 2 and not words[1].startswith("-") and not targets and not moved_inside
+                folder = _from(cwd, words[1]) if plain and cwd is not None else None
+                real = os.path.normpath(_expand(folder, redefined)) if folder is not None else ""
+                exists = bool(real) and (os.path.isdir(real) or real in made)
+                if folder is None or after in ("|", "&", "|&"):
+                    cwd = None
+                elif exists and not conditional and certain:
+                    cwd = folder
+                elif after == "&&":
+                    cwd, certain = folder, False
+                else:
+                    cwd = None
+                conditional = conditional and after not in (";", "\n")
+                continue
+            if after in (";", "\n", "||", "&") and not certain:
+                cwd = None
+            conditional = after in ("&&", "||") or (conditional and after in ("|", "|&"))
+    return found
+
+
+def _expand(path: str, redefined=()) -> str:
+    """~ and the variables the line does not set itself, as the shell would expand them."""
+    names = re.findall(r"\$\{?([A-Za-z_]\w*)", path or "")
+    if any(name in redefined for name in names):
+        return path
+    return os.path.expanduser(os.path.expandvars(path))
 
 
 def _from(cwd: str, path: str) -> str:
@@ -459,7 +552,7 @@ def _inside(target: str, roots) -> bool:
     return False
 
 
-def _readonly_write(command: str, pack) -> str:
+def _readonly_write(command: str, pack, targets=None, shell: bool = True) -> str:
     """A seat other than a worker writes only under its kind's roots, the pack's scratch, and its write_roots."""
     lane = os.environ.get("COCKPIT_LANE") or ""
     kind = lane.split("-")[0]
@@ -472,7 +565,7 @@ def _readonly_write(command: str, pack) -> str:
         scratch = policy(pack)["scratch"]
         if scratch:
             roots.append(scratch)
-    for target in _write_targets(command):
+    for target in (_write_targets(command, shell) if targets is None else targets):
         if target.startswith(UNRESOLVED):
             return _blocked(f"a write whose folder or variable this line changes ({target[len(UNRESOLVED):]}); write to a "
                             f"full path under: {', '.join(roots)}")
@@ -562,7 +655,8 @@ def _secret_read(text: str) -> str:
     return ""
 
 
-def check_bound(command: str) -> str:
+def check_bound(command: str, shell: bool = True) -> str:
+    """Every check for one command. `shell`: a shell line (terminal); code (execute_code, a browser script) is not."""
     if _secret_read(command):
         return "blocked"
     pack = {}
@@ -588,10 +682,10 @@ def check_bound(command: str) -> str:
     shared = _shared_browser(command, pack)
     if shared:
         return shared
-    worker = _worker_write(command, pack)
+    worker = _worker_write(command, pack, shell=shell)
     if worker:
         return worker
-    return _readonly_write(command, pack)
+    return _readonly_write(command, pack, shell=shell)
 
 
 def _checkout_roots(pack) -> list:
@@ -683,6 +777,7 @@ EXEC_INPUTS = {
     "process_manage": ("data",), "browser_cdp": ("method", "params"),
 }
 PATH_KEYS = ("path", "file_path", "file")
+CODE_TOOLS = ("execute_code", "browser_exec", "browser_console", "process_manage", "browser_cdp")   # code, not shell lines
 LANE_REFUSED_TOOLS = {"cronjob_manage": "a lane does not schedule jobs"}
 
 
@@ -790,7 +885,7 @@ def check_tool(name: str, tool_input) -> str:
         if name == "search_files" and wide_root(str(tool_input.get("path") or "")):
             return _blocked("a search of a whole disk or home folder: search one project root")
     for text in runs or [""]:
-        reason = check_bound(text) if text else ""
+        reason = check_bound(text, shell=name not in CODE_TOOLS) if text else ""
         if reason:
             return reason
     pack = _bound_pack()
@@ -812,11 +907,11 @@ def check_tool(name: str, tool_input) -> str:
     for path in pack_rules()[3]:
         if path and str(path) in target:
             return _blocked(f"an infrastructure path ({path})")
-    fenced = "> " + target
-    worker = _worker_write(fenced, pack)
+    # the path as the tool names it, whole: never read through a shell line, where `(` or a space would cut it
+    worker = _worker_write("", pack, targets=[target])
     if worker:
         return worker
-    return _readonly_write(fenced, pack)
+    return _readonly_write("", pack, targets=[target])
 
 
 def _advisor_report(name: str, tool_input, pack) -> str:
@@ -838,16 +933,19 @@ def _advisor_report(name: str, tool_input, pack) -> str:
     return report_refusal(pack, "\n".join(str(fields.get(key) or "") for key in ("summary", "result")))
 
 
-def _worker_write(command: str, pack) -> str:
+def _worker_write(command: str, pack, targets=None, shell: bool = True) -> str:
     """A worker edit lands in a ticket checkout. Anywhere else is refused."""
     lane = os.environ.get("COCKPIT_LANE") or ""
     if lane.split("-")[0] != "worker":
         return ""
-    targets = _write_targets(command)
+    targets = _write_targets(command, shell) if targets is None else targets
     if not targets:
         return ""
     roots = _checkout_roots(pack) + pack_write_roots(pack, "worker")
     for target in targets:
+        if target.startswith(UNRESOLVED):
+            return _blocked(f"a write whose folder or variable this line changes ({target[len(UNRESOLVED):]}); write to a "
+                            "full path in your ticket checkout")
         if not _inside(target, roots):
             return _blocked(f"a write outside your ticket checkouts ({target}); records change through cockpit verbs")
     return ""

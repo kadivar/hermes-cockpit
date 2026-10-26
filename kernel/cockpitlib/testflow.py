@@ -364,7 +364,7 @@ def post_problems(pack, intent) -> list:
 
 
 REVIEW_MARK = "ready for your review"
-HUMAN_GO = re.compile(r"^\s*(?:human:\s*)?go(?:\s+without\s+screenshots)?\s*[.!]?\s*$", re.I)
+HUMAN_GO = re.compile(r"^\s*(?:human:\s*)?go(?:\s+without\s+screenshots\b[^\n]*|\s*[.!]?\s*)$", re.I)
 
 
 def run_not_ready(pack, ticket: str, question: str) -> list:

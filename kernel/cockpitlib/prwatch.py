@@ -488,10 +488,15 @@ def _owes_done(ticket: str) -> bool:
     records = [row for row in records if row.get("number") and row.get("role", "author") == "author"]
     if not records or not all(row.get("merged") for row in records):
         return False
-    numbers = {str(row["number"]) for row in records}
-    return not any(row["type"] == "ticket-done" and (not (row.get("payload") or {}).get("numbers")
-                                                     or numbers <= set((row.get("payload") or {}).get("numbers") or ()))
-                   for row in all_intents(ticket))
+    return not _covered(all_intents(ticket), {str(row["number"]) for row in records})
+
+
+def _covered(intents, numbers) -> bool:
+    """A ticket-done row covers these PRs: one still waiting for the ack covers what is merged now, one written before rows
+    named their PRs covers everything it saw, and any other covers the PRs it names."""
+    return any(row["type"] == "ticket-done" and (row.get("status") in OPEN_STATUSES or not (row.get("payload") or {}).get("numbers")
+                                                or set(numbers) <= set((row.get("payload") or {}).get("numbers") or ()))
+               for row in intents)
 
 
 def _ticket_done(pack, ticket: str) -> str:
@@ -509,8 +514,7 @@ def _ticket_done(pack, ticket: str) -> str:
     numbers = sorted({str(row["number"]) for row in records})
     # a ticket-done row covers the PRs it names (`numbers`); one written before that field covers everything it saw, and one
     # still waiting for the ack covers what is merged now. A PR merged after the human's ack (a reopened ticket) gets a new row.
-    if any(row["type"] == "ticket-done" and (row.get("status") in OPEN_STATUSES or not (row.get("payload") or {}).get("numbers")
-                                            or set(numbers) <= set((row.get("payload") or {}).get("numbers") or ())) for row in intents):
+    if _covered(intents, numbers):
         return ""
     if any(row.get("status") in OPEN_STATUSES for row in intents) or any(status in OPEN for _card, status, _done in _ticket_cards(pack, ticket)):
         return ""
@@ -519,12 +523,15 @@ def _ticket_done(pack, ticket: str) -> str:
     return made["id"]
 
 
-def _has_record(ticket: str, repo: str) -> bool:
-    """The ticket already has a PR record of this repo (opened by the pipeline or found before)."""
+def _has_branch_record(ticket: str, repo: str, branch: str) -> bool:
+    """The ticket already has a record of a PR of this repo opened from this branch (the pipeline's, or one found before)."""
     from .paths import qa
     folder = os.path.join(qa(), ticket, "pr")
     pattern = re.compile(rf"^{re.escape(repo)}-\d+\.json$")
-    return os.path.isdir(folder) and any(pattern.match(name) for name in os.listdir(folder))
+    for name in (sorted(os.listdir(folder)) if os.path.isdir(folder) else []):
+        if pattern.match(name) and _read(os.path.join(folder, name)).get("head") == branch:
+            return True
+    return False
 
 
 def discover(pack, forge) -> list:
@@ -534,15 +541,20 @@ def discover(pack, forge) -> list:
         return []
     found = []
     intents = all_intents()
-    over = {intent["ticket"] for intent in intents if intent.get("type") == "ticket-done" and intent.get("status") not in OPEN_STATUSES}
+    acked = {}   # ticket -> when its newest acknowledged ticket-done was made (a dropped one ends nothing)
+    for intent in intents:
+        if intent.get("type") == "ticket-done" and intent.get("status") == "acknowledged":
+            acked[intent["ticket"]] = max(acked.get(intent["ticket"], 0.0), _stamp(intent.get("created_at")))
     asked = set()
     for intent in intents:
         payload = intent.get("payload") or {}
         if intent.get("type") != "push-branch" or not str(intent.get("status") or "").startswith("published") or not payload.get("repo"):
             continue
         branch = payload.get("publish_as") or payload.get("branch") or ""
-        # one forge call per branch, and none for a ticket whose lifecycle the human acknowledged or whose PR is already known
-        if not branch or intent["ticket"] in over or (intent["ticket"], payload["repo"], branch) in asked or _has_record(intent["ticket"], payload["repo"]):
+        # one forge call per branch; none for a push the human's acknowledged ticket-done came after (its lifecycle is over),
+        # nor for a branch whose PR is already recorded
+        over = acked.get(intent["ticket"], -1.0) > _stamp(intent.get("created_at"))
+        if not branch or over or (intent["ticket"], payload["repo"], branch) in asked or _has_branch_record(intent["ticket"], payload["repo"], branch):
             continue
         asked.add((intent["ticket"], payload["repo"], branch))
         try:
@@ -592,9 +604,10 @@ def watch(pack, now=None) -> dict:
         _write(record_path(ticket, repo, number), record)
     # a ticket whose last PR merged while something of it was still open is owed its row: asked again on later passes,
     # after the merged PR has left the watch
-    from .paths import platform_dir
-    owed_path = os.path.join(platform_dir(), "ticket-done-owed.json")
+    from .paths import watch_dir   # runtime state, not a record: it never makes the records folder change
+    owed_path = os.path.join(watch_dir(), "ticket-done-owed.json")
     owed = set(_read(owed_path).get("tickets") or [])
+    was = set(owed)
     for ticket in sorted(tickets | owed):
         made = _ticket_done(pack, ticket)
         if made or not _owes_done(ticket):
@@ -604,7 +617,7 @@ def watch(pack, now=None) -> dict:
         if made:
             result["done"].append(made)
             notify(pack, "ticket_done", ticket, f"{ticket}: every PR is merged and nothing is open; its acknowledgement waits for you ({made})\n", ticket=ticket)
-    if owed or os.path.isfile(owed_path):
+    if owed != was:
         _write(owed_path, {"tickets": sorted(owed)})
     return result
 

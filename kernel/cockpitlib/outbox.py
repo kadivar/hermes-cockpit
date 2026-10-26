@@ -381,14 +381,16 @@ def hold(iid, reason, waits="human", rework="", ask="", options=None, chain=Fals
     if pack is not None and (pack.get("outbox") or {}).get("comment_card") and intent.get("card_id") and not rework:
         from .acts import note_card
         note_card(pack, intent["card_id"], "gatekeeper", f"{iid} is held ({'waits for ' + intent['hold']['waits']}): {reason[:600]}")
-    skills = REDO_WITH_SKILL.match(reason or "")
+    redo = REDO_WITH_SKILL.match(reason or "")
+    named = [name for name in re.split(r"[ ,]+(?:and )?", redo.group(1)) if name and name != "and"] if redo else []
     if pack is not None and rework and not ask:
         from .gate import return_intent
+        # the card carries the skills the hold names (a missing skill, a "redo with skill X loaded" reason)
         return return_intent(pack, iid, f"{rework}\n\n(The gatekeeper held it: {reason[:600]})", chain=chain, actor="gatekeeper (rework)",
-                             extra_skills=list(skills or ()))
-    if pack is not None and skills and not ask:
+                             extra_skills=list(dict.fromkeys([*(skills or ()), *named])))
+    if pack is not None and redo and not ask:
         from .gate import return_intent
-        names = [name for name in re.split(r"[ ,]+(?:and )?", skills.group(1)) if name and name != "and"]
+        names = named
         return return_intent(pack, iid, f"Redo this draft with {', '.join(names)} loaded (the gatekeeper held it: {reason[:300]}), then amend.",
                              chain=False, actor="gatekeeper (redo with skill)", extra_skills=names)
     if rework and not ask:

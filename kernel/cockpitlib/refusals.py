@@ -1,14 +1,12 @@
 """A refused outbox write is logged and kept as a row. It becomes an Inbox row only after the lane's card has ended without
 fixing it: while the card works (or blocks, asking the human itself) the lane may still put it right, and an intent of the
-same ticket and type made or amended later settles it. A kernel write (a card id that is no board card) and the human's own
-act were answered when they happened and are only logged."""
+same ticket and type made later settles it, and so does a later amend of the refused intent itself."""
 import os
 import time
 
 from .store import log, read_json, write_json
 
 ENDED = ("done", "archived", "cancelled")
-NOT_A_LANE = ("", "human", "cockpit", "kernel")
 
 
 def _path() -> str:
@@ -55,16 +53,13 @@ def unresolved(pack) -> list:
     out = []
     for row in _load():
         card = cards.get(row.get("card") or "") or {}
-        if row.get("card") and not card:
-            continue   # a kernel write under its own name (pr-watch, ci): nothing a lane can put right
-        if card and card.get("status") not in ENDED:
+        if row.get("card") and card and card.get("status") not in ENDED:
             continue   # the card may still put it right
-        if not card and str(row.get("lane") or "") in NOT_A_LANE:
-            continue   # the human's own act, or the kernel's: its error was shown when it happened
-
-        if any(item.get("ticket") == row["ticket"] and item.get("type") == row["type"]
-               and max(_stamp(item.get("created_at")), _stamp(item.get("amended_at"))) > row["at"] for item in intents):
-            continue
+        if any(item.get("ticket") == row["ticket"] and item.get("type") == row["type"] and _stamp(item.get("created_at")) > row["at"]
+               for item in intents):
+            continue   # a later intent of the same ticket and type settles it
+        if row.get("intent") and any(item.get("id") == row["intent"] and _stamp(item.get("amended_at")) > row["at"] for item in intents):
+            continue   # the refused amend's own intent was amended since
         out.append({**row, "card_status": card.get("status") or "", "card_title": card.get("title") or "",
                     "card_lane": card.get("assignee") or row.get("lane") or "",
                     "time": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(row["at"]))})

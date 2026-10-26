@@ -272,7 +272,8 @@ def deny(card: str, pack=None) -> str:
         except (CockpitError, Conflict):
             pass
     rows = _read("denies.json")
-    rows.append({"card": card, "undo": "a new request", "environment": environment, **({"text": asked} if asked else {})})
+    # a resumed card leaves the Inbox by itself; only a card left blocked keeps its denied request out of it
+    rows.append({"card": card, "undo": "a new request", "environment": environment, **({"text": asked} if asked and not resume else {})})
     _write("denies.json", rows)
     _log(f"DENY {card}")
     return "denied"
