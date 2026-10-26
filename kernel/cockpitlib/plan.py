@@ -81,12 +81,18 @@ def _put(found: list, name: str, body: str, add: bool = False) -> None:
     found.append([name, body])
 
 
-def init(ticket: str, body: str, decision: str) -> str:
+def init(ticket: str, body: str, decision: str, outline: bool = False) -> str:
     """Write the plan once. A later go keeps it. A go with changes keeps every section (Delivered, Tested, ...),
-    records the changes under their own heading and replaces the decision."""
+    records the changes under their own heading and replaces the decision. `outline`: intake writes the approved outline
+    after the go recorded the proposal; while nothing but the decision is recorded, the outline takes the proposal's place."""
     path = plan_path(ticket)
     changes = str(decision).startswith("go with changes")
     if decided(ticket) and not changes:
+        if outline and (body or "").strip():
+            _head, found = _parse(show(ticket))
+            if {name for name, _body in found} <= {"Decision", CHANGES}:
+                new_head, _sections = _parse(body)
+                open(path, "w", encoding="utf-8").write(_render(new_head, found))
         return path
     os.makedirs(os.path.dirname(path), exist_ok=True)
     head, found = _parse(show(ticket)) if os.path.isfile(path) else ("", [])

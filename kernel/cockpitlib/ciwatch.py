@@ -191,7 +191,7 @@ def watch(pack, now=None) -> dict:
             record["runs"].append(row)
         record["last_check"] = iso()
         if not runs:
-            if moment - float(record.get("first_seen") or moment) >= _minutes(pack, "no_ci_minutes", NO_CI_MINUTES) * 60:
+            if moment - _epoch(record.get("first_seen"), moment) >= _minutes(pack, "no_ci_minutes", NO_CI_MINUTES) * 60:
                 record.update(state="none", settled=True, summary="no CI picked this commit up")
                 done["none"].append(sha)
             else:
@@ -290,6 +290,16 @@ def forget(ticket: str, sha: str) -> dict:
             os.remove(os.path.join(_folder(ticket), name))
             removed.append(name)
     return {"ok": True, "ticket": ticket, "sha": sha, "removed": removed}
+
+
+def _epoch(value, default: float) -> float:
+    """A record's time: a number, or the ISO date an older record kept."""
+    if value in (None, ""):
+        return float(default)
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return _stamp(value)
 
 
 def _stamp(value) -> float:

@@ -268,6 +268,8 @@ def publish(body: dict):
     from cockpitlib.intents import load, save
     from cockpitlib.publish import execute, forge_for, submit_review
     row = load(body["id"])
+    if str(row.get("status") or "").startswith("published"):   # already out (a later stage published it first): nothing to do
+        return {"pack": pack["name"], "receipt": {**(row.get("receipt") or {}), "ok": True, "already": True}, "out": f"{row['id']} already published"}
     dry = bool(body.get("dry_run"))
     try:
         if row.get("type") == "pr-review-submit" and row.get("status") == "posted":

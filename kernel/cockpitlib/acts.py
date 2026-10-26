@@ -348,7 +348,9 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         standalone = kind in ("test", "test-kickoff") if kind else (": test" in title and ": tester" not in title)
         if ticket and standalone and text.strip() == "go":
             from .testflow import plain_go
-            kickoff = kind == "test-kickoff" or "test kickoff" in title
+            from .kanban import block_reason
+            offered = "plan ready" in block_reason(connection, card_id).lower()   # the tester's "Test plan ready … go?"
+            kickoff = kind == "test-kickoff" or "test kickoff" in title or offered
             if kickoff and not _plan_accepted(ticket):
                 _accept_plan(ticket, pack)
             elif plain_go(text):
@@ -2057,7 +2059,8 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
         amend(intent["id"], summary=f"amend for {repo}#{number}", created_by=lane)
         amended.append(intent["id"])
     leave = ((pack or {}).get("outbox") or {}).get("amend_on_treat", True) is False
-    lines = [f"New comments on {repo}#{number}. Keep the checkout. Amend the existing intents. Do not open new ones."]
+    lines = [f"New comments on {repo}#{number}. Keep the checkout. " + ("Amend an open intent only when your change touches it. "
+                                                                        if leave else "Amend the existing intents. ") + "Do not open new ones."]
     if folded:
         lines.append(f"Card {folded} was waiting for the human's go on its plan for the earlier of these comments; it is closed "
                      f"and nothing of it was patched. One plan here covers all {len(comments)} comment(s).")
@@ -2375,7 +2378,11 @@ def session_open(pack, slot, ticket, repos=()) -> str:
     # The bring-up (a detached `cockpit slot bringup N`) runs the pack's up, the slot browser, and the dev servers.
     warm_slot(number, ticket, who, pack)
     if (pack.get("slot_provider") or "none") in ("none", "", "pack"):
-        worktree_add(pack, ticket)
+        held = _ticket_repos(pack, ticket)   # the ticket's own checkouts when it has some (pp-session), else every repo
+        for name in held:
+            worktree_add(pack, ticket, name)
+        if not held:
+            worktree_add(pack, ticket)
         _set_push_mode(pack, ticket, who == "human")
     from .slots import capture_baseline, touch
     capture_baseline(pack, number)
@@ -2447,6 +2454,9 @@ def session_close(pack, slot) -> str:
     stopped = stop_slot_runtime(number)
     if not close.get("keep_stack"):
         _provider(pack).down(number)
+    else:
+        from .slots import keep_stack
+        keep_stack(number)   # the cleanup takes it down once idle
     write_owner(number, "free")
     write_ticket(number, "")
     return f"closed {number} was {previous} owner {read_owner(number)} stopped {int(bool(stopped.get('browser'))) + len(stopped.get('servers') or [])}"

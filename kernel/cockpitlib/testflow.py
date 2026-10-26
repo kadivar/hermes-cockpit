@@ -19,6 +19,7 @@ def row_state(cell: str) -> str:
 
 HUMAN = "👤"
 COVERED = re.compile(r"covered by row\b", re.I)
+COVERED_ROW = re.compile(r"covered by row\s*#?(\d+)", re.I)
 PROOF = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".mcp.json")   # a screenshot, or the call an API-only row kept
 
 
@@ -46,10 +47,15 @@ def unfinished(rows) -> list:
     another row covers is not); a verdict row needs a screenshot or the API call it kept, except a 👤 row, whose proof is the
     human's."""
     open_rows = []
+    states = {str(row.get("n")): row_state(row.get("result") or "") for row in rows}
     for row in rows:
         result = row.get("result") or ""
         state = row_state(result)
         if state == "open":
+            covered = COVERED_ROW.search(f"{result} {row.get('note') or ''}")
+            if covered and states.get(covered.group(1), "pass") != "pass":   # covered by a row that did not pass: still open
+                open_rows.append(f"{row.get('n')}·open")
+                continue
             if COVERED.search(f"{result} {row.get('note') or ''}"):
                 continue
             open_rows.append(f"{row.get('n')}·open")

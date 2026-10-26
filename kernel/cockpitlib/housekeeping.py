@@ -751,6 +751,11 @@ def _unbound(count: int) -> list:
     return found
 
 
+def _no_slot(title, body) -> bool:
+    """A card whose environment needs no slot of this machine: the Test kickoff wrote "Environment: <name> (no slot)"."""
+    return bool(re.search(r":\s*test on staging\b", title or "", re.I) or re.search(r"^Environment: .*\(no slot\)", body or "", re.M))
+
+
 def warm_waiting(pack) -> str:
     """A waiting worker or tester with no slot gets one cold unbound slot. A ticket that already has a slot is left."""
     if data_ready(pack) != "ready":
@@ -763,19 +768,19 @@ def warm_waiting(pack) -> str:
     if connection is None:
         return "0"
     try:
-        rows = connection.execute("select title, assignee from tasks where status = 'ready'").fetchall()
+        rows = connection.execute("select title, assignee, body from tasks where status = 'ready'").fetchall()
     except sqlite3.Error as exc:
         connection.close()
         raise RuntimeError(str(exc)) from exc
     connection.close()
     pool = list(free)
     warmed = 0
-    for title, assignee in rows:
+    for title, assignee, body in rows:
         kind = (assignee or "").split("-")[0]
         if kind not in ("worker", "tester"):
             continue
         ticket = (title or "").split(":", 1)[0].strip()
-        if re.search(r":\s*test on staging\b", title or "", re.I):   # a staging run needs nothing of this machine
+        if _no_slot(title, body):   # a staging run needs nothing of this machine
             continue
         if _has_slot(ticket, slots):
             continue
@@ -809,7 +814,7 @@ def slot_assign(pack) -> str:
         kind = str(card.get("assignee") or "").split("-")[0]
         if card.get("status") != "ready" or kind not in ("worker", "tester"):
             continue
-        if re.search(r":\s*test on staging\b", card.get("title") or "", re.I):
+        if _no_slot(card.get("title"), card.get("body")):
             continue
         ticket = card["ticket"]
         human = next((number for number in range(1, slots + 1) if read_ticket(number) == ticket and read_owner(number) == "human"), 0)

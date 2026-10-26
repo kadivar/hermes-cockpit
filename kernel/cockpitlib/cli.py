@@ -534,6 +534,10 @@ def cmd_ci(argv) -> int:
         from .acts import continue_ticket
         repo = found.get("--repo", "")
         instruction = f"CI failed at {words[2][:9]}" + (f" in {repo}" if repo else "") + ": fix what the analyst's card names."
+        from .acts import _diagnosis_of
+        diagnosis = _diagnosis_of(_pack(), words[1], words[2])
+        if diagnosis:
+            instruction += f"\n\nThe analyst's diagnosis:\n{diagnosis}"
         pack = _pack()
         mechanical = (pack.get("outbox") or {}).get("ci_rework_chain")
         print(json.dumps(continue_ticket(pack, words[1], instruction, kind="rework", repos=[repo] if repo else None,
@@ -660,7 +664,7 @@ def cmd_plan(argv) -> int:
     if _fits(argv, low, high, EXAMPLES["plan"]):
         return 2
     if argv[0] == "init":
-        print(init(argv[1], argv[2], argv[3] if len(argv) > 3 else "go"))
+        print(init(argv[1], argv[2], argv[3] if len(argv) > 3 else "go", outline=True))
         return 0
     if argv[0] == "append":
         print(append(argv[1], argv[2], argv[3]))

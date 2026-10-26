@@ -229,6 +229,12 @@ def read_slot_secret(slot: int) -> dict:
     return {}
 
 
+def keep_stack(slot: int) -> None:
+    """A session close that leaves the stack up marks it, so the cleanup takes it down once the slot is idle."""
+    os.makedirs(state_dir(int(slot)), exist_ok=True)
+    open(os.path.join(state_dir(int(slot)), "stack-kept"), "w", encoding="utf-8").write("kept\n")
+
+
 def read_ticket(slot: int) -> str:
     path = os.path.join(state_dir(slot), "ticket")
     if not os.path.isfile(path):
@@ -759,7 +765,8 @@ class NoneProvider:
         open_tickets = self._open_tickets()
         for slot in range(1, count + 1):
             owner = read_owner(slot)
-            if owner in ("human", "free"):
+            kept = os.path.isfile(os.path.join(state_dir(slot), "stack-kept"))
+            if owner == "human" or (owner == "free" and not kept):
                 continue
             if time.time() - last_active(slot) < window or read_ticket(slot) in open_tickets:
                 continue
@@ -767,6 +774,8 @@ class NoneProvider:
             self.down(slot)
             write_owner(slot, "free")
             write_ticket(slot, "")
+            if kept:
+                os.remove(os.path.join(state_dir(slot), "stack-kept"))
             collected.append(slot)
         return collected
 
