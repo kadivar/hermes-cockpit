@@ -90,6 +90,42 @@ def test_a_read_only_seat_cannot_write_outside_its_roots_by_any_shell_form(env, 
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_quoted_operator_is_data_and_an_inner_shell_line_is_read(env, pack_file, monkeypatch):
+    from cockpitlib import egress
+    from cockpitlib.paths import qa
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.setenv("COCKPIT_LANE", "reviewer-1")
+    pack = load(pack_file)
+    mine = os.path.join(qa(), "T-2")
+    os.makedirs(mine, exist_ok=True)
+    refused = [
+        "sh -c 'echo x > /etc/p'", "bash -lc 'echo x > /etc/p'", "sudo bash -c 'echo x > /etc/p'", "eval 'echo x > /etc/p'",
+        'echo "$(echo x > /etc/p)"', "echo '<<EOF'\necho x > /etc/p", "# <<EOF\necho x > /etc/p", "exec 3<> /etc/x",
+        "echo a#b > /etc/x", "echo x \\\n  > /etc/x", "cp -t /etc a b", "cp --target-directory=/etc a",
+        "echo x | timeout -s KILL 5 tee /etc/x", "echo x | sudo -u root tee /etc/x", "echo x | sudo -E tee /etc/x",
+        f"cd {mine} && sh -c 'cd /etc && echo x > f'",
+        # read as bash reads them: a # after $( ) is in the word, 1<<2 is a shift, a quoted here-document keeps its
+        # backslash, >& names a file, the command behind sudo or X=1, an unquoted $( ), a nest too deep to read
+        "echo $(true)#x > /etc/x", "x=$((1<<2))\necho hi > /etc/x", "cat <<'EOF'\nx\\\nEOF\necho hi > /etc/x",
+        "echo hi >& /etc/x", "sudo cp a /etc/x", "X=1 cp a /etc/x", "sudo sed -i s/a/b/ /etc/x", "bash -c -- 'echo > /etc/x'",
+        "X=1 cd /etc; echo > x", "echo $(cp a /etc/x)", 'echo "$(echo $(cp a /etc/x))"', "eval " * 50 + "echo hi > /etc/x",
+    ]
+    for command in refused:
+        assert egress._readonly_write(command, pack) == "blocked", command
+    allowed = [
+        "grep -n '>' src/a.ts", 'rg -c ">" src', f"tr -d '>' < a > {mine}/b", f"printf '%s\\n' '>' > {mine}/o",
+        "git log --format='%h > %s' | head", "xargs grep tee notes.txt", "echo x # > /etc/x", f"echo ${{#x}} > {mine}/n",
+        f"cd {mine} && mkdir out && cd out && echo x > y", f"cd {mine} && mkdir -pv a/b; cd a/b; echo > z",
+        f"cd {mine} && bash -c 'npm test > out.log'", f"cat <<-EOF > {mine}/f\n\tbad > /etc/no\n\tEOF",
+        # a single-quoted $( ) or backtick never runs; a write to /dev/null changes no file; >&2 is a descriptor
+        "rg -n '$(cat > /etc/hosts)' src", "git commit -m 'Silence `make >/dev/null` noise'", "grep -rn foo . 2>/dev/null",
+        "gh pr comment 1 --body 'Run `npm test > /tmp/log`'", "echo hi >&2", f"echo $((1 << 4))\ncat > {mine}/n <<EOF\nx > /etc/no\nEOF",
+    ]
+    for command in allowed:
+        assert egress._readonly_write(command, pack) == "", command
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_the_plan_gate_opens_only_on_the_human_s_go_after_the_plan(env, pack_file, monkeypatch):
     from cockpitlib import advise, plangate
     from cockpitlib.kanban import place_card
@@ -427,6 +463,11 @@ def test_discovery_finds_a_hand_opened_pr_unless_its_branch_is_known_or_the_ack_
     intents[0] = {**ack, "created_at": "2026-10-22T10:00:00Z"}
     os.remove(prwatch.record_path(ticket, "api", 41))
     assert prwatch.discover(pack, Forge()) == []   # acknowledged after that push: its lifecycle is over
+    intents[0] = ack
+    prwatch._write(prwatch.record_path(ticket, "api", 40), {"ticket": ticket, "repo": "api", "number": 40, "head": "work/one",
+                                                            "state": "merged"})
+    Forge.get = lambda self, path: [{"number": 42 if "work/one" in path else 41, "html_url": "u"}]
+    assert sorted(prwatch.discover(pack, Forge())) == [(ticket, "api", 41), (ticket, "api", 42)]   # a merged record: a new PR
 
 
 def test_a_kept_stack_stays_marked_for_the_cleanup_and_a_slow_git_is_no_error(env, monkeypatch):

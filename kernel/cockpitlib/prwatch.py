@@ -524,12 +524,14 @@ def _ticket_done(pack, ticket: str) -> str:
 
 
 def _has_branch_record(ticket: str, repo: str, branch: str) -> bool:
-    """The ticket already has a record of a PR of this repo opened from this branch (the pipeline's, or one found before)."""
+    """The ticket already has an open record of a PR of this repo opened from this branch (the pipeline's, or one found
+    before). A closed or merged one does not count: a new PR from the same branch is still found."""
     from .paths import qa
     folder = os.path.join(qa(), ticket, "pr")
     pattern = re.compile(rf"^{re.escape(repo)}-\d+\.json$")
     for name in (sorted(os.listdir(folder)) if os.path.isdir(folder) else []):
-        if pattern.match(name) and _read(os.path.join(folder, name)).get("head") == branch:
+        record = _read(os.path.join(folder, name)) if pattern.match(name) else {}
+        if record.get("head") == branch and record.get("state", "open") == "open":
             return True
     return False
 

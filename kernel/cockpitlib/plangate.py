@@ -58,7 +58,7 @@ def _plan_asked_at(pack, connection, card: str) -> float:
                                     "order by id", (card,)).fetchall()
     except sqlite3.Error:
         blocks = []
-    times.extend(float(at or 0) for payload, at in blocks if "plan" in str(payload or "").lower() or "c0" in str(payload or "").lower())
+    times.extend(float(at or 0) for payload, at in blocks if re.search(r"plan|\bC0\b", str(payload or ""), re.I))
     return min(times) if times else 0.0
 
 

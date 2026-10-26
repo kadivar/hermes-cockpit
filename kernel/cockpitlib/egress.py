@@ -346,9 +346,18 @@ def _editor_target(words: list) -> str:
 # line redefines. It is refused with its reason.
 UNRESOLVED = "\0unresolved:"
 _OPERATORS = {";", "&&", "||", "|", "&", "|&", ";;"}
-_REDIRECTS = {">", ">>", "&>", "&>>", ">|"}
-_WRAPPERS = {"sudo", "xargs", "env", "timeout", "nice", "ionice", "stdbuf", "command", "exec", "time", "nohup"}
-_HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][\w-]*)\1")
+_REDIRECTS = {">", ">>", "&>", "&>>", ">|", "<>"}
+_WRAPPERS = {"sudo", "xargs", "env", "timeout", "nice", "ionice", "stdbuf", "command", "builtin", "exec", "time", "nohup"}
+_SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
+_RUNNERS = _SHELLS | {"tee", "eval"}
+_SUBSTITUTION = re.compile(r"\$\(((?:[^()]|\([^()]*\))*)\)|`([^`]*)`")
+# shell punctuation inside quotes is data: masked before the line is split, restored in its words afterwards. Inside single
+# quotes $ and ` are masked too: no $( ) or backtick there ever runs.
+_MASKED = {char: chr(0xE000 + index) for index, char in enumerate(";&|<>()#")}
+_LITERAL = {char: chr(0xE010 + index) for index, char in enumerate("$`")}
+_UNMASK = {masked: char for table in (_MASKED, _LITERAL) for char, masked in table.items()}
+_HARMLESS = re.compile(r"/dev/(?:null|stdout|stderr|fd/\d+)")   # a write there changes no file
+_DEPTH = 8   # inner shell lines read inside one another before the line is refused as unreadable
 
 
 def _legacy_targets(command: str) -> list:
@@ -377,91 +386,169 @@ def _legacy_targets(command: str) -> list:
     return found
 
 
-def _without_heredocs(text: str) -> str:
-    """The line without here-document bodies: their text is data, never a command."""
-    lines = text.split("\n")
-    kept, until = [], []
-    for line in lines:
-        if until:
-            if line.strip() == until[0]:
-                until.pop(0)
+def _mask(line: str) -> str:
+    """The line with every shell operator character inside quotes (or escaped) replaced by a private stand-in."""
+    # an arithmetic $(( )) or (( )) holds no redirection or here-document: 1<<2 is a shift
+    line = re.sub(r"\(\((.*?)\)\)", lambda match: "((" + "".join(_MASKED.get(char, char) for char in match.group(1)) + "))", line)
+    out, quote, escaped = [], "", False
+    for char in line:
+        if escaped:
+            out.append(_MASKED.get(char, char))
+            escaped = False
             continue
-        kept.append(line)
-        until.extend(match.group(2) for match in _HEREDOC.finditer(line))
-    return "\n".join(kept)
+        if char == "\\" and quote != "'":
+            out.append(char)
+            escaped = True
+            continue
+        if quote:
+            if char == quote:
+                quote = ""
+                out.append(char)
+                continue
+            out.append((_LITERAL.get(char) if quote == "'" else None) or _MASKED.get(char, char))
+            continue
+        if char in ("'", '"'):
+            quote = char
+        if char == "#" and out and not out[-1].isspace() and out[-1] not in ";&|<>(":
+            char = _MASKED[char]   # a # inside a word (a#b, $#, ${#x}, $(x)#y) is part of it, not a comment
+        out.append(char)
+    return "".join(out)
 
 
 def _tokens(line: str) -> list:
-    """The words and operators of one shell line as the shell splits them: quotes kept together, operators apart."""
-    lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|<>()")
+    """The words and operators of one shell line as the shell splits them, a comment ending it. Operator characters that
+    were quoted stay masked, so a quoted '>' never reads as a redirection; _plain restores a word."""
+    lexer = shlex.shlex(_mask(line), posix=True, punctuation_chars=";&|<>()")
     lexer.whitespace_split = True
-    lexer.commenters = ""
+    lexer.commenters = "#"
     return list(lexer)
 
 
+def _plain(token: str, literal: bool = False) -> str:
+    """A word with its quoted characters restored; with `literal`, a single-quoted $ or ` stays masked."""
+    return "".join(char if literal and char in _LITERAL.values() else _UNMASK.get(char, char) for char in token)
+
+
+def _after_wrappers(words: list) -> int:
+    """Where the real command starts behind sudo, xargs, env, timeout -s KILL 5, nice -n 10 ...: past every wrapper, its
+    options, an option's value, an assignment and a duration (tee, a shell or eval always start it). -1 when nothing does."""
+    for index, word in enumerate(words):
+        tool = os.path.basename(word)
+        if tool in _RUNNERS:
+            return index
+        option_value = index > 0 and words[index - 1].startswith("-") and "=" not in words[index - 1]
+        if not (tool in _WRAPPERS or word.startswith("-") or option_value or re.fullmatch(r"[\w.]+=.*|\d+[smhd]?", word)):
+            return index
+    return -1
+
+
 def _tee_targets(words: list) -> list:
-    """tee's files when tee is the command (alone, or after sudo, xargs, env, timeout N, nice ...)."""
-    index = 0
-    while index < len(words):
-        word = os.path.basename(words[index])
-        if word == "tee":
-            return [arg for arg in words[index + 1:] if not arg.startswith("-")]
-        if word in _WRAPPERS or words[index].startswith("-") or re.fullmatch(r"[\w.]+=.*|\d+[smhd]?", words[index]):
-            index += 1
-            continue
+    """tee's files when tee is the command, alone or behind a wrapper."""
+    index = _after_wrappers(words)
+    if index < 0 or os.path.basename(words[index]) != "tee":
         return []
-    return []
+    return [arg for arg in words[index + 1:] if not arg.startswith("-")]
 
 
-def _write_targets(command: str, shell: bool = True) -> list:
-    """Every path a line writes: a redirection, tee's files, the last argument of cp/mv/install/rsync/ln, an in-place sed
-    or perl. A shell line is read as the shell reads it (quoted text is data, here-documents too). A relative target is read
-    from the folder an earlier cd moved to: a cd that runs unconditionally into a folder that exists (or that the line made
-    with mkdir -p) holds for every later command, a cd before `&&` holds along that chain, and any other directory change
-    makes the folder unknown, so a relative target after it is UNRESOLVED and refused. Code is read as before."""
+def _inner_lines(words: list, literal: list) -> list:
+    """The shell lines a command runs itself: `sh -c '…'` / `bash -lc -- '…'`, `eval …`, and every $( ) or backtick in a
+    word outside single quotes (`literal` is the words with single-quoted $ and ` still masked)."""
+    inner = []
+    tool = os.path.basename(words[0]) if words else ""
+    if tool in _SHELLS:
+        rest = [word for word in words[1:] if word != "--"]
+        for position in range(len(rest) - 1):
+            if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*", rest[position]):
+                inner.append(rest[position + 1])
+                break
+    if tool == "eval":
+        inner.append(" ".join(words[1:]))
+    for word in literal:
+        inner.extend(_plain(first or second) for first, second in _SUBSTITUTION.findall(word))
+    return [line for line in inner if line.strip()]
+
+
+def _copy_target(tool: str, words: list) -> str:
+    """Where cp, mv, install, rsync or ln writes: its -t / --target-directory folder, else its last argument."""
+    if tool not in ("cp", "mv", "install", "rsync", "ln"):
+        return ""
+    for index, word in enumerate(words):
+        if word in ("-t", "--target-directory") and index + 1 < len(words):
+            return words[index + 1]
+        if word.startswith("--target-directory="):
+            return word.split("=", 1)[1]
+    args = [word for word in words[1:] if not word.startswith("-")]
+    return args[-1] if args else ""
+
+
+def _write_targets(command: str, shell: bool = True, depth: int = 0) -> list:
+    """Every path a line writes: a redirection, tee's files, cp/mv/install/rsync/ln's target, an in-place sed or perl, and
+    what a `sh -c` / `bash -c` / `eval` argument writes. A shell line is read as the shell reads it: quoted text is data,
+    here-documents are data, a comment ends the line. A relative target is read from the folder an earlier cd moved to: a cd
+    that runs unconditionally into a folder that exists (or that the line made with mkdir) holds for every later command, a
+    cd before `&&` holds along that chain, and any other directory change makes the folder unknown, so a relative target
+    after it is UNRESOLVED and refused. Code is read as before."""
     text = str(command or "")
     if not shell:
         return _legacy_targets(text)
-    body = _without_heredocs(text)
+    if depth > _DEPTH:
+        return [UNRESOLVED + "shell lines nested too deep to read"]
     try:
-        lines = [_tokens(line) for line in body.split("\n")]
+        lines, pending, carry = [], [], ""
+        for line in text.split("\n"):
+            if pending:   # a here-document's body: data until its delimiter line (<<- strips leading tabs only)
+                if (line.lstrip("\t") if pending[0][1] else line) == pending[0][0]:
+                    pending.pop(0)
+                continue
+            line, carry = carry + line, ""
+            if re.search(r"(?<!\\)(?:\\\\)*\\$", line):   # a backslash-newline continues the line
+                carry = line[:-1]
+                continue
+            tokens = _tokens(line)
+            lines.append(tokens)
+            pending.extend((_plain(tokens[index + 1]), token == "<<-") for index, token in enumerate(tokens[:-1])
+                           if token in ("<<", "<<-"))
+        if carry:
+            lines.append(_tokens(carry))
     except ValueError:   # an unbalanced quote: the kernel's earlier reading, and any absolute target the line names
-        floor = [match.group(1) for match in re.finditer(r"(?:\d*|&)>>?\s*(/[^\s'\";&|<>]+|~[^\s'\";&|<>]*)", body)]
+        floor = [match.group(1) for match in re.finditer(r"(?:\d*|&)>>?\s*(/[^\s'\";&|<>]+|~[^\s'\";&|<>]*)", text)]
         return _legacy_targets(text) + floor
-    redefined = set(re.findall(r"(?:^|[\s;&|(])(?:export\s+|local\s+|declare\s+(?:-\S+\s+)*)?([A-Za-z_]\w*)=", body))
+    flat = [token for tokens in lines for token in tokens]
+    redefined = set(re.findall(r"(?:^|[\s;&|(])(?:export\s+|local\s+|declare\s+(?:-\S+\s+)*)?([A-Za-z_]\w*)=", text))
     # a directory change inside ( ), $( ) or backticks happens in another shell: the line's folder cannot be followed
-    moved_inside = bool(re.search(r"(?:\(|`)[^)`]*\b(?:cd|pushd|popd)\b", body))
+    moved_inside = bool(re.search(r"(?:\(|`)[^)`]*\b(?:cd|pushd|popd)\b", text)) and any(t in ("cd", "pushd", "popd") for t in flat)
     cwd = None if moved_inside else ""   # "" = the hook's own folder; None = unknown
     certain = True        # the folder holds for every later command, not only along an && chain
     conditional = False   # this command runs only if an earlier one succeeded or failed
-    made = set()          # folders this line makes with mkdir -p before it moves there
+    made = set()          # folders this line makes before it moves there
     found = []
     for tokens in lines:
         segments, current = [], []
         for token in tokens:
-            if token in _OPERATORS:
+            if token in _OPERATORS or token in ("(", ")"):   # $( ), ( ) and { ( } each start a command of their own
                 segments.append((current, token))
                 current = []
             else:
                 current.append(token)
         segments.append((current, "\n"))
-        for words_and_redirects, after in segments:
+        for items, after in segments:
             words, targets, index = [], [], 0
-            while index < len(words_and_redirects):
-                token = words_and_redirects[index]
-                if token in _REDIRECTS or token in ("<", "<<", "<<<", ">&", "<&", "<>"):
-                    target = words_and_redirects[index + 1] if index + 1 < len(words_and_redirects) else ""
-                    if token in _REDIRECTS and target:
-                        targets.append(target)
+            while index < len(items):
+                token = items[index]
+                if token in _REDIRECTS or token in ("<", "<<", "<<-", "<<<", ">&", "<&"):
+                    target = items[index + 1] if index + 1 < len(items) else ""
+                    if target and (token in _REDIRECTS or (token == ">&" and not re.fullmatch(r"\d+-?|-", target))):
+                        targets.append(_plain(target))   # >&2 duplicates a descriptor; >& file writes the file
                     if words and re.fullmatch(r"\d+", words[-1]):
                         words.pop()   # the descriptor of 2>, not an argument
                     index += 2
                     continue
-                if token in ("(", ")"):
-                    index += 1
-                    continue
-                words.append(token)
+                if token not in ("(", ")"):
+                    words.append(token)
                 index += 1
+            start = _after_wrappers([_plain(word) for word in words])
+            literal = [_plain(word, literal=True) for word in words]
+            words = [_plain(word) for word in words][max(start, 0):]   # the command behind sudo, env, X=1 ...
             if not words and not targets:
                 continue
             tool = os.path.basename(words[0]) if words else ""
@@ -469,13 +556,17 @@ def _write_targets(command: str, shell: bool = True) -> list:
             edited = _editor_target(words) if words else ""
             if edited:
                 targets.append(edited)
-            args = [word for word in words[1:] if not word.startswith("-")]
-            if tool in ("cp", "mv", "install", "rsync", "ln") and args:
-                targets.append(args[-1])
+            copied = _copy_target(tool, words)
+            if copied:
+                targets.append(copied)
             for target in targets:
-                found.append(_resolve(cwd, target, redefined))
-            if tool == "mkdir" and "-p" in words and cwd is not None:
-                for arg in args:   # mkdir -p makes the folder and every folder above it
+                if not _HARMLESS.fullmatch(target):
+                    found.append(_resolve(cwd, target, redefined))
+            for inner in _inner_lines(words, literal):   # what an inner shell line writes, from this folder
+                for target in _write_targets(inner, depth=depth + 1):
+                    found.append(target if target.startswith(UNRESOLVED) else _resolve(cwd, target, redefined))
+            if tool == "mkdir" and cwd is not None:
+                for arg in [word for word in words[1:] if not word.startswith("-")]:   # with -p, every folder above it too
                     folder = os.path.normpath(_expand(_from(cwd, arg), redefined))
                     while folder not in made and folder not in (os.sep, "."):
                         made.add(folder)
