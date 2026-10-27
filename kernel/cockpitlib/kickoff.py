@@ -122,8 +122,10 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
     marker = halted(ticket) if ticket else None
     if marker:
         raise Conflict(describe(ticket, marker))
-    title = card_title(entry["title_kind"], ticket, pack=pack) if mode != "bumps" else f"{ticket}: {mode}"
-    twin = open_twin(pack["board"], entry["title_kind"], ticket, title=title)
+    one_repo = str(repo or "").strip() if mode == "bumps" else ""   # one repo's bumps: that repo's card in the batch, as a pick makes
+    title = card_title(entry["title_kind"], ticket, pack=pack) if mode != "bumps" else \
+        card_title("bumps", ticket, pack=pack, repo=one_repo) if one_repo else f"{ticket}: {mode}"
+    twin = open_twin(pack["board"], entry["title_kind"], ticket, one_repo, title=title)
     if twin:
         raise Conflict(f"already open: card {twin}")
     if "bumps" in steps:
@@ -213,8 +215,8 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
                 "display_name": pack["providers"]["coding"].get("display_name") or "Chat"}
     card_id = place_card(
         pack["board"], title, lane, "blocked" if waiting_for_tester else "ready", body=text, skills=skills,
-        reason="waiting for the tester" if waiting_for_tester else "", kind=entry["title_kind"] if mode != "bumps" else "",
-        ticket=ticket, pack=pack, repos=named if mode != "bumps" else [repo], idempotency_key=idempotency_key,
+        reason="waiting for the tester" if waiting_for_tester else "", kind=entry["title_kind"] if mode != "bumps" else ("bumps" if one_repo else ""),
+        key=one_repo, ticket=ticket, pack=pack, repos=named if mode != "bumps" else [repo], idempotency_key=idempotency_key,
         model_override=model_override, scope="release" if policy == "release" else "",
     )
     if mode == "bumps":

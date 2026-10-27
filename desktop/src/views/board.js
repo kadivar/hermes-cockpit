@@ -120,9 +120,9 @@ const Unit = ({ u, titles, live, column, selected, onOpen, leaving }) => (u.stac
 
 // ---------- column: header dot · label · count; body with the empty hint; Done shows one stack per ticket and hides the quiet
 // ones behind "show N done" at the bottom ----------
-function Column({ column, cards, activity, titles, live, selected, onOpen }) {
+function Column({ column, cards, activity, titles, live, selected, onOpen, recentHours }) {
   const [showDone, setShowDone] = useState(false)
-  const { recent, hidden } = column.closed ? splitDone(cards, activity, Date.now(), RECENT_HOURS, live) : { recent: cards, hidden: NONE }
+  const { recent, hidden } = column.closed ? splitDone(cards, activity, Date.now(), recentHours || RECENT_HOURS, live) : { recent: cards, hidden: NONE }
   const visible = !column.closed || showDone ? cards : recent
   const shown = useMemo(() => (column.closed ? stackByTicket(visible) : visible), [column.closed, visible])
   const hiddenUnits = column.closed ? stackByTicket(hidden).length : 0
@@ -181,7 +181,7 @@ function Board() {
     h('input', { value: text, onChange: (e) => setText(e.target.value), placeholder: 'filter: ticket, title, lane, question', className: 'cockpit-kb-input ml-auto rounded border bg-transparent px-1.5 py-0.5 text-xs', style: { borderColor: stroke } }))
   const strip = q.error && !q.data ? h('div', { className: 'p-3 text-xs', style: { color: DANGER } }, String(q.error.message || q.error))
     : !q.data ? h('div', { className: 'p-6 text-center text-xs', style: sub }, 'loading the board')
-    : h('div', { className: 'cockpit-kb-lanes' }, ...byColumn.map(([col, cs]) => h(Column, { key: col.id, column: col, cards: cs, activity: q.data && q.data.ticket_activity, titles: q.data && q.data.ticket_titles, live: q.data && q.data.live, selected, onOpen: (id) => setSelected(id === selected ? null : id) })))
+    : h('div', { className: 'cockpit-kb-lanes' }, ...byColumn.map(([col, cs]) => h(Column, { key: col.id, column: col, cards: cs, activity: q.data && q.data.ticket_activity, titles: q.data && q.data.ticket_titles, live: q.data && q.data.live, recentHours: q.data && q.data.recent_hours, selected, onOpen: (id) => setSelected(id === selected ? null : id) })))
   return h('div', { className: 'cockpit-kb flex min-h-0 flex-1' },
     h('div', { className: 'flex min-w-0 flex-col', style: { flex: current ? '0 0 54%' : '1 1 auto', borderRight: current ? `1px solid ${stroke}` : 'none', minHeight: 0 } }, filterRow, strip),
     current ? h(Pane, { onClose: () => setSelected(null) }, h(CardPane, { key: current.id, card: current, refresh })) : null)

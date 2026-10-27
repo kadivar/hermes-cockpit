@@ -219,6 +219,9 @@ def _skip(pack, me: str, comment: dict, closed=None) -> str:
         if comment.get("id") in getattr(closed, "outdated", ()):
             return "in an outdated thread (the code it points at changed)"
         return "in a resolved thread" if closed_reason(comment, closed) else "answered in its thread"
+    if kind == "comment" and forge.get("tagged_comments_only") and not _tag_pattern(pack).search(body) and not SUGGESTION.search(body) \
+            and not any(tag in body for tag in forge.get("mention_tags") or []):
+        return "a conversation comment without a finding tag (forge.tagged_comments_only)"
     if body.strip().lower().rstrip("!. ") in PRAISE:
         return "praise"
     if ACK.search(body[:400]) and len(body) < 2500:
@@ -611,6 +614,10 @@ def watch(pack, now=None) -> dict:
         if record["role"] == "author" and record["state"] == "open" and record["last_activity"] and moment - record["last_activity"] >= stale:
             notify(pack, "pr_stale", f"{repo}#{number}@{record['head_sha'][:12]}",
                    f"{repo}#{number} has been quiet since {iso_of(record['last_activity'])}\n{record['url']}\n", ticket=ticket)
+        if record["role"] == "reviewer" and record["state"] == "open" and record.get("my_review_state") == "CHANGES_REQUESTED" \
+                and record["last_activity"] and moment - record["last_activity"] >= stale:   # silent unless the pack names the event
+            notify(pack, "pr_stale_review", f"{repo}#{number}@{record['head_sha'][:12]}",
+                   f"{repo}#{number} (you asked for changes) has been quiet since {iso_of(record['last_activity'])}\n{record['url']}\n", ticket=ticket)
         _write(record_path(ticket, repo, number), record)
     # a ticket whose last PR merged while something of it was still open is owed its row: asked again on later passes,
     # after the merged PR has left the watch

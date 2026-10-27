@@ -1378,10 +1378,10 @@ def scan_bumps(pack, runner=None) -> str:
     org = pack["github_org"]
     repos = {}
     errors = []
-    from .pack import shipped, watched
+    from .pack import bump_scanned, shipped
     for repo in pack["repos"]["repos"]:
         name = repo.get("name") or ""
-        if not name or not watched(repo):   # a repo the watches leave out: its bumps are not this flow's
+        if not name or not bump_scanned(repo):   # a repo the bump scan leaves out (repos.yaml bumps, else watched)
             continue
         if ((pack.get("forge") or {}).get("bumps_shipped_only")) and not shipped(repo):   # only the products we ship
             continue
@@ -1730,7 +1730,7 @@ def scan_base(pack, runner=None, days=7, now=None) -> str:
         if not name:
             continue
         try:
-            listed = list_prs(org, name, "merged", runner=runner, base=repo.get("base") or base)
+            listed = list_prs(org, name, "merged", runner=runner, base=repo.get("watch_base") or repo.get("base") or base)
         except ForgeError as exc:
             errors.append(f"{name}: {exc}")
             continue
@@ -1762,7 +1762,8 @@ def scan_base(pack, runner=None, days=7, now=None) -> str:
                 record["verdict"] = previous["verdict"]
             if status != "skipped" and not record["seen"] and not record["card"]:
                 record["card"] = open_analyst(pack, "base", f"{pack.get('jira_project') or 'BATCH'}-PLATFORM", repos=[name],
-                                              change=f"{name}#{number}")
+                                              change=f"{name}#{number}", url=record["url"],
+                                              files="\n".join(f"- {item}" for item in files[:30]) + (f"\n- … {len(files) - 30} more" if len(files) > 30 else ""))
             _write(path, record)
             changes.append(record)
         cursors[name] = newest
@@ -2149,7 +2150,8 @@ def open_analyst(pack, kind, ticket="", repos=(), body="", **fields) -> str:
     if not body:   # the pack's text for this kind of analyst card, when it has one
         text = ((((pack.get("skills") or {}).get("cards") or {}).get("analyst") or {}).get(kind)) or ""
         body = text.format(ticket=ticket, repo=(list(repos) or [""])[0], change=str(fields.get("change") or ""), sha=str(fields.get("sha") or ""),
-                           id=str(fields.get("change") or fields.get("sha") or "")) if text else ""
+                           id=str(fields.get("change") or fields.get("sha") or ""), url=str(fields.get("url") or ""),
+                           files=str(fields.get("files") or "")) if text else ""
     return place_card(pack["board"], title, lane, "ready", body=body or None, kind=kind, ticket=ticket, key=key, pack=pack, repos=repos)
 
 
@@ -2381,6 +2383,10 @@ def session_open(pack, slot, ticket, repos=()) -> str:
     if ready != "ready":
         raise CockpitError(ready)
     who = caller()
+    from .slots import read_owner
+    owner = read_owner(number)
+    if owner.startswith("lane:"):   # a lane works there: the session would take its slot from under it
+        raise CockpitError(f"slot {number} is busy with the pipeline ({owner}): pick another slot or wait until it is free")
     # The bring-up (a detached `cockpit slot bringup N`) runs the pack's up, the slot browser, and the dev servers.
     warm_slot(number, ticket, who, pack)
     if (pack.get("slot_provider") or "none") in ("none", "", "pack"):

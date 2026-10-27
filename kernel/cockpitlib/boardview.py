@@ -195,6 +195,7 @@ def board(pack, include_done_days=None) -> dict:
         "ticket_titles": titles(pack, done_tickets) if done_tickets else {},
         "live": live,
         "done_days": days,
+        "recent_hours": int(((pack or {}).get("desktop") or {}).get("done_recent_hours") or 24),   # Done keeps a ticket in view this long
     }
 
 

@@ -434,9 +434,13 @@ function Inbox({ rows, refresh, openAll }) {
     ? groupRows[k].map((a) => h(AdvisoryRow, { key: 'adv' + a.id, a, selected: sel && sel.key === 'adv' + a.id, onClick: () => pickAdvisory(a) }))
     : groupRows[k].map((r) => h(Row, { key: 'o' + r.id, r, selected: sel && sel.intent === r.id, onSelect: openIntent, compact }))) : [])])
   return h('div', { className: 'flex min-h-0 flex-1 flex-col' },
-    h('label', { className: 'flex items-center gap-1.5 px-3 py-1 text-xs border-b cursor-pointer select-none', 'data-security-toggle': security ? 'on' : 'off', style: { ...sub, borderColor: stroke } },
-      h('input', { type: 'checkbox', checked: security, onChange: (e) => setSecurity(e.target.checked) }),
-      `Show security advisories${alerts.length ? ` (${alerts.length} alert${alerts.length === 1 ? '' : 's'})` : ''}`),
+    // one line over your rows: how many and what they ask (the first action of each row), then the security box
+    h('div', { className: 'flex items-center gap-3 px-3 py-1 text-xs border-b', 'data-inbox-summary': items.length, style: { ...sub, borderColor: stroke } },
+      h('span', null, items.length ? `${items.length} for you: ` + Object.entries(items.reduce((tally, it) => { const what = String(it.action || 'look').split(' / ')[0]; tally[what] = (tally[what] || 0) + 1; return tally }, {}))
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([what, n]) => `${n} ${what}`).join(' · ') : 'nothing for you'),
+      h('label', { className: 'ml-auto flex items-center gap-1.5 cursor-pointer select-none', 'data-security-toggle': security ? 'on' : 'off' },
+        h('input', { type: 'checkbox', checked: security, onChange: (e) => setSecurity(e.target.checked) }),
+        `Show security advisories${alerts.length ? ` (${alerts.length} alert${alerts.length === 1 ? '' : 's'})` : ''}`)),
     running.length || (sweep && (sweep.running || sweep.requested)) ? h('div', { className: 'px-3 py-1 text-xs border-b', style: { ...sub, borderColor: stroke } }, 'working now: ' + [...running.map((c) => `${c.ticket || ''} ${c.assignee} (${c.status.replace('_', ' ')})`), ...(sweep && sweep.running ? ['gatekeeper sweep (endorsing)'] : sweep && sweep.requested ? ['gatekeeper sweep queued'] : [])].join(' · ')) : null,
     h(SplitList, { cols: compact ? COMPACT_COLS : OUTBOX_COLS, labels: compact ? LABELS.compact : LABELS.full, rows: items, selected: sel, onSelect: pick, onClose: () => setSel(null), empty: 'Nothing for you. The lanes are either working or idle.', detailWidth: '46%', footer: gate,
       renderRow: (it) => itemRow(it, sel && sel.key === it.key, () => pick(it), compact),

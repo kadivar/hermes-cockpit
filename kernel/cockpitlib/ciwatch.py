@@ -113,6 +113,35 @@ def _flaky(ticket: str, repo: str, name: str) -> int:
     return count
 
 
+def _repo_flaky(repo: str, name: str) -> list:
+    """The repo's other tickets where this run name failed and then passed on a rerun: [(ticket, count)], most first."""
+    from .paths import qa
+    root = qa()
+    found = {}
+    for ticket in os.listdir(root) if os.path.isdir(root) else []:
+        folder = os.path.join(root, ticket, "ci")
+        for file in os.listdir(folder) if os.path.isdir(folder) else []:
+            record = _read(os.path.join(folder, file))
+            if record.get("repo") != repo:
+                continue
+            count = sum(1 for run in record.get("runs") or [] if run.get("name") == name and run.get("passed_after_rerun"))
+            if count:
+                found[ticket] = found.get(ticket, 0) + count
+    return sorted(found.items(), key=lambda item: (-item[1], item[0]))
+
+
+def _repo_line(repo: str, name: str, ticket: str) -> str:
+    others = [(name_, count) for name_, count in _repo_flaky(repo, name) if name_ != ticket]
+    if not others:
+        return "Flaky history of this run on the repo's other tickets: none."
+    shown = ", ".join(f"{name_} ({count})" for name_, count in others[:8])
+    return f"Flaky history of this run on the repo's other tickets: {sum(count for _name, count in others)} time(s): {shown}."
+
+
+AGAIN = """A rerun failed after this diagnosis was finished: attempt {attempt}. A test already called flaky once is not flaky twice:
+treat this failure as real unless the log shows an infrastructure cause.
+
+"""
 CARD_BODY = """CI failed on {repo} at {sha} ({branch}): {name}, attempt {attempt}.
 {url}
 
@@ -121,6 +150,7 @@ Diagnose it from the code, the log and the history; read-only. Then decide:
 - real: say what breaks and why on this card; intake is reopened for a plan.
 
 Flaky history of this run on the ticket: {flaky} time(s).
+{repo_flaky}
 
 ## Failed jobs, last lines
 {tail}
@@ -131,6 +161,7 @@ def _card(pack, ticket, repo, sha, branch, run, forge) -> str:
     from .acts import open_analyst
     body = CARD_BODY.format(repo=repo, sha=sha[:9], branch=branch or "?", name=run.get("name"), attempt=run.get("run_attempt") or 1,
                             url=run.get("html_url") or "", ticket=ticket, run=run["id"], flaky=_flaky(ticket, repo, run.get("name")),
+                            repo_flaky=_repo_line(repo, run.get("name"), ticket),
                             tail=_tail(forge, repo, run) or "(no failed job log)")
     # One card per commit and workflow, not per attempt: a rerun that fails again belongs to the diagnosis already made
     # (open: it hears about the attempt; done: its verdict stands, the flaky rerun or intake's plan carries on).
@@ -141,6 +172,13 @@ def _card(pack, ticket, repo, sha, branch, run, forge) -> str:
     if known:
         cards = {card["id"]: card for card in board_cards(pack["board"]) if card["id"] in known}
         live = [card_id for card_id, card in cards.items() if card.get("status") not in ("done", "archived")]
+        per_attempt = bool((((pack or {}).get("watchers") or {}).get("ci") or {}).get("card_per_attempt"))
+        if not live and cards and per_attempt and int(run.get("run_attempt") or 1) > 1:
+            # the pack asks for a card per attempt: the diagnosis was finished, the rerun failed again, so it is looked at again
+            again = open_analyst(pack, "ci", ticket, repos=[repo], sha=f"{key} attempt {run.get('run_attempt')}",
+                                 body=AGAIN.format(attempt=run.get("run_attempt")) + body)
+            _announce(pack, ticket, sha, "failed")
+            return again
         if not live and cards:
             return sorted(cards)[0]   # its verdict stands: the attempt is handled by that finished card
         if live:   # the open diagnosis hears about the attempt that failed again
