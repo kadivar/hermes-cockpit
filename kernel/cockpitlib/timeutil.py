@@ -9,6 +9,14 @@ def iso(now=None) -> str:
     return moment.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def stamp(value) -> float:
+    """Epoch seconds of an ISO timestamp `iso` wrote; 0 when it is missing or unreadable."""
+    try:
+        return datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
 def quiet(mtime: float, now: float, seconds: int = 300) -> bool:
     """True when nothing has been written inside the quiet window."""
     if mtime < 0:

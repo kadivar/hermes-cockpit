@@ -14,6 +14,7 @@ import time
 
 from .errors import CockpitError
 from .intents import OPEN_STATUSES, all_intents
+from .recordwrite import write_record
 from .timeutil import iso
 
 QUIET_SECONDS = 2 * 3600
@@ -85,11 +86,7 @@ def _read(path: str) -> dict:
 
 
 def _write(path: str, data: dict) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as handle:
-        json.dump(data, handle, indent=1)
-    os.replace(tmp, path)
+    write_record(path, data)
 
 
 def _settled(ticket: str, repo: str, number) -> bool:
