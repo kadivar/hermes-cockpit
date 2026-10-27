@@ -678,8 +678,13 @@ def coding_tail(path: str, offset: int = 0) -> dict:
             continue
         if not isinstance(row, dict):
             continue
-        if row.get("role") in ("user", "assistant") and isinstance(row.get("message"), dict):
-            entries.extend(_message_entries(row))
+        role = row.get("role") if row.get("role") in ("user", "assistant") else row.get("type") if row.get("type") in ("user", "assistant") else ""
+        if role and isinstance(row.get("message"), dict):
+            entries.extend(_message_entries({**row, "role": role}))
+            continue
+        special = _special_entry(row)
+        if special:
+            entries.append(special)
             continue
         entries.append({
             "kind": str(row.get("kind") or row.get("type") or "text"),
@@ -696,25 +701,49 @@ LANE_LIVE_SECONDS = 120
 TOOL_HINTS = ("command", "description", "path", "file_path", "target_file", "pattern", "query", "url", "glob_pattern")
 
 
+def _special_entry(row: dict) -> dict:
+    """A transcript's own lines besides messages: the final result (with its cost and turns), the session start, a summary."""
+    from .render import markdown
+    kind = row.get("type")
+    when = str(row.get("timestamp") or row.get("ts") or "")
+    if kind == "result":
+        text = str(row.get("result") or "")
+        return {"kind": "result", "text": text[:3000], "html": markdown(text[:12000]), "ts": when, "name": "",
+                "cost": row.get("total_cost_usd"), "turns": row.get("num_turns")}
+    if kind == "system" and row.get("subtype") == "init":
+        return {"kind": "system", "text": f"session started · model {row.get('model', '')} · tools {len(row.get('tools') or [])}", "ts": when, "name": ""}
+    if kind == "summary":
+        return {"kind": "system", "text": "summary: " + str(row.get("summary") or "")[:300], "ts": when, "name": ""}
+    return {}
+
+
 def _message_entries(row: dict) -> list:
-    """A chat-message line (role, message.content: text and tool_use blocks), the shape Cursor's agent keeps."""
+    """A chat-message line, in either shape the coding tools keep: by `role` (Cursor's agent) or by `type` (a `user`/`assistant` line): text, thinking, tool calls and
+    their results, with the line's time."""
     from .render import markdown
     content = row["message"].get("content")
+    when = str(row.get("timestamp") or row.get("ts") or "")
     blocks = content if isinstance(content, list) else [{"type": "text", "text": str(content or "")}]
     found = []
     for block in blocks:
         if not isinstance(block, dict):
             continue
+        if block.get("type") == "thinking" and str(block.get("thinking") or "").strip():
+            found.append({"kind": "thinking", "text": str(block["thinking"])[:2000], "ts": when, "name": ""})
+        if block.get("type") == "tool_result":
+            given = block.get("content")
+            text = given if isinstance(given, str) else "\n".join(str(item.get("text") or "") for item in given or [] if isinstance(item, dict))
+            found.append({"kind": "tool_result", "text": text[:3000], "error": bool(block.get("is_error")), "ts": when, "name": ""})
         if block.get("type") == "text" and str(block.get("text") or "").strip():
             text = str(block["text"]).strip()
             found.append({"kind": "prompt" if row["role"] == "user" else "text", "text": text, "html": markdown(text),
-                          "ts": "", "name": ""})
+                          "ts": when, "name": ""})
         if block.get("type") == "tool_use":
             given = block.get("input")
             shown = given if isinstance(given, str) else json.dumps(given, ensure_ascii=False, indent=1)
             hint = next((str(given[key]) for key in TOOL_HINTS if isinstance(given, dict) and given.get(key)), "")
             found.append({"kind": "tool_use", "name": str(block.get("name") or "tool"), "summary": (hint or shown)[:240],
-                          "input": shown[:8000], "text": "", "ts": ""})
+                          "input": shown[:8000], "text": "", "ts": when})
     return found
 
 

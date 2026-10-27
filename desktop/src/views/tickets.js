@@ -75,7 +75,7 @@ function TicketDetail({ ticket, refresh }) {
     tab === 'diff' ? h('div', { className: 'flex flex-col gap-3' }, ...(t.worktrees || []).map((w) => h('div', { key: w.repo }, h('div', { className: 'text-xs font-medium mb-1' }, `${w.repo} · ${w.branch}`), h(DiffPanel, { params: { ticket: t.ticket, repo: w.repo }, defaultMode: 'origin' })))) :
     h('div', { className: 'flex flex-col gap-2 text-xs' },
       h(TicketTools, { ticket: t.ticket, part: 'chat' }),
-      h(Section, { title: 'Brief', open: true, color: 'var(--ui-accent)' }, t.brief ? h('div', { dangerouslySetInnerHTML: { __html: t.brief } }) : h('div', { style: sub }, t.qa && t.qa.plan ? 'the plan has no Brief section (older plan format)' : 'no plan yet: intake has not had its go')),
+      h(Section, { title: 'Brief', open: true, color: 'var(--ui-accent)' }, t.brief ? h(RichMd, { html: t.brief }) : h('div', { style: sub }, t.qa && t.qa.plan ? 'the plan has no Brief section (older plan format)' : 'no plan yet: intake has not had its go')),
       h(TicketTools, { ticket: t.ticket, part: 'demo' }),
       (t.plan_parts || []).length ? h(Section, { title: `Plan trail · ${(t.plan_parts || []).map((x) => x.title).join(' · ')}`, extra: btn('Open plan', () => openFile(t.qa.plan)) },
         ...(t.plan_parts || []).map((part) => h(Section, { key: part.title, title: part.title }, h(RichMd, { html: part.html })))) : null,

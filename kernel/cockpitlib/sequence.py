@@ -12,6 +12,9 @@ def _ci(intent, pack) -> dict:
     payload = intent.get("payload") or {}
     if intent.get("type") != "pr-review-submit" or payload.get("event") != "APPROVE" or not payload.get("waits_for"):
         return {}
+    from .outbox import ci_overridden
+    if ci_overridden(intent, pack):   # the human approved despite CI
+        return {}
     from .ciwatch import state_for
     state = (state_for(intent.get("ticket") or "", payload.get("repo") or "", payload.get("sha") or "", pack) or {}).get("state")
     if state in CI_PASSED:

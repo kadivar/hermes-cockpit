@@ -276,6 +276,19 @@ import { useState as useState10, useEffect as useEffect6 } from "react";
 
 // src/lib/markdown.js
 import { useState as useState2, useEffect as useEffect2, useMemo } from "react";
+var useMermaidUrl = () => {
+  const q = useQuery({ queryKey: ["cockpit", "repos"], queryFn: () => CTX.rest("/repos"), refetchInterval: POLL_MS * 6, retry: 0 });
+  return q.data && q.data.mermaid_url || "";
+};
+var mermaidPage = (url, id, source, pad, size, dark) => `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:${pad}px;background:transparent;color:#ddd;font:${size}px -apple-system,system-ui,sans-serif}.mermaid{display:flex;justify-content:center}svg{max-width:100%;height:auto}pre{white-space:pre-wrap}</style></head><body>` + (url ? `<pre class="mermaid">${source.replace(/</g, "&lt;")}</pre>
+<script type="module">
+import mermaid from ${JSON.stringify(url)};
+const post = (m) => parent.postMessage(Object.assign({ cockpitMermaid: ${JSON.stringify(id)} }, m), '*');
+try { mermaid.initialize({ startOnLoad: false, theme: ${dark ? "'dark'" : "'default'"}, securityLevel: 'strict', flowchart: { useMaxWidth: true, htmlLabels: true }, sequence: { useMaxWidth: true } });
+  await mermaid.run({ querySelector: '.mermaid' }); post({ height: document.body.scrollHeight });
+  new ResizeObserver(() => post({ height: document.body.scrollHeight })).observe(document.body);
+} catch (e) { post({ error: String(e && e.message || e), height: document.body.scrollHeight }) }
+<\/script>` : `<pre>${source.replace(/</g, "&lt;")}</pre>`) + "</body></html>";
 var unescapeHtml = (t) => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
 var MERMAID_RE = /<pre><code class="language-mermaid">([\s\S]*?)<\/code><\/pre>/g;
 var mermaidSeq = 0;
@@ -288,6 +301,7 @@ function MermaidModal({ source, onClose }) {
   }, []);
   const [id] = useState2(() => "mmf" + ++mermaidSeq);
   const [height, setHeight] = useState2(400);
+  const url = useMermaidUrl();
   useEffect2(() => {
     const onMsg = (e) => {
       const d = e.data || {};
@@ -297,7 +311,7 @@ function MermaidModal({ source, onClose }) {
     window.addEventListener("message", onMsg);
     return () => window.removeEventListener("message", onMsg);
   }, [id]);
-  const page = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:12px;background:transparent;color:#ddd;font:14px -apple-system,system-ui,sans-serif}pre{white-space:pre-wrap}</style></head><body><pre>${source.replace(/</g, "&lt;")}</pre></body></html>`;
+  const page = mermaidPage(url, id, source, 12, 14, true);
   const src = "data:text/html;charset=utf-8," + encodeURIComponent(page);
   return h(
     "div",
@@ -314,6 +328,7 @@ function MermaidFrame({ source }) {
   const [id] = useState2(() => "mm" + ++mermaidSeq);
   const [height, setHeight] = useState2(220);
   const [err, setErr] = useState2(null);
+  const url = useMermaidUrl();
   useEffect2(() => {
     const onMsg = (e) => {
       const d = e.data || {};
@@ -325,7 +340,7 @@ function MermaidFrame({ source }) {
     return () => window.removeEventListener("message", onMsg);
   }, [id]);
   const dark = (getComputedStyle(document.documentElement).colorScheme || "").includes("dark") || true;
-  const page = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:6px;background:transparent;color:#ddd;font:12px -apple-system,system-ui,sans-serif}pre{white-space:pre-wrap}</style></head><body><pre>${source.replace(/</g, "&lt;")}</pre></body></html>`;
+  const page = mermaidPage(url, id, source, 6, 12, dark);
   const src = "data:text/html;charset=utf-8," + encodeURIComponent(page);
   const [full, setFull] = useState2(false);
   useEffect2(() => {
@@ -954,6 +969,67 @@ function StagingDemo({ d }) {
     )
   );
 }
+function SessionCard({ ticket }) {
+  const q = useQuery({ queryKey: ["cockpit", "session-card", ticket], queryFn: () => CTX.rest("/session-card?ticket=" + encodeURIComponent(ticket)), refetchInterval: 2e4, retry: 0, enabled: Boolean(ticket) });
+  const [pick, setPick] = useState6("");
+  const [cred, setCred] = useState6(null);
+  const [busy, setBusy] = useState6(false);
+  const d = q.data;
+  if (!ticket || !d || !d.open) return null;
+  const label = pick || d.default;
+  const chosen = (d.logins || []).find((l) => l.label === label);
+  const held = d.current && chosen && d.current.username === chosen.user ? { username: d.current.username, password: d.current.password } : null;
+  const shown = cred && cred.label === label ? cred : held;
+  const get = async () => {
+    if (!chosen) return;
+    setBusy(true);
+    try {
+      const r = await post("/session-login", { ticket, slot: d.slot, user: chosen.user });
+      setCred({ label, username: r.user, password: r.password });
+    } catch (e) {
+      host.notifyError(e, "login failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const open = (url) => CTX.os.openExternal(url);
+  return h(
+    Section,
+    { title: `Manual session \xB7 slot ${d.slot}`, open: true },
+    h(
+      "div",
+      { className: "flex flex-col gap-3 text-xs", "data-session-card": d.slot },
+      h(
+        "div",
+        { className: "grid items-center gap-x-3 gap-y-1", style: { gridTemplateColumns: "9rem 1fr auto" } },
+        ...(d.apps || []).flatMap((a) => [
+          h("span", { key: a.name + "n" }, a.name),
+          h("a", { key: a.name + "u", href: a.url, onClick: (e) => {
+            e.preventDefault();
+            open(a.url);
+          }, className: "truncate", style: { ...mono, color: "var(--ui-accent)" } }, a.url),
+          h("span", { key: a.name + "b", className: "flex justify-end" }, copyBtn(a.url, a.name + " URL"))
+        ])
+      ),
+      (d.logins || []).length ? h(
+        "div",
+        { className: "flex flex-col gap-1 rounded border px-2.5 py-2", style: { borderColor: stroke } },
+        h(
+          "div",
+          { className: "flex items-center gap-2" },
+          h("span", { className: "cockpit-head" }, "login on the slot"),
+          h(
+            "select",
+            { value: label, onChange: (e) => setPick(e.target.value), className: "rounded border px-1 text-xs", style: { borderColor: stroke } },
+            ...d.logins.map((l) => h("option", { key: l.label, value: l.label }, `${l.label} \xB7 ${l.user}`))
+          ),
+          h("span", { className: "ml-auto" }, btn(busy ? "working\u2026" : "Get password", get, { title: "set a password for this user on the slot database only" }))
+        ),
+        shown ? h(CredRows, { username: shown.username, password: shown.password }) : h("div", { style: sub }, "no password yet for this user: Get password")
+      ) : null
+    )
+  );
+}
 function DemoSection({ ticket }) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["cockpit", "demo", ticket], queryFn: () => CTX.rest("/demo?ticket=" + encodeURIComponent(ticket)), refetchInterval: 2e4, retry: 0, enabled: Boolean(ticket) });
@@ -1032,7 +1108,7 @@ function TicketTools({ ticket, card, part }) {
     btn("Open IDE", () => openIde({ ticket }), { title: "the IDE on the ticket's worktrees: every repo of this ticket, bound to its slot" }),
     h("span", { className: "text-xs", style: sub }, `${ticket}${card ? " \xB7 " + card : ""}`)
   );
-  return h(DemoSection, { ticket });
+  return h("div", { className: "flex flex-col gap-3" }, h(SessionCard, { ticket }), h(DemoSection, { ticket }));
 }
 
 // src/views/decide.js
@@ -1314,6 +1390,35 @@ function PrBox({ pr, ticket, repo, refresh }) {
     ) : null
   );
 }
+function CiOverride({ r, onDone }) {
+  const [open, setOpen] = useState8(false);
+  const [reason, setReason] = useState8("");
+  const [busy, setBusy] = useState8(false);
+  if (!r.ci_override_allowed || !OPEN.has(r.status)) return null;
+  const given = r.ci_override && r.payload && r.ci_override.sha === (r.payload.sha || "") ? r.ci_override : null;
+  if (given) return h("div", { className: "text-xs", "data-ci-override": "given", style: { color: "var(--ui-warning, #c98a00)" } }, `CI overridden by you ${given.time ? ago(given.time) + " ago" : ""}: ${given.reason}`);
+  const go = async () => {
+    setBusy(true);
+    try {
+      await post("/ci-override", { id: r.id, reason });
+      host.notify({ kind: "info", message: "CI overridden for this approval" });
+      setOpen(false);
+      onDone();
+    } catch (e) {
+      host.notifyError(e, "override failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!open) return h("div", { className: "text-xs" }, btn("Approve despite CI\u2026", () => setOpen(true), { title: "skip the green-CI wait for this approval at this commit; recorded with your reason" }));
+  return h(
+    "div",
+    { className: "flex flex-col gap-1 rounded border p-2 text-xs", "data-ci-override": "ask", style: { borderColor: "var(--ui-warning, #c98a00)" } },
+    h("div", null, "This approval will not wait for green CI at this commit. Say why (it is kept on the intent):"),
+    h("textarea", { value: reason, onChange: (e) => setReason(e.target.value), rows: 2, className: "rounded border px-1", style: { borderColor: stroke } }),
+    h("div", { className: "flex gap-1.5" }, btn(busy ? "working\u2026" : "Override CI", go, { accent: true, disabled: !reason.trim() || busy }), btn("Cancel", () => setOpen(false)))
+  );
+}
 function SubmitReviewForm({ r, busy, setBusy, onDone }) {
   const [event, setEvent] = useState8(r.review && r.review.proposed_event || r.payload && r.payload.event || "COMMENT");
   const [summary, setSummary] = useState8(r.file_contents && r.file_contents.body_file || "");
@@ -1558,6 +1663,7 @@ function Detail({ id }) {
       canAct && r.status !== "held" ? btn("Hold", () => setAsk("hold")) : null,
       canAct ? btn("Drop", () => setAsk("drop"), { danger: true }) : null
     ) : null,
+    h(CiOverride, { r, onDone: refresh }),
     ask === "submit" ? h(SubmitReviewForm, { r, busy, setBusy, onDone: () => {
       setAsk(null);
       refresh();
@@ -1639,7 +1745,7 @@ function Detail({ id }) {
     // the busy reader's version, always open: what leaves · why · checked · touches
     // a held intent with a question has its chat inside the decision form, above the question: one chat per pane
     r.status === "held" && r.hold && r.hold.ask ? null : h(TicketTools, { ticket: r.ticket, card: intentCard(r), part: "chat" }),
-    h(Section, { title: "Brief", open: true, color: "var(--ui-accent)" }, h("div", { dangerouslySetInnerHTML: { __html: r.brief || "" } })),
+    h(Section, { title: "Brief", open: true, color: "var(--ui-accent)" }, h(RichMd, { html: r.brief || "" })),
     h(TicketTools, { ticket: r.ticket, card: intentCard(r), part: "demo" }),
     // what leaves the machine is never collapsed: the exact text the publish sends
     r.outgoing && r.file_contents && r.file_contents[r.outgoing] != null ? h(
@@ -1928,7 +2034,7 @@ function CardView({ c }) {
     h("div", { className: "flex flex-wrap gap-2", style: sub }, h("span", null, c.status), h("span", null, c.assignee), c.created ? h("span", null, "created " + ago(c.created) + " ago") : null, c.skills ? h("span", null, "skills " + (Array.isArray(c.skills) ? c.skills.join(", ") : c.skills)) : null, c.workspace ? h("span", { style: mono }, c.workspace) : null),
     // the only section open by default: issue · fix · ruled out · changes, in platform words
     h(TicketTools, { ticket: ticketOf(c.title), card: c.id, part: "chat" }),
-    h(Section, { title: "Brief", open: true, color: "var(--ui-accent)" }, a.brief ? h("div", { dangerouslySetInnerHTML: { __html: a.brief } }) : h("div", { style: sub }, "no Brief on this card yet (the plan format asks the lane for one: issue \xB7 fix \xB7 ruled out \xB7 changes)")),
+    h(Section, { title: "Brief", open: true, color: "var(--ui-accent)" }, a.brief ? h(RichMd, { html: a.brief }) : h("div", { style: sub }, "no Brief on this card yet (the plan format asks the lane for one: issue \xB7 fix \xB7 ruled out \xB7 changes)")),
     h(TicketTools, { ticket: ticketOf(c.title), card: c.id, part: "demo" }),
     // a card that works in a ticket worktree: the patch to review, uncommitted changes included, and the IDE on it
     c.worktree ? h(Section, { title: `Diff \xB7 ${c.worktree.repo} worktree (vs origin, the uncommitted patch included)`, extra: btn("Open IDE", () => openIde({ ticket: c.worktree.ticket }), { title: "VS Code on the ticket workspace" }) }, h(DiffPanel, { params: { ticket: c.worktree.ticket, repo: c.worktree.repo }, defaultMode: "origin" })) : null,
@@ -2459,13 +2565,20 @@ function Inbox({ rows, refresh, openAll }) {
     CTX.storage.set("groups1", n);
   };
   const [search, setSearch] = useState10("");
+  const [security, setSecurityRaw] = useState10(() => Boolean(CTX.storage.get("showSecurity", false)));
+  const setSecurity = (v) => {
+    setSecurityRaw(v);
+    CTX.storage.set("showSecurity", v);
+  };
+  const alerts = (aq.data && aq.data.advisories || []).filter(alertable);
   const cards = q.data && q.data.cards || [];
   const items = [];
   for (const c of cards.filter((x) => (x.status === "blocked" || x.status === "triage") && !(notReady(x) && !x.parked && Date.now() / 1e3 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: "b" + c.id, icon: "\u2753", ticket: c.ticket || "", what: `${c.assignee}${c.status === "triage" ? " (asked twice)" : ""} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, " ").slice(0, 140)}`, action: notReady(c) ? "send back" : credentialAsk(c.question) ? "staging login" : "answer", ts: c.created_at ? new Date(c.created_at * 1e3).toISOString() : null, color: "var(--ui-warning, #c98a00)", card: c });
   const seenPr = /* @__PURE__ */ new Set();
   const seenCi = /* @__PURE__ */ new Set();
   for (const r of rows) {
-    if (r.chain && r.chain.followed_by) continue;
+    const stepOneNeedsYou = r.status === "held" && !(r.hold && r.hold.waits === "lane") || r.status === "posted";
+    if (r.chain && r.chain.followed_by && !stepOneNeedsYou) continue;
     const stepReady = !(r.chain && r.chain.role === "content") || r.chain.step1_status === "endorsed" || String(r.chain.step1_status).startsWith("published");
     const reasons = [];
     if (r.type === "ticket-done" && r.status === "pending") reasons.push({ icon: "\u{1F3C1}", text: "PR merged, nothing open \u2014 confirm done or reopen", action: "confirm done", ts: r.created_at, color: "var(--ui-accent)" });
@@ -2526,7 +2639,7 @@ function Inbox({ rows, refresh, openAll }) {
     if (!prs || !prs.length) continue;
     items.push({ key: "bumpheld" + repo, icon: "\u{1F4E6}", ticket: "bumps", what: `${repo}: ${prs.length} bump PR(s) in progress \u2014 release returns them to the candidates`, action: "release bumps", ts: bq.data.time, color: "var(--ui-accent)", bumps: { repo, prs, release: true } });
   }
-  for (const a of (aq.data && aq.data.advisories || []).filter(alertable)) items.push({ key: "adv" + a.id, icon: "\u{1F6E1}", ticket: "platform", what: advisoryWhat(a), action: "advisory", ts: a.last_seen, color: severityColor(a), advisory: a });
+  for (const a of security ? alerts : []) items.push({ key: "adv" + a.id, icon: "\u{1F6E1}", ticket: "platform", what: advisoryWhat(a), action: "advisory", ts: a.last_seen, color: severityColor(a), advisory: a });
   for (const m of q.data && q.data.merge_ready || []) items.push({
     key: `merge:${m.repo}#${m.number}`,
     icon: "\u{1F44D}",
@@ -2594,10 +2707,16 @@ function Inbox({ rows, refresh, openAll }) {
     const it = { key: "adv" + a.id, advisory: a };
     setSel(sel && sel.key === it.key ? null : it);
   };
-  const gate = GROUPS.flatMap(([k, title, hint]) => [header(k, title, hint), ...open[k] ? k === "advisories" ? groupRows[k].map((a) => h(AdvisoryRow, { key: "adv" + a.id, a, selected: sel && sel.key === "adv" + a.id, onClick: () => pickAdvisory(a) })) : groupRows[k].map((r) => h(Row, { key: "o" + r.id, r, selected: sel && sel.intent === r.id, onSelect: openIntent, compact })) : []]);
+  const gate = GROUPS.filter(([k]) => security || k !== "advisories").flatMap(([k, title, hint]) => [header(k, title, hint), ...open[k] ? k === "advisories" ? groupRows[k].map((a) => h(AdvisoryRow, { key: "adv" + a.id, a, selected: sel && sel.key === "adv" + a.id, onClick: () => pickAdvisory(a) })) : groupRows[k].map((r) => h(Row, { key: "o" + r.id, r, selected: sel && sel.intent === r.id, onSelect: openIntent, compact })) : []]);
   return h(
     "div",
     { className: "flex min-h-0 flex-1 flex-col" },
+    h(
+      "label",
+      { className: "flex items-center gap-1.5 px-3 py-1 text-xs border-b cursor-pointer select-none", "data-security-toggle": security ? "on" : "off", style: { ...sub, borderColor: stroke } },
+      h("input", { type: "checkbox", checked: security, onChange: (e) => setSecurity(e.target.checked) }),
+      `Show security advisories${alerts.length ? ` (${alerts.length} alert${alerts.length === 1 ? "" : "s"})` : ""}`
+    ),
     running.length || sweep && (sweep.running || sweep.requested) ? h("div", { className: "px-3 py-1 text-xs border-b", style: { ...sub, borderColor: stroke } }, "working now: " + [...running.map((c) => `${c.ticket || ""} ${c.assignee} (${c.status.replace("_", " ")})`), ...sweep && sweep.running ? ["gatekeeper sweep (endorsing)"] : sweep && sweep.requested ? ["gatekeeper sweep queued"] : []].join(" \xB7 ")) : null,
     h(SplitList, {
       cols: compact ? COMPACT_COLS : OUTBOX_COLS,
@@ -2900,7 +3019,7 @@ function TicketDetail({ ticket, refresh }) {
       "div",
       { className: "flex flex-col gap-2 text-xs" },
       h(TicketTools, { ticket: t.ticket, part: "chat" }),
-      h(Section, { title: "Brief", open: true, color: "var(--ui-accent)" }, t.brief ? h("div", { dangerouslySetInnerHTML: { __html: t.brief } }) : h("div", { style: sub }, t.qa && t.qa.plan ? "the plan has no Brief section (older plan format)" : "no plan yet: intake has not had its go")),
+      h(Section, { title: "Brief", open: true, color: "var(--ui-accent)" }, t.brief ? h(RichMd, { html: t.brief }) : h("div", { style: sub }, t.qa && t.qa.plan ? "the plan has no Brief section (older plan format)" : "no plan yet: intake has not had its go")),
       h(TicketTools, { ticket: t.ticket, part: "demo" }),
       (t.plan_parts || []).length ? h(
         Section,
@@ -4515,7 +4634,7 @@ function Chip() {
   const approved = [...new Set(rows.filter((r) => r.pr && !r.pr.merged && r.pr.approvals && r.pr.approvals.length).map((r) => `${r.ticket}#${r.pr.number}`))];
   const watchersBad = (nq.data && nq.data.watchers || []).filter((w) => !w.ok).map((w) => w.name);
   const blocked = (nq.data && nq.data.cards || []).filter((c) => c.status === "blocked" || c.status === "triage").map((c) => c.id);
-  const advisories = (aq.data && aq.data.advisories || []).filter((a) => a.alert && !a.acknowledged).map((a) => a.id);
+  const advisories = CTX.storage.get("showSecurity", false) ? (aq.data && aq.data.advisories || []).filter((a) => a.alert && !a.acknowledged).map((a) => a.id) : [];
   const watch = (key, ids, title, body) => useEffect11(() => {
     if (!q.data) return;
     const seen = new Set(CTX.storage.get(key, []));

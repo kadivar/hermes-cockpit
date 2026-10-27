@@ -107,6 +107,20 @@ function PrBox({ pr, ticket, repo, refresh }) {
         c.body ? h('div', { className: 'whitespace-pre-wrap', style: sub }, c.body) : null))) : null)
 }
 
+// ---------- the human approves despite CI (the pack's outbox.ci_override): one approval, this commit, with a reason ----------
+function CiOverride({ r, onDone }) {
+  const [open, setOpen] = useState(false); const [reason, setReason] = useState(''); const [busy, setBusy] = useState(false)
+  if (!r.ci_override_allowed || !OPEN.has(r.status)) return null
+  const given = r.ci_override && r.payload && r.ci_override.sha === (r.payload.sha || '') ? r.ci_override : null
+  if (given) return h('div', { className: 'text-xs', 'data-ci-override': 'given', style: { color: 'var(--ui-warning, #c98a00)' } }, `CI overridden by you ${given.time ? ago(given.time) + ' ago' : ''}: ${given.reason}`)
+  const go = async () => { setBusy(true); try { await post('/ci-override', { id: r.id, reason }); host.notify({ kind: 'info', message: 'CI overridden for this approval' }); setOpen(false); onDone() } catch (e) { host.notifyError(e, 'override failed') } finally { setBusy(false) } }
+  if (!open) return h('div', { className: 'text-xs' }, btn('Approve despite CI…', () => setOpen(true), { title: 'skip the green-CI wait for this approval at this commit; recorded with your reason' }))
+  return h('div', { className: 'flex flex-col gap-1 rounded border p-2 text-xs', 'data-ci-override': 'ask', style: { borderColor: 'var(--ui-warning, #c98a00)' } },
+    h('div', null, 'This approval will not wait for green CI at this commit. Say why (it is kept on the intent):'),
+    h('textarea', { value: reason, onChange: (e) => setReason(e.target.value), rows: 2, className: 'rounded border px-1', style: { borderColor: stroke } }),
+    h('div', { className: 'flex gap-1.5' }, btn(busy ? 'working…' : 'Override CI', go, { accent: true, disabled: !reason.trim() || busy }), btn('Cancel', () => setOpen(false))))
+}
+
 // ---------- stage 2 of a review: the human confirms the verdict and the summary, then it is submitted ----------
 function SubmitReviewForm({ r, busy, setBusy, onDone }) {
   const [event, setEvent] = useState((r.review && r.review.proposed_event) || (r.payload && r.payload.event) || 'COMMENT')
@@ -244,6 +258,7 @@ function Detail({ id }) {
         ? btn('Confirm', () => act('/confirm', { id: r.id }, 'Confirmed ' + r.id + ' — publish it when you are ready'), { accent: true, title: `You checked it: ${r.hold.reason || 'what the gatekeeper held it for'}. Endorse it as yours; Publish is the next step.` }) : null,
       canAct && r.status !== 'held' ? btn('Hold', () => setAsk('hold')) : null,
       canAct ? btn('Drop', () => setAsk('drop'), { danger: true }) : null) : null,
+    h(CiOverride, { r, onDone: refresh }),
     ask === 'submit' ? h(SubmitReviewForm, { r, busy, setBusy, onDone: () => { setAsk(null); refresh() } }) : null,
     ask === 'discard' ? h('div', { className: 'flex items-center gap-2 rounded border p-2 text-xs', style: { borderColor: 'var(--ui-danger, #d33)' } },
       h('span', null, 'Delete the pending review on the forge? The findings stay in the intent; you can send it back with notes and post again.'),
@@ -272,7 +287,7 @@ function Detail({ id }) {
     // the busy reader's version, always open: what leaves · why · checked · touches
     // a held intent with a question has its chat inside the decision form, above the question: one chat per pane
     r.status === 'held' && r.hold && r.hold.ask ? null : h(TicketTools, { ticket: r.ticket, card: intentCard(r), part: 'chat' }),
-    h(Section, { title: 'Brief', open: true, color: 'var(--ui-accent)' }, h('div', { dangerouslySetInnerHTML: { __html: r.brief || '' } })),
+    h(Section, { title: 'Brief', open: true, color: 'var(--ui-accent)' }, h(RichMd, { html: r.brief || '' })),
     h(TicketTools, { ticket: r.ticket, card: intentCard(r), part: 'demo' }),
     // what leaves the machine is never collapsed: the exact text the publish sends
     r.outgoing && r.file_contents && r.file_contents[r.outgoing] != null ? h(Section, { title: `What leaves · ${(r.files[r.outgoing] || '').split('/').slice(-2).join('/')}`, open: true, color: 'var(--ui-success, #2a9d5c)', extra: btn('open', () => openFile(r.files[r.outgoing]), { title: r.files[r.outgoing] }) },
@@ -319,4 +334,4 @@ function Detail({ id }) {
         r.log && r.log.length ? h('pre', { className: 'whitespace-pre-wrap text-xs', style: { ...mono, ...sub } }, r.log.join('\n')) : null) : null))
 }
 
-export { typeColor, typeCell, prCell, ciCell, Detail, Row, SubmitReviewForm, ReopenForm, ReworkForm, Attach, onPasteImages, uploadFiles, statusMark, rebaseBadge, riskColor, publishLine, ciMark, PrBox, OUTBOX_COLS, COMPACT_COLS, LABELS, pickCells }
+export { typeColor, typeCell, prCell, ciCell, Detail, Row, SubmitReviewForm, CiOverride, ReopenForm, ReworkForm, Attach, onPasteImages, uploadFiles, statusMark, rebaseBadge, riskColor, publishLine, ciMark, PrBox, OUTBOX_COLS, COMPACT_COLS, LABELS, pickCells }

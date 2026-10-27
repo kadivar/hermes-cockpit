@@ -1,5 +1,18 @@
 import { useState, useEffect, useMemo } from 'react'
-import { SandboxedFrame, h, sub, mono, stroke, btn } from './sdk.js'
+import { SandboxedFrame, h, sub, mono, stroke, btn, useQuery, CTX, POLL_MS } from './sdk.js'
+
+// the pack's desktop.mermaid_url (via /repos): the frame imports mermaid from it and draws the diagram; none: the source shows
+const useMermaidUrl = () => { const q = useQuery({ queryKey: ['cockpit', 'repos'], queryFn: () => CTX.rest('/repos'), refetchInterval: POLL_MS * 6, retry: 0 }); return (q.data && q.data.mermaid_url) || '' }
+const mermaidPage = (url, id, source, pad, size, dark) => `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:${pad}px;background:transparent;color:#ddd;font:${size}px -apple-system,system-ui,sans-serif}.mermaid{display:flex;justify-content:center}svg{max-width:100%;height:auto}pre{white-space:pre-wrap}</style></head><body>` +
+  (url ? `<pre class="mermaid">${source.replace(/</g, '&lt;')}</pre>
+<script type="module">
+import mermaid from ${JSON.stringify(url)};
+const post = (m) => parent.postMessage(Object.assign({ cockpitMermaid: ${JSON.stringify(id)} }, m), '*');
+try { mermaid.initialize({ startOnLoad: false, theme: ${dark ? "'dark'" : "'default'"}, securityLevel: 'strict', flowchart: { useMaxWidth: true, htmlLabels: true }, sequence: { useMaxWidth: true } });
+  await mermaid.run({ querySelector: '.mermaid' }); post({ height: document.body.scrollHeight });
+  new ResizeObserver(() => post({ height: document.body.scrollHeight })).observe(document.body);
+} catch (e) { post({ error: String(e && e.message || e), height: document.body.scrollHeight }) }
+</script>` : `<pre>${source.replace(/</g, '&lt;')}</pre>`) + '</body></html>'
 
 // ---------- rendered markdown with mermaid diagrams (plans: Before / After flows, sequence diagrams) ----------
 const unescapeHtml = (t) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
@@ -8,9 +21,9 @@ let mermaidSeq = 0
 function MermaidModal({ source, onClose }) {
   useEffect(() => { window.__cockpitModalOpen = true; return () => { window.__cockpitModalOpen = false } }, [])
   // the same diagram, rendered again at the window's size; the frame reports its own height, the body scrolls if taller
-  const [id] = useState(() => 'mmf' + (++mermaidSeq)); const [height, setHeight] = useState(400)
+  const [id] = useState(() => 'mmf' + (++mermaidSeq)); const [height, setHeight] = useState(400); const url = useMermaidUrl()
   useEffect(() => { const onMsg = (e) => { const d = e.data || {}; if (d.cockpitMermaid !== id) return; if (d.height) setHeight(Math.max(300, Math.ceil(d.height) + 24)) }; window.addEventListener('message', onMsg); return () => window.removeEventListener('message', onMsg) }, [id])
-  const page = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:12px;background:transparent;color:#ddd;font:14px -apple-system,system-ui,sans-serif}pre{white-space:pre-wrap}</style></head><body><pre>${source.replace(/</g, '&lt;')}</pre></body></html>`
+  const page = mermaidPage(url, id, source, 12, 14, true)
   const src = 'data:text/html;charset=utf-8,' + encodeURIComponent(page)
   return h('div', { onClick: onClose, style: { position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,.72)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2vh 2vw' } },
     h('div', { onClick: (e) => e.stopPropagation(), className: 'rounded-lg border flex flex-col', style: { borderColor: stroke, background: 'var(--ui-bg-elevated, #1e1e1e)', width: '96vw', height: '96vh', overflow: 'hidden' } },
@@ -18,10 +31,10 @@ function MermaidModal({ source, onClose }) {
       h('div', { style: { flex: 1, overflow: 'auto' } }, h(SandboxedFrame, { src, title: 'diagram full ' + id, style: { width: '100%', height: height + 'px', border: 0, display: 'block' } }))))
 }
 function MermaidFrame({ source }) {
-  const [id] = useState(() => 'mm' + (++mermaidSeq)); const [height, setHeight] = useState(220); const [err, setErr] = useState(null)
+  const [id] = useState(() => 'mm' + (++mermaidSeq)); const [height, setHeight] = useState(220); const [err, setErr] = useState(null); const url = useMermaidUrl()
   useEffect(() => { const onMsg = (e) => { const d = e.data || {}; if (d.cockpitMermaid !== id) return; if (d.error) setErr(d.error); else if (d.height) setHeight(Math.min(900, Math.max(80, Math.ceil(d.height) + 16))) }; window.addEventListener('message', onMsg); return () => window.removeEventListener('message', onMsg) }, [id])
   const dark = (getComputedStyle(document.documentElement).colorScheme || '').includes('dark') || true
-  const page = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:6px;background:transparent;color:#ddd;font:12px -apple-system,system-ui,sans-serif}pre{white-space:pre-wrap}</style></head><body><pre>${source.replace(/</g, '&lt;')}</pre></body></html>`
+  const page = mermaidPage(url, id, source, 6, 12, dark)
   const src = 'data:text/html;charset=utf-8,' + encodeURIComponent(page)
   const [full, setFull] = useState(false)
   useEffect(() => { if (!full) return; const k = (e) => { if (e.key === 'Escape') setFull(false) }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [full])

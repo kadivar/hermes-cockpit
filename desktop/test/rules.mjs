@@ -37,11 +37,11 @@ writeFileSync(
 const entry = [
   `export { default as plugin } from ${JSON.stringify(src('index.js'))}`,
   `export { OutboxPage, KickoffForm } from ${JSON.stringify(src('app.js'))}`,
-  `export { Detail } from ${JSON.stringify(src('views/outbox.js'))}`,
+  `export { Detail, CiOverride } from ${JSON.stringify(src('views/outbox.js'))}`,
   `export { BlockedCard, ReReviewPanel, credentialAsk, PrGroupPanel, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel } from ${JSON.stringify(src('views/inbox.js'))}`,
   `export { DiffView } from ${JSON.stringify(src('lib/diff.js'))}`,
   `export { Board, splitDone, stackByTicket, RECENT_HOURS } from ${JSON.stringify(src('views/board.js'))}`,
-  `export { DemoSection } from ${JSON.stringify(src('views/demo.js'))}`,
+  `export { DemoSection, SessionCard } from ${JSON.stringify(src('views/demo.js'))}`,
   `export { Usage } from ${JSON.stringify(src('views/usage.js'))}`,
   `export { Settings } from ${JSON.stringify(src('views/settings.js'))}`,
   `export { Tickets } from ${JSON.stringify(src('views/tickets.js'))}`,
@@ -64,16 +64,17 @@ await build({
 
 globalThis.document = { head: { appendChild() {} }, createElement: () => ({ setAttribute() {}, remove() {}, textContent: '' }) }
 const notes = []
+const STORE = {}   // what the page keeps per viewer (CTX.storage) during the tests
 const ctx = {
   rest: (p) => { globalThis.__cockpitLastRest = p; return Promise.resolve(FX[p.replace(/^\//, '').split('?')[0]] ?? {}) },
-  storage: { get: (k, d) => d, set() {} },
+  storage: { get: (k, d) => (k in STORE ? STORE[k] : d), set: (k, v) => { STORE[k] = v } },
   os: { openExternal() {}, revealPath() {}, notify: (n) => notes.push(n), writeClipboard() {} },
   onDispose() {},
   registered: [],
   registerMany(items) { this.registered.push(...items) },
 }
 const mod = await import(pathToFileURL(outfile).href)
-const { OutboxPage, KickoffForm, DemoSection, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, Usage, Settings, Tickets, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab } = mod
+const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, Usage, Settings, Tickets, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab } = mod
 mod.plugin.register(ctx)
 const chip = ctx.registered.find((x) => x.id === 'chip')
 
@@ -274,6 +275,31 @@ test('outbox: a PR\'s skipped comments (no tag, no change requested) are listed 
   const html = detail(full({ pr }))
   assert.match(html, /Treat 1 new comment\(s\) in the pipeline/); assert.match(html, /Skipped · 1 comment\(s\) that ask for nothing \(no tag, no change requested\)/)
   assert.doesNotMatch(detail(full({ pr: { ...pr, skipped: [] } })), /Skipped ·/)
+})
+test('ci override: offered on an open approval the pack allows; a given override shows its reason; otherwise nothing', () => {
+  const base = { id: 'TASK-1/001-pr-review-submit', type: 'pr-review-submit', status: 'endorsed', payload: { sha: 'a1', event: 'APPROVE' } }
+  assert.match(render(createElement(CiOverride, { r: { ...base, ci_override_allowed: true }, onDone() {} })), /Approve despite CI…/)
+  assert.equal(render(createElement(CiOverride, { r: { ...base, ci_override_allowed: false }, onDone() {} })), '')
+  assert.equal(render(createElement(CiOverride, { r: { ...base, ci_override_allowed: true, status: 'published' }, onDone() {} })), '')
+  const given = render(createElement(CiOverride, { r: { ...base, ci_override_allowed: true, ci_override: { sha: 'a1', reason: 'flaky e2e', time: '2026-10-27T10:00:00Z' } }, onDone() {} }))
+  assert.match(given, /CI overridden by you/)
+  assert.match(given, /flaky e2e/)
+  const moved = render(createElement(CiOverride, { r: { ...base, ci_override_allowed: true, ci_override: { sha: 'old', reason: 'x' } }, onDone() {} }))
+  assert.match(moved, /Approve despite CI…/)
+})
+test('session card: an open manual session shows the slot apps as links and the pack default login preselected; closed shows nothing', () => {
+  setFx({ 'session-card': { open: true, ticket: 'TASK-1', slot: 2, default: 'admin', current: { username: 'a@x.test', password: 'pw-1' },
+    apps: [{ name: 'Editor', url: 'https://dev.app.x.test:4202' }, { name: 'LAB', url: 'https://dev.lab.x.test:5182' }],
+    logins: [{ label: 'admin', user: 'a@x.test' }, { label: 'member', user: 'm@x.test' }] } })
+  const html = render(createElement(SessionCard, { ticket: 'TASK-1' }))
+  assert.match(html, /Manual session · slot 2/)
+  assert.match(html, /href="https:\/\/dev\.app\.x\.test:4202"/)
+  assert.match(html, /href="https:\/\/dev\.lab\.x\.test:5182"/)
+  assert.match(html, /<option[^>]*value="admin"[^>]*>admin · a@x\.test/)
+  assert.match(html, /a@x\.test/)
+  assert.match(html, /Get password/)
+  setFx({ 'session-card': { open: false, ticket: 'TASK-1' } })
+  assert.equal(render(createElement(SessionCard, { ticket: 'TASK-1' })), '')
 })
 test('demo: a staging Test run shows its prepared survey, your steps and the test account (password masked); a slot demo is unchanged', () => {
   setFx({ demo: { env: 'staging', ticket: 'TASK-1', links: [{ label: 'QA TASK-1 run 001 · #11 · voiceover', url: 'https://s.stg.acme.test/abc123' }],
@@ -515,6 +541,7 @@ bug('outbox: a ticket-done awaiting your ack does not read "waiting for gatekeep
 // ================= The gate under the to-do =================
 const groupHeads = (html) => all(parse(html), (n) => /^cockpit-group\b/.test(cls(n))).map((n) => text(n).replace(/\s+/g, ' ').trim())
 test('gate: under your rows, four collapsed groups with counts — In flight (the gate\'s and the pipeline\'s), Advisories, Published today, Dropped; closed by default, nothing of theirs renders', () => {
+  STORE.showSecurity = true   // the Advisories group shows with the security box ticked
   const rows = [intent({ ticket: 'TASK-401', status: 'endorsed', endorsed: endorsed() }), intent({ ticket: 'TASK-402', status: 'pending' }),
     intent({ ticket: 'TASK-403', status: 'held', hold: { waits: 'lane', reason: 'tests first', time: ago(5) } }), intent({ ticket: 'TASK-404', status: 'returned' }),
     intent({ ticket: 'TASK-405', status: 'published', receipt: { time: ago(60), url: 'u' } }), intent({ ticket: 'TASK-406', status: 'published', receipt: { time: ago(3000), url: 'u' } }),
@@ -535,6 +562,7 @@ test('gate: the toolbar hides the tools (sweep, renumber, rescan) behind a toggl
   assert.equal(buttons(html, 'Outbox').length, 0, 'an Outbox tab')
 })
 test('gate: a row of yours appears once — a published intent with new PR comments is your "treat comments" row, not a Published row too; the gate sits in the list\'s footer', () => {
+  STORE.showSecurity = true   // the Advisories group shows with the security box ticked
   const rows = [intent({ ticket: 'TASK-410', type: 'pr-patch-apply', status: 'published', receipt: { time: ago(30), url: 'u' }, payload: { repo: 'repo-api', number: 4644 }, pr: authorPr({ number: 4644, new_count: 2, new: [{ id: 1, at: ago(3) }] }) })]
   setFx({ list: { counts: {}, rows }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false } })
   const html = render(createElement(OutboxPage, { initialView: 'inbox', openGroups: true }))
@@ -721,7 +749,40 @@ test('diff: a worktree\'s uncommitted changes (no intent) are the patch under re
 const advisory = (over = {}) => ({ id: 'OSV-aaaa-bbbb-cccc', title: 'prototype pollution in a parser', severity: 'critical', status: 'fix-available', trust: 'high', exploited: false, alert: true, acknowledged: null, last_seen: ago(10),
   hits: [{ kind: 'package', ecosystem: 'npm', name: 'tiny-parser', version: '1.2.0', repo: 'repo-api', where: 'package-lock.json:9', production: true, fixed_in: '1.2.4', version_checked: true }],
   fix: { time: null, versions: ['1.2.4'] }, via: ['osv'], url: 'https://osv.example/OSV-aaaa-bbbb-cccc', summary: 'prototype pollution — critical — hits: repo-api tiny-parser 1.2.0 — fixed in 1.2.4', bump_prs: [], ...over })
+test('inbox: step 1 of a chain that the gatekeeper holds with a question is your decide row, not hidden behind its pair in In flight', () => {
+  const step1 = intent({ id: 'TASK-501/002-push-branch', ticket: 'TASK-501', type: 'push-branch', status: 'held', chain: { followed_by: 'TASK-501/003-open-pr' },
+    hold: { waits: 'human', ask: 'May the rework also cover the spider chart?', options: ['Yes', 'No'], reason: 'scope', time: ago(5) } })
+  const step2 = intent({ id: 'TASK-501/003-open-pr', ticket: 'TASK-501', type: 'open-pr', status: 'pending', payload: { repo: 'repo-api', after: 'TASK-501/002-push-branch' }, chain: { role: 'content', step1_status: 'held' } })
+  setFx({ list: { counts: { held: 1, pending: 1 }, rows: [step1, step2] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false } })
+  const html = render(createElement(OutboxPage, { initialView: 'inbox', openGroups: true }))
+  const rows = table(html).rows.map((cells) => cells.map((c) => c.text).join(' | '))
+  assert.ok(rows.some((r) => /the gatekeeper asks: May the rework also cover the spider chart\?/.test(r) && /decide/.test(r)), rows.join('\n'))
+  const flight = groupHeads(html).find((g) => /In flight/.test(g))
+  assert.match(flight, /In flight · 1/)                                                             // only step 2 is the gate's
+  const quiet = intent({ ...step1, status: 'held', hold: { waits: 'lane', reason: 'the tester still runs', time: ago(5) } })
+  setFx({ list: { counts: { held: 1, pending: 1 }, rows: [quiet, step2] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false } })
+  const lane = table(render(createElement(OutboxPage, { initialView: 'inbox', openGroups: true }))).rows.map((cells) => cells.map((c) => c.text).join(' | '))
+  assert.ok(!lane.some((r) => /the gatekeeper asks/.test(r)))                                        // a hold that waits on a lane stays paired
+})
+test('security box: unticked by default, advisory rows and the Advisories group are hidden and the chip leaves them out; ticked, they show', () => {
+  const fx = { list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false }, advisories: { advisories: [advisory()], sources: {} } }
+  delete STORE.showSecurity
+  setFx(fx)
+  const off = render(createElement(OutboxPage, { initialView: 'inbox' }))
+  assert.match(off, /data-security-toggle="off"/)
+  assert.match(off, /Show security advisories \(1 alert\)/)
+  assert.doesNotMatch(off, /critical advisory/)
+  assert.ok(!groupHeads(off).some((g) => /Advisories/.test(g)))
+  assert.doesNotMatch(render(chip.render()), /need you/)
+  STORE.showSecurity = true
+  const on = render(createElement(OutboxPage, { initialView: 'inbox' }))
+  assert.match(on, /data-security-toggle="on"/)
+  assert.match(on, /critical advisory/)
+  assert.ok(groupHeads(on).some((g) => /Advisories/.test(g)))
+  delete STORE.showSecurity
+})
 test('advisories: an alert is an Inbox row (danger for a critical); an acknowledged one or the backlog is not', () => {
+  STORE.showSecurity = true
   const rows = (advs) => { setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false }, advisories: { advisories: advs, sources: {} } })
     return table(render(createElement(OutboxPage, { initialView: 'inbox' }))).rows.map(([tk, a, w]) => ({ ticket: tk.text, action: a.text.replace(/^\S*\s/, ''), color: a.color, what: w.text })) }
   const one = rows([advisory()])
@@ -730,6 +791,7 @@ test('advisories: an alert is an Inbox row (danger for a critical); an acknowled
   assert.deepEqual(rows([advisory({ acknowledged: { time: ago(5), note: 'not reachable' } }), advisory({ id: 'CVE-2026-1', alert: false, severity: 'medium' })]), [])
 })
 test('advisories: the Inbox footer has an Advisories group with every advisory, the backlog included', () => {
+  STORE.showSecurity = true
   setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false },
     advisories: { advisories: [advisory(), advisory({ id: 'CVE-2026-1', alert: false, severity: 'medium', bump_prs: [{ repo: 'repo-api', number: 31, covers: ['tiny-parser'] }] })], sources: {} } })
   const closed = render(createElement(OutboxPage, { initialView: 'inbox' }))
@@ -803,6 +865,7 @@ test('platform: the time window reads 24 h · 1 week · 2 weeks · 1 month, 24 h
   assert.match(win[0].attrs.style, /background:var\(--ui-accent\)/)
 })
 test('chip: an alertable advisory counts as a need and notifies once; an acknowledged one does not', () => {
+  STORE.showSecurity = true
   const run = (advs) => {
     setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, advisories: { advisories: advs, sources: {} } })
     notes.length = 0

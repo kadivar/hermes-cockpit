@@ -616,7 +616,8 @@ def submit_review(intent, forge, event=None, body=None, explicit=True, pack=None
     if event == "APPROVE":
         if not explicit:
             raise CockpitError("APPROVE must be named by the human")
-        bad = forge.checks(repo, payload["sha"])
+        from .outbox import ci_overridden
+        bad = [] if ci_overridden(intent, pack) else forge.checks(repo, payload["sha"])
         if bad:
             raise CockpitError(f"APPROVE waits for green checks on {repo}#{number}: {', '.join(bad[:4])}")
     text = body if body is not None else _text(payload)

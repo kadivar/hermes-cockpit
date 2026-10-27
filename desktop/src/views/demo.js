@@ -35,6 +35,41 @@ function StagingDemo({ d }) {
       d.notes ? h('div', { style: sub }, d.notes) : null))
 }
 
+// the human's open manual session on this ticket: the slot's apps (click opens, copy copies) and a login picker (the pack's
+// default preselected); "Get password" sets one on the slot's own data copy and shows it like the demo card
+export function SessionCard({ ticket }) {
+  const q = useQuery({ queryKey: ['cockpit', 'session-card', ticket], queryFn: () => CTX.rest('/session-card?ticket=' + encodeURIComponent(ticket)), refetchInterval: 20000, retry: 0, enabled: Boolean(ticket) })
+  const [pick, setPick] = useState('')
+  const [cred, setCred] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const d = q.data
+  if (!ticket || !d || !d.open) return null
+  const label = pick || d.default
+  const chosen = (d.logins || []).find((l) => l.label === label)
+  const held = d.current && chosen && d.current.username === chosen.user ? { username: d.current.username, password: d.current.password } : null
+  const shown = cred && cred.label === label ? cred : held
+  const get = async () => {
+    if (!chosen) return
+    setBusy(true)
+    try { const r = await post('/session-login', { ticket, slot: d.slot, user: chosen.user }); setCred({ label, username: r.user, password: r.password }) } catch (e) { host.notifyError(e, 'login failed') } finally { setBusy(false) }
+  }
+  const open = (url) => CTX.os.openExternal(url)
+  return h(Section, { title: `Manual session · slot ${d.slot}`, open: true },
+    h('div', { className: 'flex flex-col gap-3 text-xs', 'data-session-card': d.slot },
+      h('div', { className: 'grid items-center gap-x-3 gap-y-1', style: { gridTemplateColumns: '9rem 1fr auto' } },
+        ...(d.apps || []).flatMap((a) => [
+          h('span', { key: a.name + 'n' }, a.name),
+          h('a', { key: a.name + 'u', href: a.url, onClick: (e) => { e.preventDefault(); open(a.url) }, className: 'truncate', style: { ...mono, color: 'var(--ui-accent)' } }, a.url),
+          h('span', { key: a.name + 'b', className: 'flex justify-end' }, copyBtn(a.url, a.name + ' URL'))])),
+      (d.logins || []).length ? h('div', { className: 'flex flex-col gap-1 rounded border px-2.5 py-2', style: { borderColor: stroke } },
+        h('div', { className: 'flex items-center gap-2' },
+          h('span', { className: 'cockpit-head' }, 'login on the slot'),
+          h('select', { value: label, onChange: (e) => setPick(e.target.value), className: 'rounded border px-1 text-xs', style: { borderColor: stroke } },
+            ...d.logins.map((l) => h('option', { key: l.label, value: l.label }, `${l.label} · ${l.user}`))),
+          h('span', { className: 'ml-auto' }, btn(busy ? 'working…' : 'Get password', get, { title: 'set a password for this user on the slot database only' }))),
+        shown ? h(CredRows, { username: shown.username, password: shown.password }) : h('div', { style: sub }, 'no password yet for this user: Get password')) : null))
+}
+
 // the ticket's slot as a demo: open the apps, log in with the slot's demo account, follow the lanes' deep links
 export function DemoSection({ ticket }) {
   const qc = useQueryClient()
@@ -85,5 +120,5 @@ export function TicketTools({ ticket, card, part }) {
   if (part === 'chat') return h('div', { className: 'flex flex-wrap items-center gap-2' }, h(ChatButton, { ticket, card }),
     btn('Open IDE', () => openIde({ ticket }), { title: 'the IDE on the ticket\'s worktrees: every repo of this ticket, bound to its slot' }),
     h('span', { className: 'text-xs', style: sub }, `${ticket}${card ? ' · ' + card : ''}`))
-  return h(DemoSection, { ticket })
+  return h('div', { className: 'flex flex-col gap-3' }, h(SessionCard, { ticket }), h(DemoSection, { ticket }))
 }

@@ -253,7 +253,7 @@ OUTBOX_SWITCHES = {"--top-level", "--chain", "--no-chain"}
 # flags each action takes besides the payload flags of new and amend
 ACTION_FLAGS = {"hold": {"--reason", "--waits", "--rework", "--ask", "--option", "--chain"},
                 "return": {"--instruction", "--assignee", "--evidence", "--no-chain"}, "drop": {"--note"},
-                "rework": {"--instruction", "--repo", "--evidence"}, "chain": {"--instruction", "--repo"}, "relink": {"--waits-for"}}
+                "rework": {"--instruction", "--repo", "--evidence"}, "chain": {"--instruction", "--repo"}, "relink": {"--waits-for"}, "ci-override": {"--reason"}}
 
 
 def _payload_flags():
@@ -315,7 +315,7 @@ def cmd_outbox(argv) -> int:
         return 2
     bounds = {"new": (2, 2), "amend": (1, 1), "list": (0, 1), "show": (1, 1), "endorse": (2, 3), "hold": (1, 2),
               "drop": (1, 2), "verify": (1, 1), "ack": (1, 1), "return": (1, 1), "digest": (0, 0), "reconcile": (0, 1),
-              "sweep": (0, 0), "rework": (1, 1), "chain": (2, 2), "relink": (1, 1)}
+              "sweep": (0, 0), "rework": (1, 1), "chain": (2, 2), "relink": (1, 1), "ci-override": (1, 1)}
     if action not in bounds:
         _header("invalid value", OUTBOX_USAGE)
         return 2
@@ -412,6 +412,11 @@ def cmd_outbox(argv) -> int:
                                  evidence=found.get("--evidence") or [], chain=not found.get("--no-chain"))
         card = returned["returned"]["card"] or "no card yet: housekeeping makes it"
         print(f"returned {returned['id']} → {returned['returned']['lane']} ({card})")
+        return 0
+    if action == "ci-override":
+        from .outbox import ci_override
+        overridden = ci_override(data, words[0], found.get("--reason", ""))
+        print(f"CI overridden for {overridden['id']} at {(overridden['payload'].get('sha') or '')[:12]}")
         return 0
     if action == "digest":
         from .gate import digest

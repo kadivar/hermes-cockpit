@@ -670,6 +670,38 @@ def extra_skills(pack, mode: str, names, carried=()) -> list:
     return extras
 
 
+def ci_override(pack, iid, reason: str) -> dict:
+    """The human approves despite CI: this approval at this commit no longer waits for green checks. Offered unless the pack
+    sets outbox.ci_override: false; recorded on the intent with the reason; an amend to another commit leaves it behind."""
+    human_gate("a CI override")
+    if not ci_override_allowed(pack):
+        raise CockpitError("this pack does not allow a CI override (outbox.ci_override: false)")
+    intent = load(iid)
+    payload = intent.get("payload") or {}
+    if intent["type"] != "pr-review-submit" or str(payload.get("event") or (intent.get("review") or {}).get("proposed_event") or "").upper() != "APPROVE":
+        raise CockpitError(f"{iid} is no approval: only an approval waits for CI")
+    if intent["status"] not in ("pending", "endorsed", "held", "posted"):
+        raise CockpitError(f"{iid} is {intent['status']}; only an open approval is overridden")
+    text = (reason or "").strip()
+    if not text:
+        raise CockpitError("say why CI is overridden")
+    intent["ci_override"] = {"by": "human", "time": iso(), "reason": text[:500], "sha": payload.get("sha") or ""}
+    save(intent)
+    log(f"CI-OVERRIDE {iid} at {(payload.get('sha') or '')[:12]}: {text[:200]}")
+    return intent
+
+
+def ci_override_allowed(pack) -> bool:
+    """The human may override CI on an approval unless the pack says outbox.ci_override: false."""
+    return ((pack or {}).get("outbox") or {}).get("ci_override") is not False
+
+
+def ci_overridden(intent, pack=None) -> bool:
+    """The human's CI override stands for this intent's current commit, and the pack still allows overrides."""
+    given = intent.get("ci_override") or {}
+    return bool(given) and ci_override_allowed(pack) and given.get("sha", "") == ((intent.get("payload") or {}).get("sha") or "")
+
+
 def ack(iid) -> dict:
     intent = load(iid)
     if intent["type"] != "ticket-done":

@@ -54,12 +54,13 @@ def markdown(text: str) -> str:
         stripped = line.strip()
         if stripped.startswith("```"):
             flush()
+            language = re.sub(r"[^A-Za-z0-9_+-]", "", stripped[3:].strip().split(" ")[0])   # the page draws a mermaid block as a diagram
             code = []
             index += 1
             while index < len(lines) and not lines[index].strip().startswith("```"):
                 code.append(lines[index])
                 index += 1
-            out.append("<pre><code>" + html.escape("\n".join(code)) + "</code></pre>")
+            out.append((f'<pre><code class="language-{language}">' if language else "<pre><code>") + html.escape("\n".join(code)) + "</code></pre>")
             index += 1
             continue
         heading = re.match(r"^(#{1,6})\s+(.*)$", stripped)
@@ -87,7 +88,7 @@ def markdown(text: str) -> str:
             cells = [[cell.strip() for cell in row.strip("|").split("|")] for row in rows]
             head = "".join(f"<th>{_inline(cell)}</th>" for cell in cells[0])
             body = "".join("<tr>" + "".join(f"<td>{_inline(cell)}</td>" for cell in row) + "</tr>" for row in cells[1:])
-            out.append(f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
+            out.append(f'<div class="cockpit-table"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>')   # scrolls sideways
             continue
         elif bullet or number:
             want = "ul" if bullet else "ol"

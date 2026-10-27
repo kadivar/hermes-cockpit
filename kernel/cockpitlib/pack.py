@@ -440,7 +440,7 @@ def _board_workdir(data) -> None:
 SLOT_VERBS = ("up", "down", "reset", "warm", "ready", "status", "exec", "login", "frontend_start", "frontend_stop",
               "browser_start", "browser_stop", "test", "gc_probe")
 SLOT_KEYS = {"provider", "max", "ports", "state_dir", "data_dir", "lock_wait_seconds", "idle_minutes", "gc_minutes", "commands",
-             "exec_refuse", "toggles", "session", "stores", "close", "start_repo"}
+             "exec_refuse", "toggles", "session", "stores", "close", "start_repo", "session_card"}
 
 
 def _lanes(data) -> None:
@@ -523,6 +523,7 @@ def _slots(data) -> None:
             _argv(argv, f"slots.toggles.{name}.{action}")
     if raw.get("start_repo") is not None:
         _argv(raw["start_repo"], "slots.start_repo")   # the Demo card's Start on one app: {slot}, {ticket} and {repo} are filled in
+    _session_card(raw.get("session_card"))
     close = ({} if raw.get("close") is None else raw["close"])
     if not isinstance(close, dict) or set(close) - {"human_only", "keep_stack", "keep_runs"} or any(not isinstance(value, bool) for value in close.values()):
         raise PackError("slots.close takes human_only, keep_stack and keep_runs, each true or false (human_only: only a manual session closes; "
@@ -541,6 +542,25 @@ def _slots(data) -> None:
         _argv(store.get("probe"), f"slots.stores {store['name']}.probe")
         if "capacity" in store:
             _argv(store["capacity"], f"slots.stores {store['name']}.capacity")
+
+
+def _session_card(card) -> None:
+    """slots.session_card: the ticket pane's card while a manual session is open. apps maps a name to a URL template ({slot},
+    {ticket}, {port.<name>} filled in); logins lists {label, user} for the credential picker; default names the preselected label."""
+    if card is None:
+        return
+    if not isinstance(card, dict) or set(card) - {"apps", "logins", "default"}:
+        raise PackError("slots.session_card takes apps, logins and default")
+    apps = card.get("apps") or {}
+    if not isinstance(apps, dict) or not all(isinstance(name, str) and isinstance(url, str) and url.startswith(("http://", "https://"))
+                                             for name, url in apps.items()):
+        raise PackError("slots.session_card.apps maps a name to an http(s) URL template")
+    logins = card.get("logins") or []
+    if not isinstance(logins, list) or not all(isinstance(row, dict) and set(row) == {"label", "user"} and all(isinstance(value, str) and value for value in row.values())
+                                               for row in logins):
+        raise PackError("slots.session_card.logins lists {label, user}")
+    if card.get("default") is not None and card["default"] not in [row["label"] for row in logins]:
+        raise PackError("slots.session_card.default is one of the logins' labels")
 
 
 def _patterns_list(value, label) -> None:
@@ -789,17 +809,25 @@ def _ide(data) -> None:
 
 
 def _desktop(data) -> None:
-    """desktop.overrides: names from DESKTOP_OVERRIDES, the Desktop fixes this machine needs."""
+    """desktop.overrides: names from DESKTOP_OVERRIDES, the Desktop fixes this machine needs. desktop.mermaid_url: the ES module
+    the diagram frame loads mermaid from (none: a diagram shows its source). desktop.live_jobs: how many of the newest jobs Live's
+    "all" stream merges (none: every ticket)."""
     raw = data.get("desktop") or {}
-    if not isinstance(raw, dict) or [key for key in raw if key != "overrides"]:
-        raise PackError("desktop takes overrides")
+    if not isinstance(raw, dict) or [key for key in raw if key not in ("overrides", "mermaid_url", "live_jobs")]:
+        raise PackError("desktop takes overrides (and mermaid_url, live_jobs)")
+    url = raw.get("mermaid_url")
+    if url is not None and (not isinstance(url, str) or not url.startswith("https://") or any(ch in url for ch in "'\"<> ")):
+        raise PackError("desktop.mermaid_url is an https URL of the mermaid ES module")
+    jobs = raw.get("live_jobs")
+    if jobs is not None and (not isinstance(jobs, int) or isinstance(jobs, bool) or jobs < 1):
+        raise PackError("desktop.live_jobs is a whole number above zero")
     names = raw.get("overrides") or []
     if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
         raise PackError("desktop.overrides must be a list of names")
     unknown = [name for name in names if name not in DESKTOP_OVERRIDES]
     if unknown:
         raise PackError(f"desktop.overrides: no override {unknown[0]} (known: {', '.join(DESKTOP_OVERRIDES)})")
-    data["desktop"] = {"overrides": list(dict.fromkeys(names))}
+    data["desktop"] = {"overrides": list(dict.fromkeys(names)), **({"mermaid_url": url} if url else {}), **({"live_jobs": jobs} if jobs else {})}
 
 
 def _seats(data) -> None:
@@ -1017,10 +1045,11 @@ def _outbox_policy(data) -> None:
     if raw is None:
         return
     from .intents import TYPES
-    if not isinstance(raw, dict) or set(raw) - {"auto", "amend_on_treat", "ci_rework_chain", "comment_card", "missing_skill"} or not isinstance(raw.get("auto", []), list):
+    if not isinstance(raw, dict) or set(raw) - {"auto", "amend_on_treat", "ci_rework_chain", "comment_card", "missing_skill", "ci_override"} or not isinstance(raw.get("auto", []), list):
         raise PackError("outbox takes auto: [{scope, types}], amend_on_treat, ci_rework_chain, comment_card and missing_skill")
     for key, meaning in (("ci_rework_chain", "false: a CI rework card is not followed by a tester and a reviewer card"),
-                         ("comment_card", "true: a hold or a send back comments the card that wrote the intent")):
+                         ("comment_card", "true: a hold or a send back comments the card that wrote the intent"),
+                         ("ci_override", "false: the human may not approve despite red or missing CI (default: may, with a reason, on one approval)")):
         if raw.get(key) is not None and not isinstance(raw[key], bool):
             raise PackError(f"outbox.{key} is true or false ({meaning})")
     if raw.get("missing_skill") not in (None, "hold", "rework"):

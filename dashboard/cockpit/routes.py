@@ -381,7 +381,33 @@ def _ticket_index(pack, only: str = ""):
     keys = sorted(set(grouped_intents) | set(grouped_cards))
     from cockpitlib.tracker import titles
     named = titles(pack, keys)
-    return {key: {**_ticket_row(key, grouped_intents.get(key) or [], grouped_cards.get(key) or []), "summary": named[key]} for key in keys}
+    rows = {key: {**_ticket_row(key, grouped_intents.get(key) or [], grouped_cards.get(key) or []), "summary": named[key],
+                  "last_active": _last_active(grouped_intents.get(key) or [], grouped_cards.get(key) or [])} for key in keys}
+    # newest activity first, like the QA evidence table (a ticket's cards and its outbox items)
+    return dict(sorted(rows.items(), key=lambda item: (item[1]["last_active"], item[0]), reverse=True))
+
+
+def _when(value) -> float:
+    """A record's time as epoch seconds: a number, or an ISO date."""
+    if value in (None, ""):
+        return 0.0
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        pass
+    import datetime
+    try:
+        return datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _last_active(intents, cards) -> float:
+    """When the ticket last moved: its newest card (created or completed) or outbox item (created or published)."""
+    times = [_when(card.get(key)) for card in cards for key in ("completed_at", "created_at")]
+    times += [_when(intent.get("created_at")) for intent in intents]
+    times += [_when((intent.get("receipt") or {}).get("time")) for intent in intents if isinstance(intent.get("receipt"), dict)]
+    return max(times, default=0.0)
 
 
 def mount(router):
@@ -396,6 +422,7 @@ def mount(router):
             "tracker": pack["jira_url"],
             "project": pack.get("jira_project") or "",
             "origins": staging["origins"],
+            "mermaid_url": (pack.get("desktop") or {}).get("mermaid_url") or "",
         }
 
     @router.get("/intent-types")
@@ -1396,6 +1423,49 @@ def mount(router):
         })
         return {"ok": True, "user": login.get("user") or user, "slot": slot, "out": "set on the slot"}
 
+    @router.get("/session-card")
+    def session_card(ticket: str = ""):
+        """While the human's manual session on this ticket is open: the slot's app addresses and the logins to pick from, with the
+        one the slot holds now. Closed (or no card in the pack): {open: false}."""
+        pack = _guard()
+        from cockpitlib.slots import CommandProvider, read_owner, read_slot_secret, read_ticket
+        spec = (pack.get("slots") or {}).get("session_card") or {}
+        count = max(1, int((pack.get("seats") or {}).get("slots") or 1))
+        slot = next((number for number in range(1, count + 1) if ticket and read_ticket(number) == ticket and read_owner(number) == "human"), 0)
+        if not slot or not spec:
+            return {"open": False, "ticket": ticket}
+        values = CommandProvider(pack).values(slot, ticket)
+
+        def fill(text: str) -> str:
+            for name, value in values.items():
+                text = text.replace("{" + name + "}", str(value))
+            return text
+
+        logins = [{"label": row["label"], "user": row["user"]} for row in spec.get("logins") or []]
+        stored = read_slot_secret(slot)
+        current = {"username": stored.get("username") or stored.get("email") or "", "password": stored.get("password") or ""} if stored.get("password") else None
+        if current and os.environ.get("COCKPIT_LANE"):
+            current.pop("password")
+        return {"open": True, "ticket": ticket, "slot": slot, "apps": [{"name": name, "url": fill(url)} for name, url in (spec.get("apps") or {}).items()],
+                "logins": logins, "default": spec.get("default") or (logins[0]["label"] if logins else ""), "current": current}
+
+    @router.post("/session-login")
+    def session_login(body: dict):
+        """A password for the picked user on the session's slot copy, through the pack's login command; kept as the slot's login."""
+        pack = _guard()
+        from cockpitlib.slots import provider_for, write_slot_secret
+        ticket = str(body.get("ticket") or "")
+        user = str(body.get("user") or "")
+        if not ticket or not user:
+            raise HTTPException(400, "ticket and user")
+        slot = int(body.get("slot") or 1)
+        login = _act(lambda: provider_for(pack.get("slot_provider"), pack).login(ticket, user))
+        if not login.get("password"):
+            raise HTTPException(409, "the pack's login command returned no password: nothing was set")
+        name = login.get("user") or user
+        write_slot_secret(slot, {"email": name, "username": name, "password": login["password"]})
+        return {"ok": True, "slot": slot, "user": name, "password": login["password"]}
+
     @router.post("/demo-start")
     def demo_start(body: dict):
         pack = _guard()
@@ -1563,16 +1633,9 @@ def mount(router):
 
     @router.get("/jobs")
     def jobs():
-        _guard()
-        from cockpitlib.intents import all_intents
-        found = []
-        seen = set()
-        for row in all_intents():
-            ticket = row.get("ticket")
-            if ticket and ticket not in seen:
-                seen.add(ticket)
-                found.append({"ticket": ticket, "last": row.get("created_at")})
-        return {"jobs": found}
+        pack = _guard()
+        from cockpitlib.lanefeed import jobs as listed
+        return {"jobs": listed(pack)}
 
     @router.get("/job-stream")
     def job_stream(ticket: str = "", since: str = ""):

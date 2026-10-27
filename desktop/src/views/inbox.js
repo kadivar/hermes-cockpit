@@ -30,7 +30,7 @@ function CardView({ c }) {
     h('div', { className: 'flex flex-wrap gap-2', style: sub }, h('span', null, c.status), h('span', null, c.assignee), c.created ? h('span', null, 'created ' + ago(c.created) + ' ago') : null, c.skills ? h('span', null, 'skills ' + (Array.isArray(c.skills) ? c.skills.join(', ') : c.skills)) : null, c.workspace ? h('span', { style: mono }, c.workspace) : null),
     // the only section open by default: issue · fix · ruled out · changes, in platform words
     h(TicketTools, { ticket: ticketOf(c.title), card: c.id, part: 'chat' }),
-    h(Section, { title: 'Brief', open: true, color: 'var(--ui-accent)' }, a.brief ? h('div', { dangerouslySetInnerHTML: { __html: a.brief } }) : h('div', { style: sub }, 'no Brief on this card yet (the plan format asks the lane for one: issue · fix · ruled out · changes)')),
+    h(Section, { title: 'Brief', open: true, color: 'var(--ui-accent)' }, a.brief ? h(RichMd, { html: a.brief }) : h('div', { style: sub }, 'no Brief on this card yet (the plan format asks the lane for one: issue · fix · ruled out · changes)')),
     h(TicketTools, { ticket: ticketOf(c.title), card: c.id, part: 'demo' }),
     // a card that works in a ticket worktree: the patch to review, uncommitted changes included, and the IDE on it
     c.worktree ? h(Section, { title: `Diff · ${c.worktree.repo} worktree (vs origin, the uncommitted patch included)`, extra: btn('Open IDE', () => openIde({ ticket: c.worktree.ticket }), { title: 'VS Code on the ticket workspace' }) }, h(DiffPanel, { params: { ticket: c.worktree.ticket, repo: c.worktree.repo }, defaultMode: 'origin' })) : null,
@@ -319,12 +319,19 @@ function Inbox({ rows, refresh, openAll }) {
   const [open, setOpenRaw] = useState(() => (openAll ? { flight: true, advisories: true, published: true, dropped: true } : CTX.storage.get('groups1', {})))
   const setOpen = (g, v) => { const n = { ...open, [g]: v }; setOpenRaw(n); CTX.storage.set('groups1', n) }
   const [search, setSearch] = useState('')
+  // security advisories are noisy: their rows and their group show only while the box at the top is ticked (kept per viewer)
+  const [security, setSecurityRaw] = useState(() => Boolean(CTX.storage.get('showSecurity', false)))
+  const setSecurity = (v) => { setSecurityRaw(v); CTX.storage.set('showSecurity', v) }
+  const alerts = ((aq.data && aq.data.advisories) || []).filter(alertable)
   const cards = (q.data && q.data.cards) || []
   const items = []
   for (const c of cards.filter((x) => (x.status === 'blocked' || x.status === 'triage') && !(notReady(x) && !x.parked && Date.now() / 1000 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: 'b' + c.id, icon: '❓', ticket: c.ticket || '', what: `${c.assignee}${c.status === 'triage' ? ' (asked twice)' : ''} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, ' ').slice(0, 140)}`, action: notReady(c) ? 'send back' : credentialAsk(c.question) ? 'staging login' : 'answer', ts: c.created_at ? new Date(c.created_at * 1000).toISOString() : null, color: 'var(--ui-warning, #c98a00)', card: c })
   const seenPr = new Set(); const seenCi = new Set()
   for (const r of rows) {
-    if (r.chain && r.chain.followed_by) continue   // step 1 of a chain publishes with the intent that follows it: one row for the pair
+    // step 1 of a chain publishes with the intent that follows it: one row for the pair, unless step 1 itself waits for you
+    // (a hold of yours, a question among them, or a posted review): then it is your row, or its question would only show in In flight
+    const stepOneNeedsYou = (r.status === 'held' && !(r.hold && r.hold.waits === 'lane')) || r.status === 'posted'
+    if (r.chain && r.chain.followed_by && !stepOneNeedsYou) continue
     const stepReady = !(r.chain && r.chain.role === 'content') || r.chain.step1_status === 'endorsed' || String(r.chain.step1_status).startsWith('published')
     const reasons = []
     if (r.type === 'ticket-done' && r.status === 'pending') reasons.push({ icon: '🏁', text: 'PR merged, nothing open — confirm done or reopen', action: 'confirm done', ts: r.created_at, color: 'var(--ui-accent)' })
@@ -368,7 +375,7 @@ function Inbox({ rows, refresh, openAll }) {
   for (const [repo, prs] of Object.entries((bq.data && bq.data.started) || {})) { if (!prs || !prs.length) continue; items.push({ key: 'bumpheld' + repo, icon: '📦', ticket: 'bumps', what: `${repo}: ${prs.length} bump PR(s) in progress — release returns them to the candidates`, action: 'release bumps', ts: bq.data.time, color: 'var(--ui-accent)', bumps: { repo, prs, release: true } }) }
   // the row says why in plain words (cockpitlib.health reads the run's output); the pane keeps the raw output behind a fold
   // a stack advisory the watch alerts on: an acknowledged one never comes back here; the Platform tab keeps it
-  for (const a of ((aq.data && aq.data.advisories) || []).filter(alertable)) items.push({ key: 'adv' + a.id, icon: '🛡', ticket: 'platform', what: advisoryWhat(a), action: 'advisory', ts: a.last_seen, color: severityColor(a), advisory: a })
+  for (const a of security ? alerts : []) items.push({ key: 'adv' + a.id, icon: '🛡', ticket: 'platform', what: advisoryWhat(a), action: 'advisory', ts: a.last_seen, color: severityColor(a), advisory: a })
   // a plugin's PR it is done with (a release that reached handoff): merge it when you are ready, as PP's approved PR
   // says; its tickets' ticket-done ack follows the merge
   for (const m of ((q.data && q.data.merge_ready) || [])) items.push({ key: `merge:${m.repo}#${m.number}`, icon: '👍', ticket: m.tickets[0] || 'platform',
@@ -423,10 +430,13 @@ function Inbox({ rows, refresh, openAll }) {
   // the gate sits at the bottom of the list, a gap under your rows: three collapsed groups, their rows only while open
   const compact = Boolean(sel)
   const pickAdvisory = (a) => { const it = { key: 'adv' + a.id, advisory: a }; setSel(sel && sel.key === it.key ? null : it) }
-  const gate = GROUPS.flatMap(([k, title, hint]) => [header(k, title, hint), ...(open[k] ? (k === 'advisories'
+  const gate = GROUPS.filter(([k]) => security || k !== 'advisories').flatMap(([k, title, hint]) => [header(k, title, hint), ...(open[k] ? (k === 'advisories'
     ? groupRows[k].map((a) => h(AdvisoryRow, { key: 'adv' + a.id, a, selected: sel && sel.key === 'adv' + a.id, onClick: () => pickAdvisory(a) }))
     : groupRows[k].map((r) => h(Row, { key: 'o' + r.id, r, selected: sel && sel.intent === r.id, onSelect: openIntent, compact }))) : [])])
   return h('div', { className: 'flex min-h-0 flex-1 flex-col' },
+    h('label', { className: 'flex items-center gap-1.5 px-3 py-1 text-xs border-b cursor-pointer select-none', 'data-security-toggle': security ? 'on' : 'off', style: { ...sub, borderColor: stroke } },
+      h('input', { type: 'checkbox', checked: security, onChange: (e) => setSecurity(e.target.checked) }),
+      `Show security advisories${alerts.length ? ` (${alerts.length} alert${alerts.length === 1 ? '' : 's'})` : ''}`),
     running.length || (sweep && (sweep.running || sweep.requested)) ? h('div', { className: 'px-3 py-1 text-xs border-b', style: { ...sub, borderColor: stroke } }, 'working now: ' + [...running.map((c) => `${c.ticket || ''} ${c.assignee} (${c.status.replace('_', ' ')})`), ...(sweep && sweep.running ? ['gatekeeper sweep (endorsing)'] : sweep && sweep.requested ? ['gatekeeper sweep queued'] : [])].join(' · ')) : null,
     h(SplitList, { cols: compact ? COMPACT_COLS : OUTBOX_COLS, labels: compact ? LABELS.compact : LABELS.full, rows: items, selected: sel, onSelect: pick, onClose: () => setSel(null), empty: 'Nothing for you. The lanes are either working or idle.', detailWidth: '46%', footer: gate,
       renderRow: (it) => itemRow(it, sel && sel.key === it.key, () => pick(it), compact),

@@ -146,7 +146,7 @@ function Chip() {
   const approved = [...new Set(rows.filter((r) => r.pr && !r.pr.merged && r.pr.approvals && r.pr.approvals.length).map((r) => `${r.ticket}#${r.pr.number}`))]
   const watchersBad = ((nq.data && nq.data.watchers) || []).filter((w) => !w.ok).map((w) => w.name)
   const blocked = ((nq.data && nq.data.cards) || []).filter((c) => c.status === 'blocked' || c.status === 'triage').map((c) => c.id)
-  const advisories = ((aq.data && aq.data.advisories) || []).filter((a) => a.alert && !a.acknowledged).map((a) => a.id)   // once per newly alertable advisory; an acknowledged one never
+  const advisories = CTX.storage.get('showSecurity', false) ? ((aq.data && aq.data.advisories) || []).filter((a) => a.alert && !a.acknowledged).map((a) => a.id) : []   // hidden with the Inbox's security box   // once per newly alertable advisory; an acknowledged one never
   const watch = (key, ids, title, body) => useEffect(() => {
     if (!q.data) return
     const seen = new Set(CTX.storage.get(key, [])); const fresh = ids.filter((x) => !seen.has(x))

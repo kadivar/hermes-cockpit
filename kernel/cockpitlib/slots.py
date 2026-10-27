@@ -219,7 +219,9 @@ def read_slot_secret(slot: int) -> dict:
     """The slot's demo login: data/login.json, else the login.json or demo.json the pack's login command keeps in the
     slot's state folder. {username, email, password} plus whatever else the file says."""
     folder = state_dir(int(slot or 1))
-    for path in (_slot_secret_path(slot), os.path.join(folder, "login.json"), os.path.join(folder, "demo.json")):
+    mirror = pack_state_dir(int(slot or 1))   # the pack's own state folder (slots.state_dir), where its login command keeps them
+    extra = [os.path.join(mirror, "login.json"), os.path.join(mirror, "demo.json")] if mirror else []
+    for path in (_slot_secret_path(slot), os.path.join(folder, "login.json"), os.path.join(folder, "demo.json"), *extra):
         if not os.path.isfile(path):
             continue
         try:

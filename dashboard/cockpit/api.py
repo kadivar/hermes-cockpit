@@ -258,6 +258,19 @@ def intent(id: str):
     return enrich(row, pack)
 
 
+@router.post("/ci-override")
+def ci_override_route(body: dict):
+    """The human approves despite CI, with a reason (the pack's outbox.ci_override)."""
+    pack = _guard()
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.outbox import ci_override
+    try:
+        intent = ci_override(pack, body.get("id") or "", body.get("reason") or "")
+    except CockpitError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {"ok": True, "id": intent["id"], "ci_override": intent["ci_override"]}
+
+
 @router.post("/publish")
 def publish(body: dict):
     """Publish one intent as the human. On a posted review this is stage 2: the verdict and summary the human gives."""
