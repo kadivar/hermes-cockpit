@@ -244,3 +244,123 @@ def test_the_boards_done_window_comes_from_the_pack(env, pack_file, monkeypatch,
     pack = load(_copy_pack(pack_file, tmp_path, lambda data: data.setdefault("desktop", {}).update(done_recent_hours=72)))
     assert board(pack)["recent_hours"] == 72
     _bad(pack_file, tmp_path, lambda data: data.setdefault("desktop", {}).update(done_recent_hours=0), match="done_recent_hours")
+
+
+# --- the CI watch asks a failed branch head every pass for free, and the records change only on a fact -------------------
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_failed_branch_head_is_asked_every_pass_for_free_and_a_rerun_by_hand_is_seen_at_once(env, pack_file, monkeypatch):
+    from cockpitlib import ciwatch
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.outbox import create, endorse
+    from cockpitlib.publish import execute
+    from cockpitlib.recordwrite import Checks
+    from tests import fakegh
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    assert "ci_reread_minutes" not in (pack.get("hours") or {})
+    repo = pack["repos"]["repos"][0]["name"]
+    full = f"{pack['github_org']}/{repo}"
+    fakegh.setup(me=pack["forge"]["human_login"], repos=[full])
+    ticket = f"{pack['jira_project']}-1477"
+    branch = f"work/{ticket}"
+    settle = float((pack.get("hours") or {}).get("ci_settle_minutes") or ciwatch.SETTLE_MINUTES) * 60
+
+    def published(name):
+        fakegh.commit(repo, branch, name=name)
+        row = endorse(create(pack, ticket, "push-branch", "c", "push", {"repo": repo, "branch": branch})["id"], "low", "", "gatekeeper",
+                      "fixture-a", "fixture-large")
+        assert execute(row, pack=pack)["ok"]
+        return load_intent(row["id"])["payload"]["sha"]
+
+    def asked(sha, since):
+        return [call for call in fakegh.calls()[since:] if f"head_sha={sha}" in call["path"]]
+
+    old = published("old.txt")
+    fakegh.run(full, 8101, old, "tests", conclusion="failure")
+    ciwatch.watch(pack, now=1000)
+    ciwatch.watch(pack, now=1000 + settle)
+    sha = published("new.txt")   # the branch moved on: the old failed commit is no longer its head
+    fakegh.run(full, 8102, sha, "tests", conclusion="failure")
+    assert len(ciwatch.watch(pack, now=2000)["cards"]) == 1
+    ciwatch.watch(pack, now=2000 + settle)   # the runs are unchanged (a 304): the settle clock still moves on
+    path = ciwatch.record_path(ticket, repo, sha)
+    record = json.load(open(path, encoding="utf-8"))
+    assert record["settled"] and record["state"] == "failed"
+    assert json.load(open(ciwatch.record_path(ticket, repo, old), encoding="utf-8"))["settled"]
+    mtime, before = os.path.getmtime(path), len(fakegh.calls())
+    for n in range(3):
+        assert ciwatch.watch(pack, now=2000 + settle + 60 * (n + 1))["cards"] == []
+    calls = asked(sha, before)
+    assert len(calls) == 3 and all(call.get("if_none_match") for call in calls)   # every pass, each a conditional read
+    assert os.path.getmtime(path) == mtime   # nothing new: the record is not written
+    assert not asked(old, before)   # an older push on the branch waits for the slow re-read
+    seen = Checks("ci").get(path)
+    assert seen["etag"] == calls[-1]["if_none_match"] and ciwatch.state_for(ticket, repo, sha)["last_check"] == seen["at"]
+    # A rerun started by hand on the forge is seen on the next pass; its green follows once it settles.
+    fakegh.run(full, 8102, sha, "tests", status="in_progress", attempt=2)
+    later = 2000 + settle + 600
+    ciwatch.watch(pack, now=later)
+    record = json.load(open(path, encoding="utf-8"))
+    assert record["state"] == "running" and "settled" not in record
+    fakegh.run(full, 8102, sha, "tests", conclusion="success", attempt=2)
+    assert ciwatch.watch(pack, now=later + 60)["green"] == []
+    assert ciwatch.watch(pack, now=later + 60 + settle)["green"] == [sha]
+    record = json.load(open(path, encoding="utf-8"))
+    assert record["settled"] and record["runs"][0]["passed_after_rerun"]
+
+
+def test_the_forge_reads_conditionally_and_says_when_nothing_changed():
+    from types import SimpleNamespace
+
+    from cockpitlib.forge import Forge
+    replies, asked = [], []
+
+    def runner(args, **_kw):
+        asked.append(args)
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    forge = Forge({}, runner=runner)
+    replies.append(SimpleNamespace(returncode=0, stdout='HTTP/2.0 200 OK\r\nEtag: W/"a1"\r\n\r\n{"workflow_runs": []}', stderr=""))
+    assert forge.get_if_changed("repos/o/r/actions/runs") == {"changed": True, "etag": 'W/"a1"', "body": {"workflow_runs": []}}
+    assert asked[-1] == ["gh", "api", "-i", "repos/o/r/actions/runs"]
+    replies.append(SimpleNamespace(returncode=1, stdout='HTTP/2.0 304 Not Modified\nEtag: W/"a1"\n\n', stderr="gh: HTTP 304"))
+    assert forge.get_if_changed("repos/o/r/actions/runs", 'W/"a1"') == {"changed": False, "etag": 'W/"a1"', "body": None}
+    assert asked[-1][-2:] == ["-H", 'If-None-Match: W/"a1"']
+    replies.append(SimpleNamespace(returncode=0, stdout="HTTP/2.0 200 OK\n\nplain", stderr=""))
+    assert forge.get_if_changed("x") == {"changed": True, "etag": "", "body": "plain"}   # no ETag, a body that is no JSON
+    replies.append(SimpleNamespace(returncode=0, stdout="HTTP/2.0 200 OK\n\n", stderr=""))
+    assert forge.get_if_changed("x")["body"] == {}
+    replies.append(SimpleNamespace(returncode=1, stdout="HTTP/2.0 404 Not Found\n\n{}", stderr="gh: Not Found (HTTP 404)"))
+    with pytest.raises(CockpitError, match="Not Found"):
+        forge.get_if_changed("x")
+    replies.append(OSError("no gh"))
+    with pytest.raises(CockpitError, match="no gh"):
+        forge.get_if_changed("x")
+
+
+def test_the_pages_show_when_a_record_was_last_read_though_the_record_was_not_written(env):
+    from cockpitlib.acts import pr_state
+    from cockpitlib.outbox import _pr_state
+    from cockpitlib.paths import qa, records, records_name
+    from cockpitlib.recordwrite import Checks, with_checked, write_record
+    from cockpitlib.statecommit import _concern
+    path = os.path.join(qa(), "T-9", "pr", "api-5.json")
+    write_record(path, {"ticket": "T-9", "repo": "api", "number": 5, "last_check": "2026-01-01T00:00:00Z"})
+    assert pr_state("T-9", "api", 5)["last_check"] == "2026-01-01T00:00:00Z"   # no read recorded yet: the record's own time
+    checks = Checks("pr")
+    checks.mark(path)
+    checks.save()
+    at = Checks("pr").get(path)["at"]
+    assert pr_state("T-9", "api", 5)["last_check"] == at and _pr_state("T-9", "api", 5)["last_check"] == at
+    assert json.load(open(path, encoding="utf-8"))["last_check"] == "2026-01-01T00:00:00Z"   # the record is untouched
+    assert with_checked("pr", path, {}) == {}
+    assert with_checked("pr", path, {"last_check": "2999-01-01T00:00:00Z"})["last_check"] == "2999-01-01T00:00:00Z"
+    kept = os.path.relpath(os.path.join(records(), "watch", "pr-checked.json"), os.path.dirname(records()))
+    assert os.path.isfile(os.path.join(os.path.dirname(records()), kept)) and _concern(f"{records_name().rstrip('/')}/watch/pr-checked.json") == ""
+    open(os.path.join(records(), "watch", "pr-checked.json"), "w").write("[]")
+    assert Checks("pr").data == {} and Checks("pr").get(path) == {}   # a checks file that is no map reads as none

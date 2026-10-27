@@ -14,7 +14,7 @@ import time
 
 from .errors import CockpitError
 from .intents import OPEN_STATUSES, all_intents
-from .recordwrite import write_record
+from .recordwrite import Checks, write_record
 from .timeutil import iso
 
 QUIET_SECONDS = 2 * 3600
@@ -591,6 +591,7 @@ def watch(pack, now=None) -> dict:
     stale = float(((pack or {}).get("hours") or {}).get("pr_stale_hours") or STALE_HOURS) * 3600
     result = {"rows": [], "cards": [], "done": [], "errors": []}
     tickets = set()
+    checks = Checks("pr")   # when each PR was read: watch/pr-checked.json, so a pass that finds nothing new writes no record
     discover(pack, forge)   # the PRs the human opened by hand on a pushed branch, when the pack asks
     for ticket, repo, number in watched():
         try:
@@ -598,6 +599,7 @@ def watch(pack, now=None) -> dict:
         except CockpitError as exc:
             result["errors"].append(f"{repo}#{number}: {exc}")
             continue
+        checks.mark(record_path(ticket, repo, number))
         tickets.add(ticket)
         if record["role"] == "author" and record["new"]:
             result["rows"].append({"ticket": ticket, "repo": repo, "number": number, "new": len(record["new"])})
@@ -633,6 +635,7 @@ def watch(pack, now=None) -> dict:
             notify(pack, "ticket_done", ticket, f"{ticket}: every PR is merged and nothing is open; its acknowledgement waits for you ({made})\n", ticket=ticket)
     if owed != was:
         _write(owed_path, {"tickets": sorted(owed)})
+    checks.save()
     return result
 
 

@@ -336,19 +336,16 @@ def test_a_failed_commit_settles_and_is_not_read_every_pass_and_a_pack_without_t
 
 
 def test_a_record_is_written_only_when_it_says_something_new(tmp_path):
-    from cockpitlib.recordwrite import REFRESH_MINUTES, write_record
+    from cockpitlib.recordwrite import write_record
     path = str(tmp_path / "qa" / "T-1" / "pr" / "r-1.json")
-    now = 1_800_000_000
-    stamp = lambda offset: __import__("cockpitlib.timeutil", fromlist=["iso"]).iso(__import__("datetime").datetime.fromtimestamp(now + offset, __import__("datetime").timezone.utc))
-    assert write_record(path, {"state": "open", "last_check": stamp(0)}, now=now)
+    assert write_record(path, {"state": "open", "last_check": "2026-10-27T10:00:00Z"})
     mtime = os.path.getmtime(path)
-    assert not write_record(path, {"state": "open", "last_check": stamp(60)}, now=now + 60)   # only the time moved
-    assert os.path.getmtime(path) == mtime
-    assert write_record(path, {"state": "merged", "last_check": stamp(120)}, now=now + 120)   # a real change
-    later = now + 120 + (REFRESH_MINUTES + 1) * 60
-    assert write_record(path, {"state": "merged", "last_check": stamp(later - now)}, now=later)   # the stamp is refreshed once it is old
-    assert json.load(open(path))["last_check"] == stamp(later - now)
-    assert not write_record(path, json.load(open(path)), now=later)   # identical, even to the stamp
+    assert not write_record(path, {"state": "open", "last_check": "2026-10-27T11:00:00Z"})   # only the time moved, however long ago
+    assert os.path.getmtime(path) == mtime and json.load(open(path))["last_check"] == "2026-10-27T10:00:00Z"
+    assert write_record(path, {"state": "merged", "last_check": "2026-10-27T11:05:00Z"})   # a real change brings its time along
+    assert json.load(open(path)) == {"state": "merged", "last_check": "2026-10-27T11:05:00Z"}
+    json.dump(["not", "a", "record"], open(path, "w"))
+    assert write_record(path, {"state": "merged"})   # a file that is no record is replaced
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

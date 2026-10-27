@@ -1940,7 +1940,9 @@ def acknowledge_closed(pack) -> list:
 
 
 def pr_state(ticket, repo, number) -> dict:
-    return _read(_pr_path(ticket, repo, number)) or {"ticket": ticket, "repo": repo, "number": number, "comments": []}
+    from .recordwrite import with_checked
+    path = _pr_path(ticket, repo, number)
+    return with_checked("pr", path, _read(path)) or {"ticket": ticket, "repo": repo, "number": number, "comments": []}
 
 
 def forget_pr(ticket, repo, number) -> dict:

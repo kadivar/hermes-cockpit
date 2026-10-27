@@ -2,7 +2,10 @@
 
 A failed attempt of a run gets one analyst card, with the failed jobs' log tail and the run's flaky history. A commit
 whose runs all passed is announced green once, after the runs have settled; a commit that no CI picks up within the
-pack's time is recorded as having none. A dismissed commit, a settled one and a merged or closed PR are not read again.
+pack's time is recorded as having none. A dismissed commit, a settled one and a merged or closed PR are not read again,
+except a failed commit that is still its branch's newest push: a rerun of it (published from the outbox or started by hand
+on the forge) must be seen within a pass, so it is asked every pass with a conditional read, which the forge answers
+"unchanged" without counting it. When each record was read, and that read's ETag, live in watch/ci-checked.json.
 """
 import json
 import os
@@ -11,7 +14,7 @@ import time
 
 from .errors import CockpitError
 from .intents import all_intents, save
-from .recordwrite import write_record
+from .recordwrite import Checks, with_checked, write_record
 from .timeutil import iso, stamp
 
 FAILED = ("failure", "timed_out", "startup_failure")
@@ -195,6 +198,28 @@ def _announce(pack, ticket: str, sha: str, what: str) -> bool:
     return bool(notify(pack, f"ci_{what}", f"{ticket}@{sha}", f"{ticket}: CI is {what} on {sha[:9]}\n", ticket=ticket, sha=sha)["ok"])
 
 
+def _newest(watched, records) -> dict:
+    """The newest watched commit of each (repo, branch), by when the watch first saw it: a rerun matters on a branch's head."""
+    best = {}
+    for _ticket, repo, sha, branch in watched:
+        seen = _epoch(records[(repo, sha)].get("first_seen"), float("inf"))
+        if (repo, branch) not in best or seen >= best[(repo, branch)][0]:
+            best[(repo, branch)] = (seen, sha)
+    return {key: sha for key, (_seen, sha) in best.items()}
+
+
+def _runs(forge, repo: str, sha: str, path: str, checks):
+    """The commit's runs from the forge, or None when they are the same as at the last read (a conditional read)."""
+    url = f"repos/{forge.repo(repo)}/actions/runs?head_sha={sha}&per_page=100"
+    conditional = getattr(forge, "get_if_changed", None)
+    if conditional is None:
+        checks.mark(path)
+        return forge.get(url) or {}
+    found = conditional(url, checks.get(path).get("etag") or "")
+    checks.mark(path, found["etag"])
+    return (found["body"] or {}) if found["changed"] else None
+
+
 def watch(pack, now=None) -> dict:
     """One pass over every watched commit. {failed, cards, green, errors}."""
     from .publish import forge_for
@@ -202,29 +227,41 @@ def watch(pack, now=None) -> dict:
     moment = time.time() if now is None else now
     failing = failed_states(pack)
     done = {"failed": [], "cards": [], "green": [], "errors": [], "none": []}
-    for ticket, repo, sha, branch in commits(pack):
+    checks = Checks("ci")
+    watched = commits(pack)
+    records = {(repo, sha): _read(record_path(ticket, repo, sha)) for ticket, repo, sha, _branch in watched}
+    newest = _newest(watched, records)
+    for ticket, repo, sha, branch in watched:
         path = record_path(ticket, repo, sha)
-        record = _read(path) or {"ticket": ticket, "repo": repo, "sha": sha, "branch": branch, "first_seen": moment,
-                                 "cards": {}, "announced": [], "runs": []}
+        record = records[(repo, sha)] or {"ticket": ticket, "repo": repo, "sha": sha, "branch": branch, "first_seen": moment,
+                                          "cards": {}, "announced": [], "runs": []}
         if record.get("dismissed") or _dismissed(ticket, repo, sha):
             continue
-        if record.get("settled"):
+        # a failed branch head is asked every pass when the forge can answer "unchanged" for free: a rerun shows at once
+        hot = record.get("state") == "failed" and newest.get((repo, branch)) == sha and hasattr(forge, "get_if_changed")
+        if record.get("settled") and not hot:
             # a settled commit is read again every `hours.ci_reread_minutes` (a run started by hand on the forge is a new
-            # attempt); without the setting it is not read again
+            # attempt); without the setting a failed one is read every FAILED_REREAD_MINUTES and a green one not again
             again = ((pack or {}).get("hours") or {}).get("ci_reread_minutes") or (FAILED_REREAD_MINUTES if record.get("state") == "failed" else None)
-            if not again or moment - _stamp(record.get("last_check")) < float(again) * 60:
+            if not again or moment - checks.at(path, record) < float(again) * 60:
                 continue
         try:
-            listed = forge.get(f"repos/{forge.repo(repo)}/actions/runs?head_sha={sha}&per_page=100") or {}
+            listed = _runs(forge, repo, sha, path, checks)
         except CockpitError as exc:
             done["errors"].append(f"{forge.repo(repo)}: {exc}")
             continue
+        if listed is None and record.get("settled"):
+            continue   # nothing new on a settled commit: no write, no card, no notice
+        if listed is None:
+            listed = {"workflow_runs": record.get("runs") or []}   # unchanged runs: the clocks below still move on
         runs = listed.get("workflow_runs") or []
         previous = {run.get("id"): run for run in record.get("runs") or []}
         record["runs"] = []
         for run in runs:
             seen = previous.get(run["id"]) or {}
-            failed_before = seen.get("conclusion") in failing
+            # it failed before when the last read saw it fail, or when one of its attempts has a card: a rerun seen while it
+            # was going (no conclusion yet) still passes after a failure
+            failed_before = seen.get("conclusion") in failing or any(key.startswith(f"{run['id']}-") for key in record.get("cards") or {})
             row = {"id": run["id"], "name": run.get("name"), "status": run.get("status"), "conclusion": run.get("conclusion"),
                    "run_attempt": run.get("run_attempt") or 1, "html_url": run.get("html_url") or "",
                    "passed_after_rerun": seen.get("passed_after_rerun") or (failed_before and run.get("conclusion") in PASSED)}
@@ -252,8 +289,9 @@ def watch(pack, now=None) -> dict:
         if failures:
             record.update(state="failed", summary=", ".join(sorted({str(run.get("name")) for run in failures})))
             done["failed"].append({"ticket": ticket, "sha": sha})
-            if running:
+            if running:   # a rerun under way: the commit is watched every pass again until it ends
                 record["completed_at"] = None
+                record.pop("settled", None)
             else:
                 # every run has finished and each failure has its card: the commit settles like a green one does, so it
                 # is not read (and its record rewritten) on every pass
@@ -263,6 +301,7 @@ def watch(pack, now=None) -> dict:
                     record["settled"] = True
         elif running:
             record.update(state="running", summary=f"{len(running)} run(s) still going", completed_at=None)
+            record.pop("settled", None)
         else:
             record["state"] = "success"
             record["summary"] = "every run passed"
@@ -274,6 +313,7 @@ def watch(pack, now=None) -> dict:
                     done["green"].append(sha)
                 record["settled"] = True
         _write(path, record)
+    checks.save()
     return done
 
 
@@ -281,7 +321,8 @@ def state_for(ticket: str, repo: str, sha: str, pack=None) -> dict:
     """What the Inbox shows for a commit: the record, whether a card is analysing it, and whether it was handled."""
     if not (ticket and repo and sha):
         return {}
-    record = _read(record_path(ticket, repo, sha))
+    path = record_path(ticket, repo, sha)
+    record = with_checked("ci", path, _read(path))
     if not record:
         return {}
     statuses = {}

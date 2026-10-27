@@ -114,8 +114,10 @@ def _pr_state(ticket: str, repo: str, number) -> dict:
     from .store import read_json
     if not (ticket and repo and number):
         return {}
-    data = read_json(os.path.join(qa(), ticket, "pr", f"{repo}-{number}.json"))
-    return data if isinstance(data, dict) else {}
+    from .recordwrite import with_checked
+    path = os.path.join(qa(), ticket, "pr", f"{repo}-{number}.json")
+    data = read_json(path)
+    return with_checked("pr", path, data) if isinstance(data, dict) else {}
 
 
 def _load_or_refuse(iid: str) -> dict:
