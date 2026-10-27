@@ -57,6 +57,27 @@ class Forge:
     def get(self, path: str):
         return self._gh([path])
 
+    def get_if_changed(self, path: str, etag: str = "") -> dict:
+        """A conditional read: {changed, etag, body}. An unchanged answer (304) is not counted against the rate limit, so
+        a watcher can ask every pass; `gh` exits 1 on it, so the status line decides."""
+        args = ["-i", path, *(["-H", f"If-None-Match: {etag}"] if etag else [])]
+        try:
+            done = self.runner(["gh", "api", *args], capture_output=True, text=True, check=False)
+        except OSError as exc:
+            raise CockpitError(f"gh: {exc}") from exc
+        head, _, text = (done.stdout or "").replace("\r\n", "\n").partition("\n\n")
+        status = (head.split("\n", 1)[0].split() + ["", ""])[1]
+        if status == "304":
+            return {"changed": False, "etag": etag, "body": None}
+        if done.returncode != 0:
+            raise CockpitError(f"gh api {path}: {(done.stderr or done.stdout or 'failed').strip()[-300:]}")
+        found = next((line.split(":", 1)[1].strip() for line in head.split("\n") if line.lower().startswith("etag:")), "")
+        try:
+            body = json.loads(text) if text.strip() else {}
+        except ValueError:
+            body = text
+        return {"changed": True, "etag": found, "body": body}
+
     def write(self, method: str, path: str, body=None):
         self.writes.append({"method": method, "path": path, "body": body})
         if self.dry_run:

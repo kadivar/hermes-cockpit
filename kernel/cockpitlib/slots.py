@@ -241,6 +241,21 @@ def keep_stack(slot: int) -> None:
     open(os.path.join(state_dir(int(slot)), "stack-kept"), "w", encoding="utf-8").write("kept\n")
 
 
+def slot_apps(pack, slot: int, ticket: str = "") -> list:
+    """The pack's slots.session_card.apps for one slot: [{name, url, repo}], the URL with {slot}, {ticket} and {port.<name>} filled in."""
+    apps = (((pack or {}).get("slots") or {}).get("session_card") or {}).get("apps") or {}
+    if not apps:
+        return []
+    values = CommandProvider(pack).values(int(slot), ticket)
+    found = []
+    for name, spec in apps.items():
+        url = spec.get("url") if isinstance(spec, dict) else spec
+        for key, value in values.items():
+            url = url.replace("{" + key + "}", str(value))
+        found.append({"name": name, "url": url, "repo": (spec.get("repo") if isinstance(spec, dict) else "") or ""})
+    return found
+
+
 def read_ticket(slot: int) -> str:
     path = os.path.join(state_dir(slot), "ticket")
     if not os.path.isfile(path):

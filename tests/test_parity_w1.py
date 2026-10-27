@@ -296,6 +296,59 @@ def test_ci_announces_a_failure_comments_a_failing_rerun_and_rereads_a_settled_c
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_failed_commit_settles_and_is_not_read_every_pass_and_a_pack_without_the_setting_still_rereads_it(env, pack_file, monkeypatch):
+    from cockpitlib import ciwatch
+    base = load(pack_file)
+    ticket = f"{base['jira_project']}-59"
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    assert "ci_reread_minutes" not in (pack.get("hours") or {})
+    monkeypatch.setattr(ciwatch, "_tail", lambda *a: "")
+    monkeypatch.setattr(ciwatch, "_announce", lambda pack, ticket, sha, what: "ok")
+    monkeypatch.setattr(ciwatch, "commits", lambda pack: [(ticket, "api", "deadbeef12345", "work")])
+    reads = []
+
+    class Forge:
+        runs = [{"id": 21, "name": "tests", "status": "completed", "conclusion": "failure", "run_attempt": 1, "html_url": "u"}]
+
+        def repo(self, name):
+            return f"org/{name}"
+
+        def get(self, path):
+            reads.append(path)
+            return {"workflow_runs": Forge.runs}
+    monkeypatch.setattr("cockpitlib.publish.forge_for", lambda pack: Forge())
+    path = ciwatch.record_path(ticket, "api", "deadbeef12345")
+    ciwatch.watch(pack, now=1000)
+    assert not json.load(open(path)).get("settled")   # just failed: the settle window has not passed
+    settle = float((pack.get("hours") or {}).get("ci_settle_minutes") or ciwatch.SETTLE_MINUTES) * 60
+    ciwatch.watch(pack, now=1000 + 60)   # completed_at is stamped on this pass
+    ciwatch.watch(pack, now=1000 + 60 + settle + 1)
+    assert json.load(open(path))["settled"] is True
+    seen = len(reads)
+    ciwatch.watch(pack, now=1000 + 60 + settle + 120)
+    assert len(reads) == seen   # settled: the forge is not read again
+    record = json.load(open(path))
+    record["last_check"] = "2026-10-26T10:00:00Z"
+    json.dump(record, open(path, "w"))
+    Forge.runs = [{**Forge.runs[0], "id": 22, "run_attempt": 2}]
+    assert len(ciwatch.watch(pack, now=1e12)["cards"]) == 1   # no pack setting: the default re-read still sees a hand-run attempt
+
+
+def test_a_record_is_written_only_when_it_says_something_new(tmp_path):
+    from cockpitlib.recordwrite import write_record
+    path = str(tmp_path / "qa" / "T-1" / "pr" / "r-1.json")
+    assert write_record(path, {"state": "open", "last_check": "2026-10-27T10:00:00Z"})
+    mtime = os.path.getmtime(path)
+    assert not write_record(path, {"state": "open", "last_check": "2026-10-27T11:00:00Z"})   # only the time moved, however long ago
+    assert os.path.getmtime(path) == mtime and json.load(open(path))["last_check"] == "2026-10-27T10:00:00Z"
+    assert write_record(path, {"state": "merged", "last_check": "2026-10-27T11:05:00Z"})   # a real change brings its time along
+    assert json.load(open(path)) == {"state": "merged", "last_check": "2026-10-27T11:05:00Z"}
+    json.dump(["not", "a", "record"], open(path, "w"))
+    assert write_record(path, {"state": "merged"})   # a file that is no record is replaced
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_real_ci_verdict_gives_intake_the_diagnosis_and_a_rerun_names_its_card(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     from cockpitlib import acts, ciwatch

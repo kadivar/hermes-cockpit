@@ -1352,6 +1352,17 @@ def mount(router):
         if os.environ.get("COCKPIT_LANE") and isinstance(login, dict):
             login = {key: value for key, value in login.items() if key != "password"}
         slot_env = next((item["name"] for item in pack.get("environments") or [] if item.get("slot")), "")
+        from cockpitlib.slots import slot_apps
+        own = slot_apps(pack, int(record["slot"]), ticket) if record.get("slot") else []
+        if own:   # a slot demo: the slot's own addresses, not the staging origins
+            from cockpitlib.acts import origins_up
+            from cockpitlib.paths import wt
+            origins = {row["name"]: row["url"] for row in own}
+            up = origins_up(origins)
+            apps = [{**item, **({"repo": row["repo"], "worktree": os.path.isdir(os.path.join(wt(), ticket, row["repo"]))} if row["repo"] else {})}
+                    for item, row in zip(_page_apps(origins, up), own)]
+        else:
+            apps = _page_apps(origins, up)
         return {
             "env": record.get("env") or (slot_env if record.get("slot") and slot_env else "staging"),
             "ticket": ticket,
@@ -1362,7 +1373,7 @@ def mount(router):
             "login": login,
             "origins": origins,
             "up": up,
-            "apps": _page_apps(origins, up),
+            "apps": apps,
         }
 
     @router.post("/demo")
@@ -1428,25 +1439,20 @@ def mount(router):
         """While the human's manual session on this ticket is open: the slot's app addresses and the logins to pick from, with the
         one the slot holds now. Closed (or no card in the pack): {open: false}."""
         pack = _guard()
-        from cockpitlib.slots import CommandProvider, read_owner, read_slot_secret, read_ticket
+        from cockpitlib.slots import read_owner, read_slot_secret, read_ticket
         spec = (pack.get("slots") or {}).get("session_card") or {}
         count = max(1, int((pack.get("seats") or {}).get("slots") or 1))
         slot = next((number for number in range(1, count + 1) if ticket and read_ticket(number) == ticket and read_owner(number) == "human"), 0)
         if not slot or not spec:
             return {"open": False, "ticket": ticket}
-        values = CommandProvider(pack).values(slot, ticket)
-
-        def fill(text: str) -> str:
-            for name, value in values.items():
-                text = text.replace("{" + name + "}", str(value))
-            return text
+        from cockpitlib.slots import slot_apps
 
         logins = [{"label": row["label"], "user": row["user"]} for row in spec.get("logins") or []]
         stored = read_slot_secret(slot)
         current = {"username": stored.get("username") or stored.get("email") or "", "password": stored.get("password") or ""} if stored.get("password") else None
         if current and os.environ.get("COCKPIT_LANE"):
             current.pop("password")
-        return {"open": True, "ticket": ticket, "slot": slot, "apps": [{"name": name, "url": fill(url)} for name, url in (spec.get("apps") or {}).items()],
+        return {"open": True, "ticket": ticket, "slot": slot, "apps": [{"name": row["name"], "url": row["url"]} for row in slot_apps(pack, slot, ticket)],
                 "logins": logins, "default": spec.get("default") or (logins[0]["label"] if logins else ""), "current": current}
 
     @router.post("/session-login")

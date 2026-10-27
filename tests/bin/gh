@@ -4,6 +4,7 @@
 State: $COCKPIT_ROOT/fake-gh.json (tests.fakegh seeds it). Every call is appended to $COCKPIT_ROOT/fake-gh-calls.jsonl.
 state["fail"] maps "METHOD path-regex" to an error message, to make one call fail.
 """
+import hashlib
 import json
 import os
 import re
@@ -271,6 +272,7 @@ def main(argv):
     words, method, body = argv[1:], "GET", None
     path = ""
     index = 0
+    headers, include = {}, False
     while index < len(words):
         word = words[index]
         if word in ("--method", "-X"):
@@ -279,19 +281,35 @@ def main(argv):
         elif word == "--input":
             body = json.load(open(words[index + 1], encoding="utf-8"))
             index += 2
+        elif word == "-i":   # the reply's status line and headers first, as gh prints them
+            include = True
+            index += 1
+        elif word == "-H":
+            name, _, value = words[index + 1].partition(":")
+            headers[name.strip().lower()] = value.strip()
+            index += 2
         else:
             path = path or word
             index += 1
     state = load()
     with open(CALLS, "a", encoding="utf-8") as handle:
-        handle.write(json.dumps({"method": "POST" if path == "graphql" else method, "path": path, "body": body}) + "\n")
+        handle.write(json.dumps({"method": "POST" if path == "graphql" else method, "path": path, "body": body,
+                                 **({"if_none_match": headers["if-none-match"]} if "if-none-match" in headers else {})}) + "\n")
     for rule, message in (state.get("fail") or {}).items():
         want_method, pattern = rule.split(" ", 1)
         if want_method == ("POST" if path == "graphql" else method) and re.search(pattern, path if path != "graphql" else json.dumps(body)):
             fail(message)
     answer = graphql(state, body) if path == "graphql" else rest(state, method, path, body or {})
     save(state)
-    print(json.dumps(answer))
+    if not include:
+        print(json.dumps(answer))
+        return
+    # a conditional read as GitHub answers it: the ETag follows the body, and a match is a 304 that gh exits 1 on
+    etag = 'W/"' + hashlib.sha256(json.dumps(answer, sort_keys=True).encode()).hexdigest() + '"'
+    if headers.get("if-none-match") == etag:
+        print("HTTP/2.0 304 Not Modified\nEtag: " + etag + "\n")
+        fail("gh: HTTP 304")
+    print("HTTP/2.0 200 OK\nEtag: " + etag + "\n\n" + json.dumps(answer))
 
 
 if __name__ == "__main__":

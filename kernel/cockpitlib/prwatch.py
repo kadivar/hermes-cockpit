@@ -14,6 +14,7 @@ import time
 
 from .errors import CockpitError
 from .intents import OPEN_STATUSES, all_intents
+from .recordwrite import Checks, write_record
 from .timeutil import iso
 
 QUIET_SECONDS = 2 * 3600
@@ -85,11 +86,7 @@ def _read(path: str) -> dict:
 
 
 def _write(path: str, data: dict) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as handle:
-        json.dump(data, handle, indent=1)
-    os.replace(tmp, path)
+    write_record(path, data)
 
 
 def _settled(ticket: str, repo: str, number) -> bool:
@@ -219,6 +216,9 @@ def _skip(pack, me: str, comment: dict, closed=None) -> str:
         if comment.get("id") in getattr(closed, "outdated", ()):
             return "in an outdated thread (the code it points at changed)"
         return "in a resolved thread" if closed_reason(comment, closed) else "answered in its thread"
+    if kind == "comment" and forge.get("tagged_comments_only") and not _tag_pattern(pack).search(body) and not SUGGESTION.search(body) \
+            and not any(tag in body for tag in forge.get("mention_tags") or []):
+        return "a conversation comment without a finding tag (forge.tagged_comments_only)"
     if body.strip().lower().rstrip("!. ") in PRAISE:
         return "praise"
     if ACK.search(body[:400]) and len(body) < 2500:
@@ -591,6 +591,7 @@ def watch(pack, now=None) -> dict:
     stale = float(((pack or {}).get("hours") or {}).get("pr_stale_hours") or STALE_HOURS) * 3600
     result = {"rows": [], "cards": [], "done": [], "errors": []}
     tickets = set()
+    checks = Checks("pr")   # when each PR was read: watch/pr-checked.json, so a pass that finds nothing new writes no record
     discover(pack, forge)   # the PRs the human opened by hand on a pushed branch, when the pack asks
     for ticket, repo, number in watched():
         try:
@@ -598,6 +599,7 @@ def watch(pack, now=None) -> dict:
         except CockpitError as exc:
             result["errors"].append(f"{repo}#{number}: {exc}")
             continue
+        checks.mark(record_path(ticket, repo, number))
         tickets.add(ticket)
         if record["role"] == "author" and record["new"]:
             result["rows"].append({"ticket": ticket, "repo": repo, "number": number, "new": len(record["new"])})
@@ -611,6 +613,10 @@ def watch(pack, now=None) -> dict:
         if record["role"] == "author" and record["state"] == "open" and record["last_activity"] and moment - record["last_activity"] >= stale:
             notify(pack, "pr_stale", f"{repo}#{number}@{record['head_sha'][:12]}",
                    f"{repo}#{number} has been quiet since {iso_of(record['last_activity'])}\n{record['url']}\n", ticket=ticket)
+        if record["role"] == "reviewer" and record["state"] == "open" and record.get("my_review_state") == "CHANGES_REQUESTED" \
+                and record["last_activity"] and moment - record["last_activity"] >= stale:   # silent unless the pack names the event
+            notify(pack, "pr_stale_review", f"{repo}#{number}@{record['head_sha'][:12]}",
+                   f"{repo}#{number} (you asked for changes) has been quiet since {iso_of(record['last_activity'])}\n{record['url']}\n", ticket=ticket)
         _write(record_path(ticket, repo, number), record)
     # a ticket whose last PR merged while something of it was still open is owed its row: asked again on later passes,
     # after the merged PR has left the watch
@@ -629,6 +635,7 @@ def watch(pack, now=None) -> dict:
             notify(pack, "ticket_done", ticket, f"{ticket}: every PR is merged and nothing is open; its acknowledgement waits for you ({made})\n", ticket=ticket)
     if owed != was:
         _write(owed_path, {"tickets": sorted(owed)})
+    checks.save()
     return result
 
 

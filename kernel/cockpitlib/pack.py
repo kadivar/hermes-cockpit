@@ -552,9 +552,14 @@ def _session_card(card) -> None:
     if not isinstance(card, dict) or set(card) - {"apps", "logins", "default"}:
         raise PackError("slots.session_card takes apps, logins and default")
     apps = card.get("apps") or {}
-    if not isinstance(apps, dict) or not all(isinstance(name, str) and isinstance(url, str) and url.startswith(("http://", "https://"))
-                                             for name, url in apps.items()):
-        raise PackError("slots.session_card.apps maps a name to an http(s) URL template")
+    def app_ok(spec) -> bool:
+        url = spec.get("url") if isinstance(spec, dict) else spec
+        if isinstance(spec, dict) and (set(spec) - {"url", "repo"} or (spec.get("repo") is not None and not isinstance(spec["repo"], str))):
+            return False
+        return isinstance(url, str) and url.startswith(("http://", "https://"))
+
+    if not isinstance(apps, dict) or not all(isinstance(name, str) and app_ok(spec) for name, spec in apps.items()):
+        raise PackError("slots.session_card.apps maps a name to an http(s) URL template, or to {url, repo}")
     logins = card.get("logins") or []
     if not isinstance(logins, list) or not all(isinstance(row, dict) and set(row) == {"label", "user"} and all(isinstance(value, str) and value for value in row.values())
                                                for row in logins):
@@ -813,8 +818,11 @@ def _desktop(data) -> None:
     the diagram frame loads mermaid from (none: a diagram shows its source). desktop.live_jobs: how many of the newest jobs Live's
     "all" stream merges (none: every ticket)."""
     raw = data.get("desktop") or {}
-    if not isinstance(raw, dict) or [key for key in raw if key not in ("overrides", "mermaid_url", "live_jobs")]:
-        raise PackError("desktop takes overrides (and mermaid_url, live_jobs)")
+    if not isinstance(raw, dict) or [key for key in raw if key not in ("overrides", "mermaid_url", "live_jobs", "done_recent_hours")]:
+        raise PackError("desktop takes overrides (and mermaid_url, live_jobs, done_recent_hours)")
+    recent = raw.get("done_recent_hours")
+    if recent is not None and (not isinstance(recent, int) or isinstance(recent, bool) or not 1 <= recent <= 24 * 30):
+        raise PackError("desktop.done_recent_hours is a whole number of hours from 1 to 720 (the Board's Done keeps a ticket in view this long)")
     url = raw.get("mermaid_url")
     if url is not None and (not isinstance(url, str) or not url.startswith("https://") or any(ch in url for ch in "'\"<> ")):
         raise PackError("desktop.mermaid_url is an https URL of the mermaid ES module")
@@ -827,7 +835,7 @@ def _desktop(data) -> None:
     unknown = [name for name in names if name not in DESKTOP_OVERRIDES]
     if unknown:
         raise PackError(f"desktop.overrides: no override {unknown[0]} (known: {', '.join(DESKTOP_OVERRIDES)})")
-    data["desktop"] = {"overrides": list(dict.fromkeys(names)), **({"mermaid_url": url} if url else {}), **({"live_jobs": jobs} if jobs else {})}
+    data["desktop"] = {"overrides": list(dict.fromkeys(names)), **({"mermaid_url": url} if url else {}), **({"live_jobs": jobs} if jobs else {}), **({"done_recent_hours": recent} if recent else {})}
 
 
 def _seats(data) -> None:
@@ -955,6 +963,11 @@ def shipped(repo) -> bool:
     return repo.get("shipped", True) is not False
 
 
+def bump_scanned(repo) -> bool:
+    """A repo the bump scan reads: repos.yaml bumps when it says, else the watches' rule (watched)."""
+    return repo["bumps"] if isinstance(repo.get("bumps"), bool) else watched(repo)
+
+
 def watched(repo) -> bool:
     """A repo the watches read (repos.yaml watched, default true): the base-branch change scan and the bump scan. A
     repo a ticket may still check out but whose forge home is not the pack's (a personal tool, a repo of another
@@ -979,6 +992,10 @@ def _repo_setup(data, repo) -> None:
         raise PackError(f"{label}: shipped is true or false (false: not a product, its advisories are not read)")
     if "watched" in repo and not isinstance(repo["watched"], bool):
         raise PackError(f"{label}: watched is true or false (false: the base scan and the bump scan leave it out)")
+    if "bumps" in repo and not isinstance(repo["bumps"], bool):
+        raise PackError(f"{label}: bumps is true or false (the bump scan reads the repo; default: as watched says)")
+    if "watch_base" in repo and (not isinstance(repo["watch_base"], str) or not repo["watch_base"]):
+        raise PackError(f"{label}: watch_base is the branch the base watch reads (default: the repo's base)")
     files = [] if repo.get("worktree_files") is None else repo["worktree_files"]
     if not isinstance(files, list):
         raise PackError(f"{label}: worktree_files lists {{source, target}}")
@@ -1005,7 +1022,8 @@ VALIDATOR = "cockpit_pack.py"
 TRACKER_KEYS = {"kind", "url", "project", "auth_env", "issue_type", "command", "summary_max", "connector"}
 TRACKER_KINDS = ("connector", "rest", "jira", "command")
 FORGE_KEYS = {"org", "human_login", "human_emails", "bots", "mention_tags", "review_labels", "ready_labels", "bump_batch",
-              "skip_outdated", "rereview_at_once", "discover_prs", "bumps_shipped_only", "bump_push_prefix", "rereview_job"}
+              "skip_outdated", "rereview_at_once", "discover_prs", "bumps_shipped_only", "bump_push_prefix", "rereview_job",
+              "tagged_comments_only"}
 REREVIEW_FIELDS = {"ticket": "T-1", "repo": "api", "number": 1, "since": "abc", "head": "def", "head_ref": "work/x", "head_sha": "def0"}
 
 
@@ -1073,10 +1091,13 @@ def _watchers(data) -> None:
     for name, limit in (raw.get("limits") or {}).items():
         if not isinstance(limit, dict) or set(limit) - {"stale_minutes"} or not isinstance(limit.get("stale_minutes"), int) or limit["stale_minutes"] < 1:
             raise PackError(f"watchers.limits.{name} is {{stale_minutes: whole minutes}}")
+    ci = raw.get("ci") or {}
+    if isinstance(ci, dict) and ci.get("card_per_attempt") is not None and not isinstance(ci["card_per_attempt"], bool):
+        raise PackError("watchers.ci.card_per_attempt is true or false (true: a rerun that fails after a finished diagnosis gets its own card)")
     for field, key in (("base", "noise"), ("ci", "failed_states")):
         block = raw.get(field) or {}
-        if not isinstance(block, dict) or set(block) - {key}:
-            raise PackError(f"watchers.{field} takes {key}")
+        if not isinstance(block, dict) or set(block) - {key} - ({"card_per_attempt"} if field == "ci" else set()):
+            raise PackError(f"watchers.{field} takes {key}" + (" (and card_per_attempt)" if field == "ci" else ""))
         value = block.get(key, [])
         if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
             raise PackError(f"watchers.{field}.{key} is a list")
@@ -1204,7 +1225,7 @@ def _forge(data) -> None:
         value = raw.get(field)
         if value is not None and (not isinstance(value, list) or not all(isinstance(item, str) and item for item in value)):
             raise PackError(f"forge.{field} is a list of names")
-    for field in ("skip_outdated", "rereview_at_once", "discover_prs", "bumps_shipped_only"):
+    for field in ("skip_outdated", "rereview_at_once", "discover_prs", "bumps_shipped_only", "tagged_comments_only"):
         if raw.get(field) is not None and not isinstance(raw[field], bool):
             raise PackError(f"forge.{field} is true or false")
     if raw.get("rereview_job") is not None:
@@ -1308,9 +1329,9 @@ def _cards(data) -> None:
             raise PackError("skills.yaml cards.analyst maps an analyst card kind (base, ci, advisory) to the text of its body")
         for kind, text in analyst.items():
             try:
-                text.format(ticket="T-1", repo="r", change="r#1", sha="abc", id="x")
+                text.format(ticket="T-1", repo="r", change="r#1", sha="abc", id="x", url="https://forge.test/pr/1", files="- a.py")
             except (KeyError, IndexError, ValueError) as exc:
-                raise PackError(f"skills.yaml cards.analyst.{kind}: {exc} (fields: ticket, repo, change, sha, id)") from exc
+                raise PackError(f"skills.yaml cards.analyst.{kind}: {exc} (fields: ticket, repo, change, sha, id, url, files)") from exc
     chain = cards.get("decompose")
     if chain is not None:
         from .decompose import ROLE_OF

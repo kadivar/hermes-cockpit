@@ -764,6 +764,16 @@ test('inbox: step 1 of a chain that the gatekeeper holds with a question is your
   const lane = table(render(createElement(OutboxPage, { initialView: 'inbox', openGroups: true }))).rows.map((cells) => cells.map((c) => c.text).join(' | '))
   assert.ok(!lane.some((r) => /the gatekeeper asks/.test(r)))                                        // a hold that waits on a lane stays paired
 })
+test('inbox summary: one line over your rows counts them by what they ask; with none it says so', () => {
+  const rows = [intent({ ticket: 'TASK-601', status: 'endorsed', endorsed: endorsed() }), intent({ ticket: 'TASK-602', status: 'endorsed', endorsed: endorsed() }),
+    intent({ ticket: 'TASK-603', status: 'held', hold: { waits: 'human', ask: 'scope?', options: ['a', 'b'], reason: 'r', time: ago(3) } })]
+  setFx({ list: { counts: {}, rows }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false } })
+  const html = render(createElement(OutboxPage, { initialView: 'inbox' }))
+  assert.match(html, /data-inbox-summary="3"/)
+  assert.match(html, /3 for you: 2 publish · 1 decide/)
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false } })
+  assert.match(render(createElement(OutboxPage, { initialView: 'inbox' })), /nothing for you/)
+})
 test('security box: unticked by default, advisory rows and the Advisories group are hidden and the chip leaves them out; ticked, they show', () => {
   const fx = { list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false }, advisories: { advisories: [advisory()], sources: {} } }
   delete STORE.showSecurity

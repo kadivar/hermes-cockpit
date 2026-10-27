@@ -91,7 +91,7 @@ export function DemoSection({ ticket }) {
           a.up ? h('a', { key: a.name + 'u', href: a.url, onClick: (e) => { e.preventDefault(); open(a.url) }, className: 'truncate', style: { ...mono, color: 'var(--ui-accent)' } }, a.url) : h('span', { key: a.name + 'u', className: 'truncate', style: { ...mono, color: 'var(--ui-text-tertiary)' } }, a.url),
           h('span', { key: a.name + 'b', className: 'flex justify-end gap-1' }, a.up ? copyBtn(a.url, a.name + ' URL')
             : a.name === 'API' ? h('span', { style: sub }, 'slot stack down')
-            : a.worktree ? btn(busy === a.repo ? 'starting…' : 'Start', () => act(a.repo, '/demo-start', { ticket, repo: a.repo }, `${a.name} starting on slot ${d.slot} (about a minute)`), { title: `cockpit slot start ${d.slot} ${a.repo}` })
+            : a.worktree ? btn(busy === a.repo ? 'starting…' : 'Start', () => act(a.repo, '/demo-start', { ticket, repo: a.repo, slot: d.slot }, `${a.name} starting on slot ${d.slot} (about a minute)`), { title: `cockpit slot start ${d.slot} ${a.repo}` })
             : h('span', { style: sub }, 'no worktree'))])),
       h('div', { className: 'flex flex-col gap-1 rounded border px-2.5 py-2', style: { borderColor: stroke } },
         h('div', { className: 'cockpit-head' }, 'login on the slot (its own data copy)'),
@@ -100,7 +100,7 @@ export function DemoSection({ ticket }) {
         login && login.twofa ? h('div', { style: { color: 'var(--ui-warning, #c98a00)' } }, 'This user has 2FA enabled: the login asks for a code.') : null,
         h('div', { className: 'flex items-center gap-2', style: sub },
           login && login.set_at ? h('span', null, `set ${ago(login.set_at)} ago on slot ${d.slot}; a slot reset restores the original`) : null,
-          h('span', { className: 'ml-auto' }, btn(busy === 'login' ? 'working…' : 'New password', () => act('login', '/demo-login', { ticket }, 'new demo password set on the slot'), { title: 'set a fresh password for this user on the slot database only' })))),
+          h('span', { className: 'ml-auto' }, btn(busy === 'login' ? 'working…' : 'New password', () => act('login', '/demo-login', { ticket, user: (login && login.username) || d.account || '', slot: d.slot }, 'new demo password set on the slot'), { title: 'set a fresh password for this user on the slot database only' })))),
       (d.links || []).length ? h('div', { className: 'flex flex-col gap-1' }, h('div', { className: 'cockpit-head' }, 'where to look (recorded by the lanes)'),
         ...d.links.map((l, i) => h('div', { key: i, className: 'flex items-center gap-2' }, h('a', { href: l.url, onClick: (e) => { e.preventDefault(); open(l.url) }, style: { color: 'var(--ui-accent)' } }, l.label + ' ↗'), h('span', { className: 'truncate', style: { ...mono, ...sub } }, l.url)))) : null,
       d.notes ? h('div', { style: sub }, d.notes) : null))
