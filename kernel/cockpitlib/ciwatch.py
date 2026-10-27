@@ -11,12 +11,16 @@ import time
 
 from .errors import CockpitError
 from .intents import all_intents, save
-from .timeutil import iso
+from .recordwrite import write_record
+from .timeutil import iso, stamp
 
 FAILED = ("failure", "timed_out", "startup_failure")
 PASSED = ("success", "skipped", "neutral")
 SETTLE_MINUTES = 10
 NO_CI_MINUTES = 30
+# A settled commit that failed is read again this often when the pack sets no `hours.ci_reread_minutes`: a run started by
+# hand on the forge is a new attempt on the same commit, and a failed commit must not be read every pass to catch it.
+FAILED_REREAD_MINUTES = 60
 TAIL_LINES = 40
 
 
@@ -38,11 +42,7 @@ def _read(path: str) -> dict:
 
 
 def _write(path: str, data: dict) -> None:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as handle:
-        json.dump(data, handle, indent=1)
-    os.replace(tmp, path)
+    write_record(path, data)
 
 
 def failed_states(pack) -> tuple:
@@ -211,7 +211,7 @@ def watch(pack, now=None) -> dict:
         if record.get("settled"):
             # a settled commit is read again every `hours.ci_reread_minutes` (a run started by hand on the forge is a new
             # attempt); without the setting it is not read again
-            again = ((pack or {}).get("hours") or {}).get("ci_reread_minutes")
+            again = ((pack or {}).get("hours") or {}).get("ci_reread_minutes") or (FAILED_REREAD_MINUTES if record.get("state") == "failed" else None)
             if not again or moment - _stamp(record.get("last_check")) < float(again) * 60:
                 continue
         try:
@@ -252,6 +252,15 @@ def watch(pack, now=None) -> dict:
         if failures:
             record.update(state="failed", summary=", ".join(sorted({str(run.get("name")) for run in failures})))
             done["failed"].append({"ticket": ticket, "sha": sha})
+            if running:
+                record["completed_at"] = None
+            else:
+                # every run has finished and each failure has its card: the commit settles like a green one does, so it
+                # is not read (and its record rewritten) on every pass
+                if not record.get("completed_at"):
+                    record["completed_at"] = moment
+                if moment - float(record["completed_at"]) >= _minutes(pack, "ci_settle_minutes", SETTLE_MINUTES) * 60:
+                    record["settled"] = True
         elif running:
             record.update(state="running", summary=f"{len(running)} run(s) still going", completed_at=None)
         else:
@@ -341,9 +350,4 @@ def _epoch(value, default: float) -> float:
         return _stamp(value)
 
 
-def _stamp(value) -> float:
-    import datetime
-    try:
-        return datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return 0.0
+_stamp = stamp
