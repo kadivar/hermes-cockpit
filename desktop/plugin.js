@@ -1375,7 +1375,7 @@ function PrBox({ pr, ticket, repo, refresh }) {
       "div",
       { key: c.id, className: "rounded border p-1.5", style: { borderColor: stroke } },
       h("div", { className: "flex gap-2", style: sub }, h("span", { className: "font-medium", style: { color: "var(--ui-text-secondary)" } }, c.author), h("span", null, c.kind), c.path ? h("span", { style: mono }, `${c.path}:${c.line || ""}`) : null, h("span", { className: "ml-auto" }, ago(c.at) + " ago")),
-      h("div", { className: "whitespace-pre-wrap" }, (c.body || "").slice(0, 600))
+      c.html ? h(RichMd, { html: c.html }) : h("div", { className: "whitespace-pre-wrap" }, (c.body || "").slice(0, 600))
     )),
     // comments that ask for nothing the team's way (no tag, no suggestion, no change requested): not work, still visible
     (pr.skipped || []).length && pr.role !== "reviewer" ? h(
@@ -1385,7 +1385,7 @@ function PrBox({ pr, ticket, repo, refresh }) {
         "div",
         { key: c.id, className: "cockpit-skipped rounded border p-1.5", style: { borderColor: stroke } },
         h("div", { className: "flex gap-2", style: sub }, h("span", { className: "font-medium" }, c.author), h("span", null, c.kind), h("span", null, c.why)),
-        c.body ? h("div", { className: "whitespace-pre-wrap", style: sub }, c.body) : null
+        c.html ? h(RichMd, { html: c.html, style: sub }) : c.body ? h("div", { className: "whitespace-pre-wrap", style: sub }, c.body) : null
       ))
     ) : null
   );
@@ -2293,7 +2293,7 @@ function ReReviewPanel({ ticket, pr, onDone }) {
         ] }));
       })(),
       h(TicketTools, { ticket, part: "demo" }),
-      (pr.replies || []).length ? h(Section, { title: `The author's replies in your threads (${pr.replies.length})` }, ...pr.replies.map((c, i) => h("div", { key: i, className: "rounded border px-2 py-1", style: { borderColor: stroke } }, h("div", { style: sub }, `${c.author || ""} \xB7 ${c.at ? ago(c.at) + " ago" : ""}`), h("div", { className: "whitespace-pre-wrap" }, (c.body || c.text || "").slice(0, 1200))))) : null,
+      (pr.replies || []).length ? h(Section, { title: `The author's replies in your threads (${pr.replies.length})` }, ...pr.replies.map((c, i) => h("div", { key: i, className: "rounded border px-2 py-1", style: { borderColor: stroke } }, h("div", { style: sub }, `${c.author || ""} \xB7 ${c.at ? ago(c.at) + " ago" : ""}`), c.html ? h(RichMd, { html: c.html }) : h("div", { className: "whitespace-pre-wrap" }, (c.body || c.text || "").slice(0, 1200))))) : null,
       h(ClearableTextarea, { value: note, onChange: (e) => setNote(e.target.value), rows: 3, placeholder: "optional note for the reviewer, e.g. the author says everything is addressed; focus on thread 2 and the new migration", className: "rounded border bg-transparent px-2 py-1", style: { borderColor: stroke } }),
       h("div", { className: "flex gap-1.5" }, h("button", { type: "button", disabled: busy, onClick: go, className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? "working" : "Re-review what changed"), btn("Open PR", () => CTX.os.openExternal(pr.url)))
     )

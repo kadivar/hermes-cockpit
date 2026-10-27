@@ -99,12 +99,12 @@ function PrBox({ pr, ticket, repo, refresh }) {
     pr.new_count ? h('div', { style: { color } }, pr.role === 'reviewer' ? 'The author moved on your threads:' : `${pr.new_count} comment(s) arrived after the pipeline's last pass:`) : h('div', { style: sub }, pr.role === 'reviewer' ? 'No answers to your review yet.' : 'Nothing new since the pipeline last worked on it.'),
     ...(pr.new || []).map((c) => h('div', { key: c.id, className: 'rounded border p-1.5', style: { borderColor: stroke } },
       h('div', { className: 'flex gap-2', style: sub }, h('span', { className: 'font-medium', style: { color: 'var(--ui-text-secondary)' } }, c.author), h('span', null, c.kind), c.path ? h('span', { style: mono }, `${c.path}:${c.line || ''}`) : null, h('span', { className: 'ml-auto' }, ago(c.at) + ' ago')),
-      h('div', { className: 'whitespace-pre-wrap' }, (c.body || '').slice(0, 600)))),
+      c.html ? h(RichMd, { html: c.html }) : h('div', { className: 'whitespace-pre-wrap' }, (c.body || '').slice(0, 600)))),
     // comments that ask for nothing the team's way (no tag, no suggestion, no change requested): not work, still visible
     (pr.skipped || []).length && pr.role !== 'reviewer' ? h(Section, { title: `Skipped · ${pr.skipped.length} comment(s) that ask for nothing (no tag, no change requested)` },
       ...pr.skipped.map((c) => h('div', { key: c.id, className: 'cockpit-skipped rounded border p-1.5', style: { borderColor: stroke } },
         h('div', { className: 'flex gap-2', style: sub }, h('span', { className: 'font-medium' }, c.author), h('span', null, c.kind), h('span', null, c.why)),
-        c.body ? h('div', { className: 'whitespace-pre-wrap', style: sub }, c.body) : null))) : null)
+        c.html ? h(RichMd, { html: c.html, style: sub }) : c.body ? h('div', { className: 'whitespace-pre-wrap', style: sub }, c.body) : null))) : null)
 }
 
 // ---------- the human approves despite CI (the pack's outbox.ci_override): one approval, this commit, with a reason ----------

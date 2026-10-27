@@ -34,6 +34,16 @@ def _inline(text: str) -> str:
     return "".join(out)
 
 
+def forge_markdown(text: str) -> str:
+    """A forge comment as rendered markdown: hidden HTML comments dropped, a <details>/<summary> fold read as its summary in bold,
+    <br> as a line break, other tags left out (their text kept). The rest goes through markdown(), which escapes everything."""
+    body = re.sub(r"<!--.*?-->", "", str(text or ""), flags=re.S)
+    body = re.sub(r"<summary>\s*(.*?)\s*</summary>", lambda found: "\n**" + re.sub(r"<[^>]+>", "", found.group(1)).strip() + "**\n", body, flags=re.S | re.I)
+    body = re.sub(r"<br\s*/?>", "\n", body, flags=re.I)
+    body = re.sub(r"</?(details|div|p|span|sub|sup|b|strong|i|em|blockquote|table|thead|tbody|tr|td|th|ul|ol|li|img|a|code|pre|h[1-6])(\s[^>]*)?/?>", "", body, flags=re.I)
+    return markdown(re.sub(r"\n{3,}", "\n\n", body).strip())
+
+
 def markdown(text: str) -> str:
     """Headings, paragraphs, bullet and numbered lists, fenced code, quotes, simple tables and rules."""
     lines = str(text or "")[:LIMIT].splitlines()

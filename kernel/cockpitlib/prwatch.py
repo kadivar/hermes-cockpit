@@ -302,6 +302,11 @@ def normal(record: dict) -> dict:
         if not isinstance(out.get(key), list):
             out[key] = []
     out["new_count"] = int(record.get("new_count") or len(out["new"]))
+    from .render import forge_markdown
+    for key in ("new", "replies", "skipped"):   # the pages render a comment; its raw body stays beside it
+        if isinstance(out.get(key), list):
+            out[key] = [{**item, "html": forge_markdown(item.get("body") or item.get("text") or "")} if isinstance(item, dict) else item
+                        for item in out[key]]
     return out
 
 
@@ -454,6 +459,9 @@ def _rereview(pack, record, now: float, force: bool = False, note: str = "") -> 
         card = place_card(pack["board"], title, lane, "ready", body=body, kind="review", ticket=record["ticket"], key=key,
                           pack=pack, repos=[record["repo"]])
     record["rereview"] = {"head": record["head_sha"], "card": card, "time": iso()}
+    # the re-review covers every comment so far: only what arrives after it counts as new on a PR you review
+    record["new"] = []
+    record["new_count"] = 0
     return card
 
 
