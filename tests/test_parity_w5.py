@@ -489,3 +489,193 @@ def test_a_pack_without_stores_leaves_no_empty_copy_and_tolerates_one_left_behin
     assert json.load(open(_stores_path(2), encoding="utf-8"))[0]["name"] == with_stores["stores"][0]["name"]
     restore_baseline(2)
     assert os.path.isfile(_stores_path(2))
+
+
+# 9. the Inbox's "done, confirm?" row: once per ticket, and only for a ticket the human develops
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_done_row_is_made_once_and_under_done_rows_developed_only_for_a_developed_ticket(env, pack_file, monkeypatch, tmp_path):
+    from cockpitlib.acts import answer_card, developed
+    from cockpitlib.api import ack_tickets, done_waiting
+    from cockpitlib.intents import all_intents
+    from cockpitlib.kanban import place_card
+    from cockpitlib.outbox import create
+    from cockpitlib.owners import own
+    from cockpitlib.paths import qa
+    from cockpitlib.prwatch import _ticket_done
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    project = pack["jira_project"]
+    done_of = lambda ticket: [row for row in all_intents(ticket) if row["type"] == "ticket-done"]
+    # today's packs: a test card's plain go makes the row, but never a second one while it waits
+    ticket = f"{project}-88"
+    card = place_card(pack["board"], f"{ticket}: test", "tester-1", "blocked", kind="test", ticket=ticket, pack=pack)
+
+    def waits(board, which):   # the tester asks again, the human answers go again
+        from cockpitlib.kanban import BoardWrites
+        writes = BoardWrites(board)
+        writes.block(which, "the staging data changed: continue?")
+        writes.flush()
+    assert answer_card(pack, card, "go")["ok"] and len(done_of(ticket)) == 1
+    waits(pack["board"], card)
+    assert answer_card(pack, card, "go")["ok"] and len(done_of(ticket)) == 1
+    assert done_waiting([ticket]) == [{"id": done_of(ticket)[0]["id"], "ticket": ticket}]
+    assert ack_tickets([ticket]) == [done_of(ticket)[0]["id"]]
+    waits(pack["board"], card)
+    assert answer_card(pack, card, "go")["ok"] and len(done_of(ticket)) == 2        # acknowledged: a new go may make a new row
+    # under kickoff.done_rows: developed, a test the human only asked for makes none
+    for wrong in ({"done_rows": "all"}, {"done_rows": True}):
+        with pytest.raises(CockpitError, match="kickoff"):
+            load(_copy_pack(pack_file, tmp_path / str(abs(hash(str(wrong)))), lambda data, _dir: data.update(kickoff={**(data.get("kickoff") or {}), **wrong})))
+    pack_path = _copy_pack(pack_file, tmp_path, lambda data, _dir: data.update(kickoff={**(data.get("kickoff") or {}), "done_rows": "developed"}))
+    monkeypatch.setenv("COCKPIT_PACK", pack_path)
+    strict = load(pack_path)
+    tested = f"{project}-89"
+    only_test = place_card(strict["board"], f"{tested}: test", "tester-1", "blocked", kind="test", ticket=tested, pack=strict)
+    assert not developed(strict, tested)
+    assert answer_card(strict, only_test, "go")["ok"] and done_of(tested) == []
+    # what makes a ticket developed: a dev card, a session, an author PR record, a push, a plugin that runs it
+    dev = f"{project}-90"
+    place_card(strict["board"], f"{dev}: intake", "intake", "ready", kind="intake", ticket=dev, pack=strict)
+    assert developed(strict, dev)
+    with_session = f"{project}-91"
+    os.makedirs(os.path.join(qa(), with_session), exist_ok=True)
+    json.dump({"slot": 1}, open(os.path.join(qa(), with_session, "session.json"), "w", encoding="utf-8"))
+    assert developed(strict, with_session)
+    with_pr = f"{project}-92"
+    repo = strict["repos"]["repos"][0]["name"]
+    os.makedirs(os.path.join(qa(), with_pr, "pr"), exist_ok=True)
+    json.dump({"repo": repo, "number": 7, "role": "author", "merged": True, "url": "https://example/7"},
+              open(os.path.join(qa(), with_pr, "pr", f"{repo}-7.json"), "w", encoding="utf-8"))
+    assert developed(strict, with_pr)
+    reviewed = f"{project}-93"
+    os.makedirs(os.path.join(qa(), reviewed, "pr"), exist_ok=True)
+    json.dump({"repo": repo, "number": 8, "role": "reviewer", "merged": True}, open(os.path.join(qa(), reviewed, "pr", f"{repo}-8.json"), "w", encoding="utf-8"))
+    assert not developed(strict, reviewed)                                            # a teammate's PR the human reviewed
+    owned = f"{project}-94"
+    own("supervisor", [owned])
+    assert developed(strict, owned)
+    own("supervisor", [])
+    assert not developed(strict, owned)
+    # the watch's row: a merged author PR is a developed ticket, so it still gets its row, once
+    assert _ticket_done(strict, with_pr).endswith("-ticket-done") and _ticket_done(strict, with_pr) == "" and len(done_of(with_pr)) == 1
+    assert create(strict, with_pr, "ticket-done", "pr-watch", "again", {})["id"] == done_of(with_pr)[0]["id"]
+
+
+# 10. the Desktop shows a lane's Brief as the lane wrote it: a table is a table, a fence is a fence
+
+def test_a_briefs_table_and_fence_keep_their_lines_and_the_grid_keeps_its_labels():
+    from cockpitlib.boardview import render_brief
+    brief = "\n".join([
+        "**Changes:** two rows below",
+        "",
+        "| # | Row | What changed |",
+        "|---:|---|---|",
+        "| 1 | Q | `.cards:empty { display: none; }` |",
+        "| 2 | B | advice blocks split |",
+        "",
+        "**Issue:** one line",
+        "and its continuation",
+        "- first item",
+        "- second item",
+        "",
+        "```css",
+        "a { color: red; }",
+        "",
+        "b { color: blue; }",
+        "```",
+        "**Steps:** do it",
+        "1. open the page",
+        "2. print it",
+    ])
+    out = render_brief(brief)
+    assert "<table>" in out and "<td>1</td>" in out and "<code>.cards:empty { display: none; }</code>" in out
+    assert out.count("<tr>") == 3 and "| # |" not in out
+    assert "<div class=\"k\">Changes</div>" in out and "<div class=\"k\">Issue</div>" in out and "<div class=\"k\">Steps</div>" in out
+    assert "one line and its continuation" in out                                         # plain lines still join
+    assert "<li>first item</li><li>second item</li>" in out
+    assert "<pre><code class=\"language-css\">a { color: red; }\n\nb { color: blue; }" in out   # the blank line inside the fence stays
+    assert "<ol>" in out or "<li>open the page</li>" in out                                # the numbered list is a list
+    assert render_brief("**Issue:** one\n\n**Evidence:**\n- one evidence") == render_brief("**Issue:** one\n**Evidence:**\n- one evidence")
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_page_gets_lane_written_markdown_rendered_beside_the_text(env, pack_file, monkeypatch):
+    from cockpitlib import inbox, refusals
+    from cockpitlib.gate import return_intent
+    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.kanban import BoardWrites, place_card
+    from cockpitlib.outbox import create, hold
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    ticket = f"{pack['jira_project']}-95"
+    client = _client()
+    # a hold's ask and reason, a return's instruction, the endorsement's notes
+    iid = create(pack, ticket, "ticket-done", "worker-1", "done", {})["id"]
+    hold(iid, "the table has **two** gaps: `row 3`", pack=pack, ask="Drop it, or keep `row 3`?")
+    row = next(item for item in client.get("/list").json()["rows"] if item["id"] == iid)
+    assert row["hold"]["reason"].startswith("the table has **two**")                      # the text stays
+    assert "<strong>two</strong>" in row["hold_html"]["reason"] and "<code>row 3</code>" in row["hold_html"]["ask"]
+    return_intent(pack, iid, "say it as a `list`:\n- one\n- two", assignee="worker-1")
+    row = next(item for item in client.get("/list").json()["rows"] if item["id"] == iid)
+    assert "<li>one</li>" in row["returned_html"]["instruction"] and row["returned"]["instruction"].startswith("say it")
+    kept = load_intent(iid)
+    kept["endorsement"] = {"by": "gatekeeper", "risk": "low", "notes": "checked the *rows*", "time": "2026-10-28T10:00:00Z"}
+    save(kept)
+    row = next(item for item in client.get("/list").json()["rows"] if item["id"] == iid)
+    assert "<em>rows</em>" in row["endorsed_html"]["notes"]
+    plain = create(pack, f"{pack['jira_project']}-97", "ticket-done", "worker-1", "done", {})   # nothing held, returned or endorsed
+    row = next(item for item in client.get("/list").json()["rows"] if item["id"] == plain["id"])
+    assert row["hold_html"] == {} and row["returned_html"] == {} and row["endorsed_html"] == {}
+    # a refusal's reason
+    refusals.record(ticket, "jira-comment", "", "tester-2", "no `Summary` table")
+    shown = refusals.unresolved(pack)[0]
+    assert shown["reason"] == "no `Summary` table" and "<code>Summary</code>" in shown["reason_html"]
+    # a plugin row's brief and what it said
+    folder = os.path.join(inbox._root(), "inbox", "demo")
+    os.makedirs(folder, exist_ok=True)
+    json.dump({"id": "r1", "what": "a release waits", "detail": {"brief": "release **3.2** waits", "said": "refused: `x`", "fields": []}},
+              open(os.path.join(folder, "r1.json"), "w", encoding="utf-8"))
+    detail = next(item for item in inbox.rows() if item["id"] == "r1")["detail"]
+    assert detail["brief"] == "release **3.2** waits" and "<strong>3.2</strong>" in detail["brief_html"] and "<code>x</code>" in detail["said_html"]
+    # a card's Brief is read from the whole comment, not the page's 4,000-character cut
+    card = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready")
+    writes = BoardWrites(pack["board"])
+    writes.comment(card, "worker-1", ("filler " * 900) + "\n\n### Brief\n**Result:** found past the cut\n")
+    writes.flush()
+    shown = client.get(f"/card-detail?id={card}").json()
+    assert "found past the cut" in shown["brief"] and len(shown["comments"][0]["text"]) == 4000
+
+
+# 11. a lane's newer review of a PR drops its older one that is not on the forge yet
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_under_supersede_reviews_a_newer_lane_review_drops_the_older_unposted_one(env, pack_file, monkeypatch, tmp_path):
+    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.outbox import create
+    pack_path = _copy_pack(pack_file, tmp_path, lambda data, _dir: data.update(outbox={**(data.get("outbox") or {}), "supersede_reviews": True}))
+    with pytest.raises(CockpitError, match="supersede_reviews"):
+        load(_copy_pack(pack_file, tmp_path / "wrong", lambda data, _dir: data.update(outbox={**(data.get("outbox") or {}), "supersede_reviews": "yes"})))
+    monkeypatch.setenv("COCKPIT_PACK", pack_path)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_path)
+    plain = load(pack_file)
+    ticket = f"{pack['jira_project']}-96"
+    repo = pack["repos"]["repos"][0]["name"]
+    review = lambda who, number=355, **extra: create(pack if not extra.pop("plain", False) else plain, ticket, "pr-review-submit", "t_r", "review",
+                                                     {"repo": repo, "number": number, "sha": "abc1234", "body": "looks fine", **extra}, created_by=who)
+    first = review("reviewer")
+    posted = review("reviewer", number=356)
+    kept = load_intent(posted["id"])
+    kept["status"] = "posted"
+    save(kept)
+    human = review("human")
+    second = review("reviewer")
+    assert load_intent(first["id"])["status"] == "dropped" and load_intent(first["id"])["dropped"]["reason"] == f"superseded by {second['id']}"
+    assert load_intent(posted["id"])["status"] == "posted"                                  # on the forge: the human's call
+    assert load_intent(human["id"])["status"] != "dropped"                                  # the human's own stays
+    assert load_intent(second["id"])["status"] != "dropped"
+    third = review("reviewer", plain=True)                                                  # without the setting: nothing dropped
+    assert load_intent(second["id"])["status"] != "dropped" and load_intent(third["id"])["status"] != "dropped"

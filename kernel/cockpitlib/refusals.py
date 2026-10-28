@@ -60,8 +60,10 @@ def unresolved(pack) -> list:
             continue   # a later intent of the same ticket and type settles it
         if row.get("intent") and any(item.get("id") == row["intent"] and _stamp(item.get("amended_at")) > row["at"] for item in intents):
             continue   # the refused amend's own intent was amended since
+        from .render import markdown
         out.append({**row, "card_status": card.get("status") or "", "card_title": card.get("title") or "",
                     "card_lane": card.get("assignee") or row.get("lane") or "",
+                    "reason_html": markdown(str(row.get("reason") or "")),   # a lane writes its reasons in markdown
                     "time": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(row["at"]))})
     return sorted(out, key=lambda row: -row["at"])
 

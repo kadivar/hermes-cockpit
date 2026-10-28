@@ -217,9 +217,13 @@ function PrGroupPanel({ g, ticket, goOutbox, onDone }) {
     h(TicketTools, { ticket, part: 'chat' }),
     h('div', { className: 'flex items-center gap-2' }, btn(rework ? 'Close' : 'Rework', () => setRework(!rework), { title: 'something is missing on this PR: tell the worker; tester and reviewer follow, the push updates the PR' })),
     rework ? h(ReworkForm, { ticket, repos: [String(g.pr).split('#')[0]], onDone: () => setRework(false) }) : null,
+    // each item carries its own next step, so a group never looks like it has nothing to do: a posted review is published
+    // (or discarded) from its own pane, a held item is decided there, an endorsed one goes with "Publish in order"
     ...members.map((x) => h('div', { key: x.key, className: 'rounded border px-2.5 py-1.5 text-xs flex flex-col gap-1', style: { borderColor: stroke } },
       h('div', { className: 'flex items-center gap-2' }, h('span', { className: 'font-medium', style: { color: x.color } }, x.action), h('span', { style: mono }, x.row.id),
-        h('span', { className: 'ml-auto' }, btn('Open the intent', () => goOutbox(x.row.id), { title: 'the intent with its Brief, what leaves, the gatekeeper check and the diffs' }))),
+        h('span', { className: 'ml-auto flex items-center gap-1.5' },
+          memberStep(x) ? h('button', { type: 'button', 'data-step': memberStep(x).step, onClick: () => goOutbox(x.row.id), className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: memberStep(x).color, color: '#fff' }, title: memberStep(x).title }, memberStep(x).label) : null,
+          btn('Open the intent', () => goOutbox(x.row.id), { title: 'the intent with its Brief, what leaves, the gatekeeper check and the diffs' }))),
       h('div', { style: sub }, x.what.split(' — ').slice(1).join(' — ')))),
     ready.length ? (ask
       ? h('div', { className: 'flex flex-col gap-2 rounded border p-2 text-xs', style: { borderColor: GOOD } },
@@ -229,6 +233,13 @@ function PrGroupPanel({ g, ticket, goOutbox, onDone }) {
       : h('div', null, h('button', { type: 'button', onClick: () => setAsk(true), className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: GOOD, color: '#fff' } }, `✓ Publish ${ready.length} in order (${ready.map((x) => x.row.type).join(' → ')})`)))
       : h('div', { style: sub }, 'Nothing on this PR is ready to publish yet: open an item for its own action.'),
     h(TicketTools, { ticket, part: 'demo' }))
+}
+// the one step an item of a PR group offers on its own line: the posted review's publish, a held item's decision
+function memberStep(x) {
+  const r = x.row || {}
+  if (r.type === 'pr-review-submit' && r.status === 'posted') return { step: 'publish-review', label: '✓ Publish review…', color: GOOD, title: 'stage 2: submit the pending review with the verdict and a summary you confirm (or discard it) on its own pane' }
+  if (r.status === 'held') return { step: 'decide', label: 'Decide…', color: 'var(--ui-warning, #c98a00)', title: 'the gatekeeper holds it with one question for you: answer it on its own pane' }
+  return null
 }
 // "Open" = waiting at the gate, plus a published push whose CI is still running or failed and not yet handled (it is not over until CI is)
 const stillOpen = (r) => OPEN.has(r.status) || (r.status === 'published' && (r.type === 'push-branch' || r.type === 'pr-patch-apply') && r.ci && (r.ci.state === 'running' || (r.ci.state === 'failed' && !r.ci.handled)))
@@ -283,7 +294,8 @@ function RefusalPanel({ r, onDone }) {
   const act = async (path, msg) => { setBusy(true); try { const x = await post(path, { key: r.key, note }); host.notify({ kind: 'success', title: msg, message: x.out }); onDone() } catch (e) { host.notifyError(e, msg + ' failed') } finally { setBusy(false) } }
   return h('div', { className: 'flex flex-col gap-2 p-3 text-xs' },
     detailHead(`${r.ticket} · ${r.type} refused`, { text: 'refused · nothing went out', color: 'var(--ui-danger, #d33)' }, r.time),
-    h('div', { className: 'rounded border px-2 py-1.5 whitespace-pre-wrap', style: { borderColor: 'var(--ui-danger, #d33)' } }, r.reason),
+    r.reason_html ? h(RichMd, { className: 'rounded border px-2 py-1.5', style: { borderColor: 'var(--ui-danger, #d33)' }, html: r.reason_html })
+      : h('div', { className: 'rounded border px-2 py-1.5 whitespace-pre-wrap', style: { borderColor: 'var(--ui-danger, #d33)' } }, r.reason),
     h('div', { style: sub }, `${r.card_lane || r.lane} tried it on card ${r.card || '?'} (${r.card_title || '?'}), which ended ${r.card_status || ''} without fixing it${r.intent ? `; intent ${r.intent}` : ''}. Nothing reached the forge or tracker.`),
     h(ClearableTextarea, { value: note, onChange: (e) => setNote(e.target.value), rows: 3, placeholder: 'optional: your decision or a hint for the lane', className: 'w-full rounded border bg-transparent px-2 py-1 text-xs', style: { borderColor: stroke } }),
     h('div', { className: 'flex items-center gap-2' },
@@ -504,12 +516,14 @@ function PluginPanel({ row, initialDone = {} }) {   // initialDone: tests only
   return h('div', { className: 'flex h-full min-h-0 flex-col gap-2 overflow-auto p-3 text-xs', 'data-plugin-detail': row.plugin || '' },
     detailHead(d.title || row.what || row.plugin, d.status && d.status.text ? { text: d.status.text, color: d.status.color || row.color } : null, row.plugin || ''),
     row.pticket ? h(TicketTools, { ticket: row.pticket, part: 'chat' }) : null,
-    d.brief ? h('div', null, d.brief) : null,
+    // a plugin writes its brief and what it said in markdown; the backend renders them (brief_html, said_html)
+    d.brief ? (d.brief_html ? h(RichMd, { html: d.brief_html }) : h('div', null, d.brief)) : null,
     fields.length ? h(BriefGrid, { fields }) : null,
     // what came of the last press, written by the plugin on the row the button is on: a request it
     // refused has to be readable here, or pressing again is the only way to find out it was refused
     d.said ? h('div', { 'data-said': '1', className: 'rounded px-2 py-1',
-      style: { background: 'rgba(127,127,127,.12)', color: /^refused/.test(d.said) ? 'var(--ui-danger, #d33)' : 'var(--ui-text-secondary)' } }, d.said) : null,
+      style: { background: 'rgba(127,127,127,.12)', color: /^refused/.test(d.said) ? 'var(--ui-danger, #d33)' : 'var(--ui-text-secondary)' } },
+      d.said_html ? h(RichMd, { html: d.said_html }) : d.said) : null,
     actions.length ? h('div', { className: 'flex flex-wrap items-center gap-2' },
       ...actions.map((a, i) => h('span', { key: i, title: a.hint || '', 'data-act': a.act ? String(i) : undefined,
         'data-act-queued': pressed.includes(i) ? String(i) : undefined },

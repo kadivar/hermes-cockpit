@@ -356,7 +356,9 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
             elif plain_go(text):
                 from .outbox import create
                 attach_evidence(pack, ticket)
-                published = create(pack, ticket, "ticket-done", card_id, "test run finished", {})["id"]
+                # under kickoff.done_rows: developed, a test the human only asked for ends with its results post, not a done row
+                if not done_rows_developed(pack):
+                    published = create(pack, ticket, "ticket-done", card_id, "test run finished", {})["id"]
         if ticket:
             from .testflow import rerun_rows
             rerun = rerun_rows(text)
@@ -641,6 +643,32 @@ def _public_origin(pack) -> str:
     if not isinstance(origins, dict):
         return ""
     return str(origins.get("app") or "").rstrip("/")
+
+
+def done_rows_developed(pack) -> bool:
+    """The pack's `kickoff.done_rows: developed`: the Inbox's "done, confirm?" row only for a ticket the human develops."""
+    return str(((pack or {}).get("kickoff") or {}).get("done_rows") or "") == "developed"
+
+
+def developed(pack, ticket: str) -> bool:
+    """The human develops this ticket: a dev card (intake, a rework, a session's work card), a session on a slot, an author
+    pull request or a push of its own, or a plugin that runs it. A test, a review or a question kicked off on its own is
+    none of these."""
+    from .intents import PUSHES, all_intents
+    from .kanban import board_cards
+    from .owners import owner_of
+    from .paths import qa
+    if any(card["flow"] in ("intake", "rework", "card") for card in board_cards(pack["board"], pack) if card["ticket"] == ticket):
+        return True
+    if os.path.isfile(os.path.join(qa(), ticket, "session.json")):
+        return True
+    folder = os.path.join(qa(), ticket, "pr")
+    for name in (sorted(os.listdir(folder)) if os.path.isdir(folder) else []):
+        if name.endswith(".json") and _read(os.path.join(folder, name)).get("role", "author") == "author":
+            return True
+    if any(row.get("type") in (*PUSHES, "open-pr") for row in all_intents(ticket)):
+        return True
+    return bool(owner_of(ticket))
 
 
 def attach_evidence(pack, ticket: str) -> list:

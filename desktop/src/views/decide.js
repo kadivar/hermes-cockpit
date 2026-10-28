@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { host, haptic, h, sub, stroke, ClearableTextarea, post, Section } from '../lib/sdk.js'
+import { RichMd } from '../lib/markdown.js'
 import { TicketTools, intentCard } from './demo.js'
 
 // ---------- a gatekeeper hold with one question for the human: the answer is the whole act ----------
@@ -15,7 +16,7 @@ const decisionText = (hold, choice, note) => {
 const afterNote = (r) => (['push-branch', 'pr-patch-apply', 'open-pr'].includes(r.type) ? 'a tester and a reviewer check the result, then the gatekeeper again' : 'the gatekeeper checks the result again')
 
 function DecidePanel({ r, onDone }) {
-  const hold = r.hold || {}; const options = hold.options || []
+  const hold = r.hold || {}; const options = hold.options || []; const hh = r.hold_html || {}
   const [choice, setChoice] = useState(''); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false)
   const ready = Boolean(choice || note.trim())
   const send = async () => {
@@ -29,13 +30,14 @@ function DecidePanel({ r, onDone }) {
     // talk it through first: Chat, attached to the session of the lane that wrote this intent
     h(TicketTools, { ticket: r.ticket, card: intentCard(r), part: 'chat' }),
     h('div', { className: 'cockpit-head', style: { color: WARN } }, 'Your decision'),
-    h('div', { className: 'font-medium whitespace-pre-wrap' }, hold.ask),
-    hold.reason ? h('div', { style: sub }, `The gatekeeper: ${hold.reason}`) : null,
+    // the gatekeeper writes its ask and reason in markdown; the backend renders them (hold_html), older rows show the text
+    hh.ask ? h(RichMd, { className: 'font-medium', html: hh.ask }) : h('div', { className: 'font-medium whitespace-pre-wrap' }, hold.ask),
+    hold.reason ? h('div', { style: sub, className: 'flex gap-1' }, h('span', null, 'The gatekeeper:'), hh.reason ? h(RichMd, { html: hh.reason }) : h('span', null, hold.reason)) : null,
     options.length ? h('div', { className: 'flex flex-col gap-1', role: 'radiogroup' }, ...options.map((o, i) => h('label', { key: i, className: 'cockpit-decide-opt flex cursor-pointer items-start gap-1.5 rounded border px-2 py-1', style: { borderColor: choice === o ? 'var(--ui-accent)' : stroke } },
       h('input', { type: 'radio', name: 'cockpit-decide-' + r.id, checked: choice === o, onChange: () => setChoice(o), className: 'mt-0.5' }), h('span', null, o)))) : null,
     h(ClearableTextarea, { value: note, onChange: (e) => setNote(e.target.value), rows: 2, placeholder: options.length ? 'optional: a note for the lane' : 'your answer, in a line',
       className: 'min-w-0 rounded border bg-transparent px-1.5 py-0.5', style: { borderColor: stroke }, onKeyDown: (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send() } }),
-    hold.rework ? h(Section, { title: 'What the lane also does after your answer' }, h('div', { className: 'whitespace-pre-wrap' }, hold.rework)) : null,
+    hold.rework ? h(Section, { title: 'What the lane also does after your answer' }, hh.rework ? h(RichMd, { html: hh.rework }) : h('div', { className: 'whitespace-pre-wrap' }, hold.rework)) : null,
     h('div', { className: 'flex flex-wrap items-center gap-2' },
       h('button', { type: 'button', disabled: !ready || busy, onClick: send, className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : 'Send decision (⌘↵)'),
       h('span', { style: sub }, `It goes back to ${r.created_by || 'the lane'} with the rework; ${afterNote(r)}. Nothing leaves the machine.`)))

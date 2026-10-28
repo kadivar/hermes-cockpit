@@ -282,6 +282,31 @@ def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str
     return waits
 
 
+def _supersede_reviews(pack, intent) -> list:
+    """Under the pack's `outbox.supersede_reviews`, a lane's new review of a PR drops the lane-written reviews of the same PR
+    that are still here and not on the forge yet (pending, held, returned or endorsed, with no pending review id): the newer
+    one says what the older one said and more. A review already posted on the forge, or one the human wrote, stays for the
+    human. The ids dropped."""
+    if intent.get("type") != "pr-review-submit" or intent.get("created_by") == "human" or not ((pack or {}).get("outbox") or {}).get("supersede_reviews"):
+        return []
+    payload = intent.get("payload") or {}
+    dropped = []
+    for row in all_intents(intent["ticket"]):
+        older = row.get("payload") or {}
+        if row["id"] == intent["id"] or row.get("type") != "pr-review-submit" or row.get("created_by") == "human":
+            continue
+        if row.get("status") not in ("pending", "held", "returned", "endorsed") or older.get("review_id"):
+            continue
+        if older.get("repo") != payload.get("repo") or str(older.get("number")) != str(payload.get("number")):
+            continue
+        advance(row, "dropped", "cockpit")
+        row["dropped"] = {"reason": f"superseded by {intent['id']}", "by": "cockpit", "time": iso()}
+        save(row)
+        log(f"SUPERSEDE {row['id']} by {intent['id']}")
+        dropped.append(row["id"])
+    return dropped
+
+
 def create(pack, ticket, kind, card, summary, payload, created_by="human", risk="", evidence=()) -> dict:
     """A new intent, checked and probed. A refusal is recorded for the Inbox."""
     check_ticket(ticket, (pack or {}).get("ticket_pattern"))
@@ -291,6 +316,12 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
         raise CockpitError(f"unknown type {kind}")
     if kind == "pr-review-submit":
         refuse_unread({"type": kind, "ticket": ticket, "payload": payload})
+    if kind == "ticket-done":
+        # one "done, confirm?" per ticket: a second go on the same card, or a second watcher pass, finds the open one
+        waiting = [row for row in all_intents(ticket) if row.get("type") == "ticket-done" and row.get("status") in OPEN_STATUSES]
+        if waiting:
+            log(f"TICKET-DONE {ticket} already open as {waiting[-1]['id']}")
+            return waiting[-1]
     payload = dict(payload or {})
     seq = next_seq(ticket)
     try:
@@ -314,6 +345,7 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
     }
     save(intent)
     log(f"NEW {intent['id']} by {created_by}")
+    _supersede_reviews(pack, intent)
     if waits:
         return hold(intent["id"], "; ".join(waits), waits="human")
     _request_sweep(ticket)

@@ -16,6 +16,8 @@ try { mermaid.initialize({ startOnLoad: false, theme: ${dark ? "'dark'" : "'defa
 
 // ---------- rendered markdown with mermaid diagrams (plans: Before / After flows, sequence diagrams) ----------
 const unescapeHtml = (t) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+// text that goes into innerHTML as text (a file the backend did not render): never markup
+const escapeHtml = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 const MERMAID_RE = /<pre><code class="language-mermaid">([\s\S]*?)<\/code><\/pre>/g
 let mermaidSeq = 0
 function MermaidModal({ source, onClose }) {
@@ -51,4 +53,4 @@ function RichMd({ html, className, style }) {
   return h('div', { className: 'cockpit-md ' + (className || ''), style }, ...parts.map((p, i) => p.mermaid != null ? h(MermaidFrame, { key: i, source: p.mermaid }) : h('div', { key: i, dangerouslySetInnerHTML: { __html: p.html } })))
 }
 
-export { RichMd, MermaidFrame, MermaidModal, unescapeHtml }
+export { RichMd, MermaidFrame, MermaidModal, unescapeHtml, escapeHtml }

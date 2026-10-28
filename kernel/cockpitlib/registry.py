@@ -162,8 +162,11 @@ def check_kickoff(data) -> None:
     if raw is None:
         return
     lanes = raw.get("lanes") if isinstance(raw, dict) else None
-    if not isinstance(raw, dict) or set(raw) - {"lanes", "preflight"} or not isinstance(lanes or {}, dict):
-        raise PackError("kickoff takes lanes: {mode: seat kind} and preflight: {mode: [steps]}")
+    if not isinstance(raw, dict) or set(raw) - {"lanes", "preflight", "done_rows"} or not isinstance(lanes or {}, dict):
+        raise PackError("kickoff takes lanes: {mode: seat kind}, preflight: {mode: [steps]} and done_rows: developed")
+    if raw.get("done_rows") not in (None, "developed"):
+        raise PackError("kickoff.done_rows is developed (the Inbox's done row only for a ticket the human develops: a dev kickoff, "
+                        "a session, an author PR, or a plugin's ticket; never a test, review or question alone)")
     known = kickoff_modes({**data, "kickoff": None})
     preflight = raw.get("preflight") or {}
     if not isinstance(preflight, dict):

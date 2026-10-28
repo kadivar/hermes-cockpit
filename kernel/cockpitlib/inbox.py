@@ -82,7 +82,20 @@ def rows() -> list:
             if isinstance(row, dict) and row.get("id") and row.get("what"):
                 found.append({**{field: row.get(field) for field in FIELDS}, "plugin": plugin, "tone": row.get("tone") or "info",
                               "at": row.get("at"), "queued": pending_presses(plugin, row["id"])})
+                found[-1]["detail"] = _rendered_detail(found[-1].get("detail"))
     return found
+
+
+def _rendered_detail(detail):
+    """A plugin's brief and what it said, rendered as markdown for the page (brief_html, said_html) beside the text."""
+    if not isinstance(detail, dict):
+        return detail
+    from .render import markdown
+    out = dict(detail)
+    for key in ("brief", "said"):
+        if str(detail.get(key) or "").strip():
+            out[f"{key}_html"] = markdown(str(detail[key]))
+    return out
 
 
 def pending_presses(plugin: str, ident: str) -> list:

@@ -248,6 +248,7 @@ def _card_detail(pack, card_id):
             return empty
         task = {key: row[key] for key in row.keys()}
         comments = []
+        whole = []   # the same comments with their full text: the Brief is read from these, never from the page's cut
         if "task_id" in _table_columns(connection, "task_comments"):
             for comment in connection.execute("select * from task_comments where task_id = ? order by created_at", (card_id,)):
                 body = comment["body"] if "body" in comment.keys() else ""
@@ -257,6 +258,7 @@ def _card_detail(pack, card_id):
                     "html": _plain_html(body),
                     "text": (body or "")[:4000],
                 })
+                whole.append({**comments[-1], "text": body or ""})
         events = []
         blocks = []
         if "kind" in _table_columns(connection, "task_events"):
@@ -280,7 +282,7 @@ def _card_detail(pack, card_id):
     from cockpitlib.boardview import attachments as card_attachments
     from cockpitlib.kanban import ticket_of
     from cockpitlib.prwatch import card_prs
-    attached = card_attachments(task, comments, blocks)
+    attached = card_attachments(task, whole, blocks)
     ticket = ticket_of(task.get("title") or "")
     prs = card_prs(pack, card_id, ticket)
     from cockpitlib.worktree import card_checkout

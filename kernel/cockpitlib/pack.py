@@ -1068,10 +1068,12 @@ def _outbox_policy(data) -> None:
     if raw is None:
         return
     from .intents import TYPES
-    if not isinstance(raw, dict) or set(raw) - {"auto", "amend_on_treat", "ci_rework_chain", "comment_card", "missing_skill", "ci_override"} or not isinstance(raw.get("auto", []), list):
-        raise PackError("outbox takes auto: [{scope, types}], amend_on_treat, ci_rework_chain, comment_card and missing_skill")
+    if not isinstance(raw, dict) or set(raw) - {"auto", "amend_on_treat", "ci_rework_chain", "comment_card", "missing_skill", "ci_override", "supersede_reviews"} \
+            or not isinstance(raw.get("auto", []), list):
+        raise PackError("outbox takes auto: [{scope, types}], amend_on_treat, ci_rework_chain, comment_card, missing_skill, ci_override and supersede_reviews")
     for key, meaning in (("ci_rework_chain", "false: a CI rework card is not followed by a tester and a reviewer card"),
                          ("comment_card", "true: a hold or a send back comments the card that wrote the intent"),
+                         ("supersede_reviews", "true: a lane's new review of a PR drops its older review of that PR that is not on the forge yet"),
                          ("ci_override", "false: the human may not approve despite red or missing CI (default: may, with a reason, on one approval)")):
         if raw.get(key) is not None and not isinstance(raw[key], bool):
             raise PackError(f"outbox.{key} is true or false ({meaning})")

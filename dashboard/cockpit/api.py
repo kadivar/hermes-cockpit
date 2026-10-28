@@ -170,6 +170,14 @@ def _skills(pack, item) -> dict:
     return {"required": names, "loaded": loaded(item.get("ticket") or "", item.get("created_by") or ""), "missing": gaps, "ok": not gaps}
 
 
+def _rendered(record, keys) -> dict:
+    """The markdown a lane or the gatekeeper wrote in these fields, rendered for the page; the raw fields stay beside it.
+    Empty when the record has none of them."""
+    from cockpitlib.render import markdown
+    found = {key: markdown(str(record[key])) for key in keys if isinstance(record, dict) and str(record.get(key) or "").strip()}
+    return found
+
+
 def _stale_head(item) -> dict:
     """A review whose PR head moved after it was written: publishing would mis-anchor its lines."""
     from cockpitlib.outbox import _pr_state
@@ -218,9 +226,12 @@ def _rows(pack) -> list:
             "prs": prs_of(item.get("ticket") or ""),
             "card_id": item.get("card_id") or "",
             "hold": item.get("hold"),
+            "hold_html": _rendered(item.get("hold"), ("ask", "reason", "rework")),
+            "endorsed_html": _rendered(item.get("endorsement"), ("notes",)),
             "receipt": item.get("receipt"),
             "review": item.get("review"),
             "returned": item.get("returned"),
+            "returned_html": _rendered(item.get("returned"), ("instruction",)),
             "human": item.get("human"),
             "history": item.get("history") or [],
             "evidence": item.get("evidence") or [],
