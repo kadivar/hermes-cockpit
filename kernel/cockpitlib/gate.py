@@ -284,6 +284,69 @@ def recard(pack) -> str:
     return str(made)
 
 
+CLOSEOUT_BODY = """Close out {id} ({type}): its rework card {card} and the cards behind it ({chain}) ended without
+`cockpit outbox amend {id}`. Amend it with what they produced (`cockpit outbox amend {id} --summary "<what changed>"` with the
+changed flags or drafts), or complete this card saying why the human should drop it.
+
+The instruction of the return:
+{instruction}
+"""
+
+
+def closeout_returned(pack) -> str:
+    """A returned intent whose rework card and the cards behind it ended without an amend gets one close-out card for its
+    writer's kind of seat: nothing stays `returned` with no owner. One card per return; a ticket a plugin runs, a card of a
+    plugin's kind, and a halted ticket are left alone."""
+    from .halt import halted
+    from .housekeeping import _owned_cards
+    from .kanban import OPEN_STATUSES, board_cards, card_scope, card_title, open_cards, open_holder, place_card
+    from .lanes import free_lane
+    from .owners import owner_of
+    board = pack["board"]
+    cards = {card["id"]: card for card in board_cards(board)}
+    owned = _owned_cards(pack)
+    kind_of = {"worker": "rework", "tester": "tester", "reviewer": "review", "intake": "reopened", "analyst": "analyst"}
+    made = 0
+    for intent in all_intents():
+        returned = intent.get("returned") or {}
+        if intent.get("status") != "returned" or not returned.get("card") or returned.get("resolved") or returned.get("closeout"):
+            continue
+        ticket = intent["ticket"]
+        chain = [pair[1] for pair in returned.get("chain") or [] if isinstance(pair, (list, tuple)) and len(pair) > 1]
+        treated = [row.get("card") for row in intent.get("treatments") or [] if isinstance(row, dict)]
+        if any((cards.get(card) or {}).get("status") in OPEN_STATUSES for card in (returned["card"], *chain, *treated)):
+            continue
+        if open_holder(board, intent["id"]) or owner_of(ticket) or halted(ticket):
+            continue
+        if any(card in owned for card, entry in cards.items() if entry["ticket"] == ticket):
+            continue
+        role = str(returned.get("lane") or "worker").split("-")[0]
+        kind = kind_of.get(role, "rework")
+        payload = intent.get("payload") or {}
+        try:
+            seat = free_lane(role if role in kind_of else "worker", pack, open_cards(board), ticket=ticket)
+            body = CLOSEOUT_BODY.format(id=intent["id"], type=intent["type"], card=returned["card"], chain=", ".join(chain) or "none",
+                                        instruction=returned.get("instruction") or "")
+            skills = list(dict.fromkeys(["cockpit:outbox", *_required_skills(pack, intent["type"]), *(returned.get("extra_skills") or [])]))
+            card = place_card(board, card_title(kind, ticket, pack=pack), seat, "ready", body=body, skills=skills, kind=kind, ticket=ticket,
+                              pack=pack, repos=[payload["repo"]] if payload.get("repo") else [],
+                              idempotency_key=f"closeout-{intent['id']}-{returned.get('time') or ''}", scope=card_scope(board, returned["card"]),
+                              intent=intent["id"])
+        except CockpitError as exc:
+            returned["closeout_error"] = str(exc)
+            save(intent)
+            continue
+        returned["closeout"] = {"card": card, "time": iso()}
+        returned.pop("closeout_error", None)
+        save(intent)
+        made += 1
+        log(f"CLOSEOUT {intent['id']} → {card}")
+        if (pack.get("outbox") or {}).get("comment_card") and intent.get("card_id"):
+            from .acts import note_card
+            note_card(pack, intent["card_id"], "cockpit", f"{intent['id']} is still returned: its cards ended without an amend; close-out card {card}")
+    return str(made)
+
+
 # ---- the digest the human answers by number ----
 
 STATUS_ORDER = {"endorsed": 0, "posted": 0, "pending": 1, "held": 2, "returned": 3}

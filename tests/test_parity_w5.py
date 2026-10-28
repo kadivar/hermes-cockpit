@@ -183,3 +183,67 @@ def test_a_second_instruction_for_an_intent_goes_onto_the_card_that_already_carr
     assert open_holder(pack["board"], iid) == ""
     monkeypatch.setattr("cockpitlib.gate.iso", lambda: "2026-10-28T23:59:59Z")   # a return in a later second than the first
     assert return_intent(pack, iid, "once more", assignee="worker-1")["returned"]["card"] not in ("", first)
+
+
+# 3. a returned intent keeps an owner until it is amended
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_returned_intent_whose_cards_ended_without_an_amend_gets_one_close_out_card(env, pack_file, monkeypatch):
+    from cockpitlib import housekeeping
+    from cockpitlib.gate import closeout_returned, return_intent
+    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.kanban import BoardWrites, board_cards, open_holder
+    from cockpitlib.outbox import create
+    from cockpitlib.owners import own
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    board = pack["board"]
+    ticket = f"{pack['jira_project']}-82"
+    writes = BoardWrites(board)
+    iid = create(pack, ticket, "ticket-done", "tester-1", "done", {})["id"]   # written by a tester: the close-out goes to a tester seat
+    card = return_intent(pack, iid, "write more", assignee="tester-1")["returned"]["card"]
+    behind = put_card(board, f"{ticket}: tester", "tester-1", "running")
+    kept = load_intent(iid)
+    kept["returned"]["chain"] = [["tester-1", behind]]
+    save(kept)
+    assert closeout_returned(pack) == "0"                                       # the rework card is still open
+    writes.complete(card, result="done")
+    writes.flush()
+    assert closeout_returned(pack) == "0"                                       # a card behind it is still open
+    writes.complete(behind, result="tested")
+    writes.flush()
+    assert closeout_returned(pack) == "1"
+    made = load_intent(iid)["returned"]["closeout"]["card"]
+    closeout = next(item for item in board_cards(board) if item["id"] == made)
+    assert closeout["assignee"].startswith("tester") and closeout["status"] in ("ready", "todo")
+    assert f"amend {iid}" in closeout["body"] and card in closeout["body"] and behind in closeout["body"] and "write more" in closeout["body"]
+    assert open_holder(board, iid) == made                                      # it carries the intent: a send back lands on it
+    assert closeout_returned(pack) == "0"                                       # one per return
+    writes.complete(made, result="dropped")
+    writes.flush()
+    assert closeout_returned(pack) == "0"                                       # and none after it ended either
+    # an amend resolved the return: nothing to close out
+    other = create(pack, ticket, "ticket-done", "worker-1", "done", {})["id"]
+    second = return_intent(pack, other, "more", assignee="worker-1")["returned"]["card"]
+    writes.complete(second, result="done")
+    writes.flush()
+    kept = load_intent(other)
+    kept["returned"]["resolved"] = "2026-10-28T12:00:00Z"
+    save(kept)
+    assert closeout_returned(pack) == "0"
+    # a ticket a plugin runs is left to the plugin; a board that refuses the card keeps the reason and the step goes on
+    third_ticket = f"{pack['jira_project']}-83"
+    third = create(pack, third_ticket, "ticket-done", "worker-1", "done", {})["id"]
+    writes.complete(return_intent(pack, third, "more", assignee="worker-1")["returned"]["card"], result="done")
+    writes.flush()
+    own("supervisor", [third_ticket])
+    assert closeout_returned(pack) == "0"
+    own("supervisor", [])
+    with monkeypatch.context() as patched:
+        def refused(*_args, **_kwargs):
+            raise CockpitError("board down")
+        patched.setattr("cockpitlib.kanban.place_card", refused)
+        assert closeout_returned(pack) == "0" and load_intent(third)["returned"]["closeout_error"] == "board down"
+    assert closeout_returned(pack) == "1" and "closeout_error" not in load_intent(third)["returned"]
+    assert "closeout-returned" in dict(housekeeping.STEPS)
