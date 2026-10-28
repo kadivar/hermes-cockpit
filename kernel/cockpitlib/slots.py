@@ -162,8 +162,18 @@ def capture_baseline(pack, slot: int) -> dict:
     record = {"provider": str((pack or {}).get("slot_provider") or "none"), "stores": stores}
     os.makedirs(state_dir(slot), exist_ok=True)
     json.dump(record, open(_baseline_path(slot), "w", encoding="utf-8"))
-    json.dump(stores, open(_stores_path(slot), "w", encoding="utf-8"))
+    _write_stores(slot, stores)
     return record
+
+
+def _write_stores(slot: int, stores: list) -> None:
+    """The slot's copy of the stores. A pack that declares none has no copy: an empty list would read as a copy whose
+    stores never loaded, and the slot would never be ready."""
+    path = _stores_path(slot)
+    if stores:
+        json.dump(stores, open(path, "w", encoding="utf-8"))
+    elif os.path.isfile(path):
+        os.remove(path)
 
 
 def restore_baseline(slot: int) -> dict:
@@ -181,8 +191,7 @@ def restore_baseline(slot: int) -> dict:
         stop_slot_runtime(slot)
         return {}
     stop_slot_runtime(slot)
-    stores = record.get("stores") or []
-    json.dump(stores, open(_stores_path(slot), "w", encoding="utf-8"))
+    _write_stores(slot, record.get("stores") or [])
     open(os.path.join(state_dir(slot), "state"), "w", encoding="utf-8").write("ready\n")
     return record
 
@@ -467,8 +476,11 @@ def touch_ticket(ticket: str, count: int = 8) -> None:
 
 
 def apply_capacity(pack, slot: int) -> list:
-    """Write the pack's current store capacities onto the slot copy. An empty copy is filled here."""
+    """Write the pack's current store capacities onto the slot copy. An empty copy is filled here. A pack without stores
+    writes nothing."""
     path = _stores_path(slot)
+    if not (pack or {}).get("stores"):
+        return []
     existing = []
     if os.path.isfile(path):
         try:
@@ -589,7 +601,7 @@ def tester_slot(pack, ticket: str, slot: int = 0) -> None:
     ready = data_ready(pack, chosen)
     if ready != "ready":
         raise CockpitError(ready)
-    answer = ready_answer(chosen)
+    answer = ready_answer(chosen, pack)
     if answer != "ready":
         raise CockpitError(answer)
     bound = read_ticket(chosen)
@@ -617,7 +629,8 @@ def _probed(pack, slot: int) -> list:
 
 def data_ready(pack, slot: int = 0) -> str:
     """A store is ready when it is present, at its minimum capacity, with its required names. The pack's probes
-    answer for a slot when it names them; an empty copy is never marked ready."""
+    answer for a slot when it names them; an empty copy of declared stores is never marked ready (a pack that declares
+    none has nothing to copy, so an empty copy left by an older kernel is no refusal)."""
     stores = pack.get("stores") or []
     if slot and ((pack.get("slots") or {}).get("stores")):
         stores = _probed(pack, slot)
@@ -629,7 +642,7 @@ def data_ready(pack, slot: int = 0) -> str:
                 copied = json.load(open(path, encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 copied = None
-            if copied == []:
+            if copied == [] and stores:
                 return "not ready empty copy"
             if isinstance(copied, list) and copied and all(isinstance(item, dict) for item in copied):
                 stores = copied
@@ -655,15 +668,16 @@ def data_ready(pack, slot: int = 0) -> str:
     return "ready"
 
 
-def ready_answer(slot: int) -> str:
-    """Ready, the bring-up log tail when the slot failed, or still warming. An empty copy stays unmarked."""
+def ready_answer(slot: int, pack=None) -> str:
+    """Ready, the bring-up log tail when the slot failed, or still warming. An empty copy stays unmarked, unless the pack
+    given declares no stores (then there is nothing the copy could be missing)."""
     stores = _stores_path(slot)
     if os.path.isfile(stores):
         try:
             copied = json.load(open(stores, encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             copied = None
-        if copied == []:
+        if copied == [] and (pack is None or (pack or {}).get("stores")):
             return "not ready empty copy"
     path = os.path.join(state_dir(slot), "state")
     if not os.path.isfile(path):
@@ -771,7 +785,7 @@ class NoneProvider:
 
     def status(self, slot=None, count=1):
         slots = [slot] if slot else list(range(1, count + 1))
-        return [{"slot": item, "owner": read_owner(item), "ticket": read_ticket(item), "ready": ready_answer(item)} for item in slots]
+        return [{"slot": item, "owner": read_owner(item), "ticket": read_ticket(item), "ready": ready_answer(item, self.pack)} for item in slots]
 
     def exec(self, slot, argv):
         if exec_refused(self.pack, argv):
@@ -917,7 +931,7 @@ class CommandProvider(NoneProvider):
     def ready(self, slot) -> dict:
         """The pack's ready command: ok, failed with its last lines, still working, or a dependency down."""
         if not self.has("ready"):
-            answer = ready_answer(slot)
+            answer = ready_answer(slot, self.pack)
             return {"state": "ok" if answer == "ready" else ("working" if answer == "still warming" else "failed"), "tail": answer}
         return self.run("ready", slot)
 

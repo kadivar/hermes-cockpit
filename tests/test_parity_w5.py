@@ -449,3 +449,43 @@ def test_a_results_post_attaches_the_failed_rows_media_and_only_that(env, pack_f
     before = create(plain, ticket, "jira-comment", "t_1", "results", {"body_file": str(body), "probe_title": "Test Run",
                                                                       "attach": [rel("3-print.mov"), rel("1-login.png")]}, created_by="tester-1")
     assert before["payload"]["attach"] == sorted([rel("3-print.mov"), rel("1-login.png")])
+
+
+# 8. a pack without stores never gets an "empty copy" slot
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_pack_without_stores_leaves_no_empty_copy_and_tolerates_one_left_behind(env, pack_file, monkeypatch, tmp_path):
+    from cockpitlib.acts import begin_change
+    from cockpitlib.kanban import place_card
+    from cockpitlib.slots import (_stores_path, apply_capacity, capture_baseline, data_ready, read_ticket, ready_answer, restore_baseline,
+                                  state_dir, tester_slot, write_owner, write_ticket)
+    with_stores = load(pack_file)
+    assert with_stores["stores"]
+    pack_path = _copy_pack(pack_file, tmp_path, lambda data, _dir: data.pop("stores", None))
+    monkeypatch.setenv("COCKPIT_PACK", pack_path)
+    pack = load(pack_path)
+    assert not pack.get("stores")
+    capture_baseline(pack, 1)
+    apply_capacity(pack, 1)
+    assert not os.path.isfile(_stores_path(1))                                # nothing to copy, no copy
+    assert data_ready(pack, 1) == "ready" and ready_answer(1, pack) == "ready"
+    os.makedirs(state_dir(1), exist_ok=True)
+    json.dump([], open(_stores_path(1), "w", encoding="utf-8"))               # left behind by an older kernel
+    assert data_ready(pack, 1) == "ready" and ready_answer(1, pack) == "ready"
+    assert ready_answer(1) == "not ready empty copy"                           # no pack to ask: the answer of before
+    assert data_ready(with_stores, 1) == "not ready empty copy"                # a pack that declares stores still refuses it
+    restore_baseline(1)
+    assert not os.path.isfile(_stores_path(1))                                # a reset clears it
+    write_owner(1, "free")
+    write_ticket(1, "")
+    place_card(pack["board"], "TASK-87: intake", "intake", "ready")
+    assert begin_change(pack, "TASK-87", "read the ticket", "lane:intake")["slot"] == 1 and read_ticket(1) == "TASK-87"
+    write_owner(1, "lane:worker-1")
+    open(os.path.join(state_dir(1), "state"), "w", encoding="utf-8").write("ready\n")   # the bring-up finished
+    tester_slot(pack, "TASK-87", 1)                                                        # no refusal: both checks pass
+    # a pack with stores keeps its copy on a baseline and a reset
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    capture_baseline(with_stores, 2)
+    assert json.load(open(_stores_path(2), encoding="utf-8"))[0]["name"] == with_stores["stores"][0]["name"]
+    restore_baseline(2)
+    assert os.path.isfile(_stores_path(2))
