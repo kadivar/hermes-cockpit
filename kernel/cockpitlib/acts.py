@@ -2494,7 +2494,7 @@ def session_handoff(pack, slot, lane) -> str:
     if not seat:
         from .kanban import open_cards
         from .lanes import free_lane
-        seat = free_lane("worker", pack, open_cards(pack["board"]))
+        seat = free_lane("worker", pack, open_cards(pack["board"]), ticket=ticket)
     owner = f"lane:{seat}"
     if ticket:
         _session_command(pack, "handoff", number, ticket)   # the pack's hook (stop the human's browser, say)
@@ -2506,10 +2506,10 @@ def session_handoff(pack, slot, lane) -> str:
         from .kanban import open_cards
         from .lanes import free_lane
         work = place_card(pack["board"], card_title("work", ticket, pack=pack), seat, "ready", kind="work", ticket=ticket, pack=pack)
-        tester = free_lane("tester", pack, open_cards(pack["board"]))
+        tester = free_lane("tester", pack, open_cards(pack["board"]), ticket=ticket)
         test = place_card(pack["board"], card_title("tester", ticket, pack=pack), tester, "ready", parents=[work], kind="tester", ticket=ticket,
                           pack=pack)   # the chain's tester, not a Test kickoff
-        reviewer = free_lane("reviewer", pack, open_cards(pack["board"]))
+        reviewer = free_lane("reviewer", pack, open_cards(pack["board"]), ticket=ticket)
         place_card(pack["board"], card_title("review", ticket, pack=pack), reviewer, "ready", parents=[test], kind="review", ticket=ticket, pack=pack)
         _set_push_mode(pack, ticket, False)
     return f"handoff {number} {owner}"

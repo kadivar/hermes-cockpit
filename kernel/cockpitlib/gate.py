@@ -211,7 +211,7 @@ def return_intent(pack, iid: str, instruction: str, assignee: str = "", evidence
     if not lane or lane == "human":
         from .kanban import open_cards
         from .lanes import free_lane
-        lane = free_lane("worker", pack, open_cards(pack["board"]))
+        lane = free_lane("worker", pack, open_cards(pack["board"]), ticket=intent.get("ticket") or "")
     shown = "".join(f"\nEvidence: {path}\n" for path in evidence or [])
     body = RETURN_BODY.format(id=iid, type=intent["type"], instruction=instruction, evidence=shown)
     seq = iid.split("/", 1)[1][:3]

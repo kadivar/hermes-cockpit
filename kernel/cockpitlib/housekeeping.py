@@ -94,8 +94,9 @@ def _tester_lane(connection, ticket: str, pack) -> str:
             continue
         if str(assignee or "").startswith("tester"):
             return str(assignee)
+    from .kanban import open_cards
     from .lanes import free_lane
-    return free_lane("tester", pack, {})
+    return free_lane("tester", pack, open_cards(pack["board"]), ticket=ticket)
 
 
 def return_unfinished(pack) -> str:
