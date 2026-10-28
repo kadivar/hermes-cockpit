@@ -444,12 +444,15 @@ SLOT_KEYS = {"provider", "max", "ports", "state_dir", "data_dir", "lock_wait_sec
 
 
 def _lanes(data) -> None:
-    """lanes: {by_slot: true}. A worker or tester card of a ticket that holds a slot goes to that slot's seat."""
+    """lanes: {by_slot: true, browser_session: true}. by_slot: a worker or tester card of a ticket that holds a slot goes to
+    that slot's seat. browser_session: a lane's browser_exec names its own session, and each seat's browser harness lives
+    under the seat (the default session is one browser shared by every profile on the machine)."""
     raw = data.get("lanes")
     if raw is None:
         return
-    if not isinstance(raw, dict) or set(raw) - {"by_slot"} or not isinstance(raw.get("by_slot", False), bool):
-        raise PackError("lanes takes by_slot: true or false")
+    if not isinstance(raw, dict) or set(raw) - {"by_slot", "browser_session"} \
+            or not all(isinstance(raw.get(key, False), bool) for key in ("by_slot", "browser_session")):
+        raise PackError("lanes takes by_slot and browser_session: true or false")
 
 
 def _asks(data) -> None:
@@ -584,8 +587,10 @@ def _testflow(data) -> None:
     raw = data.get("testflow")
     if raw is None:
         return
-    if not isinstance(raw, dict) or set(raw) - {"never_write", "run_dir", "review_mark", "send_back", "test_run_posts"}:
-        raise PackError("testflow takes never_write, run_dir and review_mark (and, optionally, send_back and test_run_posts)")
+    if not isinstance(raw, dict) or set(raw) - {"never_write", "run_dir", "review_mark", "send_back", "test_run_posts", "attach"}:
+        raise PackError("testflow takes never_write, run_dir and review_mark (and, optionally, send_back, test_run_posts and attach)")
+    if raw.get("attach") not in (None, "failed"):
+        raise PackError("testflow.attach is failed (a Test Run results post attaches the failed rows' screenshots and videos, those only)")
     if raw.get("test_run_posts") not in (None, "kickoff"):
         raise PackError("testflow.test_run_posts is kickoff (a Test Run report needs a Test kickoff and the human's go)")
     if "send_back" in raw and not isinstance(raw["send_back"], int):

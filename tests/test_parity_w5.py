@@ -2,6 +2,7 @@
 where the kernel contradicted its own documented intent."""
 import json
 import os
+import pathlib
 import shutil
 import sqlite3
 
@@ -329,3 +330,122 @@ def test_an_unread_advisor_line_holds_the_plan_gate_even_when_the_board_refuses_
     assert gate(pack, card) == "human"                                                          # a holding verdict holds
     advise(pack, "C0", ticket=ticket, card=card, said=f"C0={answers[0]}")
     assert gate(pack, card) == "human"                                                          # and stays held, as before
+
+
+# 6. one browser per lane card
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_under_browser_session_a_lanes_browser_exec_names_its_session_and_each_seat_has_its_own_harness(env, pack_file, monkeypatch, tmp_path):
+    from cockpitlib.doctor import _harness_problems
+    from cockpitlib.egress import check_tool
+    from cockpitlib.setup import _write_seat_env, seat_harness_home
+    plain = _copy_pack(pack_file, tmp_path / "plain", lambda data, _dir: None)
+    pack_path = _copy_pack(pack_file, tmp_path, lambda data, _dir: data.update(lanes={"browser_session": True}))
+    for wrong in ({"browser_session": "yes"}, {"browser_session": True, "other": 1}):
+        with pytest.raises(CockpitError, match="lanes takes"):
+            load(_copy_pack(pack_file, tmp_path / str(abs(hash(str(wrong)))), lambda data, _dir: data.update(lanes=wrong)))
+    pack = load(pack_path)
+    assert pack["lanes"] == {"browser_session": True}
+    # the egress check: a lane without a session is refused with the session to pass; a session, the human, or a pack
+    # without the setting are untouched
+    monkeypatch.setenv("COCKPIT_PACK", pack_path)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    monkeypatch.delenv("COCKPIT_TICKET", raising=False)
+    assert check_tool("browser_exec", {"code": "print(page_info())"}) == ""
+    monkeypatch.setenv("COCKPIT_LANE", "tester-2")
+    monkeypatch.setenv("COCKPIT_TICKET", "TASK-85")
+    refused = check_tool("browser_exec", {"code": "print(page_info())"})
+    assert refused.startswith("browser_exec needs a session") and 'session "tester-2-TASK-85"' in refused
+    assert check_tool("browser_exec", {"code": "print(page_info())", "session": "tester-2-TASK-85"}) == ""
+    assert check_tool("terminal", {"command": "ls"}) == ""
+    monkeypatch.setenv("COCKPIT_PACK", plain)
+    assert check_tool("browser_exec", {"code": "print(page_info())"}) == ""
+    # the seat's .env: one BH_HOME line under the seat, written once, never over a person's or the pack's own
+    folder = tmp_path / "profiles" / "tester-2"
+    folder.mkdir(parents=True)
+    env_path = str(folder / ".env")
+    assert seat_harness_home(load(plain), env_path) == ""
+    line = seat_harness_home(pack, env_path)
+    assert line == f"BH_HOME={folder / 'browser-harness'}"
+    _write_seat_env(pack, "tester-2", env_path, "tester")
+    _write_seat_env(pack, "tester-2", env_path, "tester")
+    written = open(env_path, encoding="utf-8").read().splitlines()
+    assert written.count(line) == 1 and "COCKPIT_LANE=tester-2" in written
+    assert _harness_problems(pack, "tester-2", str(folder), "\n".join(written)) == []
+    assert _harness_problems(pack, "tester-2", str(folder), "COCKPIT_LANE=tester-2\n") == ["tester-2 env lacks BH_HOME (lanes.browser_session): cockpit setup --rerender --seat tester-2"]
+    assert _harness_problems(load(plain), "tester-2", str(folder), "COCKPIT_LANE=tester-2\n") == []
+    open(env_path, "w", encoding="utf-8").write("BH_HOME=/somewhere/mine\n")
+    _write_seat_env(pack, "tester-2", env_path, "tester")
+    mine = open(env_path, encoding="utf-8").read().splitlines()
+    assert "BH_HOME=/somewhere/mine" in mine and line not in mine
+    _write_seat_env(load(plain), "tester-2", env_path, "tester")
+    assert "BH_HOME=/somewhere/mine" in open(env_path, encoding="utf-8").read()   # a pack without the setting leaves it be
+
+
+# 7. a Test Run results post attaches the failed rows' screenshots and videos, those only
+
+def _results(folder, rows):
+    table = ["## Summary", "", "| # | Scenario | Result | Evidence |", "|---|---|---|---|", *rows]
+    os.makedirs(folder, exist_ok=True)
+    (folder / "test-results.md").write_text("# Results\n\n" + "\n".join(table) + "\n", encoding="utf-8")
+
+
+def _media(folder, *names):
+    (folder / "evidences").mkdir(parents=True, exist_ok=True)
+    for name in names:
+        (folder / "evidences" / name).write_bytes(b"x")
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_results_post_attaches_the_failed_rows_media_and_only_that(env, pack_file, monkeypatch, tmp_path):
+    from cockpitlib.outbox import amend, create
+    from cockpitlib.paths import qa, workspace
+    from cockpitlib.testflow import failed_media, run_pattern
+    plain = load(pack_file)
+    pack_path = _copy_pack(pack_file, tmp_path, lambda data, _dir: data.update(testflow={**(data.get("testflow") or {}), "attach": "failed"}))
+    with pytest.raises(CockpitError, match="testflow.attach is failed"):
+        load(_copy_pack(pack_file, tmp_path / "wrong", lambda data, _dir: data.update(testflow={**(data.get("testflow") or {}), "attach": "all"})))
+    monkeypatch.setenv("COCKPIT_PACK", pack_path)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_path)
+    ticket = f"{pack['jira_project']}-86"
+    folder = pathlib.Path(qa()) / ticket
+    first = folder / run_pattern(pack).format(n=1)
+    _results(first, ["| 1 | login | ✅ Pass | [shot](evidences/1-login.png) |",
+                     "| 2 | export | ❌ **Fail** | [shot](evidences/2-export.png) [clip](evidences/2-export.mp4) [call](evidences/2.mcp.json) |",
+                     "| 3 | print | ❌ Fail | [clip](evidences/3-print.mov) |"])
+    _media(first, "1-login.png", "2-export.png", "2-export.mp4", "2.mcp.json", "3-print.mov")
+    rel = lambda name: os.path.relpath(str(first / "evidences" / name), workspace())
+    assert failed_media(pack, ticket) == [rel("2-export.png"), rel("2-export.mp4"), rel("3-print.mov")]   # row order, no .mcp.json
+    body = folder / "post.md"
+    body.write_text("# Test Run\n\nTested and Not Ok: rows 2 and 3 failed.\n", encoding="utf-8")
+    init = folder / "init.md"
+    init.write_text("# Test Run\n\nIn progress.\n", encoding="utf-8")
+    # a lane's results post gets the failed rows' media; its own --attach of a passed row is refused
+    with pytest.raises(CockpitError, match="attaches only the failed rows"):
+        create(pack, ticket, "jira-comment", "t_1", "results", {"body_file": str(body), "probe_title": "Test Run", "attach": [rel("1-login.png")]},
+               created_by="tester-1")
+    made = create(pack, ticket, "jira-comment", "t_1", "results", {"body_file": str(body), "probe_title": "Test Run"}, created_by="tester-1")
+    assert made["payload"]["attach"] == [rel("2-export.png"), rel("2-export.mp4"), rel("3-print.mov")]
+    # an init is not a results post: what the lane passed stands (sorted, as before)
+    kept = create(pack, ticket, "jira-comment", "t_1", "init", {"body_file": str(init), "probe_title": "Test Run", "attach": [rel("1-login.png")]},
+                  created_by="tester-1")
+    assert kept["payload"]["attach"] == [rel("1-login.png")]
+    # the human's extra file rides along after the failures
+    human = create(pack, ticket, "jira-comment", "", "results", {"body_file": str(body), "probe_title": "Test Run", "attach": [rel("1-login.png")]})
+    assert human["payload"]["attach"] == [rel("2-export.png"), rel("2-export.mp4"), rel("3-print.mov"), rel("1-login.png")]
+    # a newer run with a failed row that has no screenshot or video is refused; --run picks the older run; an unknown run is refused
+    second = folder / run_pattern(pack).format(n=2)
+    _results(second, ["| 1 | login | ❌ Fail | [note](evidences/1.txt) |"])
+    _media(second, "1.txt")
+    with pytest.raises(CockpitError, match="row 1 failed without a screenshot or video"):
+        amend(made["id"], payload={}, created_by="tester-1", pack=pack)
+    older = amend(made["id"], payload={"run": first.name}, created_by="tester-1", pack=pack)
+    assert older["payload"]["attach"] == [rel("2-export.png"), rel("2-export.mp4"), rel("3-print.mov")] and older["payload"]["run"] == first.name
+    with pytest.raises(CockpitError, match="no test run nowhere"):
+        amend(made["id"], payload={"run": "nowhere"}, created_by="tester-1", pack=pack)
+    # without the setting: today's behaviour, the lane's own sorted list
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    before = create(plain, ticket, "jira-comment", "t_1", "results", {"body_file": str(body), "probe_title": "Test Run",
+                                                                      "attach": [rel("3-print.mov"), rel("1-login.png")]}, created_by="tester-1")
+    assert before["payload"]["attach"] == sorted([rel("3-print.mov"), rel("1-login.png")])

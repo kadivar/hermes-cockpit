@@ -366,6 +366,14 @@ def _pack_env_names(text: str) -> list:
     return names
 
 
+def seat_harness_home(pack, env_path) -> str:
+    """The `BH_HOME=` line a seat's .env gets under `lanes.browser_session`: the browser harness's daemons, sockets and
+    screenshots live under the seat's own folder, not the machine-wide one every profile shares; or empty."""
+    if not ((pack or {}).get("lanes") or {}).get("browser_session"):
+        return ""
+    return "BH_HOME=" + os.path.join(os.path.dirname(os.path.abspath(env_path)), "browser-harness")
+
+
 def _write_seat_env(pack, lane, env_path, kind="") -> None:
     """COCKPIT_LANE, the agent's arguments, and the pack's block (seat_config env and env_files). Lines a person
     added stay. The file is 0600: env files carry secrets."""
@@ -374,11 +382,12 @@ def _write_seat_env(pack, lane, env_path, kind="") -> None:
     text = open(env_path, encoding="utf-8").read() if os.path.isfile(env_path) else ""
     kept = []
     inside = False
+    harness = seat_harness_home(pack, env_path)
     for line in text.splitlines():
         if line in (ENV_BEGIN, ENV_END):
             inside = line == ENV_BEGIN
             continue
-        if inside or line.startswith("COCKPIT_LANE=") or line.startswith("HERMES_CURSOR_AGENT_ARGS="):
+        if inside or line.startswith("COCKPIT_LANE=") or line.startswith("HERMES_CURSOR_AGENT_ARGS=") or (harness and line == harness):
             continue
         kept.append(line)
     kept.append(f"COCKPIT_LANE={lane}")
@@ -386,6 +395,8 @@ def _write_seat_env(pack, lane, env_path, kind="") -> None:
     if args:
         kept.append("HERMES_CURSOR_AGENT_ARGS=" + shlex.join(args))
     values = seat_env(pack, kind)
+    if harness and "BH_HOME" not in values and not any(line.startswith("BH_HOME=") for line in kept):
+        kept.append(harness)   # a person's own BH_HOME line, or the pack's, stands
     if values:
         kept += [ENV_BEGIN, *[f"{key}={value}" for key, value in values.items()], ENV_END]
     _write(env_path, "\n".join(kept) + "\n")

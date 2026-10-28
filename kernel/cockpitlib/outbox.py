@@ -221,7 +221,25 @@ def _probe(pack, ticket: str, kind: str, payload: dict) -> list:
     return []
 
 
-def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str = "") -> list:
+def _attach_failed(pack, ticket: str, kind: str, payload: dict, created_by: str = "") -> None:
+    """Under the pack's `testflow.attach: failed`, a Test Run results post attaches the failed rows' screenshots and videos
+    and nothing else: the author reads the failures, not every pass. A lane's own --attach outside that set is refused; the
+    human's extra files ride along after them."""
+    if kind != "jira-comment" or str(((pack or {}).get("testflow") or {}).get("attach") or "") != "failed":
+        return
+    from .testflow import failed_media, results_post
+    if not results_post(payload):
+        return
+    wanted = failed_media(pack, ticket, str(payload.get("run") or ""))
+    given = list(payload.get("attach") or [])
+    stray = [item for item in given if item not in wanted]
+    if stray and created_by and created_by != "human":
+        raise CockpitError(f"--attach {stray[0]}: a Test Run post attaches only the failed rows' screenshots and videos "
+                           "(testflow.attach: failed); the outbox adds them from the run's results")
+    payload["attach"] = wanted + stray
+
+
+def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str = "", created_by: str = "") -> list:
     """Check the payload's shape, copy its drafts, apply the rules, chain it, and probe a push. The reasons it waits."""
     from .gitpush import publish_name
     from .intents import check_payload
@@ -236,6 +254,7 @@ def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str
     check_stage(payload, self_id)
     check_order(pack, ticket, kind, payload)
     _rules(pack, ticket, kind, payload, self_id)
+    _attach_failed(pack, ticket, kind, payload, created_by)
     hits = find_local_refs(_payload_text(payload) + "\n" + _body_text(payload), pack)
     if hits:
         raise CockpitError(f"local reference: {hits[0]} (say it in words, or attach the file)")
@@ -275,7 +294,7 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
     payload = dict(payload or {})
     seq = next_seq(ticket)
     try:
-        waits = _prepare(pack, ticket, kind, payload, seq)
+        waits = _prepare(pack, ticket, kind, payload, seq, created_by=created_by)
     except CockpitError as exc:
         record(ticket, kind, card, created_by, str(exc))
         raise
@@ -418,7 +437,7 @@ def amend(iid, summary="", payload=None, created_by="lane", pack=None, top_level
         merged.pop("sha", None)
     seq = os.path.basename(intent["id"].split("/", 1)[1])[:3]
     try:
-        waits = _prepare(pack, intent["ticket"], intent["type"], merged, seq, self_id=iid) if pack else []
+        waits = _prepare(pack, intent["ticket"], intent["type"], merged, seq, self_id=iid, created_by=created_by) if pack else []
     except CockpitError as exc:
         record(intent["ticket"], intent["type"], intent.get("card_id") or "", created_by, str(exc), iid)
         raise
