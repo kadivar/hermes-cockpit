@@ -247,3 +247,40 @@ def test_a_returned_intent_whose_cards_ended_without_an_amend_gets_one_close_out
         assert closeout_returned(pack) == "0" and load_intent(third)["returned"]["closeout_error"] == "board down"
     assert closeout_returned(pack) == "1" and "closeout_error" not in load_intent(third)["returned"]
     assert "closeout-returned" in dict(housekeeping.STEPS)
+
+
+# 4. a thread row that says "changed differently, explained, the reviewer closes it"
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_an_answered_row_replies_and_leaves_the_thread_open(env, pack_file, monkeypatch, tmp_path):
+    from cockpitlib import patchapply
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    manifest = tmp_path / "threads.json"
+    manifest.write_text(json.dumps([
+        {"n": 1, "comment_id": 4000, "thread": "PRRT_4000", "type": "Code"},
+        {"n": 2, "comment_id": 4010, "thread": "PRRT_4010", "type": "Answered", "reply": f"done with a token instead, see {pack['name']}"},
+        {"n": 3, "comment_id": 4020, "thread": "PRRT_4020", "type": "Deferred", "reply": "later"},
+    ]), encoding="utf-8")
+    found = patchapply.rows(str(manifest))
+    answered = found[1]
+    assert answered["react"] is False and answered["resolve"] is False and answered["reply"].startswith("done with a token")
+    assert found[0]["react"] and found[0]["resolve"]
+    planned = patchapply.actions(found)
+    assert planned[1] == {"id": "PRRT_4010", "react": False, "resolve": False, "reply": True, "leave_open": True, "body": answered["reply"]}
+    assert patchapply.leave_open(answered, False) and not patchapply.leave_open(found[0], False)
+    assert patchapply.counts(found)["Answered"] == 1
+    text = patchapply.body({"repo": "r", "number": 7, "sha": "abc1234567", "branch": "b"}, found)
+    assert "1 code · 0 housekeeping · 1 deferred · 1 answered." in text and "| 2 | `4010` |  | Answered | reply, stays open |" in text
+    # an Answered row needs its reply; a Code row with a reply is still refused, now with the remedy
+    for rows, message in (([{"comment_id": 1, "type": "Answered"}], "an Answered row is answered with a reply"),
+                          ([{"comment_id": 1, "type": "Code", "reply": "no"}], "no reply; type it Answered")):
+        manifest.write_text(json.dumps(rows), encoding="utf-8")
+        with pytest.raises(CockpitError, match=message):
+            patchapply.rows(str(manifest))
+    # the three older types read exactly as before
+    manifest.write_text(json.dumps([{"n": 1, "comment_id": 1, "thread": "T1", "type": "Code"}, {"n": 2, "comment_id": 2, "thread": "T2", "type": "GitHub housekeeping"},
+                                    {"n": 3, "comment_id": 3, "thread": "T3", "type": "Deferred", "reply": "later"}]), encoding="utf-8")
+    old = patchapply.rows(str(manifest))
+    assert [(row["react"], row["resolve"]) for row in old] == [(True, True), (True, True), (False, False)]
+    assert "1 code · 1 housekeeping · 1 deferred." in patchapply.body({"repo": "r", "number": 7}, old)
