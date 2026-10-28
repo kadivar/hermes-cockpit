@@ -2599,6 +2599,18 @@ def graduate_bumps(pack) -> list:
     return left
 
 
+def _standup_window_day(pack, folder) -> str:
+    """The window the note being sent covers: the draft's own start. A note sent after the next window opened (past the
+    pack's standup window) still covers the draft's window; marking the window open at send time made the next morning's
+    draft read as already sent. A note with no draft covers the window open now."""
+    since = str(_read(os.path.join(folder, "standup.json")).get("since") or "")
+    if re.match(r"\d{4}-\d{2}-\d{2}T", since):
+        return since[:10]
+    from .window import pack_standup, window_start
+    hour, days, minute = pack_standup(pack)
+    return window_start(hour=hour, working=days, minute=minute).date().isoformat()
+
+
 def standup_send(pack, text) -> dict:
     """Send the note: the text the human edited, else the draft in the channel's own format (standup.slack) when the
     draft was not edited, else the markdown."""
@@ -2633,10 +2645,8 @@ def standup_send(pack, text) -> dict:
         raise CockpitError(detail)
     with open(sent_path, "w", encoding="utf-8") as handle:
         handle.write(body + "\n")
-    from .window import pack_standup, window_start
-    hour, days, minute = pack_standup(pack)
-    _write(os.path.join(folder, "standup-sent.json"), {"day": window_start(hour=hour, working=days, minute=minute).date().isoformat(),
-                                                        "sent_on": today, "time": time.strftime("%Y-%m-%dT%H:%M:%S")})
+    _write(os.path.join(folder, "standup-sent.json"), {"day": _standup_window_day(pack, folder), "sent_on": today,
+                                                        "time": time.strftime("%Y-%m-%dT%H:%M:%S")})
     return {"ok": True, "sent": True, "out": detail}
 
 

@@ -530,3 +530,38 @@ def test_an_intent_no_card_filed_takes_its_tickets_release_scope(env):
     assert ticket_scope("acme", "TASK-700") == "release"
     assert ticket_scope("acme", "TASK-701") == "", "a ticket worked outside a release keeps no scope"
     assert ticket_scope("acme", "TASK-799") == "" and ticket_scope("acme", "") == ""
+
+
+FIXTURE_PACKS = tuple(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "packs", name, "pack.yaml")
+                      for name in ("acme", "bravo"))
+
+
+@pytest.mark.parametrize("pack_file", FIXTURE_PACKS)
+def test_a_standup_sent_after_the_next_window_opened_marks_the_drafts_window_not_the_next_one(env, pack_file):
+    """A note drafted for the window that opened yesterday and sent after today's window opened covers yesterday's
+    window: the next morning's draft is made, not read as already sent."""
+    from cockpitlib.ops import standup_draft
+    from cockpitlib.paths import platform_dir
+    from cockpitlib.window import pack_standup, window_start
+    pack = load(pack_file)
+    script = env["root"] / "notify.sh"
+    script.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    script.chmod(0o755)
+    pack["notify"] = {"standup": ["sh", str(script)]}
+    folder = platform_dir()
+    os.makedirs(folder, exist_ok=True)
+    hour, days, minute = pack_standup(pack)
+    open_now = window_start(hour=hour, working=days, minute=minute)
+    before = window_start(open_now - __import__("datetime").timedelta(minutes=1), hour=hour, working=days, minute=minute)
+    with open(os.path.join(folder, "standup.md"), "w", encoding="utf-8") as handle:
+        handle.write("yesterday's note\n")
+    with open(os.path.join(folder, "standup.json"), "w", encoding="utf-8") as handle:
+        json.dump({"since": before.isoformat(timespec="seconds")}, handle)
+    assert standup_send(pack, "")["sent"] is True
+    marked = json.load(open(os.path.join(folder, "standup-sent.json"), encoding="utf-8"))
+    assert marked["day"] == before.date().isoformat() != open_now.date().isoformat()
+    assert standup_draft(pack, after_send="skip").startswith("standup draft:")   # the open window's note is drafted
+    os.remove(os.path.join(folder, "standup.json"))
+    os.remove(os.path.join(folder, "standup-sent.json"))
+    assert standup_send(pack, "no draft behind it")["sent"] is True
+    assert json.load(open(os.path.join(folder, "standup-sent.json"), encoding="utf-8"))["day"] == open_now.date().isoformat()
