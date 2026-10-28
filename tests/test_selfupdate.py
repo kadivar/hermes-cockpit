@@ -148,5 +148,60 @@ def test_the_update_command_prints_the_status_the_check_and_the_apply(env, tmp_p
     assert main(["update"]) == 0 and json.loads(capsys.readouterr().out)["installed"]["subject"] == "first"
     advance()
     assert main(["update", "check"]) == 0 and json.loads(capsys.readouterr().out)["remote"]["behind"] == 1
-    assert main(["update", "apply", "--no-restart"]) == 0 and json.loads(capsys.readouterr().out)["changed"] is True
+    assert main(["update", "apply", "--no-restart"]) == 0
+    printed = capsys.readouterr()
+    assert json.loads(printed.out)["changed"] is True                                     # the JSON stays whole on stdout
+    assert printed.err.startswith("# after the update, run:\n") and " setup --rerender && " in printed.err and " doctor" in printed.err
+    assert os.path.join(plugin, "bin", "cockpit") in printed.err                           # the launcher by its real path, not a bare `cockpit`
     assert main(["update", "nope"]) == 2 and main(["update", "apply", "--now"]) == 2
+
+
+def test_the_line_left_to_the_human_after_an_update_is_one_line_for_this_machines_shell(env, tmp_path, monkeypatch):
+    from cockpitlib import afterupdate, selfupdate
+    from cockpitlib.paths import hermes_home
+    plugin, advance = _plugin_pair(tmp_path)
+    monkeypatch.setenv("COCKPIT_PLUGIN_ROOT", plugin)
+    monkeypatch.setattr(selfupdate, "_record_hermes_revision", lambda name, revision: "")
+    monkeypatch.setattr(afterupdate, "_platform", lambda: "linux")
+    monkeypatch.setattr(afterupdate.shutil, "which", lambda name: "/opt/hermes/bin/hermes" if name == "hermes" else None)
+    script = os.path.join(plugin, "bin", "cockpit")
+    # nothing changed: nothing to run
+    assert afterupdate.after({"changed": False}) == {"steps": [], "line": ""}
+    assert selfupdate.apply(plugin, restart=False)["next"] == {"steps": [], "line": ""}
+    # the launcher: the link setup made under the Hermes home's bin; the checkout's own script on a machine without it
+    link = os.path.join(hermes_home(), "bin", "cockpit")
+    if not os.path.exists(link):   # the fixture's link may point at a plugin root this test does not have: a real launcher file stands in
+        os.makedirs(os.path.dirname(link), exist_ok=True)
+        if os.path.lexists(link):
+            os.remove(link)
+        open(link, "w", encoding="utf-8").write("#!/bin/sh\n")
+    assert afterupdate.launcher("cockpit", plugin) == link
+    with monkeypatch.context() as bare:
+        bare.setenv("COCKPIT_HERMES_HOME", str(tmp_path / "other-home"))
+        assert afterupdate.launcher("cockpit", plugin) == script
+    assert link in selfupdate.inbox_row().get("reason", link)                              # the Inbox row names it too (when there is a row)
+    # an update the gateway restart was asked for: the seats, then doctor; the Desktop untouched when its UI did not change
+    advance()
+    done = selfupdate.apply(plugin, restart=False, now=100.0)                              # restart skipped: the line restarts the gateway first
+    assert [step["what"] for step in done["next"]["steps"]] == ["restart the gateway", "re-render the seats on the new kernel", "check the install"]
+    assert done["next"]["line"] == f"/opt/hermes/bin/hermes gateway restart && {link} setup --rerender && {link} doctor"
+    requested = afterupdate.after({"changed": True, "restart": "requested", "desktop": False}, plugin)
+    assert requested["line"] == f"{link} setup --rerender && {link} doctor"
+    # the Desktop's UI changed: on macOS the line quits and starts it again; elsewhere it ends on the reminder
+    monkeypatch.setattr(afterupdate, "_platform", lambda: "darwin")
+    mac = afterupdate.after({"changed": True, "restart": "requested", "desktop": True}, plugin)["line"]
+    assert mac.endswith("doctor && osascript -e 'quit app \"Hermes\"' && sleep 3 && open -a Hermes")
+    monkeypatch.setattr(afterupdate, "_platform", lambda: "linux")
+    assert afterupdate.after({"changed": True, "restart": "requested", "desktop": True}, plugin)["line"].endswith("&& echo 'now quit the Hermes Desktop and start it again'")
+    # Windows: the script through the checkout's venv python when it exists, else py -3; double quotes; hermes by its path
+    monkeypatch.setattr(afterupdate, "_os_name", lambda: "nt")
+    assert afterupdate.launcher("cockpit", plugin) == f'py -3 "{script}"'
+    os.makedirs(os.path.join(plugin, ".venv", "Scripts"), exist_ok=True)
+    open(os.path.join(plugin, ".venv", "Scripts", "python.exe"), "w", encoding="utf-8").write("")
+    python = os.path.join(plugin, ".venv", "Scripts", "python.exe")
+    assert afterupdate.launcher("cockpit", plugin) == f'"{python}" "{script}"'
+    win = afterupdate.after({"changed": True, "restart": "hermes not found", "desktop": True}, plugin)
+    assert win["line"] == (f'"/opt/hermes/bin/hermes" gateway restart && "{python}" "{script}" setup --rerender && "{python}" "{script}" doctor '
+                           '&& echo "now quit the Hermes Desktop and start it again"')
+    monkeypatch.setattr(afterupdate.shutil, "which", lambda name: None)
+    assert afterupdate.hermes_command() == "hermes"

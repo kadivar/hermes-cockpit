@@ -272,7 +272,7 @@ var endorserOf = (r) => r && r.endorsed && r.endorsed.by || "gatekeeper";
 import { useState as useState17, useEffect as useEffect11 } from "react";
 
 // src/views/inbox.js
-import { useState as useState10, useEffect as useEffect6 } from "react";
+import { useState as useState11, useEffect as useEffect6 } from "react";
 
 // src/lib/markdown.js
 import { useState as useState2, useEffect as useEffect2, useMemo } from "react";
@@ -1860,8 +1860,161 @@ function Detail({ id }) {
   );
 }
 
-// src/views/advisories.js
+// src/views/settings.js
 import { useState as useState9 } from "react";
+var SEATS = [["slots", "Agent slots", "a worker and a tester per slot (the slot stacks exist for three)"], ["intake", "Intake seats", "Dev kickoffs: intake reproduces and proposes"], ["reviewer", "Reviewer seats", "Review and Bump"], ["analyst", "Analyst seats", "Question"]];
+var num = (v) => v === "" || v == null ? "" : Number(v);
+var box = (title, ...kids) => h("div", { className: "flex flex-col gap-1 rounded border px-3 py-2", style: { borderColor: stroke } }, h("div", { className: "cockpit-head mb-1" }, title), ...kids);
+function PluginUpdate() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["cockpit", "update"], queryFn: () => CTX.rest("/update"), refetchInterval: 6e4, retry: 0 });
+  const [busy, setBusy] = useState9("");
+  const [last, setLast] = useState9(null);
+  const act = async (key, path, title) => {
+    setBusy(key);
+    try {
+      const r2 = await post(path, {});
+      if (key === "apply") setLast(r2);
+      host.notify({ kind: "success", title, message: r2.out || (r2.remote && r2.remote.behind ? `${r2.remote.behind} commit(s) behind` : "up to date") });
+      qc.invalidateQueries({ queryKey: ["cockpit"] });
+    } catch (e) {
+      host.notifyError(e, title + " failed");
+    } finally {
+      setBusy("");
+    }
+  };
+  if (q.error) return box("Plugin update", h("div", { style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error)));
+  const d = q.data || {};
+  const i = d.installed || {};
+  const r = d.remote || {};
+  const behind = r.behind == null ? null : Number(r.behind);
+  const state = d.error ? ["not a git checkout", "var(--ui-warning, #c98a00)"] : d.dirty ? ["local edits in the checkout: update refused until they are committed or stashed", "var(--ui-warning, #c98a00)"] : behind == null ? [r.error ? `last check failed: ${r.error}` : "not checked yet", sub.color] : behind > 0 ? [`${behind} commit(s) behind origin/${r.branch || i.branch || ""} (${r.short || ""})`, "var(--ui-accent)"] : ["up to date", "var(--ui-success, #2a9d5c)"];
+  return box(
+    "Plugin update (this cockpit against its repository)",
+    h(
+      "div",
+      { className: "grid items-center gap-x-3 gap-y-1", style: { gridTemplateColumns: "7rem 1fr" } },
+      h("span", { style: sub }, "installed"),
+      h("span", null, h("span", { style: mono }, i.short || "?"), i.subject ? ` \xB7 ${i.subject}` : "", i.date ? h("span", { style: sub }, ` \xB7 ${ago(i.date)} ago \xB7 ${i.branch || ""}`) : null),
+      h("span", { style: sub }, "repository"),
+      h("span", { style: { color: state[1] } }, state[0], r.checked_at ? h("span", { style: sub }, ` \xB7 checked ${ago(new Date(r.checked_at * 1e3).toISOString())} ago`) : null),
+      d.desktop_stale ? h("span", { style: sub }, "Desktop") : null,
+      d.desktop_stale ? h("span", { style: { color: "var(--ui-warning, #c98a00)" } }, d.desktop_stale) : null
+    ),
+    h(
+      "div",
+      { className: "flex items-center gap-2 pt-1" },
+      btn(busy === "check" ? "Checking\u2026" : "Check now", () => act("check", "/update-check", "update check"), { disabled: Boolean(busy), title: "git fetch origin and count the commits the checkout is behind (housekeeping does this hourly)" }),
+      h("button", {
+        type: "button",
+        disabled: Boolean(busy) || d.dirty || Boolean(d.error) || !behind,
+        onClick: () => act("apply", "/update-apply", "cockpit update"),
+        className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40",
+        style: { background: "var(--ui-accent)", color: "#fff" },
+        title: "fast-forward to origin, refresh the kernel dependencies when they changed, drop stale bytecode, bump the Desktop bundle time, record the revision with Hermes, restart the gateway (it drains running jobs first)"
+      }, busy === "apply" ? "Updating\u2026" : "Update now"),
+      h("span", { style: sub }, "after an update: the gateway restarts by itself; the rest is one line for your shell, shown here once the update ran")
+    ),
+    last ? h(
+      "div",
+      { className: "flex flex-col gap-0.5 pt-1" },
+      h("div", { style: { color: "var(--ui-success, #2a9d5c)" } }, last.out),
+      ...(last.commits || []).map((line) => h("div", { key: line, style: { ...mono, ...sub } }, line)),
+      last.hermes_record ? h("div", { style: sub }, `Hermes's install record: ${last.hermes_record}`) : null,
+      h(NextLine, { next: last.next })
+    ) : null
+  );
+}
+function NextLine({ next }) {
+  const steps = next && next.steps || [];
+  if (!steps.length) return null;
+  return h(
+    "div",
+    { className: "flex flex-col gap-1 pt-1", "data-next-line": "1" },
+    h("div", { className: "font-medium" }, "Now run, in your shell:"),
+    h(
+      "div",
+      { className: "flex items-start gap-2" },
+      h("code", { className: "rounded px-1.5 py-0.5 whitespace-pre-wrap break-all", style: { ...mono, background: "rgba(127,127,127,.12)" } }, next.line),
+      copyBtn(next.line, "the line to run after the update")
+    ),
+    h("div", { style: sub }, steps.map((s) => s.what).join(" \u2192 "))
+  );
+}
+function Settings() {
+  const q = useQuery({ queryKey: ["cockpit", "settings"], queryFn: () => CTX.rest("/settings"), refetchInterval: (d2) => d2 && d2.apply && d2.apply.running ? 2e3 : 2e4, retry: 1 });
+  const qc = useQueryClient();
+  const [edit, setForm] = useState9(null);
+  const [busy, setBusy] = useState9(false);
+  if (q.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error));
+  if (q.isLoading || !q.data) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
+  const d = q.data;
+  const b = d.budget || {};
+  const lim = d.limits || {};
+  const form = edit || d.settings;
+  const set = (path, v) => {
+    const f = structuredClone(form);
+    const [a, k] = path.split(".");
+    if (k) f[a][k] = v;
+    else f[a] = v;
+    setForm(f);
+  };
+  const act = async (path, body, title) => {
+    setBusy(true);
+    try {
+      const r = await post(path, body);
+      host.notify({ kind: "success", title, message: r.out });
+      qc.invalidateQueries({ queryKey: ["cockpit"] });
+    } catch (e) {
+      host.notifyError(e, title + " failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const field = (path, value, props = {}) => h("input", { type: "number", value: value ?? "", onChange: (e) => set(path, num(e.target.value)), className: "w-20 rounded border bg-transparent px-1.5 py-0.5 text-right", style: { borderColor: stroke, fontVariantNumeric: "tabular-nums" }, ...props });
+  const row = (label, hint, input) => h("div", { className: "grid items-center gap-3 py-1", style: { gridTemplateColumns: "11rem 6rem 1fr" } }, h("div", { className: "font-medium" }, label), input, h("div", { style: sub }, hint));
+  const bar = (pct, cap) => h("div", { className: "h-2 rounded", style: { background: "rgba(127,127,127,.18)" } }, h("div", { className: "h-2 rounded", style: { width: Math.min(100, pct) + "%", background: pct >= (cap || 100) ? "var(--ui-danger, #d33)" : pct >= (cap || 100) * 0.8 ? "var(--ui-warning, #c98a00)" : "var(--ui-success, #2a9d5c)" } }));
+  const monthPct = b.cap_usd ? 100 * b.month_usd / b.cap_usd : 0;
+  const w = b.window;
+  const dirty = JSON.stringify(form) !== JSON.stringify(d.settings);
+  return h(
+    "div",
+    { className: "flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3 text-xs" },
+    b.over ? h("div", { className: "rounded border px-3 py-2", style: { borderColor: "var(--ui-danger, #d33)", color: "var(--ui-danger, #d33)" } }, `Over budget: no new kickoff starts \u2014 ${b.why}`) : null,
+    box(
+      "Seats per flow (the capacity pills count them; anything queued is a taken seat)",
+      ...SEATS.map(([k, label, hint]) => row(label, `${hint} \xB7 ${(lim[k] || [1, 5]).join("\u2013")}`, field(`seats.${k}`, form.seats[k], { min: (lim[k] || [1])[0], max: (lim[k] || [1, 5])[1], step: 1 })))
+    ),
+    box(
+      "Budget (stops new kickoffs; the lanes already running finish)",
+      row("Monthly cap, $", `the Hermes stack's list-price estimate this month (the Usage page): \u2248$${(b.month_usd || 0).toFixed(2)}${b.cap_usd ? ` of $${b.cap_usd.toFixed(2)}` : " \xB7 0 = no cap"}`, field("budget.monthly_usd", form.budget.monthly_usd, { min: 0, step: 10 })),
+      b.cap_usd ? bar(monthPct, 100) : null,
+      row("Plan window ceiling, %", w ? `the fullest provider plan window: ${w.name} ${w.used}% used, resets in ${w.resets_in}` : "the provider plan windows (hermes usage) could not be read", field("budget.plan_window_max_pct", form.budget.plan_window_max_pct, { min: 1, max: 100, step: 5 })),
+      w ? bar(w.used, form.budget.plan_window_max_pct) : null,
+      (b.ignored || []).length ? h("div", { style: sub }, `not counted: ${b.ignored.join(", ")} \u2014 no Hermes lane runs that model (the lanes run ${(b.families || []).join(", ") || "\u2026"})`) : null
+    ),
+    box("Your Chrome", row("Lend it for, hours", 'how long a ticket keeps your Chrome when you tick "use my Chrome" on a kickoff; screen recordings stay yours (/test run record outside Hermes)', field("shared_chrome_hours", form.shared_chrome_hours, { min: 0.25, max: 24, step: 0.5 }))),
+    h(
+      "div",
+      { className: "flex items-center gap-2" },
+      h("button", { type: "button", disabled: busy || !dirty, onClick: () => act("/settings", { settings: form }, "settings").then(() => setForm(null)), className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-accent)", color: "#fff" } }, "Save"),
+      dirty ? btn("Discard", () => setForm(null)) : null,
+      d.missing_lanes && d.missing_lanes.length ? h(
+        "span",
+        { className: "flex items-center gap-2" },
+        h("span", { style: { color: "var(--ui-warning, #c98a00)" } }, `no profile yet for ${d.missing_lanes.join(", ")}`),
+        btn(d.apply.running ? "Applying\u2026" : "Apply profiles", () => act("/settings-apply", {}, "cockpit setup apply"), { disabled: busy || d.apply.running, title: "cockpit setup apply: creates the lanes the seats ask for (about a minute)" })
+      ) : null,
+      d.apply.running ? h("span", { style: sub }, "cockpit setup apply running\u2026") : null
+    ),
+    d.apply.log ? h("details", null, h("summary", { className: "cursor-pointer", style: sub }, `last apply${d.apply.rc != null ? ` (exit ${d.apply.rc})` : ""}`), h("pre", { className: "whitespace-pre-wrap", style: mono }, d.apply.log)) : null,
+    h("div", { style: sub }, `Stored in ${d.path || "hermes/watch/settings.json"}. A seat taken away keeps its profile; nothing gives it cards.`),
+    h(PluginUpdate)
+  );
+}
+
+// src/views/advisories.js
+import { useState as useState10 } from "react";
 var DANGER = "var(--ui-danger, #d33)";
 var WARN2 = "var(--ui-warning, #c98a00)";
 var ACCENT = "var(--ui-accent)";
@@ -1914,8 +2067,8 @@ function AdvisoryRow({ a, selected, onClick }) {
   );
 }
 function AdvisoryPanel({ a, onDone }) {
-  const [note, setNote] = useState9("");
-  const [busy, setBusy] = useState9(false);
+  const [note, setNote] = useState10("");
+  const [busy, setBusy] = useState10(false);
   const act = async (path, body, msg) => {
     if (busy) return;
     setBusy(true);
@@ -1989,7 +2142,7 @@ function AdvisoryPanel({ a, onDone }) {
   );
 }
 function AdvisoriesTab({ data, onDone }) {
-  const [sel, setSel] = useState9(null);
+  const [sel, setSel] = useState10(null);
   const advs = data && data.advisories || [];
   const picked = sel ? advs.find((a) => a.id === sel) : null;
   const comps = Object.entries((data && data.manifest || {}).components || {}).map(([k, n]) => `${n} ${k}`).join(" \xB7 ");
@@ -2011,7 +2164,7 @@ function AdvisoriesTab({ data, onDone }) {
 
 // src/views/inbox.js
 function FileButtons({ files }) {
-  const [file, setFile] = useState10(null);
+  const [file, setFile] = useState11(null);
   const media = files.filter((f) => f.kind === "image" || f.kind === "video" || f.kind === "pdf");
   const rest = files.filter((f) => !(f.kind === "image" || f.kind === "video" || f.kind === "pdf"));
   const fileBtn = (f) => h("button", {
@@ -2059,10 +2212,10 @@ var credentialAsk = (q) => {
   return { email: m[2], why: (m[3] || "").trim() };
 };
 function CredentialsForm({ c, ask, refresh }) {
-  const [email, setEmail] = useState10(ask.email);
-  const [pw, setPw] = useState10("");
-  const [key, setKey] = useState10("");
-  const [busy, setBusy] = useState10(false);
+  const [email, setEmail] = useState11(ask.email);
+  const [pw, setPw] = useState11("");
+  const [key, setKey] = useState11("");
+  const [busy, setBusy] = useState11(false);
   const twoFactor = /^2FA\b/i.test(ask.why || "");
   const ok = Boolean(email.trim() && pw);
   const save = async () => {
@@ -2114,8 +2267,8 @@ function CredentialsForm({ c, ask, refresh }) {
 }
 function PackAskForm({ c, refresh }) {
   const ask = c.pack_ask;
-  const [busy, setBusy] = useState10(false);
-  const [reason, setReason] = useState10("");
+  const [busy, setBusy] = useState11(false);
+  const [reason, setReason] = useState11("");
   const act = async (fn, done) => {
     if (busy) return;
     setBusy(true);
@@ -2148,8 +2301,8 @@ var rowsOf = (c) => c.not_ready.map((r) => String(r).replace(/·.*$/, ""));
 var SEND_BACK_GRACE_S = 120;
 var ROW_TONE = { info: "var(--ui-accent)", ok: "var(--ui-success, #2a9d5c)", warn: "var(--ui-warning, #c98a00)", danger: "var(--ui-danger, #d33)" };
 function BlockedCard({ c, refresh }) {
-  const [text, setText] = useState10("");
-  const [busy, setBusy] = useState10(false);
+  const [text, setText] = useState11("");
+  const [busy, setBusy] = useState11(false);
   const cq = useQuery({ queryKey: ["cockpit", "card-detail", c.id], queryFn: () => CTX.rest("/card-detail?id=" + c.id), retry: 0 });
   const send = async (t) => {
     const msg = (t || text).trim();
@@ -2233,7 +2386,7 @@ function BlockedCard({ c, refresh }) {
   );
 }
 function PrDiffPanel({ ticket, pr }) {
-  const [mode, setMode] = useState10("since");
+  const [mode, setMode] = useState11("since");
   const qs = `ticket=${encodeURIComponent(ticket)}&repo=${encodeURIComponent(pr.repo)}&number=${pr.number}&mode=${mode}`;
   const q = useQuery({ queryKey: ["cockpit", "pr-diff", qs], queryFn: () => CTX.rest("/pr-diff?" + qs), staleTime: 6e4, retry: 0 });
   const sr = pr.since_review || {};
@@ -2255,9 +2408,9 @@ function PrDiffPanel({ ticket, pr }) {
   );
 }
 function ReReviewPanel({ ticket, pr, onDone }) {
-  const [note, setNote] = useState10("");
-  const [busy, setBusy] = useState10(false);
-  const [tab, setTab] = useState10("review");
+  const [note, setNote] = useState11("");
+  const [busy, setBusy] = useState11(false);
+  const [tab, setTab] = useState11("review");
   useEffect6(() => {
     setTab("review");
   }, [ticket, pr.repo, pr.number]);
@@ -2350,9 +2503,9 @@ function groupByPr(items) {
   });
 }
 function PrGroupPanel({ g, ticket, goOutbox, onDone }) {
-  const [busy, setBusy] = useState10(false);
-  const [ask, setAsk] = useState10(false);
-  const [rework, setRework] = useState10(false);
+  const [busy, setBusy] = useState11(false);
+  const [ask, setAsk] = useState11(false);
+  const [rework, setRework] = useState11(false);
   const members = [...g.members].sort((a, b) => (a.row.order ?? 99) - (b.row.order ?? 99));
   const ready = members.filter((x) => x.action === "publish" && x.row.status === "endorsed" && !x.row.stale_head);
   const publishAll = async () => {
@@ -2431,9 +2584,9 @@ function itemRow(it, selected, onClick, compact) {
   ], compact) });
 }
 function BumpsPanel({ repo, prs, onDone, release }) {
-  const [chosen, setChosen] = useState10(prs.map((p) => p.number));
-  const [note, setNote] = useState10("");
-  const [busy, setBusy] = useState10(false);
+  const [chosen, setChosen] = useState11(prs.map((p) => p.number));
+  const [note, setNote] = useState11("");
+  const [busy, setBusy] = useState11(false);
   const act = async (path, body, msg) => {
     setBusy(true);
     try {
@@ -2474,8 +2627,8 @@ ${p.url}`, className: "rounded border px-2 py-0.5 text-xs whitespace-nowrap", st
   );
 }
 function StandupPanel({ d, onDone }) {
-  const [text, setText] = useState10(d.note || d.draft || "");
-  const [busy, setBusy] = useState10(false);
+  const [text, setText] = useState11(d.note || d.draft || "");
+  const [busy, setBusy] = useState11(false);
   useEffect6(() => {
     setText(d.note || d.draft || "");
   }, [d.day, d.drafted_at, d.note, d.draft]);
@@ -2507,8 +2660,8 @@ function StandupPanel({ d, onDone }) {
   );
 }
 function RefusalPanel({ r, onDone }) {
-  const [note, setNote] = useState10("");
-  const [busy, setBusy] = useState10(false);
+  const [note, setNote] = useState11("");
+  const [busy, setBusy] = useState11(false);
   const act = async (path, msg) => {
     setBusy(true);
     try {
@@ -2537,7 +2690,7 @@ function RefusalPanel({ r, onDone }) {
   );
 }
 function PrivilegedPanel({ row, onDone }) {
-  const [busy, setBusy] = useState10(false);
+  const [busy, setBusy] = useState11(false);
   const act = async (path) => {
     if (busy) return;
     setBusy(true);
@@ -2572,15 +2725,15 @@ function Inbox({ rows, refresh, openAll }) {
   const stq = useQuery({ queryKey: ["cockpit", "standup"], queryFn: () => CTX.rest("/standup"), refetchInterval: POLL_MS * 6, retry: 0 });
   const sq = useQuery({ queryKey: ["cockpit", "sweep-state"], queryFn: () => CTX.rest("/sweep-state"), refetchInterval: POLL_MS, retry: 1 });
   const sweep = sq.data;
-  const [sel, setSel] = useState10(null);
-  const [open, setOpenRaw] = useState10(() => openAll ? { flight: true, advisories: true, published: true, dropped: true } : CTX.storage.get("groups1", {}));
+  const [sel, setSel] = useState11(null);
+  const [open, setOpenRaw] = useState11(() => openAll ? { flight: true, advisories: true, published: true, dropped: true } : CTX.storage.get("groups1", {}));
   const setOpen = (g, v) => {
     const n = { ...open, [g]: v };
     setOpenRaw(n);
     CTX.storage.set("groups1", n);
   };
-  const [search, setSearch] = useState10("");
-  const [security, setSecurityRaw] = useState10(() => Boolean(CTX.storage.get("showSecurity", false)));
+  const [search, setSearch] = useState11("");
+  const [security, setSecurityRaw] = useState11(() => Boolean(CTX.storage.get("showSecurity", false)));
   const setSecurity = (v) => {
     setSecurityRaw(v);
     CTX.storage.set("showSecurity", v);
@@ -2810,8 +2963,8 @@ function MergePanel({ m }) {
 function PluginPanel({ row, initialDone = {} }) {
   const d = row.detail || {};
   const fields = (d.fields || []).filter((f) => f && f.label);
-  const [done, setDone] = useState10(initialDone);
-  const [busy, setBusy] = useState10(null);
+  const [done, setDone] = useState11(initialDone);
+  const [busy, setBusy] = useState11(null);
   const pressed = [.../* @__PURE__ */ new Set([...done[row.id] || [], ...row.queued || [], ...d.pressed || []])];
   const actions = (d.actions || []).filter((a) => a && a.label);
   const act = async (a, i) => {
@@ -2872,12 +3025,14 @@ function PluginPanel({ row, initialDone = {} }) {
   );
 }
 function UpdatePanel({ w }) {
-  const [busy, setBusy] = useState10(false);
+  const [busy, setBusy] = useState11(false);
+  const [last, setLast] = useState11(null);
   const apply = async () => {
     if (busy) return;
     setBusy(true);
     try {
       const r = await post("/update-apply", {});
+      setLast(r);
       host.notify({ kind: "success", title: "cockpit update", message: r.out || "updated" });
     } catch (e) {
       host.notifyError(e, "cockpit update failed");
@@ -2896,11 +3051,13 @@ function UpdatePanel({ w }) {
       onClick: apply,
       className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40",
       style: { background: "var(--ui-accent)", color: "#fff" }
-    }, busy ? "updating" : "Update now"))
+    }, busy ? "updating" : "Update now")),
+    last ? h("div", { style: { color: "var(--ui-success, #2a9d5c)" } }, last.out) : null,
+    last ? h(NextLine, { next: last.next }) : null
   );
 }
 function WatcherPanel({ w }) {
-  const [running, setRunning] = useState10(false);
+  const [running, setRunning] = useState11(false);
   const run = async () => {
     if (running) return;
     setRunning(true);
@@ -2944,7 +3101,7 @@ function WatcherPanel({ w }) {
 }
 
 // src/views/tickets.js
-import { useState as useState11, useEffect as useEffect7 } from "react";
+import { useState as useState12, useEffect as useEffect7 } from "react";
 function PlanView({ path, sections }) {
   const q = useQuery({ queryKey: ["cockpit", "plan", path], queryFn: () => CTX.rest("/qa-file?path=" + encodeURIComponent(path)), refetchInterval: 2e4, retry: 1 });
   if (q.isLoading) return h("div", { className: "text-xs", style: sub }, "loading");
@@ -2962,13 +3119,13 @@ var TICKET_COLS = "9rem 6rem 8rem 5rem 5.5rem 1fr 4rem 7rem 4rem";
 var phaseColor = (p) => p === "blocked" ? "var(--ui-danger, #d33)" : p === "running" || p === "in review" ? "var(--ui-accent)" : p === "at the gate" ? "var(--ui-success, #2a9d5c)" : p === "manual session" ? "var(--ui-warning, #c98a00)" : p.startsWith("done (unpushed") ? "var(--ui-warning, #c98a00)" : "var(--ui-text-tertiary)";
 function TicketDetail({ ticket, refresh }) {
   const q = useQuery({ queryKey: ["cockpit", "ticket", ticket], queryFn: () => CTX.rest("/ticket?ticket=" + encodeURIComponent(ticket)), refetchInterval: 15e3, retry: 1 });
-  const [tab, setTab] = useState11("overview");
-  const [ask, setAsk] = useState11(null);
-  const [force, setForce] = useState11(false);
-  const [busy, setBusy] = useState11(false);
-  const [note, setNote] = useState11("");
-  const [slot, setSlot] = useState11("auto");
-  const [cardId, setCardId] = useState11(null);
+  const [tab, setTab] = useState12("overview");
+  const [ask, setAsk] = useState12(null);
+  const [force, setForce] = useState12(false);
+  const [busy, setBusy] = useState12(false);
+  const [note, setNote] = useState12("");
+  const [slot, setSlot] = useState12("auto");
+  const [cardId, setCardId] = useState12(null);
   const cq = useQuery({ queryKey: ["cockpit", "card-detail", cardId], queryFn: () => CTX.rest("/card-detail?id=" + cardId), enabled: Boolean(cardId), retry: 0 });
   useEffect7(() => {
     setTab("overview");
@@ -3073,8 +3230,8 @@ function TicketDetail({ ticket, refresh }) {
 function Tickets() {
   const q = useQuery({ queryKey: ["cockpit", "tickets"], queryFn: () => CTX.rest("/tickets"), refetchInterval: 3e4, retry: 1 });
   const qc = useQueryClient();
-  const [selected, setSelected] = useState11(null);
-  const [showAll, setShowAll] = useState11(false);
+  const [selected, setSelected] = useState12(null);
+  const [showAll, setShowAll] = useState12(false);
   if (q.isLoading) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
   if (q.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error));
   const all = q.data.tickets || [];
@@ -3107,13 +3264,13 @@ function Tickets() {
 }
 
 // src/views/live.js
-import { useState as useState12, useEffect as useEffect8 } from "react";
+import { useState as useState13, useEffect as useEffect8 } from "react";
 var LIVE_COLS = "1rem 5.5rem 1fr 4rem";
 var ENTRY_COLOR = { prompt: "var(--ui-accent)", text: "var(--ui-text-primary, inherit)", tool_use: "var(--ui-text-secondary)", tool_result: "var(--ui-text-tertiary)", thinking: "var(--ui-text-quaternary)", result: "var(--ui-success, #2a9d5c)", system: "var(--ui-text-quaternary)" };
 var errText = (e) => String(e && (e.detail || e.message) || e || "request failed").slice(0, 300);
 var StreamError = ({ err }) => err ? h("span", { className: "truncate", style: { color: "var(--ui-danger, #d33)", maxWidth: "60%" }, title: err }, "\u26A0 backend error, retrying: " + err) : null;
 function TranscriptEntry({ e, showThinking }) {
-  const [open, setOpen] = useState12(false);
+  const [open, setOpen] = useState13(false);
   if (e.kind === "thinking" && !showThinking) return null;
   const lane = e.src === "hermes" && e.who ? e.who + " " : e.src === "claude" && e.who === "advisor" ? "advisor " : "";
   const head = lane + (e.kind === "prompt" ? "\u203A prompt" : e.kind === "text" ? "\u25C6 " + (e.model ? e.model.replace("claude-", "") : "says") : e.kind === "tool_use" ? "\u2699 " + (e.name || "tool") : e.kind === "tool_result" ? (e.error ? "\u2717 " : "\u21B3 ") + (e.name || "result") : e.kind === "result" ? "\u25A0 result" : e.kind === "thinking" ? "\u2234 thinking" : "\xB7 " + e.kind);
@@ -3129,12 +3286,12 @@ function TranscriptEntry({ e, showThinking }) {
   );
 }
 function Transcript({ path }) {
-  const [err, setErr] = useState12("");
-  const [entries, setEntries] = useState12([]);
-  const [off, setOff] = useState12(-1);
-  const [running, setRunning] = useState12(false);
-  const [follow, setFollow] = useState12(true);
-  const [showThinking, setShowThinking] = useState12(false);
+  const [err, setErr] = useState13("");
+  const [entries, setEntries] = useState13([]);
+  const [off, setOff] = useState13(-1);
+  const [running, setRunning] = useState13(false);
+  const [follow, setFollow] = useState13(true);
+  const [showThinking, setShowThinking] = useState13(false);
   const boxRef = { current: null };
   useEffect8(() => {
     setEntries([]);
@@ -3197,11 +3354,11 @@ function Transcript({ path }) {
   );
 }
 function LaneStream({ card }) {
-  const [err, setErr] = useState12("");
-  const [entries, setEntries] = useState12([]);
-  const [last, setLast] = useState12("");
-  const [running, setRunning] = useState12(false);
-  const [follow, setFollow] = useState12(true);
+  const [err, setErr] = useState13("");
+  const [entries, setEntries] = useState13([]);
+  const [last, setLast] = useState13("");
+  const [running, setRunning] = useState13(false);
+  const [follow, setFollow] = useState13(true);
   const boxRef = { current: null };
   useEffect8(() => {
     setEntries([]);
@@ -3255,11 +3412,11 @@ function LaneStream({ card }) {
   );
 }
 function LaneLog({ path }) {
-  const [err, setErr] = useState12("");
-  const [text, setText] = useState12("");
-  const [off, setOff] = useState12(-1);
-  const [running, setRunning] = useState12(true);
-  const [follow, setFollow] = useState12(true);
+  const [err, setErr] = useState13("");
+  const [text, setText] = useState13("");
+  const [off, setOff] = useState13(-1);
+  const [running, setRunning] = useState13(true);
+  const [follow, setFollow] = useState13(true);
   const boxRef = { current: null };
   useEffect8(() => {
     setText("");
@@ -3307,12 +3464,12 @@ function LaneLog({ path }) {
   );
 }
 function JobStream({ ticket }) {
-  const [err, setErr] = useState12("");
-  const [entries, setEntries] = useState12([]);
-  const [last, setLast] = useState12("");
-  const [running, setRunning] = useState12(false);
-  const [follow, setFollow] = useState12(true);
-  const [who, setWho] = useState12("all");
+  const [err, setErr] = useState13("");
+  const [entries, setEntries] = useState13([]);
+  const [last, setLast] = useState13("");
+  const [running, setRunning] = useState13(false);
+  const [follow, setFollow] = useState13(true);
+  const [who, setWho] = useState13("all");
   const boxRef = { current: null };
   useEffect8(() => {
     setEntries([]);
@@ -3383,13 +3540,13 @@ function JobStream({ ticket }) {
   );
 }
 function Live() {
-  const [sub2, setSub2] = useState12("all");
-  const [scope, setScope] = useState12("pipeline");
+  const [sub2, setSub2] = useState13("all");
+  const [scope, setScope] = useState13("pipeline");
   const jobs = useQuery({ queryKey: ["cockpit", "jobs"], queryFn: () => CTX.rest("/jobs"), refetchInterval: 1e4, retry: 1 });
   const lanes = useQuery({ queryKey: ["cockpit", "lane-runs"], queryFn: () => CTX.rest("/lane-runs"), refetchInterval: 5e3, retry: 1, enabled: sub2 === "hermes" });
   const cc = useQuery({ queryKey: ["cockpit", "coding-sessions", scope], queryFn: () => CTX.rest("/coding-sessions?scope=" + scope), refetchInterval: 5e3, retry: 1, enabled: sub2 === "claude" });
-  const [job, setJob] = useState12("all");
-  const [sel, setSel] = useState12(null);
+  const [job, setJob] = useState13("all");
+  const [sel, setSel] = useState13(null);
   const jobList = jobs.data && jobs.data.jobs || [];
   const activeJob = job;
   const dot = (on) => h("span", { style: { color: on ? "var(--ui-success, #2a9d5c)" : "var(--ui-text-quaternary)" } }, on ? "\u25CF" : "\u25CB");
@@ -3435,7 +3592,7 @@ function Live() {
   ));
 }
 function LaneDetail({ sel }) {
-  const [raw, setRaw] = useState12(null);
+  const [raw, setRaw] = useState13(null);
   useEffect8(() => setRaw(null), [sel.card]);
   const mode = raw === "transcript" || raw === null && sel.transcript ? "transcript" : raw === true ? "raw" : "conv";
   if (sel.kind !== "lane") return h(
@@ -3454,15 +3611,15 @@ function LaneDetail({ sel }) {
 }
 
 // src/views/usage.js
-import { useState as useState13 } from "react";
+import { useState as useState14 } from "react";
 var fmtN = (n) => n >= 1e9 ? (n / 1e9).toFixed(2) + "B" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e8 ? 0 : n >= 1e7 ? 1 : 2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n || 0);
 var fmt$ = (c) => c ? "$" + c.toFixed(2) : "\u2013";
 var USAGE_COLS = "1fr 4rem 5rem 5rem 5rem 5.5rem 5rem 5.5rem 4.5rem";
 var PERIOD_LABEL = { today: "today", week: "last 7 days", month: "last 30 days", all: "all time" };
 function Usage() {
-  const [period, setPeriod] = useState13("week");
-  const [by, setBy] = useState13("who");
-  const [stackOnly, setStackOnlyRaw] = useState13(() => CTX.storage.get("usageStackOnly", true));
+  const [period, setPeriod] = useState14("week");
+  const [by, setBy] = useState14("who");
+  const [stackOnly, setStackOnlyRaw] = useState14(() => CTX.storage.get("usageStackOnly", true));
   const setStackOnly = (v) => {
     setStackOnlyRaw(v);
     CTX.storage.set("usageStackOnly", v);
@@ -3544,142 +3701,6 @@ function Usage() {
         ...(d.recent || []).map((r, i) => trow("8rem 7rem 6rem 1fr 5rem 6rem 5rem", { key: i, children: [h("div", { key: "w", style: sub }, r.when ? r.when.slice(5, 16).replace("T", " ") : ""), h("div", { key: "o", style: mono }, r.who), h("div", { key: "t" }, r.ticket || ""), h("div", { key: "d", className: "text-right", style: { fontVariantNumeric: "tabular-nums" } }, fmtDur(r.seconds)), h("div", { key: "s", className: "truncate", title: r.title }, r.title), num2(fmtN(r.input + r.output + r.cache_read + r.cache_write)), num2((r.estimate ? "\u2248" : "") + fmt$(r.cost))] }))
       )
     )
-  );
-}
-
-// src/views/settings.js
-import { useState as useState14 } from "react";
-var SEATS = [["slots", "Agent slots", "a worker and a tester per slot (the slot stacks exist for three)"], ["intake", "Intake seats", "Dev kickoffs: intake reproduces and proposes"], ["reviewer", "Reviewer seats", "Review and Bump"], ["analyst", "Analyst seats", "Question"]];
-var num = (v) => v === "" || v == null ? "" : Number(v);
-var box = (title, ...kids) => h("div", { className: "flex flex-col gap-1 rounded border px-3 py-2", style: { borderColor: stroke } }, h("div", { className: "cockpit-head mb-1" }, title), ...kids);
-function PluginUpdate() {
-  const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["cockpit", "update"], queryFn: () => CTX.rest("/update"), refetchInterval: 6e4, retry: 0 });
-  const [busy, setBusy] = useState14("");
-  const [last, setLast] = useState14(null);
-  const act = async (key, path, title) => {
-    setBusy(key);
-    try {
-      const r2 = await post(path, {});
-      if (key === "apply") setLast(r2);
-      host.notify({ kind: "success", title, message: r2.out || (r2.remote && r2.remote.behind ? `${r2.remote.behind} commit(s) behind` : "up to date") });
-      qc.invalidateQueries({ queryKey: ["cockpit"] });
-    } catch (e) {
-      host.notifyError(e, title + " failed");
-    } finally {
-      setBusy("");
-    }
-  };
-  if (q.error) return box("Plugin update", h("div", { style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error)));
-  const d = q.data || {};
-  const i = d.installed || {};
-  const r = d.remote || {};
-  const behind = r.behind == null ? null : Number(r.behind);
-  const state = d.error ? ["not a git checkout", "var(--ui-warning, #c98a00)"] : d.dirty ? ["local edits in the checkout: update refused until they are committed or stashed", "var(--ui-warning, #c98a00)"] : behind == null ? [r.error ? `last check failed: ${r.error}` : "not checked yet", sub.color] : behind > 0 ? [`${behind} commit(s) behind origin/${r.branch || i.branch || ""} (${r.short || ""})`, "var(--ui-accent)"] : ["up to date", "var(--ui-success, #2a9d5c)"];
-  return box(
-    "Plugin update (this cockpit against its repository)",
-    h(
-      "div",
-      { className: "grid items-center gap-x-3 gap-y-1", style: { gridTemplateColumns: "7rem 1fr" } },
-      h("span", { style: sub }, "installed"),
-      h("span", null, h("span", { style: mono }, i.short || "?"), i.subject ? ` \xB7 ${i.subject}` : "", i.date ? h("span", { style: sub }, ` \xB7 ${ago(i.date)} ago \xB7 ${i.branch || ""}`) : null),
-      h("span", { style: sub }, "repository"),
-      h("span", { style: { color: state[1] } }, state[0], r.checked_at ? h("span", { style: sub }, ` \xB7 checked ${ago(new Date(r.checked_at * 1e3).toISOString())} ago`) : null),
-      d.desktop_stale ? h("span", { style: sub }, "Desktop") : null,
-      d.desktop_stale ? h("span", { style: { color: "var(--ui-warning, #c98a00)" } }, d.desktop_stale) : null
-    ),
-    h(
-      "div",
-      { className: "flex items-center gap-2 pt-1" },
-      btn(busy === "check" ? "Checking\u2026" : "Check now", () => act("check", "/update-check", "update check"), { disabled: Boolean(busy), title: "git fetch origin and count the commits the checkout is behind (housekeeping does this hourly)" }),
-      h("button", {
-        type: "button",
-        disabled: Boolean(busy) || d.dirty || Boolean(d.error) || !behind,
-        onClick: () => act("apply", "/update-apply", "cockpit update"),
-        className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40",
-        style: { background: "var(--ui-accent)", color: "#fff" },
-        title: "fast-forward to origin, refresh the kernel dependencies when they changed, drop stale bytecode, bump the Desktop bundle time, record the revision with Hermes, restart the gateway (it drains running jobs first)"
-      }, busy === "apply" ? "Updating\u2026" : "Update now"),
-      h("span", { style: sub }, "after an update: the gateway restarts by itself; restart the Desktop when the UI changed")
-    ),
-    last ? h(
-      "div",
-      { className: "flex flex-col gap-0.5 pt-1" },
-      h("div", { style: { color: "var(--ui-success, #2a9d5c)" } }, last.out),
-      ...(last.commits || []).map((line) => h("div", { key: line, style: { ...mono, ...sub } }, line)),
-      last.hermes_record ? h("div", { style: sub }, `Hermes's install record: ${last.hermes_record}`) : null
-    ) : null
-  );
-}
-function Settings() {
-  const q = useQuery({ queryKey: ["cockpit", "settings"], queryFn: () => CTX.rest("/settings"), refetchInterval: (d2) => d2 && d2.apply && d2.apply.running ? 2e3 : 2e4, retry: 1 });
-  const qc = useQueryClient();
-  const [edit, setForm] = useState14(null);
-  const [busy, setBusy] = useState14(false);
-  if (q.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error));
-  if (q.isLoading || !q.data) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
-  const d = q.data;
-  const b = d.budget || {};
-  const lim = d.limits || {};
-  const form = edit || d.settings;
-  const set = (path, v) => {
-    const f = structuredClone(form);
-    const [a, k] = path.split(".");
-    if (k) f[a][k] = v;
-    else f[a] = v;
-    setForm(f);
-  };
-  const act = async (path, body, title) => {
-    setBusy(true);
-    try {
-      const r = await post(path, body);
-      host.notify({ kind: "success", title, message: r.out });
-      qc.invalidateQueries({ queryKey: ["cockpit"] });
-    } catch (e) {
-      host.notifyError(e, title + " failed");
-    } finally {
-      setBusy(false);
-    }
-  };
-  const field = (path, value, props = {}) => h("input", { type: "number", value: value ?? "", onChange: (e) => set(path, num(e.target.value)), className: "w-20 rounded border bg-transparent px-1.5 py-0.5 text-right", style: { borderColor: stroke, fontVariantNumeric: "tabular-nums" }, ...props });
-  const row = (label, hint, input) => h("div", { className: "grid items-center gap-3 py-1", style: { gridTemplateColumns: "11rem 6rem 1fr" } }, h("div", { className: "font-medium" }, label), input, h("div", { style: sub }, hint));
-  const bar = (pct, cap) => h("div", { className: "h-2 rounded", style: { background: "rgba(127,127,127,.18)" } }, h("div", { className: "h-2 rounded", style: { width: Math.min(100, pct) + "%", background: pct >= (cap || 100) ? "var(--ui-danger, #d33)" : pct >= (cap || 100) * 0.8 ? "var(--ui-warning, #c98a00)" : "var(--ui-success, #2a9d5c)" } }));
-  const monthPct = b.cap_usd ? 100 * b.month_usd / b.cap_usd : 0;
-  const w = b.window;
-  const dirty = JSON.stringify(form) !== JSON.stringify(d.settings);
-  return h(
-    "div",
-    { className: "flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3 text-xs" },
-    b.over ? h("div", { className: "rounded border px-3 py-2", style: { borderColor: "var(--ui-danger, #d33)", color: "var(--ui-danger, #d33)" } }, `Over budget: no new kickoff starts \u2014 ${b.why}`) : null,
-    box(
-      "Seats per flow (the capacity pills count them; anything queued is a taken seat)",
-      ...SEATS.map(([k, label, hint]) => row(label, `${hint} \xB7 ${(lim[k] || [1, 5]).join("\u2013")}`, field(`seats.${k}`, form.seats[k], { min: (lim[k] || [1])[0], max: (lim[k] || [1, 5])[1], step: 1 })))
-    ),
-    box(
-      "Budget (stops new kickoffs; the lanes already running finish)",
-      row("Monthly cap, $", `the Hermes stack's list-price estimate this month (the Usage page): \u2248$${(b.month_usd || 0).toFixed(2)}${b.cap_usd ? ` of $${b.cap_usd.toFixed(2)}` : " \xB7 0 = no cap"}`, field("budget.monthly_usd", form.budget.monthly_usd, { min: 0, step: 10 })),
-      b.cap_usd ? bar(monthPct, 100) : null,
-      row("Plan window ceiling, %", w ? `the fullest provider plan window: ${w.name} ${w.used}% used, resets in ${w.resets_in}` : "the provider plan windows (hermes usage) could not be read", field("budget.plan_window_max_pct", form.budget.plan_window_max_pct, { min: 1, max: 100, step: 5 })),
-      w ? bar(w.used, form.budget.plan_window_max_pct) : null,
-      (b.ignored || []).length ? h("div", { style: sub }, `not counted: ${b.ignored.join(", ")} \u2014 no Hermes lane runs that model (the lanes run ${(b.families || []).join(", ") || "\u2026"})`) : null
-    ),
-    box("Your Chrome", row("Lend it for, hours", 'how long a ticket keeps your Chrome when you tick "use my Chrome" on a kickoff; screen recordings stay yours (/test run record outside Hermes)', field("shared_chrome_hours", form.shared_chrome_hours, { min: 0.25, max: 24, step: 0.5 }))),
-    h(
-      "div",
-      { className: "flex items-center gap-2" },
-      h("button", { type: "button", disabled: busy || !dirty, onClick: () => act("/settings", { settings: form }, "settings").then(() => setForm(null)), className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-accent)", color: "#fff" } }, "Save"),
-      dirty ? btn("Discard", () => setForm(null)) : null,
-      d.missing_lanes && d.missing_lanes.length ? h(
-        "span",
-        { className: "flex items-center gap-2" },
-        h("span", { style: { color: "var(--ui-warning, #c98a00)" } }, `no profile yet for ${d.missing_lanes.join(", ")}`),
-        btn(d.apply.running ? "Applying\u2026" : "Apply profiles", () => act("/settings-apply", {}, "cockpit setup apply"), { disabled: busy || d.apply.running, title: "cockpit setup apply: creates the lanes the seats ask for (about a minute)" })
-      ) : null,
-      d.apply.running ? h("span", { style: sub }, "cockpit setup apply running\u2026") : null
-    ),
-    d.apply.log ? h("details", null, h("summary", { className: "cursor-pointer", style: sub }, `last apply${d.apply.rc != null ? ` (exit ${d.apply.rc})` : ""}`), h("pre", { className: "whitespace-pre-wrap", style: mono }, d.apply.log)) : null,
-    h("div", { style: sub }, `Stored in ${d.path || "hermes/watch/settings.json"}. A seat taken away keeps its profile; nothing gives it cards.`),
-    h(PluginUpdate)
   );
 }
 

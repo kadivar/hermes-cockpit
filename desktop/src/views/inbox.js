@@ -5,6 +5,7 @@ import { DiffView, DiffPanel } from '../lib/diff.js'
 import { ReworkForm, Row, Detail, typeCell, prCell, ciCell, typeColor, riskColor, OUTBOX_COLS, COMPACT_COLS, LABELS, pickCells } from './outbox.js'
 import { Viewer, fmtSize } from './qa.js'
 import { TicketTools, ticketOf, intentCard, copyBtn } from './demo.js'
+import { NextLine } from './settings.js'
 import { endorserOf } from '../lib/sdk.js'
 import { DecidePanel } from './decide.js'
 import { AdvisoryPanel, AdvisoryRow, advisoryWhat, severityColor, alertable } from './advisories.js'
@@ -536,18 +537,20 @@ function PluginPanel({ row, initialDone = {} }) {   // initialDone: tests only
 
 function UpdatePanel({ w }) {
   // a newer cockpit in its repository: the same update the Settings page runs (fast-forward, refresh, gateway restart)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState(false); const [last, setLast] = useState(null)
   const apply = async () => {
     if (busy) return
     setBusy(true)
-    try { const r = await post('/update-apply', {}); host.notify({ kind: 'success', title: 'cockpit update', message: r.out || 'updated' }) }
+    try { const r = await post('/update-apply', {}); setLast(r); host.notify({ kind: 'success', title: 'cockpit update', message: r.out || 'updated' }) }
     catch (e) { host.notifyError(e, 'cockpit update failed') } finally { setBusy(false) }
   }
   return h('div', { className: 'flex flex-col gap-2 p-3 text-xs' },
     detailHead('cockpit update', { text: 'update available', color: 'var(--ui-accent)' }, ''),
     h('div', null, w.reason),
     h('div', { className: 'flex items-center gap-2' }, h('button', { type: 'button', disabled: busy, onClick: apply, className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40',
-      style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'updating' : 'Update now')))
+      style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'updating' : 'Update now')),
+    last ? h('div', { style: { color: 'var(--ui-success, #2a9d5c)' } }, last.out) : null,
+    last ? h(NextLine, { next: last.next }) : null)   // the line left to the human, resolved for this machine
 }
 function WatcherPanel({ w }) {
   const [running, setRunning] = useState(false)   // one run at a time from here; the server refuses a second too

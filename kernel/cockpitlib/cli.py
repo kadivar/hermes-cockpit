@@ -167,7 +167,12 @@ def cmd_update(argv) -> int:
         _header("invalid value", EXAMPLES["update"])
         return 2
     if verb == "apply":
-        print(json.dumps(apply(restart="--no-restart" not in argv), indent=2))
+        import sys
+        done = apply(restart="--no-restart" not in argv)
+        print(json.dumps(done, indent=2))
+        line = (done.get("next") or {}).get("line") or ""
+        if line:   # what is left to the human, one line for this shell, on stderr so the JSON above stays whole
+            print(f"# after the update, run:\n{line}", file=sys.stderr)
         return 0
     print(json.dumps(check() if verb == "check" else status(), indent=2))
     return 0
