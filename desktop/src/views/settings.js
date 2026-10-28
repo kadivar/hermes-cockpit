@@ -1,5 +1,6 @@
 // The Settings page: the seats of every flow and the budget that stops new kickoffs (cockpitlib.settings, hermes/watch/settings.json).
 // Everything reads from here: the capacity pills and the kickoff refusal, the lane choosers, cockpit setup apply for the profiles.
+// Then the daily pass over stale worktrees (cockpitlib.cleanup, worktree_gc: off by default; Preview and Run now run it by hand).
 // Below them: the plugin against its own repository (cockpitlib.selfupdate): what is installed, whether the repository is ahead, Update.
 import { useState } from 'react'
 import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, ago, post } from '../lib/sdk.js'
@@ -57,6 +58,7 @@ export function NextLine({ next }) {
 function Settings() {
   const q = useQuery({ queryKey: ['cockpit', 'settings'], queryFn: () => CTX.rest('/settings'), refetchInterval: (d) => (d && d.apply && d.apply.running ? 2000 : 20000), retry: 1 })
   const qc = useQueryClient(); const [edit, setForm] = useState(null); const [busy, setBusy] = useState(false)   // edit: the unsaved form, null = what is saved
+  const [gcOut, setGcOut] = useState(null)   // the lines of the last Preview / Run now of the worktree pass, this visit
   if (q.error) return h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error))
   if (q.isLoading || !q.data) return h('div', { className: 'p-3 text-xs', style: sub }, 'loading')
   const d = q.data; const b = d.budget || {}; const lim = d.limits || {}; const form = edit || d.settings
@@ -67,6 +69,8 @@ function Settings() {
   const bar = (pct, cap) => h('div', { className: 'h-2 rounded', style: { background: 'rgba(127,127,127,.18)' } }, h('div', { className: 'h-2 rounded', style: { width: Math.min(100, pct) + '%', background: pct >= (cap || 100) ? 'var(--ui-danger, #d33)' : pct >= (cap || 100) * 0.8 ? 'var(--ui-warning, #c98a00)' : 'var(--ui-success, #2a9d5c)' } }))
   const monthPct = b.cap_usd ? (100 * b.month_usd) / b.cap_usd : 0; const w = b.window
   const dirty = JSON.stringify(form) !== JSON.stringify(d.settings)
+  const g = d.worktree_gc || {}; const gl = g.last || {}; const gcForm = form.worktree_gc || { enabled: false, days: 14 }
+  const gcRun = async (dry) => { setBusy(true); try { const r = await post('/worktree-gc', { dry_run: dry, days: gcForm.days }); setGcOut(r.lines || []); host.notify({ kind: 'success', title: dry ? 'worktree gc preview' : 'worktree gc', message: r.out }); qc.invalidateQueries({ queryKey: ['cockpit'] }) } catch (e) { host.notifyError(e, 'worktree gc failed') } finally { setBusy(false) } }
   return h('div', { className: 'flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3 text-xs' },
     b.over ? h('div', { className: 'rounded border px-3 py-2', style: { borderColor: 'var(--ui-danger, #d33)', color: 'var(--ui-danger, #d33)' } }, `Over budget: no new kickoff starts — ${b.why}`) : null,
     box('Seats per flow (the capacity pills count them; anything queued is a taken seat)',
@@ -78,6 +82,15 @@ function Settings() {
       w ? bar(w.used, form.budget.plan_window_max_pct) : null,
       (b.ignored || []).length ? h('div', { style: sub }, `not counted: ${b.ignored.join(', ')} — no Hermes lane runs that model (the lanes run ${(b.families || []).join(', ') || '…'})`) : null),
     box('Your Chrome', row('Lend it for, hours', 'how long a ticket keeps your Chrome when you tick "use my Chrome" on a kickoff; screen recordings stay yours (/test run record outside Hermes)', field('shared_chrome_hours', form.shared_chrome_hours, { min: 0.25, max: 24, step: 0.5 }))),
+    box('Worktrees (a daily pass removes the ticket folders under wt/ nothing touched for a while; off by default)',
+      row('Remove stale worktrees', 'a folder goes only when nothing under it was touched, no slot or open card holds the ticket, no process runs inside it, every checkout is clean and its commits are on a remote; branches stay',
+        h('input', { type: 'checkbox', checked: Boolean(gcForm.enabled), onChange: (e) => set('worktree_gc.enabled', e.target.checked), className: 'justify-self-start', 'data-worktree-gc': '1' })),
+      row('Untouched for, days', `the age a folder must have before it goes · ${((lim.worktree_gc_days) || [1, 365]).join('–')}`, field('worktree_gc.days', gcForm.days, { min: (lim.worktree_gc_days || [1])[0], max: (lim.worktree_gc_days || [1, 365])[1], step: 1 })),
+      h('div', { className: 'flex items-center gap-2 pt-1' },
+        btn('Preview', () => gcRun(true), { disabled: busy, title: 'list what a pass would remove now, with the reason every other folder stays (cockpit worktree gc --dry-run)' }),
+        btn('Run now', () => gcRun(false), { disabled: busy, title: 'one pass now, whatever the switch says (cockpit worktree gc)' }),
+        h('span', { style: sub }, gl.ran_at ? `last pass ${ago(new Date(gl.ran_at * 1000).toISOString())} ago: ${gl.summary || ''}` : 'no automatic pass yet')),
+      gcOut ? h('pre', { className: 'whitespace-pre-wrap pt-1', style: { ...mono, ...sub } }, gcOut.join('\n')) : null),
     h('div', { className: 'flex items-center gap-2' },
       h('button', { type: 'button', disabled: busy || !dirty, onClick: () => act('/settings', { settings: form }, 'settings').then(() => setForm(null)), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' } }, 'Save'),
       dirty ? btn('Discard', () => setForm(null)) : null,

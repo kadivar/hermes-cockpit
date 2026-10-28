@@ -134,6 +134,10 @@ The Platform page reads `platform/map.yaml` next to the pack. That file is what 
 
 This plugin runs `git`, the forge CLI, and the pack's slot provider. It reads and writes the bound workspace's `outbox/` and `qa/`. It does not phone home. Tracker credentials stay in Hermes's secret scope. Forge writes happen only when the human publishes.
 
+## Stale worktrees
+
+Every ticket keeps its checkouts under `wt/<ticket>/<repo>` until something removes them, and a finished sprint leaves tens of gigabytes behind. `cockpit worktree gc [--days 14] [--dry-run]` is one pass over them: a ticket folder goes only when every gate passes, and each gate names itself as the reason the folder stays — nothing under it was touched for the period (node_modules, vendor and .git aside), no commit that recent, no slot holds the ticket, no open card names it, no process runs inside it, every checkout is clean and its commits are on a remote. Branches stay. The Settings page has the same pass as a switch, **Remove stale worktrees** (`worktree_gc: {enabled, days}`, off by default; a pack may set the start state): on, housekeeping runs it once a day and the page shows the last pass. Preview and Run now on that page, and the command, run it by hand whatever the switch says.
+
 ## Updating cockpit
 
 Hermes's own `plugins update` runs its security scan on every update, and a kernel built on subprocess reads as "caution" there with no way to accept it short of turning scanning off for every plugin. Cockpit therefore updates itself, from the Settings page or the shell:

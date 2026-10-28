@@ -1249,6 +1249,17 @@ def mount(router):
         record = _act(lambda: save(pack, body or {}))
         return {"ok": True, "seats": record["seats"], "saved": True, "out": "saved"}
 
+    @router.post("/worktree-gc")
+    def worktree_gc(body: dict = None):
+        """One pass over the stale worktrees, now: {dry_run: true} only lists what would go. The daily pass is the
+        worktree_gc setting; this is the page's Preview and Run now."""
+        pack = _guard()
+        from cockpitlib.cleanup import gc
+        body = body or {}
+        result = _act(lambda: gc(pack, int(body.get("days") or 0), dry_run=bool(body.get("dry_run"))))
+        result["out"] = result["lines"][-1]
+        return result
+
     @router.post("/settings-apply")
     def settings_apply():
         pack = _guard()

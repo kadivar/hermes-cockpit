@@ -379,8 +379,12 @@ def settings():
         "seats": data["seats"],
         "budget": dict(data["budget"]),
         "shared_chrome_hours": data["shared_chrome_hours"],
+        "worktree_gc": dict(data["worktree_gc"]),
     }
     data["limits"] = {"slots": [0, 8], "intake": [1, 8], "reviewer": [1, 8], "analyst": [1, 8]}
+    from cockpitlib.cleanup import DAYS_RANGE, last_pass
+    data["limits"]["worktree_gc_days"] = list(DAYS_RANGE)
+    data["worktree_gc"] = {**data["worktree_gc"], "last": last_pass()}
     from cockpitlib.settings import missing_lanes
     data["missing_lanes"] = missing_lanes(pack)
     data["apply"] = {"running": False}

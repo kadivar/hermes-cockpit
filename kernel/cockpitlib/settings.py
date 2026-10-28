@@ -15,7 +15,25 @@ def _base(pack) -> dict:
             "plan_window_max_pct": int(budget.get("plan_window_max_pct") or 90),
         },
         "shared_chrome_hours": int(pack["shared_chrome_hours"]) if pack.get("shared_chrome_hours") not in (None, "") else 0,
+        "worktree_gc": _worktree_gc_base(pack),
     }
+
+
+def _worktree_gc_base(pack) -> dict:
+    """The daily pass over stale worktrees (cockpitlib.cleanup): off unless the pack or a save turns it on."""
+    from .cleanup import DEFAULT_DAYS
+    given = pack.get("worktree_gc") or {}
+    return {"enabled": bool(given.get("enabled", False)), "days": int(given.get("days") or DEFAULT_DAYS)}
+
+
+def _flag(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str) and value.strip().lower() in ("true", "false", "1", "0", "on", "off", "yes", "no"):
+        return value.strip().lower() in ("true", "1", "on", "yes")
+    raise ValueError("not a flag")
 
 
 def _overlay_path() -> str:
@@ -39,6 +57,8 @@ def load(pack) -> dict:
         data["budget"] = {**data["budget"], **overlay["budget"]}
     if "shared_chrome_hours" in overlay:
         data["shared_chrome_hours"] = int(overlay["shared_chrome_hours"])
+    if isinstance(overlay.get("worktree_gc"), dict):
+        data["worktree_gc"] = {**data["worktree_gc"], **overlay["worktree_gc"]}
     return data
 
 
@@ -50,6 +70,7 @@ def save(pack, body) -> dict:
         body = {**body, **nested}
     seats = body.get("seats") if isinstance(body.get("seats"), dict) else current["seats"]
     budget = body.get("budget") if isinstance(body.get("budget"), dict) else current["budget"]
+    gc = body.get("worktree_gc") if isinstance(body.get("worktree_gc"), dict) else current["worktree_gc"]
     try:
         record = {
             "seats": {
@@ -63,9 +84,16 @@ def save(pack, body) -> dict:
                 "plan_window_max_pct": int(budget.get("plan_window_max_pct", current["budget"]["plan_window_max_pct"])),
             },
             "shared_chrome_hours": int(body.get("shared_chrome_hours", current["shared_chrome_hours"])),
+            "worktree_gc": {
+                "enabled": _flag(gc.get("enabled", current["worktree_gc"]["enabled"])),
+                "days": int(gc.get("days", current["worktree_gc"]["days"])),
+            },
         }
     except (TypeError, ValueError) as exc:
         raise CockpitError("settings must be numbers") from exc
+    from .cleanup import DAYS_RANGE
+    if not DAYS_RANGE[0] <= record["worktree_gc"]["days"] <= DAYS_RANGE[1]:
+        raise CockpitError(f"worktree_gc.days is a whole number of days from {DAYS_RANGE[0]} to {DAYS_RANGE[1]}")
     path = _overlay_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as handle:

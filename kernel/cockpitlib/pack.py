@@ -17,7 +17,7 @@ KNOWN = {
     "seat_config",
     "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
     "tracker", "forge", "outbox", "watchers", "perf", "export", "environments", "capacity", "prompts", "advisor", "awake",
-    "ide", "desktop", "board_done_days", "asks", "protected_branches", "lanes", "demo_login_origins",
+    "ide", "desktop", "board_done_days", "asks", "protected_branches", "lanes", "demo_login_origins", "worktree_gc",
 }
 # Fixes to the Hermes Desktop a pack may opt into by name (desktop.overrides); what each one writes lives in the
 # desktop half (desktop/src/lib/overrides.js), so a pack chooses among them and cannot write anything else.
@@ -119,6 +119,7 @@ def load(path: str) -> dict:
     if data.get("board_done_days") is not None and (not isinstance(data["board_done_days"], int) or isinstance(data["board_done_days"], bool)
                                                     or not 0 <= data["board_done_days"] <= 30):
         raise PackError("board_done_days is a whole number of days from 0 to 30")
+    _worktree_gc(data)
     _seats(data)
     _plugin_blocks(data)
     _tracker(data)
@@ -1460,3 +1461,18 @@ def check_known_providers(data, home: str) -> None:
             raise PackError(f"provider {ident} is not configured in Hermes")
         if role in SEAT_KINDS and ident not in listed:
             raise PackError(f"provider {ident} is a plugin of the root home only; attach it to {role} seats with extra_plugins")
+
+
+def _worktree_gc(data) -> None:
+    """worktree_gc: {enabled: true|false, days: 1..365} — the daily pass over stale worktrees (cockpitlib.cleanup);
+    the Settings page overlays it, so the pack only sets the start state."""
+    given = data.get("worktree_gc")
+    if given is None:
+        return
+    if not isinstance(given, dict) or set(given) - {"enabled", "days"}:
+        raise PackError("worktree_gc holds enabled and days only")
+    if "enabled" in given and not isinstance(given["enabled"], bool):
+        raise PackError("worktree_gc.enabled is true or false")
+    days = given.get("days")
+    if days is not None and (not isinstance(days, int) or isinstance(days, bool) or not 1 <= days <= 365):
+        raise PackError("worktree_gc.days is a whole number of days from 1 to 365")

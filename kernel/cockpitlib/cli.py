@@ -35,7 +35,7 @@ EXAMPLES = {
     "standup": "cockpit standup draft",
     "vault": "cockpit vault init --key <fingerprint>",
     "session": "cockpit session open 1 TASK-100",
-    "worktree": "cockpit worktree add TASK-100",
+    "worktree": "cockpit worktree add TASK-100 | cockpit worktree gc [--days 14] [--dry-run]",
     "ide": "cockpit ide open TASK-100 | cockpit ide open TASK-100 --file hermes/qa/TASK-100/plan.md | cockpit ide file hermes/qa/TASK-100/plan.md",
     "map": "cockpit map build",
     "gate": "cockpit gate",
@@ -59,7 +59,7 @@ FLAGS = {
     "setup": {"--rerender", "--seat"},
     "update": {"--no-restart"},
     "slot": {"--json"},
-    "worktree": {"--from"},
+    "worktree": {"--from", "--days", "--dry-run"},
     "ide": {"--file"},
     "plan": {"--file", "--decision"},
     "watch-base": {"--file"},
@@ -1193,10 +1193,12 @@ def cmd_session(argv) -> int:
 
 
 def cmd_worktree(argv) -> int:
-    usage = "cockpit worktree add <ticket> [repo] [--from <ref>]"
+    usage = "cockpit worktree add <ticket> [repo] [--from <ref>] | cockpit worktree gc [--days <1-365>] [--dry-run]"
     if not argv:
         _header("missing argument", usage)
         return 2
+    if argv[0] == "gc":
+        return _worktree_gc(argv[1:])
     if argv[0] != "add":
         _header("invalid value", EXAMPLES["worktree"])
         return 2
@@ -1214,6 +1216,31 @@ def cmd_worktree(argv) -> int:
     from .ops import worktree_add
     repo = words[2] if len(words) > 2 else ""
     print("\n".join(worktree_add(_pack(), words[1], repo, branch_from=start)))
+    return 0
+
+
+def _worktree_gc(argv) -> int:
+    """Stale ticket folders under wt/, each kept with its reason or removed: the manual pass (the daily one is the
+    Settings page's worktree_gc)."""
+    usage = "cockpit worktree gc [--days <1-365>] [--dry-run]"
+    words = list(argv)
+    days = 0
+    dry = "--dry-run" in words
+    if dry:
+        words.remove("--dry-run")
+    if "--days" in words:
+        at = words.index("--days")
+        if at + 1 >= len(words) or not words[at + 1].isdigit():
+            _header("missing argument" if at + 1 >= len(words) else "invalid value", usage)
+            return 2
+        days = int(words[at + 1])
+        del words[at:at + 2]
+    if words:
+        _header("stray argument", usage)
+        return 2
+    from .cleanup import gc
+    result = gc(_pack(), days, dry_run=dry)
+    print("\n".join(result["lines"]))
     return 0
 
 

@@ -1946,6 +1946,7 @@ function Settings() {
   const qc = useQueryClient();
   const [edit, setForm] = useState9(null);
   const [busy, setBusy] = useState9(false);
+  const [gcOut, setGcOut] = useState9(null);
   if (q.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error));
   if (q.isLoading || !q.data) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
   const d = q.data;
@@ -1977,6 +1978,22 @@ function Settings() {
   const monthPct = b.cap_usd ? 100 * b.month_usd / b.cap_usd : 0;
   const w = b.window;
   const dirty = JSON.stringify(form) !== JSON.stringify(d.settings);
+  const g = d.worktree_gc || {};
+  const gl = g.last || {};
+  const gcForm = form.worktree_gc || { enabled: false, days: 14 };
+  const gcRun = async (dry) => {
+    setBusy(true);
+    try {
+      const r = await post("/worktree-gc", { dry_run: dry, days: gcForm.days });
+      setGcOut(r.lines || []);
+      host.notify({ kind: "success", title: dry ? "worktree gc preview" : "worktree gc", message: r.out });
+      qc.invalidateQueries({ queryKey: ["cockpit"] });
+    } catch (e) {
+      host.notifyError(e, "worktree gc failed");
+    } finally {
+      setBusy(false);
+    }
+  };
   return h(
     "div",
     { className: "flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3 text-xs" },
@@ -1994,6 +2011,23 @@ function Settings() {
       (b.ignored || []).length ? h("div", { style: sub }, `not counted: ${b.ignored.join(", ")} \u2014 no Hermes lane runs that model (the lanes run ${(b.families || []).join(", ") || "\u2026"})`) : null
     ),
     box("Your Chrome", row("Lend it for, hours", 'how long a ticket keeps your Chrome when you tick "use my Chrome" on a kickoff; screen recordings stay yours (/test run record outside Hermes)', field("shared_chrome_hours", form.shared_chrome_hours, { min: 0.25, max: 24, step: 0.5 }))),
+    box(
+      "Worktrees (a daily pass removes the ticket folders under wt/ nothing touched for a while; off by default)",
+      row(
+        "Remove stale worktrees",
+        "a folder goes only when nothing under it was touched, no slot or open card holds the ticket, no process runs inside it, every checkout is clean and its commits are on a remote; branches stay",
+        h("input", { type: "checkbox", checked: Boolean(gcForm.enabled), onChange: (e) => set("worktree_gc.enabled", e.target.checked), className: "justify-self-start", "data-worktree-gc": "1" })
+      ),
+      row("Untouched for, days", `the age a folder must have before it goes \xB7 ${(lim.worktree_gc_days || [1, 365]).join("\u2013")}`, field("worktree_gc.days", gcForm.days, { min: (lim.worktree_gc_days || [1])[0], max: (lim.worktree_gc_days || [1, 365])[1], step: 1 })),
+      h(
+        "div",
+        { className: "flex items-center gap-2 pt-1" },
+        btn("Preview", () => gcRun(true), { disabled: busy, title: "list what a pass would remove now, with the reason every other folder stays (cockpit worktree gc --dry-run)" }),
+        btn("Run now", () => gcRun(false), { disabled: busy, title: "one pass now, whatever the switch says (cockpit worktree gc)" }),
+        h("span", { style: sub }, gl.ran_at ? `last pass ${ago(new Date(gl.ran_at * 1e3).toISOString())} ago: ${gl.summary || ""}` : "no automatic pass yet")
+      ),
+      gcOut ? h("pre", { className: "whitespace-pre-wrap pt-1", style: { ...mono, ...sub } }, gcOut.join("\n")) : null
+    ),
     h(
       "div",
       { className: "flex items-center gap-2" },
