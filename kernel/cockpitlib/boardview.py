@@ -215,23 +215,61 @@ def extract_brief(text: str) -> str:
 
 def render_brief(markdown_text: str) -> str:
     """The Brief as a label/value grid, whatever the lane's blank lines: `**Label:** text` opens a field, `- item`
-    lines become its list, other lines join its text."""
+    lines become its list, other lines join its text. A table, a code fence or a numbered list inside a field keeps its
+    lines as one block, rendered whole: a lane's row table is a table, not one long line."""
     fields = []
+
+    def field(label="", text=""):
+        fields.append({"label": label, "text": text, "items": [], "blocks": [["text", text]] if text else []})
+
+    def block(kind, line):
+        if not fields:
+            field()
+        blocks = fields[-1]["blocks"]
+        if kind == "break":
+            if blocks and blocks[-1][0] != "break":
+                blocks.append(["break", ""])
+        elif blocks and blocks[-1][0] == kind:
+            if kind == "items":
+                blocks[-1][1].append(line)
+            else:
+                blocks[-1][1] += ("\n" if kind == "raw" else " ") + line
+        else:
+            blocks.append([kind, [line] if kind == "items" else line])
+    fence = ""
     for line in (markdown_text or "").splitlines():
         text = line.rstrip()
-        if not text.strip():
+        stripped = text.strip()
+        if fence:                                             # inside a code fence: every line, blank ones included
+            fields[-1]["blocks"][-1][1] += "\n" + text
+            if stripped.startswith(fence):
+                fence = ""
             continue
-        match = re.match(r"^\*\*([^*]+?):?\*\*:?\s*(.*)$", text.strip())
+        if not stripped:
+            block("break", "")                                # a blank line ends the block; the next text starts a new one
+            continue
+        match = re.match(r"^\*\*([^*]+?):?\*\*:?\s*(.*)$", stripped)
         if match:
-            fields.append({"label": match.group(1).strip(), "text": match.group(2).strip(), "items": []})
+            field(match.group(1).strip(), match.group(2).strip())
             continue
-        if not fields:
-            fields.append({"label": "", "text": "", "items": []})
+        opened = re.match(r"^(`{3,}|~{3,})", stripped)
+        if opened:
+            fence = opened.group(1)
+            block("break", "")
+            block("raw", text)
+            continue
+        if stripped.startswith("|") or re.match(r"^\d+[.)]\s+", stripped):
+            block("raw", text)
+            continue
         match = re.match(r"^\s*[-*•]\s+(.*)$", text)
         if match:
+            block("items", match.group(1).strip())
             fields[-1]["items"].append(match.group(1).strip())
-        else:
-            fields[-1]["text"] = (fields[-1]["text"] + " " + text.strip()).strip()
+            continue
+        block("text", stripped)
+    for item in fields:
+        item["text"] = " ".join(text for kind, text in item["blocks"] if kind == "text").strip()
+        item["blocks"] = [[kind, text] for kind, text in item["blocks"] if kind != "break"]
     return brief_html(fields)
 
 
@@ -241,13 +279,28 @@ def brief_html(fields) -> str:
     def inline(text):
         rendered = markdown(str(text)).strip()
         return re.sub(r"^<p>|</p>$", "", rendered)
+
+    def items_html(items):
+        return "<ul>" + "".join(f"<li>{inline(item)}</li>" for item in items) + "</ul>"
     out = []
     for field in fields:
+        blocks = field.get("blocks")
+        if blocks:
+            value = ""
+            for kind, text in blocks:
+                if kind == "text":
+                    value += f"<div class=\"t\">{inline(text)}</div>"
+                elif kind == "items":
+                    value += items_html(text)
+                else:
+                    value += f"<div class=\"t\">{markdown(str(text)).strip()}</div>"   # a table, a fence, a numbered list: whole
+            out.append(f"<div class=\"k\">{html.escape(field.get('label') or '')}</div><div class=\"v\">{value}</div>")
+            continue
         if not field.get("text") and not field.get("items"):
             continue
         value = (f"<div class=\"t\">{inline(field['text'])}</div>" if field.get("text") else "")
         if field.get("items"):
-            value += "<ul>" + "".join(f"<li>{inline(item)}</li>" for item in field["items"]) + "</ul>"
+            value += items_html(field["items"])
         out.append(f"<div class=\"k\">{html.escape(field.get('label') or '')}</div><div class=\"v\">{value}</div>")
     return "<div class=\"cockpit-brief\">" + "".join(out) + "</div>"
 

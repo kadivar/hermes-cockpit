@@ -39,7 +39,8 @@ def advisor_seat(pack) -> bool:
 
 def free_lane(kind: str, pack, open_cards: dict, ticket: str = "") -> str:
     """The seat for the next card of a kind: the least loaded. With the pack's `lanes.by_slot: true`, a worker or tester card
-    of a ticket that holds a slot goes to that slot's seat (worker-N, tester-N), which has the worktree and the slot data."""
+    of a ticket that holds a slot goes to that slot's seat (worker-N, tester-N), which has the worktree and the slot data;
+    once the slot is released, to the seat that last worked the ticket (its worktree and memory are there)."""
     from .errors import CockpitError
     from .settings import frozen, load
     per_slot = kind in ("worker", "tester")
@@ -54,7 +55,21 @@ def free_lane(kind: str, pack, open_cards: dict, ticket: str = "") -> str:
         own = slot_of(ticket, count)
         if own and f"{kind}-{own}" in names:
             return f"{kind}-{own}"
+        stuck = _sticky_lane(pack, kind, ticket, names)
+        if stuck:
+            return stuck
     return min(names, key=lambda name: (open_cards.get(name, 0), names.index(name)))
+
+
+def _sticky_lane(pack, kind: str, ticket: str, names: list) -> str:
+    """The seat of this kind that most recently had a card of the ticket, any status, when it is still one of `names`."""
+    from .kanban import board_cards
+    cards = [card for card in board_cards(pack["board"], pack) if card["ticket"] == ticket
+             and re.fullmatch(rf"{re.escape(kind)}(-\d+)?", str(card.get("assignee") or ""))]
+    for card in sorted(cards, key=lambda card: str(card.get("created_at") or ""), reverse=True):
+        if card["assignee"] in names:
+            return card["assignee"]
+    return ""
 
 
 def role_provider(pack, role: str) -> dict:

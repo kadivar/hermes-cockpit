@@ -6,7 +6,7 @@ import sqlite3
 import time
 
 from .errors import CockpitError
-from .gate import auto_publish, recard, resweep_held, sweep, ticket_ready
+from .gate import auto_publish, closeout_returned, recard, resweep_held, sweep, ticket_ready
 from .kanban import BoardWrites, block_reason, db_path
 from .lend import take_back
 from .ops import _health, _health_hold
@@ -94,8 +94,9 @@ def _tester_lane(connection, ticket: str, pack) -> str:
             continue
         if str(assignee or "").startswith("tester"):
             return str(assignee)
+    from .kanban import open_cards
     from .lanes import free_lane
-    return free_lane("tester", pack, {})
+    return free_lane("tester", pack, open_cards(pack["board"]), ticket=ticket)
 
 
 def return_unfinished(pack) -> str:
@@ -869,6 +870,7 @@ STEPS = (
     ("sweep", sweep),
     ("resweep-held", resweep_held),
     ("recard", recard),
+    ("closeout-returned", closeout_returned),
     ("ticket-ready", ticket_ready),
     ("release-reviewers", lambda pack: __import__("cockpitlib.acts", fromlist=["release_reviewers"]).release_reviewers(pack)),
     ("update-check", lambda pack: __import__("cockpitlib.selfupdate", fromlist=["check_if_due"]).check_if_due()),

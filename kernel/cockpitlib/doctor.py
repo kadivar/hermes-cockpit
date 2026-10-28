@@ -78,6 +78,15 @@ def _env_file_problems(pack) -> list:
     return sorted(set(problems))
 
 
+def _harness_problems(pack, lane, folder, env: str) -> list:
+    """Under lanes.browser_session a seat's .env names its own browser-harness home; a seat rendered before the setting
+    still shares the machine-wide one until it is re-rendered."""
+    from .setup import seat_harness_home
+    if seat_harness_home(pack, os.path.join(folder, ".env")) and not any(line.startswith("BH_HOME=") for line in env.splitlines()):
+        return [f"{lane} env lacks BH_HOME (lanes.browser_session): cockpit setup --rerender --seat {lane}"]
+    return []
+
+
 def run(pack) -> list:
     """Return problem strings. Empty means green."""
     from .prompts import problems as prompt_problems
@@ -123,6 +132,7 @@ def run(pack) -> list:
             env = open(os.path.join(folder, ".env"), encoding="utf-8").read() if os.path.isfile(os.path.join(folder, ".env")) else ""
             if f"COCKPIT_LANE={lane}" not in env:
                 problems.append(f"{lane} env lacks COCKPIT_LANE")
+            problems.extend(_harness_problems(pack, lane, folder, env))
             memory = os.path.join(folder, "memories", "MEMORY.md")
             if os.path.isfile(memory):
                 raw = open(memory, encoding="utf-8").read()

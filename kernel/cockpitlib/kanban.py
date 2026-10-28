@@ -90,15 +90,17 @@ def _index() -> dict:
     return loaded if isinstance(loaded, dict) else {}
 
 
-def remember_card(slug: str, card: str, kind: str, ticket: str = "", key: str = "", scope: str = "", repos=()) -> None:
+def remember_card(slug: str, card: str, kind: str, ticket: str = "", key: str = "", scope: str = "", repos=(), intent: str = "") -> None:
     """Record what cockpit made this card for, so a reworded title never changes its flow or its twin. A card started
     in a scope (a release) records it: the intents its lane writes are in that scope. Its repos say whose pull
-    requests are its own."""
+    requests are its own. A card that carries an intent back to its lane records the intent: a second instruction for
+    the same intent goes onto that card while it is open (open_holder)."""
     path = _index_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     index = _index()
     board = index.get(slug) if isinstance(index.get(slug), dict) else {}
-    board[card] = {"kind": kind, "ticket": ticket, "key": key, **({"scope": scope} if scope else {}), **({"repos": list(repos)} if repos else {})}
+    board[card] = {"kind": kind, "ticket": ticket, "key": key, **({"scope": scope} if scope else {}), **({"repos": list(repos)} if repos else {}),
+                   **({"intent": intent} if intent else {})}
     index[slug] = board
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(index, handle)
@@ -173,6 +175,22 @@ def open_twin(slug: str, kind: str, ticket: str = "", key: str = "", title: str 
         if statuses.get(card) in OPEN_STATUSES:
             return card
     return open_same(slug, title) if title else ""
+
+
+def open_holder(slug: str, intent: str) -> str:
+    """The open card that already carries this intent back to its lane, whatever its kind (a rework, a tester's or a
+    reviewer's card made by a return or a refusal send-back): the newest one, or empty."""
+    if not intent:
+        return ""
+    cards = {card["id"]: card for card in board_cards(slug)}
+    found = []
+    for card, entry in ((_index().get(slug) or {}).items()):
+        if not isinstance(entry, dict) or intent not in (entry.get("intent"), entry.get("key")):
+            continue
+        if (cards.get(card) or {}).get("status") in OPEN_STATUSES:
+            found.append(cards[card])
+    found.sort(key=lambda card: str(card.get("created_at") or ""), reverse=True)
+    return found[0]["id"] if found else ""
 
 
 def board_cards(slug: str, pack=None) -> list:
@@ -541,11 +559,12 @@ class BoardWrites:
 
 def place_card(slug: str, title: str, lane: str, status: str = "ready", body=None, skills=None, parents=(), reason="",
                kind: str = "", ticket: str = "", key: str = "", pack=None, repos=(), idempotency_key: str = "",
-               model_override: str = "", max_runtime_seconds: int = 0, scope: str = "") -> str:
+               model_override: str = "", max_runtime_seconds: int = 0, scope: str = "", intent: str = "") -> str:
     """Create one card with Hermes's own create_task. A new card is ready (todo under an open parent) or blocked.
 
     A blocked card with a reason is created and then blocked with that reason and its kind, so the reason is readable.
-    Given the pack, a card of a kind also carries the pack's skills for that kind and for its repos.
+    Given the pack, a card of a kind also carries the pack's skills for that kind and for its repos. `intent` names the
+    intent the card carries back to its lane (open_holder).
     """
     from .hermesrt import run_helper
     if status not in ("ready", "blocked"):
@@ -569,7 +588,7 @@ def place_card(slug: str, title: str, lane: str, status: str = "ready", body=Non
             op[field] = value
     card = run_helper("board", {"board": slug, "ops": [op]})["results"][0]
     if kind:
-        remember_card(slug, card, kind, ticket or ticket_of(title), key, scope, repos)
+        remember_card(slug, card, kind, ticket or ticket_of(title), key, scope, repos, intent)
     return card
 
 
@@ -596,5 +615,5 @@ def task_runs(slug: str, card: str) -> list:
         found.append({"id": row["id"], "status": row["status"] if "status" in keys else "", "outcome": row["outcome"] if "outcome" in keys else None,
                       "summary": row["summary"] if "summary" in keys else None, "metadata": metadata if isinstance(metadata, dict) else {},
                       "profile": row["profile"] if "profile" in keys else "", "started_at": row["started_at"] if "started_at" in keys else None,
-                      "ended_at": row["ended_at"] if "ended_at" in keys else None})
+                      "ended_at": row["ended_at"] if "ended_at" in keys else None, "error": row["error"] if "error" in keys else None})
     return found

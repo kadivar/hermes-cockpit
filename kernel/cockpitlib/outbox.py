@@ -221,7 +221,25 @@ def _probe(pack, ticket: str, kind: str, payload: dict) -> list:
     return []
 
 
-def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str = "") -> list:
+def _attach_failed(pack, ticket: str, kind: str, payload: dict, created_by: str = "") -> None:
+    """Under the pack's `testflow.attach: failed`, a Test Run results post attaches the failed rows' screenshots and videos
+    and nothing else: the author reads the failures, not every pass. A lane's own --attach outside that set is refused; the
+    human's extra files ride along after them."""
+    if kind != "jira-comment" or str(((pack or {}).get("testflow") or {}).get("attach") or "") != "failed":
+        return
+    from .testflow import failed_media, results_post
+    if not results_post(payload):
+        return
+    wanted = failed_media(pack, ticket, str(payload.get("run") or ""))
+    given = list(payload.get("attach") or [])
+    stray = [item for item in given if item not in wanted]
+    if stray and created_by and created_by != "human":
+        raise CockpitError(f"--attach {stray[0]}: a Test Run post attaches only the failed rows' screenshots and videos "
+                           "(testflow.attach: failed); the outbox adds them from the run's results")
+    payload["attach"] = wanted + stray
+
+
+def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str = "", created_by: str = "") -> list:
     """Check the payload's shape, copy its drafts, apply the rules, chain it, and probe a push. The reasons it waits."""
     from .gitpush import publish_name
     from .intents import check_payload
@@ -236,6 +254,7 @@ def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str
     check_stage(payload, self_id)
     check_order(pack, ticket, kind, payload)
     _rules(pack, ticket, kind, payload, self_id)
+    _attach_failed(pack, ticket, kind, payload, created_by)
     hits = find_local_refs(_payload_text(payload) + "\n" + _body_text(payload), pack)
     if hits:
         raise CockpitError(f"local reference: {hits[0]} (say it in words, or attach the file)")
@@ -263,6 +282,31 @@ def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str
     return waits
 
 
+def _supersede_reviews(pack, intent) -> list:
+    """Under the pack's `outbox.supersede_reviews`, a lane's new review of a PR drops the lane-written reviews of the same PR
+    that are still here and not on the forge yet (pending, held, returned or endorsed, with no pending review id): the newer
+    one says what the older one said and more. A review already posted on the forge, or one the human wrote, stays for the
+    human. The ids dropped."""
+    if intent.get("type") != "pr-review-submit" or intent.get("created_by") == "human" or not ((pack or {}).get("outbox") or {}).get("supersede_reviews"):
+        return []
+    payload = intent.get("payload") or {}
+    dropped = []
+    for row in all_intents(intent["ticket"]):
+        older = row.get("payload") or {}
+        if row["id"] == intent["id"] or row.get("type") != "pr-review-submit" or row.get("created_by") == "human":
+            continue
+        if row.get("status") not in ("pending", "held", "returned", "endorsed") or older.get("review_id"):
+            continue
+        if older.get("repo") != payload.get("repo") or str(older.get("number")) != str(payload.get("number")):
+            continue
+        advance(row, "dropped", "cockpit")
+        row["dropped"] = {"reason": f"superseded by {intent['id']}", "by": "cockpit", "time": iso()}
+        save(row)
+        log(f"SUPERSEDE {row['id']} by {intent['id']}")
+        dropped.append(row["id"])
+    return dropped
+
+
 def create(pack, ticket, kind, card, summary, payload, created_by="human", risk="", evidence=()) -> dict:
     """A new intent, checked and probed. A refusal is recorded for the Inbox."""
     check_ticket(ticket, (pack or {}).get("ticket_pattern"))
@@ -272,10 +316,16 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
         raise CockpitError(f"unknown type {kind}")
     if kind == "pr-review-submit":
         refuse_unread({"type": kind, "ticket": ticket, "payload": payload})
+    if kind == "ticket-done":
+        # one "done, confirm?" per ticket: a second go on the same card, or a second watcher pass, finds the open one
+        waiting = [row for row in all_intents(ticket) if row.get("type") == "ticket-done" and row.get("status") in OPEN_STATUSES]
+        if waiting:
+            log(f"TICKET-DONE {ticket} already open as {waiting[-1]['id']}")
+            return waiting[-1]
     payload = dict(payload or {})
     seq = next_seq(ticket)
     try:
-        waits = _prepare(pack, ticket, kind, payload, seq)
+        waits = _prepare(pack, ticket, kind, payload, seq, created_by=created_by)
     except CockpitError as exc:
         record(ticket, kind, card, created_by, str(exc))
         raise
@@ -295,6 +345,7 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
     }
     save(intent)
     log(f"NEW {intent['id']} by {created_by}")
+    _supersede_reviews(pack, intent)
     if waits:
         return hold(intent["id"], "; ".join(waits), waits="human")
     _request_sweep(ticket)
@@ -418,7 +469,7 @@ def amend(iid, summary="", payload=None, created_by="lane", pack=None, top_level
         merged.pop("sha", None)
     seq = os.path.basename(intent["id"].split("/", 1)[1])[:3]
     try:
-        waits = _prepare(pack, intent["ticket"], intent["type"], merged, seq, self_id=iid) if pack else []
+        waits = _prepare(pack, intent["ticket"], intent["type"], merged, seq, self_id=iid, created_by=created_by) if pack else []
     except CockpitError as exc:
         record(intent["ticket"], intent["type"], intent.get("card_id") or "", created_by, str(exc), iid)
         raise

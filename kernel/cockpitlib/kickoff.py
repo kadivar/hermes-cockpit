@@ -95,8 +95,9 @@ def _bumps_batch(pack, mode, named, body, prompt) -> dict:
 
 def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: str = "", prs=(), chrome: bool = False,
           policy: str = "kickoff", body: str = "", idempotency_key: str = "", model_override: str = "", seats=None,
-          environment: str = "", evidence=()) -> dict:
-    """Start one card for this mode. A refusal raises Conflict with the reason the page shows."""
+          environment: str = "", evidence=(), max_runtime_seconds: int = 0) -> dict:
+    """Start one card for this mode. A refusal raises Conflict with the reason the page shows. max_runtime_seconds goes
+    onto the one card a mode starts (Hermes ends its run past it); the per-repo rework cards a repo list makes carry none."""
     from .capacity import compute, refusal_for
     from .halt import describe, halted
     from .kanban import card_title, open_cards, open_twin, place_card
@@ -217,7 +218,7 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
         pack["board"], title, lane, "blocked" if waiting_for_tester else "ready", body=text, skills=skills,
         reason="waiting for the tester" if waiting_for_tester else "", kind=entry["title_kind"] if mode != "bumps" else ("bumps" if one_repo else ""),
         key=one_repo, ticket=ticket, pack=pack, repos=named if mode != "bumps" else [repo], idempotency_key=idempotency_key,
-        model_override=model_override, scope="release" if policy == "release" else "",
+        model_override=model_override, max_runtime_seconds=max_runtime_seconds, scope="release" if policy == "release" else "",
     )
     if mode == "bumps":
         take_bumps(pack, repo, card_id, list(prs))

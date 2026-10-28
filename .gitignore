@@ -1,4 +1,4 @@
-.venv/
+.venv
 *.egg-info/
 .venv-test/
 __pycache__/
@@ -6,6 +6,6 @@ __pycache__/
 .coverage
 coverage.json
 htmlcov/
-desktop/node_modules/
+desktop/node_modules
 desktop/.tmp/
 *.pyc

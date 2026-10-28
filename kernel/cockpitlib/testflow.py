@@ -289,6 +289,59 @@ def results_text(pack, ticket: str) -> str:
     return open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
 
 
+MEDIA = tuple(ext for ext in PROOF if ext != ".mcp.json") + (".mp4", ".mov", ".webm")   # what the author looks at: a screenshot, a recording
+
+
+def results_post(payload: dict) -> bool:
+    """A Test Run results comment: a Test Run post (its probe title, the init it updates, or its heading) with a final
+    banner. An init says In progress and is not one."""
+    from .outbox import _body_text
+    body = _body_text(payload or {})
+    test_run = (payload or {}).get("probe_title") == "Test Run" or bool((payload or {}).get("comment_from")) \
+        or bool(re.search(r"^\s*(?:h[1-3]\.\s*|#{1,3}\s*)?Test Run\b", body, re.M))
+    return test_run and any(phrase in body for phrase in ("Tested and Ok", "Tested and Not Ok"))
+
+
+def failed_media(pack, ticket: str, run: str = "") -> list:
+    """The failed rows' screenshots and videos of a test run, in row order, as workspace paths: what a results post
+    attaches under `testflow.attach: failed`. The run named, else the newest with results. A failed row without a
+    screenshot or video is refused: the author has nothing to look at."""
+    from .errors import CockpitError
+    from .paths import qa, workspace
+    from .qaview import parse_results
+    folder = os.path.join(qa(), ticket)
+    runs = run_folders(pack, folder)
+    if run:
+        if run not in runs:
+            raise CockpitError(f"no test run {run} on {ticket} (runs: {', '.join(runs) or 'none'})")
+        base = os.path.join(folder, run)
+    else:
+        with_results = [name for name in runs if os.path.isfile(os.path.join(folder, name, "test-results.md"))]
+        base = os.path.join(folder, with_results[-1]) if with_results else folder
+    path = os.path.join(base, "test-results.md")
+    if not os.path.isfile(path):
+        raise CockpitError(f"{ticket} has no test-results.md to read the failed rows from")
+    shown = os.path.relpath(base, workspace())
+    found = []
+    for row in parse_results(path)["rows"]:
+        if row_state(row.get("result") or "") != "fail":
+            continue
+        media = []
+        for link in row.get("evidence") or []:
+            rel = str(link.get("rel") or "")
+            if not rel.lower().endswith(MEDIA):
+                continue
+            for root in (base, folder, workspace()):
+                full = os.path.normpath(os.path.join(root, rel))
+                if os.path.isfile(full):
+                    media.append(os.path.relpath(full, workspace()))
+                    break
+        if not media:
+            raise CockpitError(f"row {row.get('n')} failed without a screenshot or video in {shown}: record it before the results post")
+        found += [item for item in media if item not in found]
+    return found
+
+
 def _test_cards(pack, ticket: str, tester_only: bool = False) -> list:
     """The ticket's board cards [(id, title, assignee, created_at)]: its Test kickoff cards (`<ticket>: test`, `<ticket>: test kickoff`)
     or, with tester_only, every card of a tester lane."""

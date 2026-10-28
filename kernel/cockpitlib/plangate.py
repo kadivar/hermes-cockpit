@@ -18,7 +18,8 @@ def declared(body: str) -> str:
 
 
 def _deviated(pack, ticket: str, card: str) -> bool:
-    """An advisor answer at C0 that holds the worker: one the pack lists in C0's block_on, else any but the first."""
+    """An advisor answer at C0 that holds the worker: one the pack lists in C0's block_on, else any but the first. An answer
+    that could not be read (the card's newest C0 row has no verdict, only a reason) holds too, until a later one reads."""
     from .advise import calls, config
     entry = ((config(pack).get("checkpoints") or {}).get("C0") or {})
     first = (entry.get("answers") or [""])[0]
@@ -26,8 +27,9 @@ def _deviated(pack, ticket: str, card: str) -> bool:
 
     def holds(verdict):
         return verdict in block_on if isinstance(block_on, list) else verdict != first
-    return any(row.get("card") == card and row.get("checkpoint") == "C0" and row.get("verdict") and holds(row["verdict"])
-               for row in calls(ticket))
+    rows = [row for row in calls(ticket) if row.get("card") == card and row.get("checkpoint") == "C0"]
+    unread = bool(rows) and not rows[-1].get("verdict") and bool(rows[-1].get("reason"))
+    return unread or any(row.get("verdict") and holds(row["verdict"]) for row in rows)
 
 
 def gate(pack, card: str) -> str:

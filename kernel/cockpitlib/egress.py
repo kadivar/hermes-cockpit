@@ -924,6 +924,20 @@ def _bound_pack() -> dict:
         return {}
 
 
+def _browser_session(name: str, tool_input, pack) -> str:
+    """Under the pack's `lanes.browser_session`, a lane's browser_exec names its session: the default session is one
+    browser-harness daemon for every profile on the machine, so a lane without a name drives another lane's browser (and
+    its vault fills a blank tab). The human's own calls are not touched."""
+    lane = os.environ.get("COCKPIT_LANE") or ""
+    if name != "browser_exec" or not lane or not ((pack or {}).get("lanes") or {}).get("browser_session"):
+        return ""
+    if isinstance(tool_input, dict) and str(tool_input.get("session") or "").strip():
+        return ""
+    from .skilllog import current_ticket
+    return ("browser_exec needs a session: a lane's browser runs in its own session, never the default one shared by every "
+            f"lane; pass session \"{lane}-{current_ticket() or '<ticket>'}\" on every call of this card")
+
+
 # What a seat may still do while its bound pack cannot be read: look at local files and report on its own card.
 PACK_DOWN_TOOLS = {"read_file", "search_files", "skill_view", "skills_list", "todo", "clarify"}
 
@@ -981,7 +995,7 @@ def check_tool(name: str, tool_input) -> str:
             return reason
     pack = _bound_pack()
     _touch_slot(pack)
-    reason = _staging_write(runs, pack) or _shared_browser_leaves(name, tool_input, pack)
+    reason = _staging_write(runs, pack) or _shared_browser_leaves(name, tool_input, pack) or _browser_session(name, tool_input, pack)
     if reason:
         return reason
     reason = _mcp_write(name, pack) or _advisor_report(name, tool_input, pack)

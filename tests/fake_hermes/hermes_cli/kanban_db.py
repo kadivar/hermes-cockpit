@@ -52,7 +52,8 @@ def _set(conn, task_id, **values):
 
 def create_task(conn, *, title, body=None, assignee=None, created_by=None, workspace_kind=None, workspace_path=None,
                 branch_name=None, priority=0, parents=(), triage=False, idempotency_key=None, skills=None,
-                model_override=None, provider_override=None, reasoning_effort=None, initial_status="running", **_rest):
+                model_override=None, provider_override=None, reasoning_effort=None, initial_status="running",
+                max_runtime_seconds=None, **_rest):
     if not title or not title.strip():
         raise ValueError("title is required")
     if initial_status not in VALID_INITIAL_STATUSES:
@@ -68,6 +69,7 @@ def create_task(conn, *, title, body=None, assignee=None, created_by=None, works
         "workspace_path": workspace_path, "branch_name": branch_name, "idempotency_key": idempotency_key,
         "skills": json.dumps(list(skills)) if skills else None, "model_override": model_override,
         "provider_override": provider_override, "reasoning_effort": reasoning_effort,
+        "max_runtime_seconds": int(max_runtime_seconds) if max_runtime_seconds else None,
     })
     _event(conn, task_id, "created", {"assignee": assignee})
     for parent in parents or ():
@@ -192,9 +194,12 @@ def edit_task(conn, task_id, *, title=None, body=None, priority=None, result=Non
 
 
 def archive_task(conn, task_id, *, signal_fn=None):
+    """As Hermes: an archived task's still-active run is reclaimed, and a running worker is terminated."""
     if _status(conn, task_id) in (None, "archived"):
         return False
     _set(conn, task_id, status="archived", worker_pid=None)
+    conn.execute("update task_runs set status = 'reclaimed', outcome = 'reclaimed', summary = 'task archived with run still active', "
+                 "ended_at = ? where task_id = ? and status = 'running'", (int(time.time()), task_id))
     _event(conn, task_id, "archived", {})
     conn.commit()
     return True

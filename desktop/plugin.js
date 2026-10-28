@@ -290,6 +290,7 @@ try { mermaid.initialize({ startOnLoad: false, theme: ${dark ? "'dark'" : "'defa
 } catch (e) { post({ error: String(e && e.message || e), height: document.body.scrollHeight }) }
 <\/script>` : `<pre>${source.replace(/</g, "&lt;")}</pre>`) + "</body></html>";
 var unescapeHtml = (t) => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+var escapeHtml = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 var MERMAID_RE = /<pre><code class="language-mermaid">([\s\S]*?)<\/code><\/pre>/g;
 var mermaidSeq = 0;
 function MermaidModal({ source, onClose }) {
@@ -1123,6 +1124,7 @@ var afterNote = (r) => ["push-branch", "pr-patch-apply", "open-pr"].includes(r.t
 function DecidePanel({ r, onDone }) {
   const hold = r.hold || {};
   const options = hold.options || [];
+  const hh = r.hold_html || {};
   const [choice, setChoice] = useState7("");
   const [note, setNote] = useState7("");
   const [busy, setBusy] = useState7(false);
@@ -1147,8 +1149,9 @@ function DecidePanel({ r, onDone }) {
     // talk it through first: Chat, attached to the session of the lane that wrote this intent
     h(TicketTools, { ticket: r.ticket, card: intentCard(r), part: "chat" }),
     h("div", { className: "cockpit-head", style: { color: WARN } }, "Your decision"),
-    h("div", { className: "font-medium whitespace-pre-wrap" }, hold.ask),
-    hold.reason ? h("div", { style: sub }, `The gatekeeper: ${hold.reason}`) : null,
+    // the gatekeeper writes its ask and reason in markdown; the backend renders them (hold_html), older rows show the text
+    hh.ask ? h(RichMd, { className: "font-medium", html: hh.ask }) : h("div", { className: "font-medium whitespace-pre-wrap" }, hold.ask),
+    hold.reason ? h("div", { style: sub, className: "flex gap-1" }, h("span", null, "The gatekeeper:"), hh.reason ? h(RichMd, { html: hh.reason }) : h("span", null, hold.reason)) : null,
     options.length ? h("div", { className: "flex flex-col gap-1", role: "radiogroup" }, ...options.map((o, i) => h(
       "label",
       { key: i, className: "cockpit-decide-opt flex cursor-pointer items-start gap-1.5 rounded border px-2 py-1", style: { borderColor: choice === o ? "var(--ui-accent)" : stroke } },
@@ -1166,7 +1169,7 @@ function DecidePanel({ r, onDone }) {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send();
       }
     }),
-    hold.rework ? h(Section, { title: "What the lane also does after your answer" }, h("div", { className: "whitespace-pre-wrap" }, hold.rework)) : null,
+    hold.rework ? h(Section, { title: "What the lane also does after your answer" }, hh.rework ? h(RichMd, { html: hh.rework }) : h("div", { className: "whitespace-pre-wrap" }, hold.rework)) : null,
     h(
       "div",
       { className: "flex flex-wrap items-center gap-2" },
@@ -1791,8 +1794,9 @@ function Detail({ id }) {
       h(
         Section,
         { title: `${r.endorsed && r.endorsed.by || "gatekeeper"} check \xB7 ` + (r.endorsed ? `endorsed, risk ${r.endorsed.risk}` : r.hold ? "held" : r.status), color: r.hold ? "var(--ui-warning, #c98a00)" : void 0 },
-        r.endorsed ? h("div", { className: "rounded border p-2 text-xs", style: { borderColor: "var(--ui-success, #2a9d5c)" } }, h("div", { className: "font-medium" }, `${endorserOf(r)} endorsed \xB7 risk ${r.endorsed.risk} \xB7 ${ago(r.endorsed.time)} ago`), h("div", null, r.endorsed.notes || "")) : null,
-        r.hold ? h("div", { className: "rounded border p-2 text-xs", style: { borderColor: "var(--ui-warning, #c98a00)" } }, h("div", { className: "font-medium" }, "Held"), h("div", null, r.hold.reason)) : null,
+        // the gatekeeper's notes, its hold and the return's instruction are markdown; the backend renders them (*_html), older rows show the text
+        r.endorsed ? h("div", { className: "rounded border p-2 text-xs", style: { borderColor: "var(--ui-success, #2a9d5c)" } }, h("div", { className: "font-medium" }, `${endorserOf(r)} endorsed \xB7 risk ${r.endorsed.risk} \xB7 ${ago(r.endorsed.time)} ago`), r.endorsed_html && r.endorsed_html.notes ? h(RichMd, { html: r.endorsed_html.notes }) : h("div", null, r.endorsed.notes || "")) : null,
+        r.hold ? h("div", { className: "rounded border p-2 text-xs", style: { borderColor: "var(--ui-warning, #c98a00)" } }, h("div", { className: "font-medium" }, "Held"), r.hold_html && r.hold_html.reason ? h(RichMd, { html: r.hold_html.reason }) : h("div", null, r.hold.reason)) : null,
         r.receipt ? h(
           "div",
           { className: "rounded border p-2 text-xs", style: { borderColor: stroke } },
@@ -1807,7 +1811,7 @@ function Detail({ id }) {
           "div",
           { className: "rounded border p-2 text-xs", style: { borderColor: "var(--ui-accent)" } },
           h("div", { className: "font-medium" }, `Sent back to ${r.returned.lane} \xB7 ${ago(r.returned.time)} ago${r.returned.card ? " \xB7 card " + r.returned.card : ""}${r.returned.resolved ? " \xB7 reworked " + ago(r.returned.resolved) + " ago" : " \xB7 rework pending"}`),
-          h("div", { className: "whitespace-pre-wrap" }, r.returned.instruction)
+          r.returned_html && r.returned_html.instruction ? h(RichMd, { html: r.returned_html.instruction }) : h("div", { className: "whitespace-pre-wrap" }, r.returned.instruction)
         ) : null,
         r.skills && r.skills.required && r.skills.required.length ? h(
           "div",
@@ -2384,7 +2388,12 @@ function PrGroupPanel({ g, ticket, goOutbox, onDone }) {
         { className: "flex items-center gap-2" },
         h("span", { className: "font-medium", style: { color: x.color } }, x.action),
         h("span", { style: mono }, x.row.id),
-        h("span", { className: "ml-auto" }, btn("Open the intent", () => goOutbox(x.row.id), { title: "the intent with its Brief, what leaves, the gatekeeper check and the diffs" }))
+        h(
+          "span",
+          { className: "ml-auto flex items-center gap-1.5" },
+          memberStep(x) ? h("button", { type: "button", "data-step": memberStep(x).step, onClick: () => goOutbox(x.row.id), className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: memberStep(x).color, color: "#fff" }, title: memberStep(x).title }, memberStep(x).label) : null,
+          btn("Open the intent", () => goOutbox(x.row.id), { title: "the intent with its Brief, what leaves, the gatekeeper check and the diffs" })
+        )
       ),
       h("div", { style: sub }, x.what.split(" \u2014 ").slice(1).join(" \u2014 "))
     )),
@@ -2397,6 +2406,12 @@ function PrGroupPanel({ g, ticket, goOutbox, onDone }) {
     ) : h("div", null, h("button", { type: "button", onClick: () => setAsk(true), className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: GOOD, color: "#fff" } }, `\u2713 Publish ${ready.length} in order (${ready.map((x) => x.row.type).join(" \u2192 ")})`)) : h("div", { style: sub }, "Nothing on this PR is ready to publish yet: open an item for its own action."),
     h(TicketTools, { ticket, part: "demo" })
   );
+}
+function memberStep(x) {
+  const r = x.row || {};
+  if (r.type === "pr-review-submit" && r.status === "posted") return { step: "publish-review", label: "\u2713 Publish review\u2026", color: GOOD, title: "stage 2: submit the pending review with the verdict and a summary you confirm (or discard it) on its own pane" };
+  if (r.status === "held") return { step: "decide", label: "Decide\u2026", color: "var(--ui-warning, #c98a00)", title: "the gatekeeper holds it with one question for you: answer it on its own pane" };
+  return null;
 }
 var stillOpen = (r) => OPEN.has(r.status) || r.status === "published" && (r.type === "push-branch" || r.type === "pr-patch-apply") && r.ci && (r.ci.state === "running" || r.ci.state === "failed" && !r.ci.handled);
 var DAY = 864e5;
@@ -2510,7 +2525,7 @@ function RefusalPanel({ r, onDone }) {
     "div",
     { className: "flex flex-col gap-2 p-3 text-xs" },
     detailHead(`${r.ticket} \xB7 ${r.type} refused`, { text: "refused \xB7 nothing went out", color: "var(--ui-danger, #d33)" }, r.time),
-    h("div", { className: "rounded border px-2 py-1.5 whitespace-pre-wrap", style: { borderColor: "var(--ui-danger, #d33)" } }, r.reason),
+    r.reason_html ? h(RichMd, { className: "rounded border px-2 py-1.5", style: { borderColor: "var(--ui-danger, #d33)" }, html: r.reason_html }) : h("div", { className: "rounded border px-2 py-1.5 whitespace-pre-wrap", style: { borderColor: "var(--ui-danger, #d33)" } }, r.reason),
     h("div", { style: sub }, `${r.card_lane || r.lane} tried it on card ${r.card || "?"} (${r.card_title || "?"}), which ended ${r.card_status || ""} without fixing it${r.intent ? `; intent ${r.intent}` : ""}. Nothing reached the forge or tracker.`),
     h(ClearableTextarea, { value: note, onChange: (e) => setNote(e.target.value), rows: 3, placeholder: "optional: your decision or a hint for the lane", className: "w-full rounded border bg-transparent px-2 py-1 text-xs", style: { borderColor: stroke } }),
     h(
@@ -2818,15 +2833,20 @@ function PluginPanel({ row, initialDone = {} }) {
     { className: "flex h-full min-h-0 flex-col gap-2 overflow-auto p-3 text-xs", "data-plugin-detail": row.plugin || "" },
     detailHead(d.title || row.what || row.plugin, d.status && d.status.text ? { text: d.status.text, color: d.status.color || row.color } : null, row.plugin || ""),
     row.pticket ? h(TicketTools, { ticket: row.pticket, part: "chat" }) : null,
-    d.brief ? h("div", null, d.brief) : null,
+    // a plugin writes its brief and what it said in markdown; the backend renders them (brief_html, said_html)
+    d.brief ? d.brief_html ? h(RichMd, { html: d.brief_html }) : h("div", null, d.brief) : null,
     fields.length ? h(BriefGrid, { fields }) : null,
     // what came of the last press, written by the plugin on the row the button is on: a request it
     // refused has to be readable here, or pressing again is the only way to find out it was refused
-    d.said ? h("div", {
-      "data-said": "1",
-      className: "rounded px-2 py-1",
-      style: { background: "rgba(127,127,127,.12)", color: /^refused/.test(d.said) ? "var(--ui-danger, #d33)" : "var(--ui-text-secondary)" }
-    }, d.said) : null,
+    d.said ? h(
+      "div",
+      {
+        "data-said": "1",
+        className: "rounded px-2 py-1",
+        style: { background: "rgba(127,127,127,.12)", color: /^refused/.test(d.said) ? "var(--ui-danger, #d33)" : "var(--ui-text-secondary)" }
+      },
+      d.said_html ? h(RichMd, { html: d.said_html }) : d.said
+    ) : null,
     actions.length ? h(
       "div",
       { className: "flex flex-wrap items-center gap-2" },
@@ -2935,7 +2955,7 @@ function PlanView({ path, sections }) {
     "div",
     { className: "flex flex-col gap-2" },
     h("div", { className: "flex flex-wrap items-center gap-2 text-xs" }, h("span", { style: sub }, "trail:"), ...stages.map((st) => h("span", { key: st, className: "rounded px-1.5", style: { background: done(st) ? "rgba(42,157,92,.18)" : "rgba(127,127,127,.12)", color: done(st) ? "var(--ui-success, #2a9d5c)" : "var(--ui-text-tertiary)" } }, (done(st) ? "\u2713 " : "\xB7 ") + st)), h("span", { className: "ml-auto flex gap-1" }, btn("Open", () => openFile(path)), btn("Reveal", () => CTX.os.revealPath(path)))),
-    h(RichMd, { className: "rounded border px-3 py-1", style: { borderColor: stroke }, html: q.data.html || "<pre>" + (q.data.text || "") + "</pre>" })
+    h(RichMd, { className: "rounded border px-3 py-1", style: { borderColor: stroke }, html: q.data.html || "<pre>" + escapeHtml(q.data.text || "") + "</pre>" })
   );
 }
 var TICKET_COLS = "9rem 6rem 8rem 5rem 5.5rem 1fr 4rem 7rem 4rem";

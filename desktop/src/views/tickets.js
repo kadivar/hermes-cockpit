@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, ago, fmtDur, post, openIde, openFile, trow, SplitList, detailHead, tabs, Section, prList } from '../lib/sdk.js'
-import { RichMd } from '../lib/markdown.js'
+import { RichMd, escapeHtml } from '../lib/markdown.js'
 import { DiffPanel } from '../lib/diff.js'
 import { Evidence } from './qa.js'
 import { ReopenForm, ReworkForm } from './outbox.js'
@@ -16,7 +16,7 @@ function PlanView({ path, sections }) {
   const done = (st) => sections.some((x) => x.toLowerCase().startsWith(st.toLowerCase()))
   return h('div', { className: 'flex flex-col gap-2' },
     h('div', { className: 'flex flex-wrap items-center gap-2 text-xs' }, h('span', { style: sub }, 'trail:'), ...stages.map((st) => h('span', { key: st, className: 'rounded px-1.5', style: { background: done(st) ? 'rgba(42,157,92,.18)' : 'rgba(127,127,127,.12)', color: done(st) ? 'var(--ui-success, #2a9d5c)' : 'var(--ui-text-tertiary)' } }, (done(st) ? '✓ ' : '· ') + st)), h('span', { className: 'ml-auto flex gap-1' }, btn('Open', () => openFile(path)), btn('Reveal', () => CTX.os.revealPath(path)))),
-    h(RichMd, { className: 'rounded border px-3 py-1', style: { borderColor: stroke }, html: q.data.html || ('<pre>' + (q.data.text || '') + '</pre>') }))
+    h(RichMd, { className: 'rounded border px-3 py-1', style: { borderColor: stroke }, html: q.data.html || ('<pre>' + escapeHtml(q.data.text || '') + '</pre>') }))
 }
 
 // ---------- tickets view: everything this machine holds per ticket; archive/delete are LOCAL ONLY ----------

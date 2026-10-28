@@ -248,6 +248,7 @@ def _card_detail(pack, card_id):
             return empty
         task = {key: row[key] for key in row.keys()}
         comments = []
+        whole = []   # the same comments with their full text: the Brief is read from these, never from the page's cut
         if "task_id" in _table_columns(connection, "task_comments"):
             for comment in connection.execute("select * from task_comments where task_id = ? order by created_at", (card_id,)):
                 body = comment["body"] if "body" in comment.keys() else ""
@@ -257,6 +258,7 @@ def _card_detail(pack, card_id):
                     "html": _plain_html(body),
                     "text": (body or "")[:4000],
                 })
+                whole.append({**comments[-1], "text": body or ""})
         events = []
         blocks = []
         if "kind" in _table_columns(connection, "task_events"):
@@ -280,7 +282,7 @@ def _card_detail(pack, card_id):
     from cockpitlib.boardview import attachments as card_attachments
     from cockpitlib.kanban import ticket_of
     from cockpitlib.prwatch import card_prs
-    attached = card_attachments(task, comments, blocks)
+    attached = card_attachments(task, whole, blocks)
     ticket = ticket_of(task.get("title") or "")
     prs = card_prs(pack, card_id, ticket)
     from cockpitlib.worktree import card_checkout
@@ -1187,8 +1189,16 @@ def mount(router):
         kind = kind_of.get(wrote, "rework")
         lane = free_lane(wrote if wrote in kind_of else "worker", pack, open_cards(pack["board"]), ticket=ticket)
         body_text = why + (f"Human: {note}\n" if note else "") + "Fix what the refusal names, then write the intent again."
+        # an open card already carrying the refused intent (its return's rework card) gets the instruction, not a twin owner
+        from cockpitlib.gate import add_to_holder
+        iid = str(row.get("intent") or "") if row else ""
+        holder = add_to_holder(pack["board"], iid, "human", body_text) if iid else ""
+        if holder:
+            if row:
+                dismiss(row["key"])
+            return {"ok": True, "card_id": holder, "out": f"{holder} already carries {iid}: instruction added"}
         card_id = place_card(pack["board"], card_title(kind, ticket, pack=pack), lane, "ready", body=body_text, kind=kind,
-                             ticket=ticket, pack=pack)
+                             ticket=ticket, pack=pack, intent=iid)
         if row:
             dismiss(row["key"])
         return {"ok": True, "card_id": card_id, "out": f"{card_id} for {lane}"}

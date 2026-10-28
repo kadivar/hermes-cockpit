@@ -10,6 +10,7 @@ import re
 import subprocess
 
 from .errors import CockpitError
+from .store import log
 
 TIMEOUT = 900
 DEFAULT_COMMAND = ["hermes", "--profile", "{profile}", "chat", "-Q", "--query-file", "{query_file}"]
@@ -151,21 +152,30 @@ def advise(pack, checkpoint: str, note: str = "", ticket: str = "", card: str = 
             handle.write(_prompt(pack, checkpoint, ticket, note))
         reply, error = _run(pack, query_file, report_file, checkpoint, ticket)
         verdict = "" if error else parse(answers, reply)
-    reason = error or ("" if verdict else f"the advisor's answer names none of {', '.join(answers)}")
+    reason = error or ("" if verdict else f"the advisor's answer names none of {', '.join(answers)}"
+                       + (f" for {checkpoint}: record its exact word as `{checkpoint}=<{'|'.join(answers)}>`" if said else ""))
     from .timeutil import iso
     row = {"time": iso(), "checkpoint": checkpoint, "verdict": verdict, "card": card, "reason": reason, "query": query_file}
     _record(ticket, row)
     from .plan import append, plan_path
     if os.path.isfile(plan_path(ticket)):
         append(ticket, "Advisor", f"{checkpoint}: {verdict or 'no verdict'}" + (f" ({reason})" if reason else ""))
+    board = "skipped: no card"
     if card:
+        # the board write runs in Hermes's helper; a refusal there (a delegated context may not touch the board) must not
+        # lose the answer: the row and the plan line stand, and the result says the board was not written
         from .kanban import BoardWrites
         writes = BoardWrites(pack["board"])
         writes.comment(card, "advisor", f"{checkpoint}: {verdict or 'no verdict'}\n\n{reply.strip()[:4000] or reason}")
         if reason:
             writes.block(card, f"advisor {checkpoint}: {reason}", kind="needs_input")
-        writes.flush()
-    return {"checkpoint": checkpoint, "verdict": verdict, "ok": not reason, "reason": reason, "reply": reply, "ticket": ticket}
+        try:
+            writes.flush()
+            board = "written"
+        except CockpitError as exc:
+            board = f"not written: {exc}"
+            log(f"ADVISE {ticket} {checkpoint} on {card}: board {board}")
+    return {"checkpoint": checkpoint, "verdict": verdict, "ok": not reason, "reason": reason, "reply": reply, "ticket": ticket, "board": board}
 
 
 def report_refusal(pack, text: str) -> str:

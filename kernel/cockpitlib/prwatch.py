@@ -526,6 +526,9 @@ def _ticket_done(pack, ticket: str) -> str:
         return ""
     if any(row.get("status") in OPEN_STATUSES for row in intents) or any(status in OPEN for _card, status, _done in _ticket_cards(pack, ticket)):
         return ""
+    from .acts import developed, done_rows_developed
+    if done_rows_developed(pack) and not developed(pack, ticket):
+        return ""
     made = create(pack, ticket, "ticket-done", "pr-watch", "every PR merged and nothing is open",
                   {"repo": records[0]["repo"], "number": records[0]["number"], "url": records[0].get("url") or "", "numbers": numbers})
     return made["id"]

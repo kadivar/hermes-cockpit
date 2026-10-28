@@ -8,7 +8,7 @@ TABLES = (
     "completed_at integer, workspace_kind text not null default 'scratch', workspace_path text, branch_name text, "
     "result text, idempotency_key text, worker_pid integer, skills text, model_override text, provider_override text, "
     "reasoning_effort text, block_kind text, block_recurrences integer not null default 0, claim_lock text, "
-    "last_failure_error text)",
+    "last_failure_error text, max_runtime_seconds integer)",
     "create table if not exists task_runs (id integer primary key autoincrement, task_id text not null, profile text, "
     "step_key text, status text not null, claim_lock text, claim_expires integer, worker_pid integer, worker_started_at integer, "
     "max_runtime_seconds integer, last_heartbeat_at integer, started_at integer not null, ended_at integer, outcome text, "

@@ -52,6 +52,7 @@ const entry = [
   `export { AdvisoryPanel, AdvisoriesTab } from ${JSON.stringify(src('views/advisories.js'))}`,
   `export { calls } from ${JSON.stringify(path.join(here, 'sdk-stub.js'))}`,
   `export { post } from ${JSON.stringify(src('lib/sdk.js'))}`,
+  `export { escapeHtml } from ${JSON.stringify(src('lib/markdown.js'))}`,
 ].join('\n')
 const outfile = path.join(outDir, 'rules.test.mjs')
 await build({
@@ -74,7 +75,7 @@ const ctx = {
   registerMany(items) { this.registered.push(...items) },
 }
 const mod = await import(pathToFileURL(outfile).href)
-const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, Usage, Settings, Tickets, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab } = mod
+const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, Usage, Settings, Tickets, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml } = mod
 mod.plugin.register(ctx)
 const chip = ctx.registered.find((x) => x.id === 'chip')
 
@@ -1023,6 +1024,32 @@ test('inbox: a refusal nothing fixed is a red row; its pane shows the gate\'s re
   const pane = render(createElement(RefusalPanel, { r, onDone() {} }))
   assert.ok(pane.includes('rows 1-16 are blocked') && pane.includes('ended done without fixing it') && pane.includes('Nothing reached the forge or tracker'))
   assert.equal(buttons(pane, 'Send back to the lane').length, 1); assert.equal(buttons(pane, 'Dismiss').length, 1)
+})
+test('inbox: a PR group gives each item its own step — Publish review… for a posted review, Decide… for a held one — and still says nothing is ready', () => {
+  const posted = intent({ ticket: 'TASK-169', type: 'pr-review-submit', status: 'posted', order: 1, payload: { repo: 'repo-api', number: 355 } })
+  const held = intent({ ticket: 'TASK-169', type: 'pr-review-submit', status: 'held', order: 1, hold: { ask: 'Drop 002?' }, payload: { repo: 'repo-api', number: 355 } })
+  const members = [held, posted].map((x, i) => ({ key: 'g' + i, action: x.status === 'held' ? 'resolve hold' : 'publish review', color: GOOD, what: `${x.type} · t — ${x.status}`, row: x }))
+  const html = render(createElement(PrGroupPanel, { g: { pr: 'repo-api#355', members }, ticket: 'TASK-169', goOutbox() {}, onDone() {} }))
+  assert.equal(all(parse(html), (n) => n.tag === 'button' && n.attrs['data-step'] === 'publish-review').length, 1)
+  assert.equal(all(parse(html), (n) => n.tag === 'button' && n.attrs['data-step'] === 'decide').length, 1)
+  assert.match(html, /✓ Publish review…/); assert.match(html, /Decide…/); assert.match(html, /Nothing on this PR is ready to publish yet/)
+  assert.equal((html.match(/Open the intent/g) || []).length, 2)
+})
+test('decide: the gatekeeper\'s ask, reason and rework render as markdown when the backend sends hold_html; the text stands otherwise', () => {
+  const r = intent({ ticket: 'TASK-208', type: 'open-pr', status: 'held', hold: { ask: 'Keep `row 3`?', reason: 'two **gaps**', rework: '1. fix', options: [] },
+    hold_html: { ask: '<p>Keep <code>row 3</code>?</p>', reason: '<p>two <strong>gaps</strong></p>', rework: '<ol><li>fix</li></ol>' } })
+  const html = render(createElement(DecidePanel, { r }))
+  assert.match(html, /<code>row 3<\/code>/); assert.match(html, /<strong>gaps<\/strong>/)   // the rework sits in a collapsed section
+  const plain = render(createElement(DecidePanel, { r: { ...r, hold_html: undefined } }))
+  assert.ok(plain.includes('Keep `row 3`?') && !plain.includes('<code>row 3</code>'))
+})
+test('inbox: a refusal\'s reason renders as markdown when the backend sends reason_html', () => {
+  const r = { key: 'TASK-13076|jira-comment|t_82|', ticket: 'TASK-13076', type: 'jira-comment', card: 't_82', card_title: 'TASK-13076: test', card_lane: 'tester-3', card_status: 'done', lane: 'tester-3', intent: '', reason: 'no `Summary` table', reason_html: '<p>no <code>Summary</code> table</p>', time: '2026-10-28T12:14:17+02:00' }
+  const pane = render(createElement(RefusalPanel, { r, onDone() {} }))
+  assert.match(pane, /no <code>Summary<\/code> table/); assert.equal(buttons(pane, 'Send back to the lane').length, 1)
+})
+test('markdown: a file the backend did not render goes into the page as text, never as markup', () => {
+  assert.equal(escapeHtml('<script>x</script> & "q"'), '&lt;script&gt;x&lt;/script&gt; &amp; &quot;q&quot;')
 })
 test('inbox: a triage card (asked twice) is answered like a blocked one, and a plugin\'s row names that plugin', () => {
   const c = { id: 't_9', title: 'TASK-77: analyst', status: 'triage', assignee: 'analyst-1', ticket: 'TASK-77', block_reason: 'which window should the plan use?', question: 'which window should the plan use?', created_at: 1792200000, blocked_at: 1 }

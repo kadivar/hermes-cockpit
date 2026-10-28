@@ -51,7 +51,7 @@ FIELDS = {
     "remove_labels": "list", "related": "list", "body": "text", "body_file": "file", "threads_file": "file",
     "patch_file": "file", "patch_comments": "file", "review_body_update": "file", "attach": "files", "after": "intent",
     "rebase_only": "bool", "react": "bool", "resolve": "bool", "ready": "bool", "url": "text", "merged_at": "text",
-    "waits_for": "intent", "numbers": "list",
+    "waits_for": "intent", "numbers": "list", "run": "text",
 }
 EVENTS = ("REQUEST_CHANGES", "COMMENT", "APPROVE")
 # type: (required fields, optional fields, one of these must be given). A body is a file, or inline text from cockpit itself.
@@ -66,7 +66,7 @@ SCHEMAS = {
     "pr-comment": (("repo", "number"), ("body", "body_file", "in_reply_to", "thread", "react", "resolve", "after", "sha"), ()),
     "pr-review-submit": (("repo", "number", "sha"), ("event", "body", "body_file", "threads_file", "review_id", "patch_comments",
                                                     "review_body_update", "after"), ()),
-    "jira-comment": ((), ("issue", "body", "body_file", "comment_id", "comment_from", "probe_title", "attach"), ("body", "body_file")),
+    "jira-comment": ((), ("issue", "body", "body_file", "comment_id", "comment_from", "probe_title", "attach", "run"), ("body", "body_file")),
     "jira-create": (("summary",), ("project", "issue_type", "body", "body_file", "labels", "component", "sprint", "assignee", "transition"), ()),
     "jira-transition": (("to",), ("issue", "issue_from", "assignee", "after"), ()),
     "infra-note": ((), ("repo", "body", "body_file"), ()),
