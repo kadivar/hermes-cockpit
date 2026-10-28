@@ -155,17 +155,38 @@ def _required_skills(pack, kind: str) -> list:
 
 def _rework_card(pack, intent, lane: str, body: str, extra_skills=(), stamp: str = "") -> tuple:
     """(card, "") or ("", why): the card that carries a returned intent back to its lane, in the scope of the card that
-    wrote it."""
+    wrote it. An open card already carrying the intent gets the instruction as a comment instead of a second owner."""
     from .kanban import card_scope, card_title, place_card
     payload = intent.get("payload") or {}
     skills = list(dict.fromkeys(["cockpit:outbox", *_required_skills(pack, intent["type"]), *extra_skills]))
     try:
+        holder = add_to_holder(pack["board"], intent["id"], "cockpit", body)
+        if holder:
+            return holder, ""
         card = place_card(pack["board"], card_title("rework", intent["ticket"], pack=pack), lane, "ready", body=body, skills=skills,
                           kind="rework", ticket=intent["ticket"], pack=pack, repos=[payload["repo"]] if payload.get("repo") else [],
-                          idempotency_key=f"return-{intent['id']}-{stamp}", scope=card_scope(pack["board"], intent.get("card_id") or ""))
+                          idempotency_key=f"return-{intent['id']}-{stamp}", scope=card_scope(pack["board"], intent.get("card_id") or ""),
+                          intent=intent["id"])
     except CockpitError as exc:
         return "", str(exc)
     return card, ""
+
+
+def add_to_holder(board: str, iid: str, author: str, body: str) -> str:
+    """The open card already carrying this intent, with the new instruction commented on it (and unblocked when it was
+    waiting), or empty when no card holds it."""
+    from .kanban import BoardWrites, board_cards, open_holder
+    holder = open_holder(board, iid)
+    if not holder:
+        return ""
+    status = next((card["status"] for card in board_cards(board) if card["id"] == holder), "")
+    writes = BoardWrites(board)
+    writes.comment(holder, author, body)
+    if status in ("blocked", "triage"):
+        writes.unblock(holder)
+    writes.flush()
+    log(f"HOLDER {iid} → {holder}: instruction added")
+    return holder
 
 
 def _chain(pack, intent, after: str, instruction: str) -> list:

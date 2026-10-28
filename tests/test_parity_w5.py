@@ -108,3 +108,78 @@ def test_a_handoff_under_by_slot_keeps_the_chain_on_the_slots_seats(env, pack_fi
     assert session_handoff(pack, 2, "").endswith("lane:worker-2")
     seats = {card["assignee"] for card in board_cards(pack["board"]) if card["ticket"] == "TASK-76"}
     assert {"worker-2", "tester-2"} <= seats
+
+
+# 2. one open card per intent
+
+def _client():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from dashboard.cockpit.api import router
+    app = FastAPI()
+    app.include_router(router)
+    return TestClient(app)
+
+
+def _comments(board, card):
+    from cockpitlib.kanban import db_path
+    connection = sqlite3.connect(f"file:{db_path(board)}?mode=ro", uri=True)
+    rows = [row[0] for row in connection.execute("select body from task_comments where task_id = ?", (card,))]
+    connection.close()
+    return rows
+
+
+def _status(board, card):
+    from cockpitlib.kanban import board_cards
+    return next(item["status"] for item in board_cards(board) if item["id"] == card)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_second_instruction_for_an_intent_goes_onto_the_card_that_already_carries_it(env, pack_file, monkeypatch):
+    from cockpitlib import refusals
+    from cockpitlib.gate import recard, return_intent
+    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.kanban import BoardWrites, board_cards, open_holder, open_twin
+    from cockpitlib.outbox import create
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    ticket = f"{pack['jira_project']}-81"
+    intent = create(pack, ticket, "ticket-done", "worker-1", "done", {})
+    iid = intent["id"]
+    first = return_intent(pack, iid, "write more", assignee="worker-1")["returned"]["card"]
+    assert first and open_holder(pack["board"], iid) == first
+    assert open_twin(pack["board"], "rework", ticket) == first                      # the kickoff's twin check still finds it
+    writes = BoardWrites(pack["board"])
+    writes.block(first, "waiting for the human")
+    writes.flush()
+    again = return_intent(pack, iid, "and the table", assignee="worker-1")["returned"]
+    assert again["card"] == first                                                     # no second owner
+    assert any("and the table" in line for line in _comments(pack["board"], first))
+    assert _status(pack["board"], first) == "ready"                                   # a waiting holder is woken
+    rework = [card for card in board_cards(pack["board"]) if card["ticket"] == ticket and card["flow"] == "rework"]
+    assert len(rework) == 1
+    # recard: the housekeeping step sees the holder and makes nothing
+    kept = load_intent(iid)
+    kept["returned"]["card"] = ""
+    save(kept)
+    assert recard(pack) == "1" and load_intent(iid)["returned"]["card"] == first
+    assert len([card for card in board_cards(pack["board"]) if card["ticket"] == ticket]) == 1
+    # a refusal of an amend of the same intent: Send back lands on the holder too
+    refusals.record(ticket, "ticket-done", "", "worker-1", "the summary is thin", intent=iid)
+    key = refusals.unresolved(pack)[0]["key"]
+    answer = _client().post("/refusal-send-back", json={"key": key, "note": "say what changed"}).json()
+    assert answer["card_id"] == first and "already carries" in answer["out"]
+    assert any("say what changed" in line for line in _comments(pack["board"], first))
+    assert refusals.unresolved(pack) == []
+    # a refusal at create has no intent: a card as before
+    refusals.record(ticket, "jira-comment", "", "tester-2", "no table")
+    key = refusals.unresolved(pack)[0]["key"]
+    made = _client().post("/refusal-send-back", json={"key": key}).json()["card_id"]
+    assert made != first and _status(pack["board"], made) in ("ready", "todo")
+    # the holder done: the next return makes a new card
+    writes.complete(first, result="done")
+    writes.flush()
+    assert open_holder(pack["board"], iid) == ""
+    monkeypatch.setattr("cockpitlib.gate.iso", lambda: "2026-10-28T23:59:59Z")   # a return in a later second than the first
+    assert return_intent(pack, iid, "once more", assignee="worker-1")["returned"]["card"] not in ("", first)
