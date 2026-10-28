@@ -725,3 +725,65 @@ def test_under_supersede_reviews_a_newer_lane_review_drops_the_older_unposted_on
     assert load_intent(second["id"])["status"] != "dropped"
     third = review("reviewer", plain=True)                                                  # without the setting: nothing dropped
     assert load_intent(second["id"])["status"] != "dropped" and load_intent(third["id"])["status"] != "dropped"
+
+
+# 12. the plugin API: a run limit on a started card, archiving a plugin's own card, a run's outcome and error
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_plugin_starts_a_card_with_a_run_limit_and_archives_its_own_cards(env, pack_file, monkeypatch):
+    from cockpitlib import api
+    from cockpitlib.kanban import open_cards, place_card
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    board = pack["board"]
+    ticket = f"{pack['jira_project']}-99"
+    assert api.API_VERSION == 1
+
+    def limit_of(card):
+        connection = sqlite3.connect(f"file:{__import__('cockpitlib.kanban', fromlist=['db_path']).db_path(board)}?mode=ro", uri=True)
+        try:
+            return connection.execute("select max_runtime_seconds from tasks where id = ?", (card,)).fetchone()[0]
+        finally:
+            connection.close()
+    # R1: the limit reaches the task; the default carries none; a bad value is refused before anything starts
+    for bad in (-1, "1800", True, 1.5):
+        with pytest.raises(CockpitError, match="max_runtime_seconds is a whole number"):
+            api.start_card("worker", ticket, policy="release", max_runtime_seconds=bad)
+    assert api.board_cards(ticket) == []
+    limited = api.start_card("worker", ticket, body="unit 1", policy="release", max_runtime_seconds=1800)
+    assert limit_of(limited["card_id"]) == 1800
+    other = f"{pack['jira_project']}-100"
+    plain = api.start_card("worker", other, body="unit 2", policy="release")
+    assert limit_of(plain["card_id"]) in (None, 0)
+    # R2: a plugin archives only a card of a kind it owns; the reason is commented first; a running worker is ended
+    api.register_card_kind("sv-check", "{ticket}: sv check", flow="review", role="reviewer", owner="supervisor")
+    mine = place_card(board, f"{ticket}: sv check", "reviewer", "ready", kind="sv-check", ticket=ticket, pack=pack)
+    connection = raw(board)
+    connection.execute("update tasks set status = 'running' where id = ?", (mine,))
+    connection.execute("insert into task_runs (task_id, status, started_at, outcome, error) values (?, 'running', 1, NULL, NULL)", (mine,))
+    connection.commit()
+    connection.close()
+    assert open_cards(board).get("reviewer", 0) >= 1
+    with pytest.raises(CockpitError, match=f"card {limited['card_id']} is not supervisor's"):
+        api.archive(limited["card_id"], "replaced", "supervisor")                            # cockpit's own kind
+    with pytest.raises(CockpitError, match="is not ledger's"):
+        api.archive(mine, "replaced", "ledger")                                              # another plugin
+    with pytest.raises(CockpitError, match="is not supervisor's"):
+        api.archive("t_nowhere", "replaced", "supervisor")
+    done = api.archive(mine, "replaced: the unit's branch moved", "supervisor")
+    assert done == {"archived": True, "was_running": True}
+    assert next(card for card in api.board_cards(ticket) if card["id"] == mine)["status"] == "archived"
+    assert [line for line in _comments(board, mine) if "branch moved" in line]
+    assert api.archive(mine, "again", "supervisor") == {"archived": False, "was_running": False}
+    assert len([line for line in _comments(board, mine) if "again" in line]) == 0
+    assert open_cards(board).get("reviewer", 0) == 0                                       # it counts in no capacity
+    # R3: a run carries Hermes's outcome and error as recorded
+    run = api.runs(mine)[-1]
+    assert {"id", "status", "outcome", "error", "summary", "metadata", "profile", "started_at", "ended_at"} <= set(run)
+    assert run["outcome"] == "reclaimed" and run["status"] == "reclaimed"
+    connection = raw(board)
+    connection.execute("insert into task_runs (task_id, status, started_at, outcome, error) values (?, 'failed', 2, 'failed', 'elapsed 1900s > limit 1800s')", (mine,))
+    connection.commit()
+    connection.close()
+    assert api.runs(mine)[-1]["error"].startswith("elapsed")

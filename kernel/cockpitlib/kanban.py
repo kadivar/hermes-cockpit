@@ -615,5 +615,5 @@ def task_runs(slug: str, card: str) -> list:
         found.append({"id": row["id"], "status": row["status"] if "status" in keys else "", "outcome": row["outcome"] if "outcome" in keys else None,
                       "summary": row["summary"] if "summary" in keys else None, "metadata": metadata if isinstance(metadata, dict) else {},
                       "profile": row["profile"] if "profile" in keys else "", "started_at": row["started_at"] if "started_at" in keys else None,
-                      "ended_at": row["ended_at"] if "ended_at" in keys else None})
+                      "ended_at": row["ended_at"] if "ended_at" in keys else None, "error": row["error"] if "error" in keys else None})
     return found

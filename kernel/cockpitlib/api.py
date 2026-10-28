@@ -31,12 +31,38 @@ def plugin_block(name: str, pack=None) -> dict:
 
 
 def start_card(mode: str, ticket: str, body: str = "", policy: str = "kickoff", pack=None, prompt: str = "",
-               idempotency_key: str = "", model_override: str = "") -> dict:
+               idempotency_key: str = "", model_override: str = "", max_runtime_seconds: int = 0) -> dict:
     """Start a card for a kickoff mode with the Kick off page's own checks: halt, twin, capacity, the lane the pack
-    picks, a slot, the tester's slot, the browser loan. policy="release" records the go instead of asking for it."""
+    picks, a slot, the tester's slot, the browser loan. policy="release" records the go instead of asking for it.
+    max_runtime_seconds: Hermes ends and re-queues the card's run past this many seconds (0: no limit, as before); it
+    is carried by the one card a mode starts, not by the per-repo rework cards a repo list makes."""
     from .kickoff import start
+    if isinstance(max_runtime_seconds, bool) or not isinstance(max_runtime_seconds, int) or max_runtime_seconds < 0:
+        raise CockpitError(f"max_runtime_seconds is a whole number of seconds, 0 for no limit, not {max_runtime_seconds!r}")
     return start(_pack(pack), mode, ticket=ticket, prompt=prompt, body=body, policy=policy,
-                 idempotency_key=idempotency_key, model_override=model_override)
+                 idempotency_key=idempotency_key, model_override=model_override, max_runtime_seconds=max_runtime_seconds)
+
+
+def archive(card: str, reason: str, plugin: str, pack=None) -> dict:
+    """Archive one of a plugin's own cards: a card of a kind registered with owner=plugin. The reason is commented on it
+    first, as the plugin; then Hermes archives it, which ends a running worker. Any other card (cockpit's own kinds,
+    another plugin's, the human's) is refused. An archived card is left alone: no error, no second comment.
+    {archived, was_running}. An archived card counts in no capacity and no housekeeping step brings it back."""
+    from .kanban import BoardWrites, board_cards, card_entry
+    from .registry import owned_kinds
+    data = _pack(pack)
+    board = str(data["board"])
+    kind = card_entry(board, card).get("kind") or ""
+    if not kind or owned_kinds(data).get(kind) != plugin:
+        raise CockpitError(f"card {card} is not {plugin}'s")
+    status = next((item["status"] for item in board_cards(board, data) if item["id"] == card), "")
+    if status == "archived":
+        return {"archived": False, "was_running": False}
+    writes = BoardWrites(board)
+    writes.comment(card, plugin, reason)
+    writes.archive(card)
+    results = writes.flush()
+    return {"archived": bool(results[-1]), "was_running": status == "running"}
 
 
 def board_cards(ticket: str = "", pack=None) -> list:
@@ -53,7 +79,9 @@ def board_cards(ticket: str = "", pack=None) -> list:
 
 
 def runs(card: str, pack=None) -> list:
-    """A card's runs with their metadata: the claims a lane put on its closing run."""
+    """A card's runs, oldest first: {id, status, outcome, error, summary, metadata, profile, started_at, ended_at}. The
+    metadata carries the claims a lane put on its closing run; outcome and error are Hermes's own (a run ended for its
+    time limit has an error starting `elapsed`)."""
     from .kanban import task_runs
     return task_runs(str(_pack(pack)["board"]), card)
 
