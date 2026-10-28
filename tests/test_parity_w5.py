@@ -248,6 +248,39 @@ def test_a_returned_intent_whose_cards_ended_without_an_amend_gets_one_close_out
         assert closeout_returned(pack) == "0" and load_intent(third)["returned"]["closeout_error"] == "board down"
     assert closeout_returned(pack) == "1" and "closeout_error" not in load_intent(third)["returned"]
     assert "closeout-returned" in dict(housekeeping.STEPS)
+    # a card of a plugin's kind on the ticket: left to the plugin
+    fourth_ticket = f"{pack['jira_project']}-84"
+    fourth = create(pack, fourth_ticket, "ticket-done", "worker-1", "done", {})["id"]
+    rework_card = return_intent(pack, fourth, "more", assignee="worker-1")["returned"]["card"]
+    writes.complete(rework_card, result="done")
+    writes.flush()
+    with monkeypatch.context() as patched:
+        patched.setattr("cockpitlib.housekeeping._owned_cards", lambda _pack: {rework_card: "supervisor"})
+        assert closeout_returned(pack) == "0"
+    assert closeout_returned(pack) == "1"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_close_out_comments_the_card_that_wrote_the_intent_when_the_pack_asks(env, pack_file, monkeypatch, tmp_path):
+    from cockpitlib.gate import closeout_returned, return_intent
+    from cockpitlib.intents import load as load_intent, save
+    from cockpitlib.kanban import BoardWrites, open_holder
+    from cockpitlib.outbox import create
+    pack_path = _copy_pack(pack_file, tmp_path, lambda data, _dir: data.update(outbox={**(data.get("outbox") or {}), "comment_card": True}))
+    monkeypatch.setenv("COCKPIT_PACK", pack_path)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_path)
+    ticket = f"{pack['jira_project']}-85"
+    writer = put_card(pack["board"], f"{ticket}: work", "worker-1", "done")
+    iid = create(pack, ticket, "ticket-done", writer, "done", {})["id"]
+    assert open_holder(pack["board"], "") == ""
+    card = return_intent(pack, iid, "more", assignee="worker-1")["returned"]["card"]
+    writes = BoardWrites(pack["board"])
+    writes.complete(card, result="done")
+    writes.flush()
+    assert closeout_returned(pack) == "1"
+    made = load_intent(iid)["returned"]["closeout"]["card"]
+    assert any("is still returned" in line and made in line for line in _comments(pack["board"], writer))
 
 
 # 4. a thread row that says "changed differently, explained, the reviewer closes it"
@@ -444,6 +477,10 @@ def test_a_results_post_attaches_the_failed_rows_media_and_only_that(env, pack_f
     assert older["payload"]["attach"] == [rel("2-export.png"), rel("2-export.mp4"), rel("3-print.mov")] and older["payload"]["run"] == first.name
     with pytest.raises(CockpitError, match="no test run nowhere"):
         amend(made["id"], payload={"run": "nowhere"}, created_by="tester-1", pack=pack)
+    empty = folder / run_pattern(pack).format(n=3)
+    empty.mkdir()
+    with pytest.raises(CockpitError, match="has no test-results.md"):
+        failed_media(pack, ticket, empty.name)
     # without the setting: today's behaviour, the lane's own sorted list
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     before = create(plain, ticket, "jira-comment", "t_1", "results", {"body_file": str(body), "probe_title": "Test Run",
@@ -497,7 +534,7 @@ def test_a_pack_without_stores_leaves_no_empty_copy_and_tolerates_one_left_behin
 def test_a_done_row_is_made_once_and_under_done_rows_developed_only_for_a_developed_ticket(env, pack_file, monkeypatch, tmp_path):
     from cockpitlib.acts import answer_card, developed
     from cockpitlib.api import ack_tickets, done_waiting
-    from cockpitlib.intents import all_intents
+    from cockpitlib.intents import all_intents, save
     from cockpitlib.kanban import place_card
     from cockpitlib.outbox import create
     from cockpitlib.owners import own
@@ -558,7 +595,14 @@ def test_a_done_row_is_made_once_and_under_done_rows_developed_only_for_a_develo
     assert developed(strict, owned)
     own("supervisor", [])
     assert not developed(strict, owned)
+    pushed = f"{project}-98"
+    save({"id": f"{pushed}/001-push-branch", "type": "push-branch", "ticket": pushed, "status": "published", "created_at": "2026-10-28T10:00:00Z",
+          "created_by": "worker-1", "payload": {"repo": repo, "branch": "work/x"}})
+    assert developed(strict, pushed)                                                        # a push of its own
     # the watch's row: a merged author PR is a developed ticket, so it still gets its row, once
+    with monkeypatch.context() as patched:                                                  # the belt: the watch asks too
+        patched.setattr("cockpitlib.acts.developed", lambda _pack, _ticket: False)
+        assert _ticket_done(strict, with_pr) == ""
     assert _ticket_done(strict, with_pr).endswith("-ticket-done") and _ticket_done(strict, with_pr) == "" and len(done_of(with_pr)) == 1
     assert create(strict, with_pr, "ticket-done", "pr-watch", "again", {})["id"] == done_of(with_pr)[0]["id"]
 
@@ -598,6 +642,8 @@ def test_a_briefs_table_and_fence_keep_their_lines_and_the_grid_keeps_its_labels
     assert "<pre><code class=\"language-css\">a { color: red; }\n\nb { color: blue; }" in out   # the blank line inside the fence stays
     assert "<ol>" in out or "<li>open the page</li>" in out                                # the numbered list is a list
     assert render_brief("**Issue:** one\n\n**Evidence:**\n- one evidence") == render_brief("**Issue:** one\n**Evidence:**\n- one evidence")
+    bare = render_brief("| a | b |\n|---|---|\n| 1 | 2 |")                                 # a Brief that opens with a table, no label
+    assert "<table>" in bare and "<td>2</td>" in bare and '<div class="k"></div>' in bare
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

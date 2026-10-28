@@ -294,8 +294,6 @@ def brief_html(fields) -> str:
                     value += items_html(text)
                 else:
                     value += f"<div class=\"t\">{markdown(str(text)).strip()}</div>"   # a table, a fence, a numbered list: whole
-            if not value:
-                continue
             out.append(f"<div class=\"k\">{html.escape(field.get('label') or '')}</div><div class=\"v\">{value}</div>")
             continue
         if not field.get("text") and not field.get("items"):
