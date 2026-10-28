@@ -3,6 +3,7 @@
 // Below them: the plugin against its own repository (cockpitlib.selfupdate): what is installed, whether the repository is ahead, Update.
 import { useState } from 'react'
 import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, ago, post } from '../lib/sdk.js'
+import { copyBtn } from './demo.js'
 
 const SEATS = [['slots', 'Agent slots', 'a worker and a tester per slot (the slot stacks exist for three)'], ['intake', 'Intake seats', 'Dev kickoffs: intake reproduces and proposes'], ['reviewer', 'Reviewer seats', 'Review and Bump'], ['analyst', 'Analyst seats', 'Question']]
 const num = (v) => (v === '' || v == null ? '' : Number(v))
@@ -33,10 +34,24 @@ function PluginUpdate() {
       btn(busy === 'check' ? 'Checking…' : 'Check now', () => act('check', '/update-check', 'update check'), { disabled: Boolean(busy), title: 'git fetch origin and count the commits the checkout is behind (housekeeping does this hourly)' }),
       h('button', { type: 'button', disabled: Boolean(busy) || d.dirty || Boolean(d.error) || !behind, onClick: () => act('apply', '/update-apply', 'cockpit update'), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' },
         title: 'fast-forward to origin, refresh the kernel dependencies when they changed, drop stale bytecode, bump the Desktop bundle time, record the revision with Hermes, restart the gateway (it drains running jobs first)' }, busy === 'apply' ? 'Updating…' : 'Update now'),
-      h('span', { style: sub }, 'after an update: the gateway restarts by itself; restart the Desktop when the UI changed')),
+      h('span', { style: sub }, 'after an update: the gateway restarts by itself; the rest is one line for your shell, shown here once the update ran')),
     last ? h('div', { className: 'flex flex-col gap-0.5 pt-1' }, h('div', { style: { color: 'var(--ui-success, #2a9d5c)' } }, last.out),
       ...(last.commits || []).map((line) => h('div', { key: line, style: { ...mono, ...sub } }, line)),
-      last.hermes_record ? h('div', { style: sub }, `Hermes's install record: ${last.hermes_record}`) : null) : null)
+      last.hermes_record ? h('div', { style: sub }, `Hermes's install record: ${last.hermes_record}`) : null,
+      h(NextLine, { next: last.next })) : null)
+}
+
+// what is left to the human after an update, as the backend resolved it for this machine (the launcher's real path, the
+// seats re-rendered, doctor, the Desktop when the UI changed): one line to copy into a shell, and the steps it holds
+export function NextLine({ next }) {
+  const steps = (next && next.steps) || []
+  if (!steps.length) return null
+  return h('div', { className: 'flex flex-col gap-1 pt-1', 'data-next-line': '1' },
+    h('div', { className: 'font-medium' }, 'Now run, in your shell:'),
+    h('div', { className: 'flex items-start gap-2' },
+      h('code', { className: 'rounded px-1.5 py-0.5 whitespace-pre-wrap break-all', style: { ...mono, background: 'rgba(127,127,127,.12)' } }, next.line),
+      copyBtn(next.line, 'the line to run after the update')),
+    h('div', { style: sub }, steps.map((s) => s.what).join(' → ')))
 }
 
 function Settings() {

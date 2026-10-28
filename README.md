@@ -142,10 +142,11 @@ Hermes's own `plugins update` runs its security scan on every update, and a kern
 cockpit update            # what is installed, and what the last check saw
 cockpit update check      # git fetch origin; how many commits the checkout is behind (housekeeping does this hourly)
 cockpit update apply      # fast-forward; the kernel's dependencies when pyproject changed; no stale bytecode;
-                          # the Desktop bundle time when the UI changed; Hermes's install record; a gateway restart
+                          # the Desktop bundle time when the UI changed; Hermes's install record; a gateway restart;
+                          # then, on stderr, the one line left to you
 ```
 
-The Settings page shows the installed commit, the repository's state and two buttons, Check now and Update now; the Inbox carries a row while the repository is ahead. A checkout with local edits is refused. After an update the gateway restarts by itself (it drains running jobs first); restart the Desktop when the UI changed, as the Inbox's dashboard row says.
+The Settings page shows the installed commit, the repository's state and two buttons, Check now and Update now; the Inbox carries a row while the repository is ahead. A checkout with local edits is refused. After an update the gateway restarts by itself (it drains running jobs first). What is left to you comes as one line for this machine's shell, from `cockpit update apply` (its last lines) and from the Settings page and the Inbox row after Update now, with a copy button: the plugin's launcher by its real path (`~/.hermes/bin/cockpit` where setup linked it, the checkout's `bin/cockpit` otherwise, `py -3 "…\bin\cockpit"` on Windows), then `setup --rerender` (the seats on the new kernel), `doctor`, and the Desktop started again when its UI changed (on macOS a command; elsewhere the line ends on a reminder). The steps are joined with `&&`, so the line stops at the first failure.
 
 ## The chat, the IDE and the pages
 

@@ -145,7 +145,9 @@ def inbox_row() -> dict:
         return {}
     if check_.get("local") and check_.get("local") != current:
         return {}
-    text = f"cockpit is {behind} commit(s) behind its repository ({str(check_.get('short') or '')}): Settings → Update, or `cockpit update apply`"
+    from .afterupdate import launcher
+    text = (f"cockpit is {behind} commit(s) behind its repository ({str(check_.get('short') or '')}): Settings → Update, "
+            f"or `{launcher('cockpit', _root())} update apply`")
     return {"name": "update", "update": True, "ok": False, "reason": text, "summary": text, "fails": 0, "last_ok": None, "last_error": None,
             "error": ""}   # `update`: an update to apply, not a watcher that failed (the Inbox offers the update, not a run)
 
@@ -214,8 +216,12 @@ def apply(root: str = "", restart: bool = True, now=None) -> dict:
             restarted = "requested"
         else:
             restarted = "hermes not found"
-    return {"ok": True, "from": before[:7], "to": after[:7], "changed": after != before, "commits": commits, "files": len(changed), "pip": pip,
-            "bytecode_cleared": cleared, "desktop": bool(desktop), "hermes_record": recorded, "restart": restarted,
-            "out": (f"updated {before[:7]} → {after[:7]}: {len(commits)} commit(s)" if after != before else "already up to date")
-            + (f"; {pip}" if pip else "") + ("; gateway restart requested" if restarted == "requested" else "")
-            + ("; restart the Desktop to load the new UI" if desktop else "")}
+    result = {"ok": True, "from": before[:7], "to": after[:7], "changed": after != before, "commits": commits, "files": len(changed), "pip": pip,
+              "bytecode_cleared": cleared, "desktop": bool(desktop), "hermes_record": recorded, "restart": restarted,
+              "out": (f"updated {before[:7]} → {after[:7]}: {len(commits)} commit(s)" if after != before else "already up to date")
+              + (f"; {pip}" if pip else "") + ("; gateway restart requested" if restarted == "requested" else "")
+              + ("; restart the Desktop to load the new UI" if desktop else "")}
+    # what is left to the human, as one line for this machine's shell: the launcher resolved, the seats, doctor, the Desktop
+    from .afterupdate import after as next_steps
+    result["next"] = next_steps(result, root)
+    return result
