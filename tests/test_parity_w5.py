@@ -284,3 +284,48 @@ def test_an_answered_row_replies_and_leaves_the_thread_open(env, pack_file, monk
     old = patchapply.rows(str(manifest))
     assert [(row["react"], row["resolve"]) for row in old] == [(True, True), (True, True), (False, False)]
     assert "1 code · 1 housekeeping · 1 deferred." in patchapply.body({"repo": "r", "number": 7}, old)
+
+
+# 5. an advisor line that cannot be read is recorded, refused clearly, and holds the plan gate
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_an_unread_advisor_line_holds_the_plan_gate_even_when_the_board_refuses_the_write(env, pack_file, monkeypatch, capsys):
+    from cockpitlib.advise import advise, calls
+    from cockpitlib.cli import main
+    from cockpitlib.kanban import BoardWrites, board_cards, place_card
+    from cockpitlib.plan import init
+    from cockpitlib.plangate import gate
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(pack_file)
+    entry = pack["advisor"]["checkpoints"]["C0"]
+    answers = entry["answers"]
+    ticket = f"{pack['jira_project']}-84"
+    init(ticket, "plan", "go")
+    card = place_card(pack["board"], f"{ticket}: work", "worker-1", "ready")
+    assert gate(pack, card) == "auto"
+
+    def refused(_self):
+        raise CockpitError("hermes board helper failed: delegate_task child contexts cannot mutate Kanban tasks or boards")
+    with monkeypatch.context() as patched:
+        patched.setattr(BoardWrites, "flush", refused)
+        result = advise(pack, "C0", ticket=ticket, card=card, said="ADVISOR: C0 = FINE")
+    assert result["ok"] is False and result["board"].startswith("not written: hermes board helper failed")
+    assert f"names none of {', '.join(answers)}" in result["reason"] and f"C0=<{'|'.join(answers)}>" in result["reason"]
+    assert calls(ticket)[-1]["verdict"] == "" and calls(ticket)[-1]["card"] == card         # recorded all the same
+    assert {item["id"]: item["status"] for item in board_cards(pack["board"])}[card] == "ready"   # the block never landed
+    assert gate(pack, card) == "human"                                                          # the gate holds anyway
+    with monkeypatch.context() as patched:                                                      # the CLI prints and exits 1
+        patched.setattr(BoardWrites, "flush", refused)
+        assert main(["advise", "C0", "--ticket", ticket, "--card", card, "--said", "C0 = FINE"]) == 1
+        printed = capsys.readouterr().out
+        assert '"board": "not written' in printed and '"ok": false' in printed
+        assert main(["advise", "C0", "--ticket", ticket, "--card", card, "--said", f"ADVISOR: C0={answers[0]}"]) == 0   # read: exit 0
+    assert gate(pack, card) == "auto"                                                           # a later line that reads releases it
+    written = advise(pack, "C0", ticket=ticket, card=card, said=f"C0={answers[0]}")
+    assert written["ok"] and written["board"] == "written"
+    holding = (entry.get("block_on") or answers[1:])[0]
+    advise(pack, "C0", ticket=ticket, card=card, said=f"C0={holding}")
+    assert gate(pack, card) == "human"                                                          # a holding verdict holds
+    advise(pack, "C0", ticket=ticket, card=card, said=f"C0={answers[0]}")
+    assert gate(pack, card) == "human"                                                          # and stays held, as before
