@@ -13,7 +13,7 @@ KNOWN = {
     "seats", "budget", "shared_chrome_hours", "skills_dir", "providers", "roles",
     "slot_provider", "finding_labels", "agent",
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
-    "hours", "standup_hour", "grooming", "bump_sequence", "advisories", "runtime", "slot_browser", "dev_servers", "records_dir",
+    "hours", "standup_hour", "standup_enabled", "grooming", "bump_sequence", "advisories", "runtime", "slot_browser", "dev_servers", "records_dir",
     "seat_config",
     "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
     "tracker", "forge", "outbox", "watchers", "perf", "export", "environments", "capacity", "prompts", "advisor", "awake",
@@ -116,6 +116,8 @@ def load(path: str) -> dict:
     _providers(data)
     _ide(data)
     _desktop(data)
+    if not isinstance(data.get("standup_enabled", True), bool):
+        raise PackError("standup_enabled is true or false")
     if data.get("board_done_days") is not None and (not isinstance(data["board_done_days"], int) or isinstance(data["board_done_days"], bool)
                                                     or not 0 <= data["board_done_days"] <= 30):
         raise PackError("board_done_days is a whole number of days from 0 to 30")

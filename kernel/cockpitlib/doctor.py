@@ -194,6 +194,9 @@ def run(pack) -> list:
         if action["op"] == "create":
             problems.append(f"{action['name']} cron not registered")
             continue
+        if action["op"] == "remove":
+            problems.append(f"{action['name']} cron is registered but the pack turns it off: run setup")
+            continue
         problems.append(f"{action['name']} cron schedule differs")
     from .setup import desktop_copy_stale
     stale = desktop_copy_stale()

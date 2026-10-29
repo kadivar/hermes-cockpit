@@ -173,8 +173,13 @@ def standup_draft(pack, after_send: str = "refuse"):
     (after_send="skip"), not made."""
     import time as _time
     from .errors import CockpitError
+    from .setup import standup_enabled
     from .standupnote import draft
     from .window import pack_standup, window_start
+    if not standup_enabled(pack):
+        if after_send == "skip":
+            return "the standup note is off (standup_enabled: false)"
+        raise CockpitError("the standup note is off for this pack (standup_enabled: false)")
     hour, days, minute = pack_standup(pack)
     start = window_start(hour=hour, working=days, minute=minute)
     day = start.date().isoformat()

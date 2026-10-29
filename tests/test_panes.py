@@ -196,3 +196,7 @@ def test_the_standup_note_has_its_sections_per_ticket(env, monkeypatch):
     assert shown["status"] == "draft" and shown["items"] >= 1 and shown["day"] and shown["since"] and shown["drafted_at"] and "<strong>Developments:</strong>" in shown["markdown_html"]
     from cockpitlib.paths import platform_dir
     assert open(os.path.join(platform_dir(), "standup.slack"), encoding="utf-8").read().startswith("*Standup ")
+    # turned off in the pack: the draft that is there is not shown, so the Inbox has no standup row
+    monkeypatch.setattr("dashboard.cockpit.routes._guard", lambda: {**pack, "standup_enabled": False})
+    hidden = _client().get("/standup").json()
+    assert hidden["status"] == "" and hidden["draft"] == ""

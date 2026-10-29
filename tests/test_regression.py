@@ -13891,3 +13891,33 @@ def test_a_lane_never_asks_to_push_a_protected_branch_and_a_rerun_the_forge_call
     monkeypatch.setattr("cockpitlib.publish.execute", lambda intent, pack=None: {"ok": False, "error": "HTTP 502"})
     auto_publish(pack)
     assert load_intent(again["id"])["status"] == "endorsed", "a passing forge error keeps it for the next pass"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_daily_standup_note_is_on_by_default_and_the_pack_can_turn_it_off(env, pack_file, monkeypatch, tmp_path):
+    """standup_enabled: false — no cron job (one a setup made before is removed), no draft, no Inbox row."""
+    import shutil
+    import yaml
+    from cockpitlib.errors import CockpitError, PackError
+    from cockpitlib.ops import standup_draft
+    from cockpitlib.setup import CRON_JOBS, cron_plan, cron_schedule, standup_enabled
+    pack = load(pack_file)
+    assert standup_enabled(pack) is True, "on by default"
+    copied = tmp_path / "packs" / os.path.basename(os.path.dirname(pack_file))
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "standup_enabled": "no"}, sort_keys=False), encoding="utf-8")
+    with pytest.raises(PackError, match="standup_enabled"):
+        load(str(copied / "pack.yaml"))
+    (copied / "pack.yaml").write_text(yaml.safe_dump({**raw, "standup_enabled": False}, sort_keys=False), encoding="utf-8")
+    off = load(str(copied / "pack.yaml"))
+    assert standup_enabled(off) is False
+    jobs = [{"name": name, "id": f"id-{name}", "schedule": {"kind": "cron", "expr": cron_schedule(off, name, default)}}
+            for name, default, _script in CRON_JOBS]
+    planned = cron_plan(jobs, off)
+    assert planned == [{"op": "remove", "name": "standup", "schedule": "", "script": "standup.sh", "id": "id-standup"}]
+    assert all(row["name"] != "standup" for row in cron_plan(None, off)), "never created while off"
+    assert standup_draft(off, after_send="skip") == "the standup note is off (standup_enabled: false)"
+    with pytest.raises(CockpitError, match="standup note is off"):
+        standup_draft(off)
+

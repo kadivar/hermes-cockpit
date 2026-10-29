@@ -1105,10 +1105,11 @@ def mount(router):
 
     @router.get("/standup")
     def standup_get():
-        _guard()
+        pack = _guard()
+        from cockpitlib.setup import standup_enabled
         path = os.path.join(platform_dir(), "standup.md")
         text = ""
-        if os.path.isfile(path):
+        if os.path.isfile(path) and standup_enabled(pack):   # off: no draft, so the Inbox has no standup row
             text = open(path, encoding="utf-8").read()
         sent_path = os.path.join(platform_dir(), "standup.sent")
         sent_body = open(sent_path, encoding="utf-8").read() if os.path.isfile(sent_path) else ""

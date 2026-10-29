@@ -916,6 +916,11 @@ def cron_plan(jobs, pack) -> list:
     for name, default, script in CRON_JOBS:
         schedule = cron_schedule(pack, name, default)
         current = by_name.get(name)
+        if name == "standup" and not standup_enabled(pack):
+            # the pack turned the daily standup note off: no job, and one a setup made before goes
+            if current is not None and current.get("id"):
+                planned.append({"op": "remove", "name": name, "schedule": "", "script": script, "id": str(current["id"])})
+            continue
         if current is None:
             planned.append({"op": "create", "name": name, "schedule": schedule, "script": script, "id": ""})
             continue
@@ -932,6 +937,11 @@ def cron_plan(jobs, pack) -> list:
 
 
 RETIRED_CRONS = ("rc-watch", "state-commit")
+
+
+def standup_enabled(pack) -> bool:
+    """The daily standup note (its cron and its Inbox row): on unless the pack says standup_enabled: false."""
+    return (pack or {}).get("standup_enabled", True) is not False
 
 
 def retired_job_ids(path, names=RETIRED_CRONS) -> list:
@@ -981,6 +991,8 @@ def _register_crons(pack=None) -> None:
         if action["op"] == "update" and not action["id"]:
             raise CockpitError(f"{name}: schedule changed and the job has no id")
         argv = cron_create_argv(hermes, pack, name, action["schedule"], action["script"])
+        if action["op"] == "remove":
+            argv = [hermes, *_profile_args(pack, name), "cron", "remove", action["id"]]
         if action["op"] == "update":
             argv = [hermes, *_profile_args(pack, name), "cron", "edit", action["id"], "--schedule", action["schedule"]]
         completed = subprocess.run(
