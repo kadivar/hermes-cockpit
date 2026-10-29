@@ -48,7 +48,7 @@ KICKOFF_MODES = {
     "bumps": {"lane_kind": "reviewer", "capacity_bucket": "review", "title_kind": "bumps", "label": "Bumps → reviewer",
               "preflight": ["bumps"], "text": "A reviewer organizes the dependency bumps of a repo."},
     "analyst": {"lane_kind": "analyst", "capacity_bucket": "question", "title_kind": "analyst", "label": "Question → analyst",
-                "preflight": [], "text": "The analyst answers with evidence and posts it on the card."},
+                "preflight": [], "text": "The analyst answers with evidence; the answer and the files it wrote reach the Inbox."},
 }
 # Older names for three modes, still accepted.
 MODE_ALIASES = {"worker": "rework", "tester": "test", "reviewer": "review"}

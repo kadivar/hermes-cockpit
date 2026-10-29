@@ -2690,7 +2690,7 @@ def kickoff_text(pack, ticket, mode, prompt) -> str:
         f"{ticket}: {mode}",
         resolve(pack, prompt) if prompt else f"Kick off {ticket}.",
         "Skills for this kickoff: " + (", ".join(skills) if skills else "(none)"),
-        "Finish with the board's complete call. The human reads it on the Cockpit page.",
+        finish,
     ]
     if launch["router"]:
         lines.append(f"Follow the skill router at {launch['router']}. It chooses the one skill this task needs.")
@@ -2703,3 +2703,11 @@ def kickoff_text(pack, ticket, mode, prompt) -> str:
     if checkout and os.path.isdir(checkout):
         lines.append(f"Ticket checkout: {checkout}")
     return "\n".join(lines) + "\n"
+    from .registry import kickoff_modes
+    # A question's answer is read in the Inbox (cockpitlib.answers): the complete call's summary and the files the lane
+    # wrote under qa/<ticket>/ are the row. The other modes' work reaches the human through their intents and cards.
+    question = (kickoff_modes(pack).get(mode) or {}).get("capacity_bucket") == "question"
+    finish = ("Finish with the board's complete call: your summary and every file you wrote under "
+              f"{os.path.join(qa(), ticket)}/ reach the human's Inbox as the answer. Name each file you wrote in the summary; "
+              "a question for the human is a block, as always.") if question else \
+        "Finish with the board's complete call. The human reads it on the Cockpit page."
