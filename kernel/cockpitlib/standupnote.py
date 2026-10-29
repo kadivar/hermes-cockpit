@@ -60,7 +60,21 @@ def _read_json(path):
     return data
 
 
-def collect(since: float, until: float) -> dict:
+def _runs(pack, ticket: str, *inner) -> list:
+    """A ticket's run folders (or a file inside each): the legacy test_run_* glob as before, then the pack's run_dir
+    folders it did not already find."""
+    from .paths import qa
+    from .testflow import shown_runs
+    folder = os.path.join(qa(), ticket)
+    found = glob.glob(os.path.join(folder, "test_run_*", *inner))
+    for run in shown_runs(pack, folder):
+        path = os.path.join(folder, run, *inner)
+        if path not in found and os.path.exists(path):
+            found.append(path)
+    return found
+
+
+def collect(since: float, until: float, pack=None) -> dict:
     """What was done in [since, until): {ticket: {developed, tested, reviewed, bumps, merged, created, done, other}},
     one dict per act (what, url, at)."""
     from .intents import all_intents
@@ -91,7 +105,7 @@ def collect(since: float, until: float) -> dict:
                 event = (payload.get("event") or "").upper()
                 verdict = {"APPROVE": "approved", "REQUEST_CHANGES": "changes requested", "COMMENT": "commented"}.get(event, "reviewed")
                 add(ticket, "reviewed", f"{pr['repo']}#{pr['number']} {verdict}".strip(), pr["url"], at)
-            elif kind == "jira-comment" and (payload.get("comment_from") or payload.get("comment_id")) and glob.glob(os.path.join(qa(), ticket, "test_run_*")):
+            elif kind == "jira-comment" and (payload.get("comment_from") or payload.get("comment_id")) and _runs(pack, ticket):
                 add(ticket, "tested", "test results posted on the tracker", receipt.get("url") or "", at)
             elif kind == "jira-create":
                 key = receipt.get("key") or str(receipt.get("url") or "").rsplit("/", 1)[-1]
@@ -113,7 +127,7 @@ def collect(since: float, until: float) -> dict:
                     add(ticket, "bumps", name, state.get("url") or "", at)
                 else:
                     add(ticket, "merged", name + (" (our PR)" if state.get("role") == "author" else " (reviewed by us)"), state.get("url") or "", at)
-        for path in glob.glob(os.path.join(qa(), ticket, "test_run_*", "test-results.md")):   # runs finished
+        for path in _runs(pack, ticket, "test-results.md"):   # runs finished
             at = os.path.getmtime(path)
             if since <= at < until and not any(x["what"] == "test results posted on the tracker" for x in out.get(ticket, {}).get("tested", [])):
                 add(ticket, "bumps" if ticket.startswith(BUMPS) else "tested", f"{os.path.basename(os.path.dirname(path))} finished", "", at)
@@ -301,7 +315,7 @@ def _statuses(pack, keys) -> dict:
 def draft(pack, since: float, until: float) -> dict:
     """Collect, name the tickets (tracker titles), build the note in both formats."""
     from .tracker import titles
-    acts = collect(since, until)
+    acts = collect(since, until, pack)
     open_ = open_work(pack)
     keys = sorted(touched(acts, open_, since, until))
     try:

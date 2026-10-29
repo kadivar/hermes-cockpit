@@ -100,6 +100,21 @@ def run_folders(pack, folder: str) -> list:
     return [name for _number, name in _numbered(pack, folder)]
 
 
+LEGACY_RUN_PREFIX = "test_run_"   # the one name the QA readers knew before testflow.run_dir: still shown, never written
+
+
+def shown_runs(pack, folder: str) -> list:
+    """The run folders the QA readers show (the QA page, the standup note): the pack's run_dir folders and the legacy
+    test_run_* folders, oldest first by run number. Without a pack (it did not load), the legacy folders only."""
+    found = {name: number for number, name in _numbered(pack, folder)} if pack is not None else {}
+    if os.path.isdir(folder):
+        for name in os.listdir(folder):
+            if name.startswith(LEGACY_RUN_PREFIX) and name not in found and os.path.isdir(os.path.join(folder, name)):
+                digits = name[len(LEGACY_RUN_PREFIX):]
+                found[name] = int(digits) if digits.isdigit() else None
+    return sorted(found, key=lambda name: (found[name] is None, found[name] or 0, name))
+
+
 def next_run_dir(pack, folder: str) -> str:
     """The next test-run folder for this ticket, by the pack's pattern."""
     numbers = [number for number, _name in _numbered(pack, folder)]

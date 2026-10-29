@@ -1,5 +1,5 @@
-"""QA evidence as the page reads it: each ticket's test runs (qa/<ticket>/test_run_NNN per the test skill), the
-results table of a run, its evidence files, the review files and the test plan. Read-only."""
+"""QA evidence as the page reads it: each ticket's test runs (qa/<ticket>/<testflow.run_dir>, and legacy test_run_NNN),
+the results table of a run, its evidence files, the review files and the test plan. Read-only."""
 import base64
 import mimetypes
 import os
@@ -156,8 +156,18 @@ def parse_results(path: str) -> dict:
     return out
 
 
-def _runs_of(folder: str) -> list:
-    return sorted(name for name in os.listdir(folder) if name.startswith("test_run_") and os.path.isdir(os.path.join(folder, name)))
+def _bound_pack():
+    """The bound pack, or None when it does not load: the page then shows the legacy test_run_* folders, as it always did."""
+    try:
+        from .api import _pack
+        return _pack()
+    except Exception:
+        return None
+
+
+def _runs_of(folder: str, pack=None) -> list:
+    from .testflow import shown_runs
+    return shown_runs(pack if pack is not None else _bound_pack(), folder)
 
 
 def _counts(result) -> dict:
@@ -165,16 +175,17 @@ def _counts(result) -> dict:
     return {key: sum(1 for row in rows if row["verdict"] == key) for key in ("pass", "fail", "warn")}
 
 
-def index() -> dict:
+def index(pack=None) -> dict:
     """Every ticket with a run, newest run date first."""
     from .paths import qa
+    pack = pack if pack is not None else _bound_pack()   # once for every ticket, not per folder
     root = qa()
     tickets = []
     for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
         folder = os.path.join(root, name)
         if name.startswith("_") or not os.path.isdir(folder):
             continue
-        runs = _runs_of(folder)
+        runs = _runs_of(folder, pack)
         if not runs:
             continue
         results = os.path.join(folder, runs[-1], "test-results.md")
@@ -193,13 +204,14 @@ def index() -> dict:
     return {"tickets": tickets}
 
 
-def ticket(key: str) -> dict:
+def ticket(key: str, pack=None) -> dict:
     """One ticket: its runs newest first (results, evidence files, the videos' README), the review files, the plan."""
     folder = qa_dir(key)
     if folder is None:
         return {"ticket": key, "dir": None, "runs": [], "review": [], "scenarios": None}
+    pack = pack if pack is not None else _bound_pack()
     runs = []
-    for name in _runs_of(folder):
+    for name in _runs_of(folder, pack):
         run_dir = os.path.join(folder, name)
         results = os.path.join(run_dir, "test-results.md")
         evidence = os.path.join(run_dir, "evidences")
