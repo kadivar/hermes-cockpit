@@ -553,6 +553,8 @@ def ticket_ready(pack) -> str:
 # ---- auto-publish, the pack's explicit opt-in ----
 
 NEVER_AUTO = ("ticket-done", "infra-note")
+# What the forge says when what an intent acts on is gone for good: retrying it every pass changes nothing, so it is dropped.
+GONE = {"ci-rerun": ("cannot be retried",)}
 
 
 def _auto_refusal(pack, intent) -> str:
@@ -617,6 +619,12 @@ def auto_publish(pack) -> str:
         shown = load(intent["id"])
         shown["auto"] = {"time": iso(), "scope": scope, "ok": bool(receipt.get("ok")), "error": receipt.get("error") or ""}
         save(shown)
+        error = receipt.get("error") or ""
+        if not receipt.get("ok") and any(said in error for said in GONE.get(intent["type"], ())):
+            advance(shown, "dropped", "cockpit")
+            shown["dropped"] = {"reason": f"what it acts on is gone: {error[-200:]}", "by": "cockpit", "time": iso()}
+            save(shown)
+            log(f"AUTO-DROP {intent['id']}: {error[-120:]}")
         if receipt.get("ok"):
             published += 1
             log(f"AUTO-PUBLISH {intent['id']} ({scope})")

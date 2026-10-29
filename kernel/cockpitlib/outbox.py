@@ -247,6 +247,14 @@ def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str
     named = payload.get("branch") or ""
     if named and pack and kind in ("push-branch", "pr-patch-apply", "open-pr") and not payload.get("publish_as"):
         payload["publish_as"] = publish_name(pack, payload["repo"], named)
+    if pack and created_by != "human" and kind in ("push-branch", "pr-patch-apply"):
+        # A lane never asks to push a branch only the human writes: refused here, while its card is still running and
+        # can push a feature branch and open a PR instead, rather than held for the human to drop.
+        from .gitpush import protected
+        target = payload.get("publish_as") or named
+        if target and target in protected(pack, payload.get("repo") or ""):
+            raise CockpitError(f"{target} is a protected branch of {payload.get('repo')}: a lane pushes a feature branch "
+                               "and opens a PR into it, never the branch itself")
     if kind == "open-pr" and not payload.get("head"):
         payload["head"] = payload.get("publish_as") or named
     _copy_files(payload, ticket, seq)

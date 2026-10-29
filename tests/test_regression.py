@@ -13847,3 +13847,47 @@ def test_a_per_repo_card_names_its_ticket_before_the_repo_and_warms_no_second_sl
     connection = sqlite3.connect(db_path(shaped["board"]))
     assert _report(connection, set(), "t_none", "TASK-8881 survey-api: review the change (reviewer)") == "reviewed\n"
     connection.close()
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_lane_never_asks_to_push_a_protected_branch_and_a_rerun_the_forge_calls_gone_is_dropped(env, pack_file, monkeypatch, tmp_path, jira):
+    """Serveflow 2026-10-29: an analyst card asked to push the hub's master (1,325 local record commits) and it waited in
+    the Inbox as a held push; a CI rerun of a run GitHub would no longer retry stayed endorsed, failing every pass."""
+    import shutil
+    import yaml
+    from cockpitlib import api
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.gate import auto_publish
+    from cockpitlib.intents import load as load_intent
+    from cockpitlib.outbox import create
+    from tests import fakegh
+    name = os.path.basename(os.path.dirname(pack_file))
+    copied = tmp_path / "packs" / name
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    raw["outbox"] = {"auto": [{"scope": "release", "types": AUTO_TYPES[name] + ["ci-rerun"]}]}
+    (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    monkeypatch.setenv("COCKPIT_PACK", str(copied / "pack.yaml"))
+    monkeypatch.delenv("COCKPIT_LANE", raising=False)
+    pack = load(str(copied / "pack.yaml"))
+    repo = pack["repos"]["repos"][0]["name"]
+    fakegh.setup(me=pack["forge"]["human_login"], repos=[f"{pack['github_org']}/{repo}"])
+    ticket = f"{pack['jira_project']}-1351"
+    jira.issue(ticket)
+    started = api.start_card("rework", ticket, policy="release", pack=pack)
+    base = sorted(__import__("cockpitlib.gitpush", fromlist=["protected"]).protected(pack, repo))[0]
+    with pytest.raises(CockpitError, match="a lane pushes a feature branch"):
+        create(pack, ticket, "push-branch", started["card_id"], "push", {"repo": repo, "branch": base}, created_by=started["lane"])
+    from cockpitlib.refusals import _load as refusals
+    assert any("protected branch" in row["reason"] for row in refusals()), "the refusal is on record for the Inbox"
+    rerun = create(pack, ticket, "ci-rerun", started["card_id"], "rerun", {"repo": repo, "run_id": 39090822803},
+                   created_by=started["lane"])
+    monkeypatch.setattr("cockpitlib.publish.execute", lambda intent, pack=None: {
+        "ok": False, "error": "gh: This workflow run cannot be retried (HTTP 403)"})
+    auto_publish(pack)
+    gone = load_intent(rerun["id"])
+    assert gone["status"] == "dropped" and "what it acts on is gone" in gone["dropped"]["reason"]
+    again = create(pack, ticket, "ci-rerun", started["card_id"], "rerun", {"repo": repo, "run_id": 1}, created_by=started["lane"])
+    monkeypatch.setattr("cockpitlib.publish.execute", lambda intent, pack=None: {"ok": False, "error": "HTTP 502"})
+    auto_publish(pack)
+    assert load_intent(again["id"])["status"] == "endorsed", "a passing forge error keeps it for the next pass"

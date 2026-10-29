@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from cockpitlib.cli import main
-from cockpitlib.errors import NeedMigrate, PackError
+from cockpitlib.errors import CockpitError, NeedMigrate, PackError
 from cockpitlib.fence import markers, outside
 from cockpitlib.gh import run_json
 from cockpitlib.health import load as load_health, save as save_health
@@ -176,7 +176,9 @@ def test_remaining_branches(env, monkeypatch):
         load("TASK-900/001-push-branch")
     intent = create(pack, "TASK-900", "push-branch", "c", "p", {"repo": "api", "branch": "main"})
     assert verify(intent["id"], remote_tip="c") == ["lease moved"]
-    amend(intent["id"], summary="again", payload={"base": "origin/main"}, pack=pack)
+    with pytest.raises(CockpitError, match="a lane pushes a feature branch"):
+        amend(intent["id"], summary="again", payload={"base": "origin/main"}, pack=pack)   # a lane may not take it over
+    amend(intent["id"], summary="again", payload={"base": "origin/main"}, pack=pack, created_by="human")
     hold(intent["id"], "ask", ask="which?", options=["a", "b"])
     assert _soul(None, "lane", "missing").startswith("You are") or "lane" in _soul(None, "lane", "missing")
     claim(1)
