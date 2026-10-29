@@ -13807,3 +13807,43 @@ def test_a_plugin_reads_a_cards_thread_and_decides_held_items_on_the_humans_beha
     before = card_view(pack, started["card_id"])["assignee"]
     moved = api.hand_over_card(started["card_id"])
     assert moved and moved != before and card_view(pack, started["card_id"])["assignee"] == moved
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_per_repo_card_names_its_ticket_before_the_repo_and_warms_no_second_slot(env, pack_file, monkeypatch):
+    """2026-10-29: `SA-12262 surveyanyplace: test …` was read as ticket `SA-12262 surveyanyplace`, matched no held slot and
+    warmed a second one for a ticket already on slot 1; the review-report and unfinished-run steps looked under
+    `qa/SA-12262 surveyanyplace/` for the same reason. The Jira key is the ticket, as everywhere else in the kernel."""
+    from cockpitlib.housekeeping import _report, warm_waiting
+    from cockpitlib.kanban import place_card
+    from cockpitlib.pack import load
+    from cockpitlib.slots import read_owner, read_ticket, write_owner, write_ticket
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    shaped = dict(pack)
+    shaped["seats"] = dict(pack["seats"], slots=2)
+    shaped["stores"] = [dict(pack["stores"][0], present=True)]
+    monkeypatch.setattr("cockpitlib.housekeeping.data_ready", lambda *a, **k: "ready")
+    monkeypatch.setattr("cockpitlib.housekeeping._unbound", lambda _n: [2])
+    warmed = []
+    monkeypatch.setattr("cockpitlib.housekeeping.warm_slot", lambda slot, tkt, owner, _p: warmed.append((slot, tkt)))
+    monkeypatch.setattr("cockpitlib.housekeeping.claim", lambda _s: None)
+    place_card(shaped["board"], "TASK-8880 surveyanyplace: test pinch-zoom (tester)", "tester-1", "ready")
+    write_owner(1, "lane:tester-1")
+    write_ticket(1, "TASK-8880")
+    write_owner(2, "free")
+    write_ticket(2, "")
+    assert warm_waiting(shaped) == "0" and warmed == []            # the ticket already holds slot 1
+    write_owner(1, "free")
+    write_ticket(1, "")
+    assert warm_waiting(shaped) == "1" and warmed == [(2, "TASK-8880")]   # a free ticket gets a slot under its Jira key, not "TASK-8880 surveyanyplace"
+    # the review report of a per-repo card is read from qa/<ticket>/review.md
+    import os
+    from cockpitlib.paths import qa
+    os.makedirs(os.path.join(qa(), "TASK-8881"), exist_ok=True)
+    open(os.path.join(qa(), "TASK-8881", "review.md"), "w", encoding="utf-8").write("reviewed\n")
+    import sqlite3
+    from cockpitlib.kanban import db_path
+    connection = sqlite3.connect(db_path(shaped["board"]))
+    assert _report(connection, set(), "t_none", "TASK-8881 survey-api: review the change (reviewer)") == "reviewed\n"
+    connection.close()

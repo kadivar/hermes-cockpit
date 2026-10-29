@@ -7,7 +7,7 @@ import time
 
 from .errors import CockpitError
 from .gate import auto_publish, closeout_returned, recard, resweep_held, sweep, ticket_ready
-from .kanban import BoardWrites, block_reason, db_path
+from .kanban import BoardWrites, block_reason, db_path, ticket_of
 from .lend import take_back
 from .ops import _health, _health_hold
 from .slots import claim, data_ready, free_slots, warm_slot
@@ -29,7 +29,7 @@ def _report(connection, columns, card_id, title: str) -> str:
         if str(text).strip():
             return str(text)
     from .paths import qa
-    ticket = (title or "").split(":", 1)[0].strip()
+    ticket = ticket_of(title or "")   # the Jira key: a per-repo card is "<ticket> <repo>: …"
     path = os.path.join(qa(), ticket, "review.md")
     if not ticket or not os.path.isfile(path):
         return ""
@@ -122,7 +122,7 @@ def return_unfinished(pack) -> str:
         review = str(assignee or "").startswith("reviewer") or ": review" in str(title or "")
         if not review:
             continue
-        ticket = (title or "").split(":", 1)[0].strip()
+        ticket = ticket_of(title or "")   # the Jira key: a per-repo card is "<ticket> <repo>: …"
         results = os.path.join(qa(), ticket, "test-results.md")
         if not os.path.isfile(results):
             continue
@@ -780,7 +780,7 @@ def warm_waiting(pack) -> str:
         kind = (assignee or "").split("-")[0]
         if kind not in ("worker", "tester"):
             continue
-        ticket = (title or "").split(":", 1)[0].strip()
+        ticket = ticket_of(title or "")   # the Jira key: a per-repo card is "<ticket> <repo>: …"
         if _no_slot(title, body):   # a staging run needs nothing of this machine
             continue
         if _has_slot(ticket, slots):
