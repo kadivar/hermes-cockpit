@@ -875,6 +875,8 @@ STEPS = (
     ("release-reviewers", lambda pack: __import__("cockpitlib.acts", fromlist=["release_reviewers"]).release_reviewers(pack)),
     ("update-check", lambda pack: __import__("cockpitlib.selfupdate", fromlist=["check_if_due"]).check_if_due()),
     ("worktree-gc", lambda pack: __import__("cockpitlib.cleanup", fromlist=["run_if_due"]).run_if_due(pack)),
+    # the tracker under watch while a ticket's done row waits for the human's ack (cockpitlib.trackerwatch)
+    ("tracker-watch", lambda pack: __import__("cockpitlib.trackerwatch", fromlist=["watch"]).watch(pack)["out"]),
 )
 
 

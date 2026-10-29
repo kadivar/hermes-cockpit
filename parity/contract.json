@@ -149,6 +149,10 @@
     },
     {
       "method": "POST",
+      "path": "/tracker-note-dismiss"
+    },
+    {
+      "method": "POST",
       "path": "/verify"
     },
     {

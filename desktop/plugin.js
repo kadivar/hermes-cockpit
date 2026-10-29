@@ -2752,6 +2752,39 @@ function PrivilegedPanel({ row, onDone }) {
   );
 }
 var TICKET_KEY = /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)+$/;
+function TrackerNotePanel({ n, onDone }) {
+  const [busy, setBusy] = useState11(false);
+  const dismiss = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await post("/tracker-note-dismiss", { id: n.id });
+      host.notify({ kind: "info", title: `${n.ticket}: note dismissed`, message: r.out || "" });
+      onDone();
+    } catch (e) {
+      host.notifyError(e, "dismiss failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h(
+    "div",
+    { className: "flex h-full min-h-0 flex-col gap-2 overflow-auto p-3 text-xs", "data-tracker-note": n.id },
+    detailHead(`${n.ticket} \xB7 Jira comment ${n.kind === "edited" ? "edited" : "added"}`, { text: "for your information", color: "var(--ui-accent)" }, `${n.author || "someone"}${n.at ? " \xB7 " + ago(n.at) + " ago" : ""}`),
+    h("div", { style: sub }, `${n.kind === "edited" ? "An existing comment was edited" : "A comment was added"} while the ticket's done row waited for you. Nothing runs on it; read it, then dismiss.`),
+    h(
+      "div",
+      { className: "rounded-md border px-3 py-2", style: { borderColor: "var(--ui-accent)", background: "rgba(56,139,253,.06)" } },
+      n.text_html ? h(RichMd, { html: n.text_html, className: "leading-relaxed" }) : h("div", { className: "whitespace-pre-wrap" }, n.text || "")
+    ),
+    h(
+      "div",
+      { className: "flex items-center gap-2" },
+      n.url ? btn("Open in Jira", () => CTX.os.openExternal(n.url), { accent: true, title: n.url }) : null,
+      h("button", { type: "button", disabled: busy, onClick: dismiss, className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? "working" : "Dismiss")
+    )
+  );
+}
 function AnswerPanel({ a, onDone }) {
   const [busy, setBusy] = useState11(false);
   const [ask, setAsk] = useState11(a.followup_text || "");
@@ -2857,6 +2890,7 @@ function Inbox({ rows, refresh, openAll }) {
   const items = [];
   for (const c of cards.filter((x) => (x.status === "blocked" || x.status === "triage") && !(notReady(x) && !x.parked && Date.now() / 1e3 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: "b" + c.id, icon: "\u2753", ticket: c.ticket || "", what: `${c.assignee}${c.status === "triage" ? " (asked twice)" : ""} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, " ").slice(0, 140)}`, action: notReady(c) ? "send back" : credentialAsk(c.question) ? "staging login" : "answer", ts: c.created_at ? new Date(c.created_at * 1e3).toISOString() : null, color: "var(--ui-warning, #c98a00)", card: c });
   for (const a of q.data && q.data.answers || []) items.push({ key: "ans" + a.card, icon: "\u{1F4A1}", ticket: a.ticket || "", what: `${a.lane || a.mode || "the analyst"} answered: ${(a.summary || (a.references || []).map((f) => f.name).join(", ") || a.title || "").replace(/\s+/g, " ").slice(0, 140)}`, action: "use answer", ts: a.completed || null, color: "var(--ui-accent)", answer: a });
+  for (const n of q.data && q.data.tracker_notes || []) items.push({ key: "tn" + n.id, icon: "\u{1F4AC}", ticket: n.ticket || "", what: `Jira comment ${n.kind === "edited" ? "edited" : "added"} by ${n.author || "someone"} while the done row waits: ${(n.text || "").replace(/\s+/g, " ").slice(0, 140)}`, action: "read", ts: n.at || null, color: "var(--ui-accent)", note: n });
   const seenPr = /* @__PURE__ */ new Set();
   const seenCi = /* @__PURE__ */ new Set();
   for (const r of rows) {
@@ -2974,7 +3008,7 @@ function Inbox({ rows, refresh, openAll }) {
       if (it.href) host.navigate(it.href);
       return;
     }
-    if (it.card || it.detail || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged || it.advisory || it.answer) setSel(sel && sel.key === it.key ? null : it);
+    if (it.card || it.detail || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged || it.advisory || it.answer || it.note) setSel(sel && sel.key === it.key ? null : it);
     else openIntent(it.intent);
   };
   const header = (k, title, hint) => h(
@@ -3058,6 +3092,10 @@ function Inbox({ rows, refresh, openAll }) {
         refresh();
         setSel(null);
       } }) : sel && sel.answer ? h(AnswerPanel, { a: sel.answer, onDone: () => {
+        q.refetch && q.refetch();
+        refresh();
+        setSel(null);
+      } }) : sel && sel.note ? h(TrackerNotePanel, { n: sel.note, onDone: () => {
         q.refetch && q.refetch();
         refresh();
         setSel(null);

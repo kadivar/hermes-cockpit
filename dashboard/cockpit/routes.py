@@ -618,6 +618,16 @@ def mount(router):
         except CockpitError as exc:
             raise HTTPException(400, str(exc)) from exc
 
+    @router.post("/tracker-note-dismiss")
+    def tracker_note_dismiss(body: dict):
+        """A tracker comment noted while the ticket's done row waited: read, the row leaves."""
+        _guard()
+        from cockpitlib.trackerwatch import dismiss
+        try:
+            return dismiss(body.get("id") or "")
+        except CockpitError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
     @router.post("/verify")
     def verify(body: dict):
         _guard()

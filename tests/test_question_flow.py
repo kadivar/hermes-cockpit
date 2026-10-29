@@ -435,3 +435,115 @@ def test_a_privileged_login_request_from_an_analyst_card_is_lent_to_the_analyst_
     lent = json.load(open(os.path.join(watch_dir(), "admin-lends.json")))
     assert lent[0]["card"] == card and lent[0]["lane"] == "analyst" and lent[0]["step"] == "open the owner's dashboard"
     assert _status(pack["board"], card) in ("ready", "todo") and any("approved: the privileged login is lent" in text for text in _comments(pack["board"], card))
+
+
+# ---------- the tracker under watch while a done row waits ----------
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_tracker_comment_new_or_edited_while_the_done_row_waits_is_a_note_until_dismissed(env, pack_file, monkeypatch, jira):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib import trackerwatch
+    from cockpitlib.acts import continue_ticket
+    from cockpitlib.housekeeping import STEPS
+    from cockpitlib.kanban import place_card
+    from cockpitlib.outbox import ack, create
+    ticket = f"{pack['jira_project']}-7201"
+    other = f"{pack['jira_project']}-7202"
+    card = place_card(pack["board"], f"{ticket}: tester", "tester-1", "ready")
+    issue = jira.issue(ticket)
+    adf = lambda text: {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": text}]}]}   # noqa: E731
+    issue["comments"]["1"] = {"id": "1", "author": {"accountId": "acct-9", "displayName": "Ann Reporter"}, "updated": "2026-10-29T10:00:00.000+0000", "body": adf("Before the watch.")}
+    issue["comments"]["2"] = {"id": "2", "author": {"accountId": jira.account, "displayName": "the pipeline"}, "updated": "2026-10-29T10:05:00.000+0000", "body": adf("Test Run results.")}
+    # nothing pending: nothing is watched or read
+    assert trackerwatch.watched() == [] and trackerwatch.watch(pack, now=1000.0) == {"read": [], "notes": [], "errors": [], "out": "0 read, 0 noted"}
+    assert not any(request["path"].endswith("/comment?maxResults=100") for request in jira.requests)
+    done = create(pack, ticket, "ticket-done", card, "test run finished", {"numbers": ["3"]})
+    assert trackerwatch.watched() == [ticket]
+    # the first read is the baseline: the comments already there are not news
+    first = trackerwatch.watch(pack, now=1000.0)
+    assert first["read"] == [ticket] and first["notes"] == [] and trackerwatch.rows() == []
+    assert trackerwatch.watch(pack, now=1100.0)["read"] == []                                   # not due again for INTERVAL seconds
+    # a new comment by someone else, an edit of an old one, and the pack's own account's post: two notes
+    issue["comments"]["3"] = {"id": "3", "author": {"accountId": "acct-9", "displayName": "Ann Reporter"}, "updated": "2026-10-29T11:00:00.000+0000", "body": adf("Still **white** on page 2.")}
+    issue["comments"]["1"]["updated"] = "2026-10-29T11:01:00.000+0000"
+    issue["comments"]["1"]["body"] = adf("Before the watch, edited.")
+    issue["comments"]["4"] = {"id": "4", "author": {"accountId": jira.account, "displayName": "the pipeline"}, "updated": "2026-10-29T11:02:00.000+0000", "body": "a plain-text post of our own"}
+    second = trackerwatch.watch(pack, now=1400.0)
+    assert second["read"] == [ticket] and len(second["notes"]) == 2
+    rows = trackerwatch.rows()
+    assert [(row["comment"], row["kind"], row["author"]) for row in rows] == [("3", "new", "Ann Reporter"), ("1", "edited", "Ann Reporter")]   # newest first
+    new = next(row for row in rows if row["comment"] == "3")
+    assert "<strong>white</strong>" in new["text_html"] and new["url"].endswith(f"/browse/{ticket}?focusedCommentId=3") and new["ticket"] == ticket
+    # the same comments again: no second note; a further edit replaces the note for that comment
+    assert trackerwatch.watch(pack, now=1800.0)["notes"] == []
+    issue["comments"]["3"]["updated"] = "2026-10-29T11:30:00.000+0000"
+    assert len(trackerwatch.watch(pack, now=2200.0)["notes"]) == 1 and len(trackerwatch.rows()) == 2
+    assert trackerwatch.rows()[0]["kind"] == "edited" and trackerwatch.rows()[0]["comment"] == "3"
+    # the Inbox payload carries the notes; dismiss is the only act, and an unknown note is refused
+    client = _client()
+    assert [row["comment"] for row in client.get("/needs-you").json()["tracker_notes"]] == ["3", "1"]
+    assert client.post("/tracker-note-dismiss", json={"id": "nothing"}).status_code == 400
+    assert client.post("/tracker-note-dismiss", json={"id": new["id"]}).status_code == 400          # replaced by the edit's note
+    kept = trackerwatch.rows()
+    assert client.post("/tracker-note-dismiss", json={"id": kept[0]["id"]}).json()["out"].endswith("dismissed")
+    assert [row["comment"] for row in trackerwatch.rows()] == ["1"]
+    # the row leaves (acked, or retired by a reopen): the watch ends and nothing more is read; the note left stays
+    ack(done["id"])
+    before = len(jira.requests)
+    assert trackerwatch.watch(pack, now=3000.0) == {"read": [], "notes": [], "errors": [], "out": "0 read, 0 noted"}
+    assert len(jira.requests) == before and ticket not in trackerwatch._state()["tickets"] and len(trackerwatch.rows()) == 1
+    second_done = create(pack, other, "ticket-done", card, "test run finished", {"numbers": ["4"]})
+    jira.issue(other)
+    assert trackerwatch.watch(pack, now=3100.0)["read"] == [other]
+    continue_ticket(pack, other, "again")
+    assert trackerwatch.watched() == [] and trackerwatch.watch(pack, now=3500.0)["read"] == []
+    # a tracker that cannot answer: the error is kept on the ticket's entry and the pass goes on
+    third = f"{pack['jira_project']}-7203"
+    create(pack, third, "ticket-done", card, "test run finished", {"numbers": ["5"]})
+    jira.fail["GET /rest/api/3/issue/" + third] = "boom"
+    failed = trackerwatch.watch(pack, now=4000.0)
+    assert failed["read"] == [] and failed["errors"] and failed["out"].endswith("1 failed")
+    assert "boom" in trackerwatch._state()["tickets"][third]["error"]
+    jira.fail.clear()
+    jira.issue(third)
+    assert trackerwatch.watch(pack, now=4400.0)["read"] == [third]
+    assert dict(STEPS)["tracker-watch"](pack).endswith(" read, 0 noted")                       # wired into housekeeping (real clock)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_tracker_watch_handles_a_command_tracker_an_unknown_self_and_odd_comment_rows(env, pack_file, monkeypatch, tmp_path):
+    path = _copy_pack(pack_file, tmp_path, lambda data, _c: data["tracker"].update(command=["tickets"], kind=None) or data["tracker"].pop("kind"))
+    monkeypatch.setenv("COCKPIT_PACK", path)
+    pack = load(path)
+    from cockpitlib import trackerwatch
+    from cockpitlib.kanban import place_card
+    from cockpitlib.outbox import create
+    ticket = f"{pack['jira_project']}-7204"
+    card = place_card(pack["board"], f"{ticket}: tester", "tester-1", "ready")
+    create(pack, ticket, "ticket-done", card, "test run finished", {"numbers": ["3"]})
+    out = trackerwatch.watch(pack, now=500.0)
+    assert out["errors"] == [f"{ticket}: the pack's tracker command has no read for comments"] and out["read"] == []
+
+    class Reader:
+        def __init__(self, rows, me_fails=False):
+            self.rows, self.me_fails = rows, me_fails
+
+        def _request(self, method, path):
+            return {"comments": self.rows}
+
+        def _myself(self):
+            if self.me_fails:
+                raise CockpitError("no /myself")
+            return "acct-1"
+    odd = [{"id": "7", "body": "no author, plain text", "created": "2026-10-29T09:00:00.000+0000"}, {"no": "id"}, "not a row"]
+    monkeypatch.setattr("cockpitlib.tracker.tracker_for", lambda pack: Reader(odd, me_fails=True))
+    assert trackerwatch.watch(pack, now=1000.0)["read"] == [ticket]
+    state = trackerwatch._state()
+    assert "me" not in state and state["tickets"][ticket]["seen"] == {"7": "2026-10-29T09:00:00.000+0000"}
+    odd.append({"id": "8", "body": "a second one", "author": {"name": "old-style"}})
+    out = trackerwatch.watch(pack, now=1400.0)
+    assert len(out["notes"]) == 1 and trackerwatch.rows()[0]["author"] == "old-style" and trackerwatch.rows()[0]["at"] == ""
+    assert trackerwatch.dismiss(trackerwatch.rows()[0]["id"])["ok"]
+    with pytest.raises(CockpitError, match="no tracker note"):
+        trackerwatch.dismiss("")

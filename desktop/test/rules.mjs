@@ -38,7 +38,7 @@ const entry = [
   `export { default as plugin } from ${JSON.stringify(src('index.js'))}`,
   `export { OutboxPage, KickoffForm } from ${JSON.stringify(src('app.js'))}`,
   `export { Detail, CiOverride } from ${JSON.stringify(src('views/outbox.js'))}`,
-  `export { BlockedCard, ReReviewPanel, credentialAsk, PrGroupPanel, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel } from ${JSON.stringify(src('views/inbox.js'))}`,
+  `export { BlockedCard, ReReviewPanel, credentialAsk, PrGroupPanel, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel } from ${JSON.stringify(src('views/inbox.js'))}`,
   `export { DiffView } from ${JSON.stringify(src('lib/diff.js'))}`,
   `export { Board, splitDone, stackByTicket, RECENT_HOURS } from ${JSON.stringify(src('views/board.js'))}`,
   `export { DemoSection, SessionCard } from ${JSON.stringify(src('views/demo.js'))}`,
@@ -75,7 +75,7 @@ const ctx = {
   registerMany(items) { this.registered.push(...items) },
 }
 const mod = await import(pathToFileURL(outfile).href)
-const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, Usage, Settings, Tickets, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml } = mod
+const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, Usage, Settings, Tickets, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml } = mod
 mod.plugin.register(ctx)
 const chip = ctx.registered.find((x) => x.id === 'chip')
 
@@ -1079,6 +1079,20 @@ test('inbox: a finished question card is a row (use answer) with the lane\'s sum
   // an older backend without the key renders the Inbox as before
   setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false } })
   assert.equal(table(render(createElement(OutboxPage, { initialView: 'inbox' }))).rows.length, 0)
+})
+test('inbox: a Jira comment added or edited while the done row waits is a read row; its pane renders the comment, opens Jira and has only Dismiss', () => {
+  const note = { id: 'TASK-13363-9001-new-1', ticket: 'TASK-13363', comment: '9001', kind: 'new', author: 'Ann Reporter', at: ago(12), text: 'Still white on **page 2** after the release.', text_html: '<p>Still white on <strong>page 2</strong> after the release.</p>', url: 'https://acme.atlassian.net/browse/TASK-13363?focusedCommentId=9001' }
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], tracker_notes: [note] }, 'sweep-state': { running: false, requested: false } })
+  const t = table(render(createElement(OutboxPage, { initialView: 'inbox' }))); assert.equal(t.rows.length, 1)
+  const [tk, a, w] = t.rows[0]; assert.deepEqual([tk.text, a.text.replace(/^\S*\s/, ''), a.color], ['TASK-13363', 'read', ACCENT])
+  assert.match(w.text, /^Jira comment added by Ann Reporter while the done row waits: Still white/)
+  const pane = render(createElement(TrackerNotePanel, { n: note, onDone() {} }))
+  assert.match(pane, /TASK-13363 · Jira comment added/); assert.match(pane, /<strong>page 2<\/strong>/); assert.match(pane, /Nothing runs on it/)
+  assert.equal(buttons(pane, 'Dismiss').length, 1); assert.equal(buttons(pane, 'Open in Jira').length, 1)
+  assert.equal(all(parse(pane), (n) => n.tag === 'button').length, 2, 'no other action: a one-time note')
+  const edited = render(createElement(TrackerNotePanel, { n: { ...note, kind: 'edited', text_html: '' }, onDone() {} }))
+  assert.match(edited, /Jira comment edited/); assert.match(edited, /An existing comment was edited/); assert.match(edited, /Still white on \*\*page 2\*\*/)
+  assert.equal(buttons(render(createElement(TrackerNotePanel, { n: { ...note, url: '' }, onDone() {} })), 'Open in Jira').length, 0)
 })
 test('inbox: a refusal\'s reason renders as markdown when the backend sends reason_html', () => {
   const r = { key: 'TASK-13076|jira-comment|t_82|', ticket: 'TASK-13076', type: 'jira-comment', card: 't_82', card_title: 'TASK-13076: test', card_lane: 'tester-3', card_status: 'done', lane: 'tester-3', intent: '', reason: 'no `Summary` table', reason_html: '<p>no <code>Summary</code> table</p>', time: '2026-10-28T12:14:17+02:00' }

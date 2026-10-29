@@ -155,7 +155,8 @@
     "last_ok": "2026-10-11T15:00:00Z"
    }
   ],
-  "answers": []
+  "answers": [],
+  "tracker_notes": []
  },
  "sweep-state": {
   "running": false,
