@@ -234,14 +234,17 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
         row = _task(connection, card_id)
         if row is None:
             raise CockpitError(f"no card {card_id}")
-        if text.lower().startswith("block"):
+        tester_card = str(row["assignee"] if "assignee" in row.keys() else "").startswith("tester")
+        # "Block: rows 3, 4 missing …" on a tester's card (its lane, or a Test card by title, as the go path reads it) is the
+        # rows-blocked verdict and is checked as one. On any other card an answer that starts with "block" is the human's
+        # text ("Block again with exactly: …" to an analyst), commented and resumed like every other word.
+        if text.lower().startswith("block") and (tester_card or ": test" in str(row["title"] if "title" in row.keys() else "")):
             from .testflow import accept_block
             accept_block(text)
             _logout_ticket(pack, row["title"] if "title" in row.keys() else "")
         # A go with changes on a tester's card lifts a test rule, and one that names a path reads it back: both restate
         # first. Any other go with changes (intake's plan, a patch plan) is the human's instruction, commented and resumed.
         from .testflow import named_path
-        tester_card = str(row["assignee"] if "assignee" in row.keys() else "").startswith("tester")
         lifted = text.lower().startswith("go with changes") and "rerun" not in text.lower() and (tester_card or bool(named_path(text)))
         restated = False
         if lifted:
