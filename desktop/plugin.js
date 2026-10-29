@@ -1332,6 +1332,7 @@ function PrBox({ pr, ticket, repo, refresh }) {
         e.preventDefault();
         CTX.os.openExternal(pr.url);
       }, style: { color: "var(--ui-accent)" } }, "open on the forge"),
+      copyBtn(pr.url, "PR link"),
       pr.new_count && pr.role !== "reviewer" ? h(
         "div",
         { className: "ml-auto flex gap-1" },
@@ -1605,6 +1606,7 @@ function Detail({ id }) {
         e.preventDefault();
         CTX.os.openExternal(r.pr.url);
       }, className: "text-xs", style: { color: "var(--ui-accent)" } }, "PR on the forge") : null,
+      r.pr ? copyBtn(r.pr.url, "PR link") : null,
       btn("Reveal", () => CTX.os.revealPath(r.path))
     ) : null,
     ask === "ack" ? h(
@@ -2781,6 +2783,7 @@ function TrackerNotePanel({ n, onDone }) {
       "div",
       { className: "flex items-center gap-2" },
       n.url ? btn("Open in Jira", () => CTX.os.openExternal(n.url), { accent: true, title: n.url }) : null,
+      n.url ? copyBtn(n.url, "Jira link") : null,
       h("button", { type: "button", disabled: busy, onClick: dismiss, className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? "working" : "Dismiss")
     )
   );
@@ -3113,7 +3116,13 @@ function MergePanel({ m }) {
     detailHead(`${m.repo} #${m.number}`, { text: "ready to merge", color: "var(--ui-success, #2a9d5c)" }, m.plugin ? `from ${m.plugin}` : ""),
     m.title ? h("div", { className: "font-medium" }, m.title) : null,
     h("div", null, `Tickets: ${m.tickets.join(", ")}`),
-    h("div", { className: "flex items-center gap-2" }, m.url ? btn("Open the PR", () => CTX.os.openExternal(m.url), { accent: true, title: m.url }) : null),
+    // the link beside its button: where the desktop cannot open a browser (WSL without Windows interop), it can be pasted
+    h(
+      "div",
+      { className: "flex items-center gap-2" },
+      m.url ? btn("Open the PR", () => CTX.os.openExternal(m.url), { accent: true, title: m.url }) : null,
+      m.url ? copyBtn(m.url, "PR link") : null
+    ),
     h("div", { style: sub }, "Merge it on the forge when you are ready. The row leaves once the watch sees it merged; each of its tickets then gets its ticket-done row for your ack.")
   );
 }

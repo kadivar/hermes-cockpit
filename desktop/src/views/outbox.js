@@ -3,7 +3,7 @@ import { host, haptic, useQuery, useQueryClient, CTX, OPEN, POLL_MS, h, sub, mon
 import { RichMd } from '../lib/markdown.js'
 import { DiffPanel } from '../lib/diff.js'
 import { Evidence } from './qa.js'
-import { TicketTools, intentCard } from './demo.js'
+import { TicketTools, intentCard, copyBtn } from './demo.js'
 import { gateOf, endorserOf } from '../lib/sdk.js'
 import { DecidePanel } from './decide.js'
 
@@ -94,6 +94,7 @@ function PrBox({ pr, ticket, repo, refresh }) {
         ? `PR #${pr.number} by ${pr.author} · you reviewed it · ${pr.my_threads ? `${pr.my_threads.resolved}/${pr.my_threads.total} of your threads resolved, ${pr.my_threads.replied} replied` : ''} · ${pr.merged ? 'merged: your review is closed' : pr.state} · checked ${ago(pr.last_check)} ago`
         : `PR #${pr.number} · ${pr.merged ? 'merged' : pr.state} · ${pr.total} comment(s) on the PR · checked ${ago(pr.last_check)} ago`),
       h('a', { href: pr.url, onClick: (e) => { e.preventDefault(); CTX.os.openExternal(pr.url) }, style: { color: 'var(--ui-accent)' } }, 'open on the forge'),
+      copyBtn(pr.url, 'PR link'),
       pr.new_count && pr.role !== 'reviewer' ? h('div', { className: 'ml-auto flex gap-1' }, btn(busy ? 'working' : `Treat ${pr.new_count} new comment(s) in the pipeline`, treat, { accent: true, title: 'a card for the ticket\'s lane: same worktree/branch, everything done so far is kept; the lane fixes or replies and amends the intents' }),
         btn('Mark as seen', async () => { setBusy(true); try { const res = await post('/pr-seen', { ticket, repo, number: pr.number }); host.notify({ kind: 'info', message: res.out }); refresh() } catch (e) { host.notifyError(e, 'failed') } finally { setBusy(false) } }, { title: 'you handled them yourself on the forge: advance the baseline, no card' }),
         btn('Forget', async () => { setBusy(true); try { await post('/pr-forget', { ticket, repo, number: pr.number }); host.notify({ kind: 'info', message: 'watch file removed' }); refresh() } catch (e) { host.notifyError(e, 'failed') } finally { setBusy(false) } }, { title: 'delete this pull request\'s watch file' })) : (pr.role === 'reviewer' && !pr.merged ? h('div', { className: 'ml-auto' }, btn('Re-review what changed', async () => { setBusy(true); try { const res = await post('/pr-rereview', { ticket, repo, number: pr.number }); host.notify({ kind: 'success', message: res.out }); refresh() } catch (e) { host.notifyError(e, 'failed') } finally { setBusy(false) } }, { accent: true, title: 'the author says it is addressed: verify your threads and review only the diff since your last review' })) : null)),
@@ -234,6 +235,7 @@ function Detail({ id }) {
       r.status === 'pending' ? h('button', { type: 'button', disabled: busy, onClick: () => { haptic('tap'); setAsk(ask === 'ack' ? null : 'ack') }, className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' }, title: 'Only you can do this: the ticket is merged, released and really done in dev. Nothing is published.' }, '🏁 Confirm done') : null,
       r.status !== 'reopened' ? btn('Reopen with details', () => setAsk(ask === 'reopen' ? null : 'reopen'), { accent: true, title: 'restart the flow on this ticket with your prompt and evidence; intake proposes and waits for your go' }) : null,
       r.pr ? h('a', { href: r.pr.url, onClick: (e) => { e.preventDefault(); CTX.os.openExternal(r.pr.url) }, className: 'text-xs', style: { color: 'var(--ui-accent)' } }, 'PR on the forge') : null,
+      r.pr ? copyBtn(r.pr.url, 'PR link') : null,
       btn('Reveal', () => CTX.os.revealPath(r.path))) : null,
     ask === 'ack' ? h('div', { className: 'flex items-center gap-2 rounded border p-2 text-xs', style: { borderColor: 'var(--ui-success, #2a9d5c)' } },
       h('span', null, `Confirm ${r.ticket} is done in dev? This only records your acknowledgement locally.`),

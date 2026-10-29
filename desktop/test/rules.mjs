@@ -38,7 +38,7 @@ const entry = [
   `export { default as plugin } from ${JSON.stringify(src('index.js'))}`,
   `export { OutboxPage, KickoffForm } from ${JSON.stringify(src('app.js'))}`,
   `export { Detail, CiOverride } from ${JSON.stringify(src('views/outbox.js'))}`,
-  `export { BlockedCard, ReReviewPanel, credentialAsk, PrGroupPanel, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel } from ${JSON.stringify(src('views/inbox.js'))}`,
+  `export { BlockedCard, ReReviewPanel, credentialAsk, PrGroupPanel, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel } from ${JSON.stringify(src('views/inbox.js'))}`,
   `export { DiffView } from ${JSON.stringify(src('lib/diff.js'))}`,
   `export { Board, splitDone, stackByTicket, RECENT_HOURS } from ${JSON.stringify(src('views/board.js'))}`,
   `export { DemoSection, SessionCard } from ${JSON.stringify(src('views/demo.js'))}`,
@@ -75,7 +75,7 @@ const ctx = {
   registerMany(items) { this.registered.push(...items) },
 }
 const mod = await import(pathToFileURL(outfile).href)
-const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, Usage, Settings, Tickets, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml } = mod
+const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, Settings, Tickets, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml } = mod
 mod.plugin.register(ctx)
 const chip = ctx.registered.find((x) => x.id === 'chip')
 
@@ -1089,7 +1089,9 @@ test('inbox: a Jira comment added or edited while the done row waits is a read r
   const pane = render(createElement(TrackerNotePanel, { n: note, onDone() {} }))
   assert.match(pane, /TASK-13363 · Jira comment added/); assert.match(pane, /<strong>page 2<\/strong>/); assert.match(pane, /Nothing runs on it/)
   assert.equal(buttons(pane, 'Dismiss').length, 1); assert.equal(buttons(pane, 'Open in Jira').length, 1)
-  assert.equal(all(parse(pane), (n) => n.tag === 'button').length, 2, 'no other action: a one-time note')
+  // no other action: a one-time note (Open in Jira's link can also be copied, for a desktop that cannot open a browser)
+  assert.equal(all(parse(pane), (n) => n.tag === 'button').length, 3, 'no other action: a one-time note')
+  assert.match(pane, /title="copy Jira link"/)
   const edited = render(createElement(TrackerNotePanel, { n: { ...note, kind: 'edited', text_html: '' }, onDone() {} }))
   assert.match(edited, /Jira comment edited/); assert.match(edited, /An existing comment was edited/); assert.match(edited, /Still white on \*\*page 2\*\*/)
   assert.equal(buttons(render(createElement(TrackerNotePanel, { n: { ...note, url: '' }, onDone() {} })), 'Open in Jira').length, 0)
@@ -1295,6 +1297,12 @@ test('inbox: a plugin PR ready to merge is one row naming every ticket it carrie
   const html = render(createElement(OutboxPage, { initialView: 'inbox' }))
   assert.match(html, /orders #119 is ready to merge \(SFD-745, SFD-930\)/)
   assert.match(html, /the final ack follows the merge/)
+})
+
+test('inbox: the merge pane copies the PR link beside Open the PR, for a desktop that cannot open a browser', () => {
+  const html = render(createElement(MergePanel, { m: { repo: 'orders.engines.serveflow.net', number: 119, url: 'https://x/pull/119', title: 'Reduce reloads', plugin: 'supervisor', tickets: ['SFD-745'] } }))
+  assert.match(html, /Open the PR/)
+  assert.match(html, /title="copy PR link"/)
 })
 
 // ---------- desktop overrides ----------

@@ -341,6 +341,7 @@ function TrackerNotePanel({ n, onDone }) {
       n.text_html ? h(RichMd, { html: n.text_html, className: 'leading-relaxed' }) : h('div', { className: 'whitespace-pre-wrap' }, n.text || '')),
     h('div', { className: 'flex items-center gap-2' },
       n.url ? btn('Open in Jira', () => CTX.os.openExternal(n.url), { accent: true, title: n.url }) : null,
+      n.url ? copyBtn(n.url, 'Jira link') : null,
       h('button', { type: 'button', disabled: busy, onClick: dismiss, className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : 'Dismiss')))
 }
 function AnswerPanel({ a, onDone }) {
@@ -541,7 +542,9 @@ function MergePanel({ m }) {
     detailHead(`${m.repo} #${m.number}`, { text: 'ready to merge', color: 'var(--ui-success, #2a9d5c)' }, m.plugin ? `from ${m.plugin}` : ''),
     m.title ? h('div', { className: 'font-medium' }, m.title) : null,
     h('div', null, `Tickets: ${m.tickets.join(', ')}`),
-    h('div', { className: 'flex items-center gap-2' }, m.url ? btn('Open the PR', () => CTX.os.openExternal(m.url), { accent: true, title: m.url }) : null),
+    // the link beside its button: where the desktop cannot open a browser (WSL without Windows interop), it can be pasted
+    h('div', { className: 'flex items-center gap-2' }, m.url ? btn('Open the PR', () => CTX.os.openExternal(m.url), { accent: true, title: m.url }) : null,
+      m.url ? copyBtn(m.url, 'PR link') : null),
     h('div', { style: sub }, 'Merge it on the forge when you are ready. The row leaves once the watch sees it merged; each of its tickets then gets its ticket-done row for your ack.'))
 }
 
@@ -640,4 +643,4 @@ function WatcherPanel({ w }) {
     w.error ? h(Section, { title: 'Stack trace', open: false, extra: copyBtn(w.error, 'stack trace') }, h('pre', { className: 'whitespace-pre-wrap', style: mono }, w.error)) : h('div', { style: sub }, '(no output recorded)'))
 }
 
-export { Inbox, BlockedCard, credentialAsk, groupByPr, PrGroupPanel, CardView, FileButtons, ReReviewPanel, PrDiffPanel, BumpsPanel, WatcherPanel, StandupPanel, RefusalPanel, PrivilegedPanel, PluginPanel, AnswerPanel, TrackerNotePanel, stillOpen }
+export { Inbox, BlockedCard, credentialAsk, groupByPr, PrGroupPanel, CardView, FileButtons, ReReviewPanel, PrDiffPanel, BumpsPanel, WatcherPanel, StandupPanel, RefusalPanel, PrivilegedPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, stillOpen }
