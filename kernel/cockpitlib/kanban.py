@@ -475,6 +475,27 @@ def block_reason(connection, card_id: str) -> str:
     return ""
 
 
+def completion_summary(connection, card_id: str) -> str:
+    """What the card ended with: `tasks.result` when the lane set it, else the summary of its last `completed` event.
+    Hermes puts the lane's kanban_complete(summary=…) in that event and leaves `result` empty, so a done card read
+    from `result` alone showed nothing where its verdict should be."""
+    columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
+    if "result" in columns:
+        row = connection.execute("select result from tasks where id = ?", (card_id,)).fetchone()
+        if row and row[0]:
+            return str(row[0])
+    tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
+    if "task_events" not in tables:
+        return ""
+    row = connection.execute("select payload from task_events where task_id = ? and kind = 'completed' order by id desc limit 1",
+                             (card_id,)).fetchone()
+    try:
+        payload = json.loads(row[0]) if row and row[0] else {}
+    except json.JSONDecodeError:
+        payload = {}
+    return str(payload.get("summary") or "") if isinstance(payload, dict) else ""
+
+
 def block_kind(reason: str):
     """The Hermes block kind for one of cockpit's block reasons.
 

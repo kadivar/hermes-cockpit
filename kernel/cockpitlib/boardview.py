@@ -121,7 +121,7 @@ def board(pack, include_done_days=None) -> dict:
     """Open cards, every card of a live ticket, and the other done ones of the last days; counts by status; the lanes;
     when each done card's ticket was last active and its tracker title, so the page can keep a recently active ticket's
     cards in view; the live tickets and what each waits for."""
-    from .kanban import block_reason, board_cards, card_flow, skills_of, ticket_of
+    from .kanban import block_reason, board_cards, card_flow, completion_summary, skills_of, ticket_of
     flows = {card["id"]: card["flow"] for card in board_cards((pack or {}).get("board") or "", pack)}
     days = done_days(pack) if include_done_days is None else int(include_done_days)
     connection = _connect(pack)
@@ -153,6 +153,8 @@ def board(pack, include_done_days=None) -> dict:
                 heartbeat = task.get("last_heartbeat_at") if "last_heartbeat_at" in columns else None
                 title = task.get("title") or ""
                 ticket = ticket_of(title)
+                # a done card's verdict: Hermes keeps the lane's complete summary on the event, not in result
+                result = task.get("result") or (completion_summary(connection, card_id) if status in CLOSED else "")
                 cards.append({
                     "id": card_id,
                     "title": title,
@@ -170,7 +172,7 @@ def board(pack, include_done_days=None) -> dict:
                     "last_comment": last,
                     "runs": runs,
                     "skills": skills_of(task.get("skills")) if "skills" in columns else [],
-                    "result": (task.get("result") or "")[:400],
+                    "result": result[:400],
                 })
         except sqlite3.Error:
             cards = []

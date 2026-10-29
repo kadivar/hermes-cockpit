@@ -269,6 +269,8 @@ def _card_detail(pack, card_id):
                 events.append({"kind": event["kind"], "ts": _iso(event["created_at"])})
             blocks = [row[0] for row in connection.execute(
                 "select payload from task_events where task_id = ? and kind like '%block%' order by created_at desc limit 3", (card_id,))]
+        from cockpitlib.kanban import completion_summary
+        result = completion_summary(connection, card_id)   # tasks.result, else the complete call's summary on the event
     except sqlite3.Error:
         return empty
     finally:
@@ -298,7 +300,7 @@ def _card_detail(pack, card_id):
         "started": _iso(task.get("started_at")),
         "completed": _iso(task.get("completed_at")),
         "body_html": _plain_html(task.get("body") or ""),
-        "result_html": _plain_html(task.get("result") or "") if task.get("result") else "",
+        "result_html": _plain_html(result) if result else "",
         "error": task.get("last_failure_error") or "",
         "skills": skills,
         "workspace": task.get("workspace_path") or "",
