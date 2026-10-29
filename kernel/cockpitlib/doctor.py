@@ -1,5 +1,6 @@
 """Health of a bound workspace. A red doctor is a failed setup."""
 import os
+import re
 
 from .egress import check
 from .lanes import seats_from
@@ -18,7 +19,6 @@ VERSION_TIMEOUT = 180   # a fresh Hermes home prepares its runtime on the first 
 
 def hermes_version_problem() -> str:
     """Empty when the running Hermes is a version this plugin was checked against."""
-    import re
     import shutil
     import subprocess
     hermes = shutil.which("hermes")
@@ -87,6 +87,122 @@ def _harness_problems(pack, lane, folder, env: str) -> list:
     return []
 
 
+def last_providers(home, count: int = 2) -> list:
+    """[(provider, started_at)] of this home's latest root sessions, newest first: a delegated child may run elsewhere.
+
+    Empty when there are none or the database is unreadable. A `custom` provider is stored without its name, so it
+    says nothing about which plugin ran.
+    """
+    import sqlite3
+    path = os.path.join(home, "state.db")
+    if not os.path.isfile(path):
+        return []
+    try:
+        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            columns = {row[1] for row in connection.execute("pragma table_info(sessions)")}
+            if not {"billing_provider", "started_at"} <= columns:
+                return []
+            root = " and parent_session_id is null" if "parent_session_id" in columns else ""
+            rows = connection.execute("select billing_provider, started_at from sessions where started_at is not null "
+                                      f"and billing_provider is not null and billing_provider != ''{root} order by started_at desc limit ?", (count,)).fetchall()
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        return []
+    return [(str(provider), float(started or 0)) for provider, started in rows]
+
+
+def provider_drift(home, configured: str):
+    """The provider this home's last two root sessions both ran on when it is not the configured one, else "".
+
+    Two plugins can claim one provider id; the loser's seats then run on the other plugin with no error anywhere. One
+    session on another provider is a fallback or a /model switch, so it takes two in a row since the config was written.
+    """
+    config = os.path.join(home, "config.yaml")
+    want = str(configured or "").strip().lower()
+    if not want or want.startswith("custom") or not os.path.isfile(config):
+        return ""
+    rows = last_providers(home)
+    if len(rows) < 2 or any(started <= os.path.getmtime(config) for _provider, started in rows):
+        return ""
+    used = {provider.strip().lower() for provider, _started in rows}
+    if len(used) != 1 or want in used or any(name.startswith("custom") for name in used):
+        return ""
+    return rows[0][0]
+
+
+def _dependencies(plugin) -> list:
+    """The requirement strings a provider plugin declares (python_dependencies, or Hermes's pip_dependencies)."""
+    import yaml
+    try:
+        meta = yaml.safe_load(open(os.path.join(plugin["path"], "plugin.yaml"), encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        return []
+    if not isinstance(meta, dict):
+        return []
+    return [str(item).strip() for key in ("python_dependencies", "pip_dependencies") for item in meta.get(key) or [] if str(item).strip()]
+
+
+def _same_provider(configured: str, used: str) -> bool:
+    """Hermes resolves an alias (claude, say) to its canonical id when it records the session; ask it whether two names are
+    one provider. When Hermes cannot answer, they are taken as different."""
+    from .hermesrt import run_helper
+    try:
+        found = (run_helper("plugins", {"ops": [{"op": "canonical", "names": [configured, used]}]}).get("results") or [{}])[0]
+    except Exception:
+        return False
+    return isinstance(found, dict) and "error" not in found and bool(found.get(configured)) and found.get(configured) == found.get(used)
+
+
+def provider_problems(pack) -> list:
+    """A seat runs on the provider its config names, and its provider plugins' dependencies are installed where Hermes runs.
+    A provider whose dependency is missing fails only when a card first reaches it."""
+    from .hermesrt import run_helper
+    from .setup import _config_data
+    problems = []
+    for names in seats_from(pack).values():
+        for lane in names:
+            folder = profile_dir(lane)
+            configured = str((_config_data(folder).get("model") or {}).get("provider") or "")
+            used = provider_drift(folder, configured)
+            if used and _same_provider(configured, used):
+                used = ""
+            if used:
+                problems.append(f"{lane} ran its last two sessions on provider {used}, configured {configured}: "
+                                f"another provider plugin may claim {configured}")
+    wanted = sorted({requirement for plugin in (pack.get("extra_plugins") or []) if plugin["provider"]
+                     for requirement in _dependencies(plugin)})
+    if not wanted:
+        return problems
+    try:
+        found = (run_helper("plugins", {"ops": [{"op": "installed", "requirements": wanted}]}).get("results") or [{}])[0]
+    except Exception as exc:
+        return [*problems, f"provider dependencies not checked: {exc}"]
+    if not isinstance(found, dict) or "error" in found:
+        return [*problems, f"provider dependencies not checked: {found}"]
+    return [*problems, *(f"Hermes's environment lacks {requirement}, a provider plugin's dependency"
+                         for requirement in wanted if found.get(requirement) is False)]
+
+
+def host_problems(pack) -> list:
+    """production_hosts refuses a production URL. A pattern anchored to hosts has no sample to derive, so a pack with
+    egress host_probes says which commands must be refused and which must pass (a repo folder named like a host)."""
+    egress = pack.get("egress") or {}
+    hosts = egress.get("production_hosts") or []
+    if not hosts:
+        return ["egress production_hosts is empty"]
+    probes = egress.get("host_probes") or {}
+    if not probes:
+        sample = str(hosts[0]).replace("\\.", ".")
+        return [] if check(f"curl https://{sample}", production_hosts=hosts) else ["production host NOT blocked"]
+    problems = [f"production host NOT blocked: {command}" for command in probes.get("refused") or []
+                if not check(command, production_hosts=hosts)]
+    problems += [f"production_hosts refuses a command it must allow: {command}" for command in probes.get("allowed") or []
+                 if check(command, production_hosts=hosts)]
+    return problems
+
+
 def run(pack) -> list:
     """Return problem strings. Empty means green."""
     from .prompts import problems as prompt_problems
@@ -141,13 +257,11 @@ def run(pack) -> list:
     if calls_tools(hermes_home()):
         problems.extend(_plugin_problems("root", hermes_home()))
     problems.extend(_plugin_problems("root", hermes_home(), extra_plugins_for(pack, "root")))
-    hosts = (pack.get("egress") or {}).get("production_hosts") or []
-    if not hosts:
-        problems.append("egress production_hosts is empty")
-    if hosts:
-        sample = str(hosts[0]).replace("\\.", ".")
-        if not check(f"curl https://{sample}", production_hosts=hosts):
-            problems.append("production host NOT blocked")
+    problems.extend(host_problems(pack))
+    problems.extend(provider_problems(pack))
+    from .setup import cursor_hook_installed, cursor_hooks_path
+    if (pack.get("agent") or {}).get("cursor_hooks") and not cursor_hook_installed():
+        problems.append(f"cockpit's fence is not in {cursor_hooks_path()} (agent.cursor_hooks): run setup")
     staging = os.path.join(pack["_dir"], "staging.yaml")
     if not os.path.isfile(staging):
         problems.append("staging.yaml missing")

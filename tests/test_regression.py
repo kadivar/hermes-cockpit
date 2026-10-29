@@ -5736,6 +5736,39 @@ def test_extra_plugins_and_seat_skills_land_where_the_pack_puts_them(env, pack_f
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_provider_moved_off_a_kind_leaves_its_seats(env, pack_file, monkeypatch, tmp_path):
+    # Two provider plugins can claim one id; a stale link left on a seat would keep claiming it after the pack moved on.
+    import shutil
+    import yaml
+    from cockpitlib.lanes import profile_dir, seats_from
+    from cockpitlib.setup import plugin_present, setup
+    ident = "relay-" + load(pack_file)["name"][0]
+    copied = tmp_path / "packs" / "moved"
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    provider = copied / "plugins" / ident
+    provider.mkdir(parents=True)
+    (provider / "plugin.yaml").write_text(f"name: {ident}\nkind: model-provider\n", encoding="utf-8")
+    raw = yaml.safe_load((copied / "pack.yaml").read_text(encoding="utf-8"))
+    raw["extra_plugins"].append({"name": ident, "path": f"plugins/{ident}", "where": ["gatekeeper", "reviewer"]})
+    (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    monkeypatch.setenv("COCKPIT_PACK", str(copied / "pack.yaml"))
+    setup(load(str(copied / "pack.yaml")))
+    gatekeeper = profile_dir(seats_from(load(str(copied / "pack.yaml")))["gatekeeper"][0])
+    reviewer = profile_dir(seats_from(load(str(copied / "pack.yaml")))["reviewer"][0])
+    assert plugin_present(gatekeeper, ident, provider=True) and plugin_present(reviewer, ident, provider=True)
+    by_hand = tmp_path / "hand-installed"
+    by_hand.mkdir()
+    (by_hand / "plugin.yaml").write_text("name: hand\nkind: model-provider\n", encoding="utf-8")
+    os.symlink(by_hand, os.path.join(gatekeeper, "plugins", "model-providers", "hand"))
+    raw["extra_plugins"][-1]["where"] = ["reviewer"]
+    (copied / "pack.yaml").write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    setup(load(str(copied / "pack.yaml")))
+    assert not os.path.lexists(os.path.join(gatekeeper, "plugins", "model-providers", ident))
+    assert plugin_present(reviewer, ident, provider=True)
+    assert plugin_present(gatekeeper, "hand", provider=True)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_pack_skill_and_a_cockpit_skill_of_one_name_both_resolve(env, pack_file, monkeypatch, tmp_path):
     import shutil
     from cockpitlib.acts import kickoff_text
@@ -5946,6 +5979,36 @@ def test_mcp_writes_seat_denies_and_write_roots_follow_the_pack(env, pack_file, 
     monkeypatch.setenv("COCKPIT_LANE", "gatekeeper")
     assert check_tool("write_file", {"path": os.path.join(qa(), "TASK-1", "x.md"), "content": "x"}) == "blocked"
 
+
+
+def test_a_pack_refuses_named_tools_on_lanes_and_proves_its_host_rule(env, monkeypatch):
+    acme = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "packs", "acme", "pack.yaml")
+    monkeypatch.setenv("COCKPIT_PACK", acme)
+    from cockpitlib.doctor import host_problems
+    from cockpitlib.egress import check_tool, explained
+    monkeypatch.setenv("COCKPIT_LANE", "tester-1")
+    assert check_tool("browser_cdp", {"method": "Page.navigate"}) == "blocked"
+    assert "browser_cdp" in explained("blocked")
+    assert check_tool("mcp__ledger__get_note", {"id": 1}) == ""
+    monkeypatch.delenv("COCKPIT_LANE")
+    assert check_tool("browser_cdp", {"method": "Page.navigate"}) == ""
+
+    pack = load(acme)
+    assert host_problems(pack) == []
+    pack["egress"]["host_probes"] = {"refused": ["curl https://elsewhere.example"], "allowed": ["curl app.acme.example"]}
+    assert host_problems(pack) == ["production host NOT blocked: curl https://elsewhere.example",
+                                   "production_hosts refuses a command it must allow: curl app.acme.example"]
+    pack["egress"].pop("host_probes")
+    assert host_problems(pack) == []
+    pack["egress"]["production_hosts"] = []
+    assert host_problems(pack) == ["egress production_hosts is empty"]
+    for bad in ({"refused": "curl x"}, {"later": []}, ["curl x"]):
+        with pytest.raises(Exception, match="host_probes"):
+            from cockpitlib.pack import _egress
+            _egress({"host_probes": bad})
+    with pytest.raises(Exception, match="deny_tools"):
+        from cockpitlib.pack import _egress
+        _egress({"deny_tools": "browser_cdp"})
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -12046,7 +12109,8 @@ def test_over_budget_refuses_kickoff_and_names_the_window_or_the_spend(env, pack
     ceiling = pack["budget"]["plan_window_max_pct"]
     client = _client()
     fresh = budget_state(pack, now=1_000)
-    assert fresh["over"] is False and "no usage reader" in fresh["error"] and fresh["window"] is None
+    assert fresh["over"] is False and fresh["error"] == "" and fresh["window"] is None
+    assert fresh["unmetered"] == used      # no reader for a provider is a fact, not a failed read
     usage = os.path.join(os.environ["COCKPIT_ROOT"], "fake-usage.json")
     soon = "2099-01-01T00:00:00+00:00"
     json.dump({used[0]: {"windows": [{"label": f"session {pack['name']}", "used_percent": ceiling + 1, "resets_at": soon},
@@ -13922,3 +13986,219 @@ def test_the_daily_standup_note_is_on_by_default_and_the_pack_can_turn_it_off(en
     with pytest.raises(CockpitError, match="standup note is off"):
         standup_draft(off)
 
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_doctor_sees_a_seat_run_on_another_provider_and_a_missing_provider_dependency(env, pack_file, monkeypatch, tmp_path):
+    # Two plugins can claim one provider id; nothing errors, the seat just runs on the wrong one. Its root sessions show
+    # it two in a row; one session elsewhere is a fallback or a /model switch, and a delegated child may run elsewhere.
+    import sqlite3
+    import time
+    import yaml
+    from cockpitlib import doctor
+    from cockpitlib.lanes import profile_dir, seats_from
+    from cockpitlib.setup import setup
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    setup(pack)
+    lane = seats_from(pack)["reviewer"][0]
+    folder = profile_dir(lane)
+    configured = yaml.safe_load(open(os.path.join(folder, "config.yaml"), encoding="utf-8"))["model"]["provider"]
+    db = sqlite3.connect(os.path.join(folder, "state.db"))
+    db.execute("create table sessions (id text, billing_provider text, started_at real, parent_session_id text)")
+    later = time.time() + 60
+
+    def session(name, provider, offset, parent=None):
+        db.execute("insert into sessions values (?, ?, ?, ?)", (name, provider, later + offset, parent))
+        db.commit()
+
+    def resolver(name, request):
+        # Hermes's alias table, as hermes_side/plugins.py `canonical` answers from it.
+        return {"results": [{item: {"an-alias": configured.lower()}.get(item.lower(), item.lower()) for item in request["ops"][0]["names"]}]}
+    monkeypatch.setattr("cockpitlib.hermesrt.run_helper", resolver)
+    session("old", "someone-else", -10 ** 6 - 60)
+    session("one", "someone-else", 1)
+    assert doctor.provider_problems(pack) == []          # one session elsewhere is not a claim
+    session("child", configured, 2, parent="one")        # a delegated child does not count either way
+    session("two", "Someone-Else", 3)
+    session("empty", "", 4)
+    expected = (f"{lane} ran its last two sessions on provider Someone-Else, configured {configured}: "
+                f"another provider plugin may claim {configured}")
+    assert doctor.provider_problems(pack) == [expected]
+    assert expected in doctor.run(pack)
+    monkeypatch.setattr("cockpitlib.hermesrt.run_helper", lambda name, request: (_ for _ in ()).throw(RuntimeError("no hermes")))
+    assert doctor.provider_problems(pack) == [expected]  # Hermes cannot resolve the names: still reported
+    monkeypatch.setattr("cockpitlib.hermesrt.run_helper", resolver)
+    config_path = os.path.join(folder, "config.yaml")
+    aliased = yaml.safe_load(open(config_path, encoding="utf-8"))
+    aliased["model"]["provider"] = "someone-else-alias"
+    resolved = {"someone-else-alias": "someone-else"}
+    monkeypatch.setattr("cockpitlib.hermesrt.run_helper", lambda name, request: {"results": [
+        {item: resolved.get(item.lower(), item.lower()) for item in request["ops"][0]["names"]}]})
+    stamp = os.path.getmtime(config_path)
+    open(config_path, "w", encoding="utf-8").write(yaml.safe_dump(aliased))
+    os.utime(config_path, (stamp, stamp))
+    assert doctor.provider_problems(pack) == []          # an alias Hermes resolves to the provider it ran on
+    aliased["model"]["provider"] = configured
+    open(config_path, "w", encoding="utf-8").write(yaml.safe_dump(aliased))
+    os.utime(config_path, (stamp, stamp))
+    monkeypatch.setattr("cockpitlib.hermesrt.run_helper", resolver)
+    session("back", configured.upper(), 5)
+    assert doctor.provider_problems(pack) == []          # case is not a different provider
+    session("c1", "custom", 6)
+    session("c2", "custom", 7)
+    assert doctor.provider_problems(pack) == []          # custom is stored without its name
+    db.close()
+    assert doctor.provider_drift(str(tmp_path), "x") == "" and doctor.last_providers(str(tmp_path)) == []
+    (tmp_path / "state.db").write_text("not a database")
+    assert doctor.last_providers(str(tmp_path)) == []
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    plain = sqlite3.connect(bare / "state.db")
+    plain.execute("create table sessions (id text, started_at real)")
+    plain.close()
+    assert doctor.last_providers(str(bare)) == []
+
+    provider = tmp_path / "sdk-provider"
+    provider.mkdir()
+    (provider / "plugin.yaml").write_text("name: sdk\nkind: model-provider\npython_dependencies:\n  - cursor-sdk>=1.0.32,<2\n"
+                                          "pip_dependencies: [PyYAML]\n", encoding="utf-8")
+    pack["extra_plugins"] = [*pack["extra_plugins"], {"name": "sdk", "path": str(provider), "where": ["reviewer"], "provider": True}]
+    asked = []
+
+    def helper(name, request):
+        asked.append((name, request["ops"][0]))
+        return {"results": [{"cursor-sdk>=1.0.32,<2": True, "PyYAML": False}]}
+    monkeypatch.setattr("cockpitlib.hermesrt.run_helper", helper)
+    assert doctor.provider_problems(pack)[-1] == "Hermes's environment lacks PyYAML, a provider plugin's dependency"
+    assert asked == [("plugins", {"op": "installed", "requirements": ["PyYAML", "cursor-sdk>=1.0.32,<2"]})]
+
+    def broken(name, request):
+        raise RuntimeError("hermes not found")
+    monkeypatch.setattr("cockpitlib.hermesrt.run_helper", broken)
+    assert doctor.provider_problems(pack)[-1] == "provider dependencies not checked: hermes not found"
+    monkeypatch.setattr("cockpitlib.hermesrt.run_helper", lambda name, request: {"results": [{"error": "bad requirement"}]})
+    assert doctor.provider_problems(pack)[-1].startswith("provider dependencies not checked:")
+
+
+def test_the_plugins_helper_resolves_provider_aliases_as_hermes_does(monkeypatch):
+    import runpy
+    import types
+    helper = runpy.run_path(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hermes_side", "plugins.py"))
+    providers = types.ModuleType("hermes_cli.providers")
+    providers.normalize_provider = lambda name: {"claude": "anthropic"}.get(name.strip().lower(), name.strip().lower())
+    auth = types.ModuleType("hermes_cli.auth")
+    auth._plugin_aliases = lambda: {"cursor-cli": "cursor-agent"}
+    package = types.ModuleType("hermes_cli")
+    monkeypatch.setitem(sys.modules, "hermes_cli", package)
+    monkeypatch.setitem(sys.modules, "hermes_cli.providers", providers)
+    monkeypatch.setitem(sys.modules, "hermes_cli.auth", auth)
+    assert helper["_canonical"]({"names": ["Claude", "cursor-cli", "cursor"]}) == {"Claude": "anthropic", "cursor-cli": "cursor-agent", "cursor": "cursor"}
+    del auth._plugin_aliases
+    assert helper["_canonical"]({"names": ["cursor-cli"]}) == {"cursor-cli": "cursor-cli"}
+
+
+def test_the_plugins_helper_says_which_requirements_hermes_has(monkeypatch, capsys):
+    # By distribution, not a guessed import name: PyYAML imports as yaml.
+    import runpy
+    helper = runpy.run_path(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hermes_side", "plugins.py"))
+    wanted = ["PyYAML", "pytest>=1", "pytest>=999", "no-such-dist-x", "foo; python_version < '3'"]
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"ops": [{"op": "installed", "requirements": wanted}, {"op": "missing"}]})))
+    assert helper["main"]() == 0
+    results = json.loads(capsys.readouterr().out)["results"]
+    assert results[0] == {"PyYAML": True, "pytest>=1": True, "pytest>=999": False, "no-such-dist-x": False,
+                          "foo; python_version < '3'": None}
+    assert "error" in results[1]
+    import builtins
+    real = builtins.__import__
+
+    def no_packaging(name, *args, **kwargs):
+        if name.startswith("packaging"):
+            raise ImportError(name)
+        return real(name, *args, **kwargs)
+    monkeypatch.setattr(builtins, "__import__", no_packaging)
+    assert helper["_installed"]({"requirements": ["PyYAML>=999", "no-such-dist-x", "foo; python_version < '3'"]}) == {
+        "PyYAML>=999": True, "no-such-dist-x": False, "foo; python_version < '3'": None}
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_cursor_hooks_put_the_fence_in_front_of_a_cursor_agent_lane(env, pack_file, monkeypatch, tmp_path):
+    # A cursor-agent seat runs Cursor's own tools; Hermes's pre_tool_call never sees them, Cursor's preToolUse does.
+    import subprocess
+    from cockpitlib.doctor import run as doctor_run
+    from cockpitlib.setup import cursor_hook_command, cursor_hook_installed, cursor_hooks_path, setup
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    path = cursor_hooks_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    theirs = {"command": "/opt/guard.sh", "matcher": "Shell"}
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump({"version": 1, "hooks": {"preToolUse": [theirs], "stop": [{"command": "/opt/stop.sh"}]}}, handle)
+    setup(pack)
+    assert not cursor_hook_installed()
+    pack["agent"]["cursor_hooks"] = True
+    assert any("agent.cursor_hooks" in item for item in doctor_run(pack))
+    setup(pack)
+    setup(pack)
+    data = json.load(open(path, encoding="utf-8"))
+    assert data["hooks"]["preToolUse"] == [{"command": cursor_hook_command()}, theirs]
+    assert data["hooks"]["stop"] == [{"command": "/opt/stop.sh"}] and cursor_hook_installed()
+    assert not any("agent.cursor_hooks" in item for item in doctor_run(pack))
+    pack["agent"]["cursor_hooks"] = False
+    setup(pack)
+    assert json.load(open(path, encoding="utf-8"))["hooks"]["preToolUse"] == [theirs]
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("{not json")
+    setup(pack)                                   # not opted in: a file cockpit cannot read does not stop setup
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("[1]")
+    setup(pack)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("{not json")
+    pack["agent"]["cursor_hooks"] = True
+    with pytest.raises(CockpitError, match="is not JSON"):
+        setup(pack)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("[1]")
+    with pytest.raises(CockpitError, match="is not a hooks file"):
+        setup(pack)
+    os.remove(path)
+    setup(pack)
+    assert cursor_hook_installed()
+
+    def ask(payload, lane="worker-1", raw=None):
+        child = {**os.environ, "COCKPIT_PACK": pack_file}
+        child.pop("COCKPIT_LANE", None)
+        if lane:
+            child["COCKPIT_LANE"] = lane
+        done = subprocess.run([sys.executable, cursor_hook_command()], input=raw if raw is not None else json.dumps(payload),
+                              capture_output=True, text=True, env=child, check=False, timeout=60)
+        assert done.returncode == 0, done.stderr
+        return json.loads(done.stdout)
+    roots = [str(env["workspace"])]
+    assert ask({"tool_name": "Shell", "tool_input": {"command": "git push origin rc", "cwd": roots[0]}, "workspace_roots": roots})["permission"] == "deny"
+    refused = ask({"tool_name": "Shell", "tool_input": {"command": "git push origin rc"}, "workspace_roots": roots})
+    assert refused["permission"] == "deny" and refused["agent_message"].startswith("blocked")
+    assert ask({"tool_name": "Shell", "tool_input": {"command": "git status"}, "workspace_roots": roots}) == {"permission": "allow"}
+    assert ask({"tool_name": "Read", "tool_input": {"file_path": os.path.join(str(env["home"]), "auth.json")}})["permission"] == "deny"
+    assert ask({"tool_name": "Write", "tool_input": {"file_path": "/etc/cockpit-test", "content": "x"}}, lane="tester-1")["permission"] == "deny"
+    assert ask({"tool_name": "MCP:create_issue", "tool_input": {"title": "x"}})["permission"] == "deny"
+    assert ask({"tool_name": "Shell", "tool_input": {"command": "git push origin rc"}}, lane="") == {"permission": "allow"}
+    assert ask({}, raw="{not json")["permission"] == "deny"
+    assert ask({}, raw="{not json", lane="") == {"permission": "allow"}
+    # Cursor lets a call through when a hook crashes: in a lane, a failure of the fence itself is a refusal.
+    crashed = ask({"tool_name": "Shell", "tool_input": {"command": "ls"}, "workspace_roots": 5})
+    assert crashed["permission"] == "deny" and "fence failed" in crashed["agent_message"]
+    assert ask({"tool_name": "Shell", "tool_input": {"command": "ls"}, "workspace_roots": 5}, lane="") == {"permission": "allow"}
+
+
+def test_the_cursor_hook_maps_cursor_tools_to_the_names_the_fence_knows():
+    import runpy
+    hook = runpy.run_path(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hooks", "cursor.py"))
+    call = hook["hermes_call"]
+    assert call("Shell", {"command": "ls"}) == ("terminal", {"command": "ls"})
+    assert call("Write", {"file_path": "a", "content": "x"}) == ("write_file", {"file_path": "a", "content": "x", "contents": "x"})
+    assert call("Delete", {"file_path": "a"}) == ("write_file", {"file_path": "a"})
+    assert call("Grep", {"file_path": "/", "pattern": "x"}) == ("grep", {"file_path": "/", "pattern": "x"})
+    assert call("MCP:list_pages", None) == ("mcp__cursor__list_pages", {})
+    assert call("WebFetch", {"url": "https://x"}) == ("WebFetch", {"url": "https://x"})

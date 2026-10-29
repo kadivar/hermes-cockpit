@@ -899,6 +899,13 @@ def _egress(egress) -> None:
         raise PackError("egress.yaml mcp_allow must list MCP tool names (mcp__<server>__<tool>)")
     for field in ("local_domains", "destructive_http"):
         _patterns(egress.get(field) or [], field)
+    denied = egress.get("deny_tools") or []
+    if not isinstance(denied, list) or not all(isinstance(item, str) and item for item in denied):
+        raise PackError("egress.yaml deny_tools must list tool names")
+    probes = egress.get("host_probes") or {}
+    if not isinstance(probes, dict) or set(probes) - {"refused", "allowed"} or not all(
+            isinstance(value, list) and all(isinstance(item, str) and item for item in value) for value in probes.values()):
+        raise PackError("egress.yaml host_probes is {refused: [commands], allowed: [commands]}")
     seats = [kind for kind in SEAT_KINDS if kind not in ("_common", "root")]
     for field in ("role_deny", "write_roots"):
         block = egress.get(field) or {}
@@ -925,7 +932,9 @@ def _agent(data) -> None:
     home = raw.get("home") or ""
     if not isinstance(home, str):
         raise PackError("agent.home must be a path")
-    data["agent"] = {"home": home, "add_dirs": list(add_dirs), "args": list(args)}
+    if not isinstance(raw.get("cursor_hooks", False), bool):
+        raise PackError("agent.cursor_hooks is true or false")
+    data["agent"] = {"home": home, "add_dirs": list(add_dirs), "args": list(args), "cursor_hooks": bool(raw.get("cursor_hooks"))}
 
 
 def _router(data) -> None:

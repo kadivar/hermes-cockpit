@@ -229,6 +229,7 @@ def budget_state(pack, now=None) -> dict:
     why = over_budget(spent, budget["monthly_usd"], counted, budget["plan_window_max_pct"], used)
     fullest = max(counted, key=lambda window: window.get("used") or 0, default=None)
     return {"month_usd": round(spent, 2), "cap_usd": budget["monthly_usd"], "max_pct": budget["plan_window_max_pct"],
-            "window": fullest, "windows": read["windows"], "error": read["error"], "over": bool(why), "why": why,
+            "window": fullest, "windows": read["windows"], "error": read["error"], "unmetered": read.get("unmetered") or [],
+            "over": bool(why), "why": why,
             "families": sorted(used), "ignored": sorted({str(window.get("provider")) for window in read["windows"]
                                                           if window not in counted})}

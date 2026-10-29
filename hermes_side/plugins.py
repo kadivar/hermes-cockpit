@@ -1,6 +1,6 @@
 """Hermes's own plugin bookkeeping, from inside Hermes's environment (see cockpitlib.hermesrt): the install record's
 revision after cockpit updated itself, so `hermes plugins check-updates` and the Plugins page agree with the checkout;
-and the live activation nudge after an update.
+and the live activation nudge after an update; whether a provider plugin's requirements are installed; what a provider name resolves to.
 stdin: {"ops": [{"op": name, ...}]}. stdout: {"results": [...]}, one result per op, in order.
 """
 import json
@@ -26,9 +26,58 @@ def _activate(op):
     return activate_plugin_now(str(op["name"]), in_process=False)
 
 
+def _installed(op):
+    """Whether each requirement is installed in Hermes's own environment, where a provider plugin's dependencies live: the
+    distribution by its name (not a guessed import name), at a version the requirement accepts when `packaging` is there
+    to say. A requirement whose environment marker does not apply here answers None."""
+    import re
+    from importlib.metadata import PackageNotFoundError, version
+    try:
+        from packaging.requirements import Requirement
+    except ImportError:
+        Requirement = None
+    found = {}
+    for text in op.get("requirements") or []:
+        if Requirement is not None:
+            requirement = Requirement(str(text))
+            name, specifier, marker = requirement.name, requirement.specifier, requirement.marker
+        else:
+            name, specifier, marker = re.split(r"[\s<>=!~;\[@(]", str(text).strip(), maxsplit=1)[0], None, None
+            if ";" in str(text):   # an environment marker this interpreter cannot read without packaging
+                found[text] = None
+                continue
+        if marker is not None and not marker.evaluate():
+            found[text] = None
+            continue
+        try:
+            have = version(name)
+        except PackageNotFoundError:
+            found[text] = False
+            continue
+        found[text] = not specifier or specifier.contains(have, prereleases=True)
+    return found
+
+
+def _canonical(op):
+    """Each provider name as Hermes resolves it: an alias (and a plugin provider's alias) to the canonical id."""
+    from hermes_cli.providers import normalize_provider
+    try:
+        from hermes_cli.auth import _plugin_aliases
+        plugin = _plugin_aliases()
+    except Exception:
+        plugin = {}
+    found = {}
+    for name in op.get("names") or []:
+        key = normalize_provider(str(name))
+        found[name] = plugin.get(key, key)
+    return found
+
+
 OPS = {
     "record_revision": _record_revision,
     "activate": _activate,
+    "installed": _installed,
+    "canonical": _canonical,
 }
 
 

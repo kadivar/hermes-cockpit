@@ -46,6 +46,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("COCKPIT_HERMES_HOME", str(home))
     monkeypatch.setenv("COCKPIT_PACK", PACK)
     monkeypatch.setenv("COCKPIT_WT", str(root / "wt"))
+    monkeypatch.setenv("COCKPIT_CURSOR_HOOKS", str(tmp_path / "cursor" / "hooks.json"))
     monkeypatch.setenv("COCKPIT_VOLUMES", str(root / "volumes"))
     monkeypatch.setenv("COCKPIT_HUMAN", "1")
     gnupg = home / "gnupg-none"; gnupg.mkdir(mode=0o700)   # the tests never read the machine's keyring: an unsealed vault is the start state

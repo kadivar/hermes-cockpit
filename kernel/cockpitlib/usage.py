@@ -149,6 +149,8 @@ def _provider_rows(pack, databases) -> list:
 
 
 WINDOWS_FRESH = 300
+# What hermes_side/usage.py answers for a provider Hermes has no usage reader for.
+NO_READER = "no usage reader"
 
 
 def providers_in_use(pack) -> set:
@@ -181,8 +183,9 @@ def _resets_in(stamp, moment: float) -> str:
 
 
 def plan_windows(pack, now=None) -> dict:
-    """{windows: [{provider, name, used, resets_at, resets_in, scope}], error}: each provider's plan windows from
-    Hermes's read-only usage readers, kept for five minutes. A reader that cannot answer is an error, not a zero."""
+    """{windows: [{provider, name, used, resets_at, resets_in, scope}], error, unmetered}: each provider's plan windows from
+    Hermes's read-only usage readers, kept for five minutes. A reader that cannot answer is an error, not a zero; a
+    provider Hermes has no reader for is unmetered, which is a fact about it, not a failure."""
     import json
     from .errors import CockpitError
     from .paths import watch_dir
@@ -194,8 +197,8 @@ def plan_windows(pack, now=None) -> dict:
     except (OSError, ValueError):
         kept = {}
     if isinstance(kept, dict) and kept.get("providers") == wanted and 0 <= moment - float(kept.get("at") or 0) < WINDOWS_FRESH:
-        return {"windows": kept.get("windows") or [], "error": kept.get("error") or ""}
-    windows, errors = [], []
+        return {"windows": kept.get("windows") or [], "error": kept.get("error") or "", "unmetered": kept.get("unmetered") or []}
+    windows, errors, unmetered = [], [], []
     if wanted:
         from .hermesrt import run_helper
         try:
@@ -203,16 +206,19 @@ def plan_windows(pack, now=None) -> dict:
         except CockpitError as exc:
             results, errors = [], [str(exc)]
         for result in results:
+            if result.get("unavailable") == NO_READER and not result.get("windows"):
+                unmetered.append(str(result.get("provider")))
+                continue
             if result.get("unavailable") and not result.get("windows"):
                 errors.append(f"{result.get('provider')}: {result['unavailable']}")
             for window in result.get("windows") or []:
                 windows.append({"provider": result.get("provider"), "name": window.get("label"), "used": round(float(window["used_percent"])),
                                 "resets_at": window.get("resets_at"), "resets_in": _resets_in(window.get("resets_at"), moment),
                                 "scope": window.get("scope") or "account"})
-    record = {"at": moment, "providers": wanted, "windows": windows, "error": "; ".join(errors)}
+    record = {"at": moment, "providers": wanted, "windows": windows, "error": "; ".join(errors), "unmetered": unmetered}
     os.makedirs(os.path.dirname(path), exist_ok=True)
     json.dump(record, open(path, "w", encoding="utf-8"))
-    return {"windows": windows, "error": record["error"]}
+    return {"windows": windows, "error": record["error"], "unmetered": unmetered}
 
 
 # ---------- the Usage page: every seat session and the coding tool's transcripts, by lane / ticket / day / model ----------

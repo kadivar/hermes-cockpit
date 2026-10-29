@@ -11,3 +11,7 @@ role_deny:
 write_roots:
   tester: ["{workspace}/acme-evidence"]
 local_domains: ["\\.acme\\.internal\\b"]
+deny_tools: ["browser_cdp"]
+host_probes:
+  refused: ["curl https://app.acme.example/login"]
+  allowed: ["git -C /srv/acme status"]

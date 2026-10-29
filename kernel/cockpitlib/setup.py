@@ -199,6 +199,9 @@ def setup(pack, rerender=False, seat="") -> list:
     _retire_crons()
     written.append(_gateway_marker())
     written.append(_allow_hook(pack))
+    hooked = _cursor_hook(pack)
+    if hooked:
+        written.append(hooked)
     _bin_link()
     _register_crons(pack)
     _reload_gateway()
@@ -482,11 +485,28 @@ def _enable(text, names) -> str:
     return yaml.safe_dump(data, sort_keys=False)
 
 
+def _unlink_dropped_providers(home, pack, kind) -> None:
+    """A provider link cockpit made for a plugin the pack no longer gives this kind goes, so it cannot claim the seat.
+
+    Only a symlink to a path some pack extra_plugins entry declares is touched; a provider installed by hand stays.
+    """
+    folder = os.path.join(home, "plugins", "model-providers")
+    if not os.path.isdir(folder):
+        return
+    declared = {os.path.realpath(plugin["path"]) for plugin in (pack or {}).get("extra_plugins") or [] if plugin["provider"]}
+    kept = {plugin["name"] for plugin in extra_plugins_for(pack, kind) if plugin["provider"]}
+    for name in sorted(os.listdir(folder)):
+        link = os.path.join(folder, name)
+        if name not in kept and os.path.islink(link) and os.path.realpath(link) in declared:
+            os.remove(link)
+
+
 def _seat_plugin(lane, pack=None, kind="") -> None:
     """A seat loads register() only from its own plugins/ and its own plugins.enabled, and skills from its skills/."""
     folder = profile_dir(lane)
     _link_plugin(folder)
     _unlink_bundled_skills(folder)
+    _unlink_dropped_providers(folder, pack, kind)
     for plugin in extra_plugins_for(pack, kind):
         _link_plugin(folder, plugin)
     for skill in seat_skills_for(pack, kind):
@@ -1011,6 +1031,55 @@ def _gateway_marker() -> str:
     path = os.path.join(hermes_home(), "gateway.state")
     if not os.path.isfile(path):
         _write(path, "stopped\n")
+    return path
+
+
+def cursor_hooks_path() -> str:
+    return os.environ.get("COCKPIT_CURSOR_HOOKS") or os.path.join(os.path.expanduser("~"), ".cursor", "hooks.json")
+
+
+def cursor_hook_command() -> str:
+    return os.path.join(plugin_root(), "hooks", "cursor.py")
+
+
+def cursor_hook_installed(path: str = "") -> bool:
+    """Cursor's own hooks file runs cockpit's fence before each tool call of a Cursor agent."""
+    path = path or cursor_hooks_path()
+    try:
+        data = json.loads(open(path, encoding="utf-8").read())
+    except (OSError, json.JSONDecodeError):
+        return False
+    entries = ((data.get("hooks") or {}).get("preToolUse") or []) if isinstance(data, dict) else []
+    return any(isinstance(item, dict) and item.get("command") == cursor_hook_command() and not item.get("matcher") for item in entries)
+
+
+def _cursor_hook(pack) -> str:
+    """agent.cursor_hooks puts cockpit's fence in Cursor's hooks file, for the lanes whose model is Cursor's own agent: Hermes
+    sees none of that agent's tool calls. The hook allows every call outside a lane, so a person's Cursor is untouched. Other
+    hooks in the file stay; turning the key off takes cockpit's entry out again."""
+    wanted = bool((pack.get("agent") or {}).get("cursor_hooks"))
+    path = cursor_hooks_path()
+    if not wanted and not os.path.isfile(path):
+        return ""
+    try:
+        data = json.loads(open(path, encoding="utf-8").read()) if os.path.isfile(path) else {}
+    except (OSError, json.JSONDecodeError) as exc:
+        if not wanted:
+            return ""   # a file cockpit cannot read holds no entry of cockpit's: a pack that did not opt in is not stopped
+        raise CockpitError(f"{path} is not JSON, so cockpit cannot add its hook: {exc}") from exc
+    if not isinstance(data, dict):
+        if not wanted:
+            return ""
+        raise CockpitError(f"{path} is not a hooks file")
+    hooks = data.get("hooks") if isinstance(data.get("hooks"), dict) else {}
+    entries = [item for item in hooks.get("preToolUse") or [] if not (isinstance(item, dict) and item.get("command") == cursor_hook_command())]
+    if wanted:
+        entries.insert(0, {"command": cursor_hook_command()})
+    if entries == (hooks.get("preToolUse") or []):
+        return ""
+    data = {"version": data.get("version", 1), **{k: v for k, v in data.items() if k not in ("version", "hooks")},
+            "hooks": {**hooks, "preToolUse": entries}}
+    _write(path, json.dumps(data, indent=2) + "\n")
     return path
 
 

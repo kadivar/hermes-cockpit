@@ -994,6 +994,9 @@ def check_tool(name: str, tool_input) -> str:
         if reason:
             return reason
     pack = _bound_pack()
+    # The pack names tools no lane may call at all, e.g. raw CDP when its browser rule allows only one driver.
+    if os.environ.get("COCKPIT_LANE") and name in ((pack.get("egress") or {}).get("deny_tools") or []):
+        return _blocked(f"a tool the pack refuses on lanes ({name})")
     _touch_slot(pack)
     reason = _staging_write(runs, pack) or _shared_browser_leaves(name, tool_input, pack) or _browser_session(name, tool_input, pack)
     if reason:

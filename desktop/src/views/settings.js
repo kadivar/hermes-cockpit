@@ -78,7 +78,7 @@ function Settings() {
     box('Budget (stops new kickoffs; the lanes already running finish)',
       row('Monthly cap, $', `the Hermes stack's list-price estimate this month (the Usage page): ≈$${(b.month_usd || 0).toFixed(2)}${b.cap_usd ? ` of $${b.cap_usd.toFixed(2)}` : ' · 0 = no cap'}`, field('budget.monthly_usd', form.budget.monthly_usd, { min: 0, step: 10 })),
       b.cap_usd ? bar(monthPct, 100) : null,
-      row('Plan window ceiling, %', w ? `the fullest provider plan window: ${w.name} ${w.used}% used, resets in ${w.resets_in}` : 'the provider plan windows (hermes usage) could not be read', field('budget.plan_window_max_pct', form.budget.plan_window_max_pct, { min: 1, max: 100, step: 5 })),
+      row('Plan window ceiling, %', w ? `the fullest provider plan window: ${w.name} ${w.used}% used, resets in ${w.resets_in}` : (b.unmetered || []).length && !b.error ? `no plan windows: Hermes reads none for ${b.unmetered.join(', ')} (not metered)` : 'the provider plan windows (hermes usage) could not be read', field('budget.plan_window_max_pct', form.budget.plan_window_max_pct, { min: 1, max: 100, step: 5 })),
       w ? bar(w.used, form.budget.plan_window_max_pct) : null,
       (b.ignored || []).length ? h('div', { style: sub }, `not counted: ${b.ignored.join(', ')} — no Hermes lane runs that model (the lanes run ${(b.families || []).join(', ') || '…'})`) : null),
     box('Your Chrome', row('Lend it for, hours', 'how long a ticket keeps your Chrome when you tick "use my Chrome" on a kickoff; screen recordings stay yours (/test run record outside Hermes)', field('shared_chrome_hours', form.shared_chrome_hours, { min: 0.25, max: 24, step: 0.5 }))),
