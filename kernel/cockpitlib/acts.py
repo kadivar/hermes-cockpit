@@ -1042,6 +1042,7 @@ def continue_ticket(pack, ticket: str, prompt: str, evidence=None, kind: str = "
     else:
         card_id = place_card(pack["board"], title, lane, status, body=card_body, kind="reopened", ticket=ticket, pack=pack)
     stayed = [card["id"] for card in board_cards(pack["board"]) if card["id"] in closed and card.get("status") in ("done", "archived")]
+    retired = _retire_done_rows(pack, ticket, card_id, mode)
     return {
         "ok": True,
         "card_id": card_id,
@@ -1051,8 +1052,32 @@ def continue_ticket(pack, ticket: str, prompt: str, evidence=None, kind: str = "
         "path": path,
         "closed": stayed,
         "cards": made,
-        "out": f"{mode} {ticket}",
+        "reopened": retired,
+        "out": f"{mode} {ticket}" + (f"; {', '.join(retired)} reopened" if retired else ""),
     }
+
+
+def _retire_done_rows(pack, ticket: str, card: str, kind: str) -> list:
+    """A reopen or a rework ends the wait for the human's "done" ack: every ticket-done of the ticket still pending or
+    acknowledged moves to `reopened` (the state the intents table already had for it, which nothing set), so its Inbox row
+    leaves with the work that reopened it. The PR watch writes a fresh row once the reopened work is merged and nothing is
+    open (prwatch._covered reads a reopened row as covering nothing)."""
+    from .intents import advance, all_intents, save
+    from .store import log
+    from .timeutil import iso
+    moved = []
+    for intent in all_intents(ticket):
+        if intent.get("type") != "ticket-done" or intent.get("status") not in ("pending", "acknowledged"):
+            continue
+        advance(intent, "reopened", f"{kind} card {card}")
+        intent["reopened"] = {"card": card, "kind": kind, "time": iso()}
+        save(intent)
+        log(f"REOPENED {intent['id']} by {kind} card {card}")
+        if (pack.get("outbox") or {}).get("comment_card") and intent.get("card_id"):
+            note_card(pack, intent["card_id"], "cockpit", f"{intent['id']}: {ticket} was {'reworked' if kind == 'rework' else 'reopened'} "
+                                                          f"on card {card}; a new done row follows the next merge")
+        moved.append(intent["id"])
+    return moved
 
 
 def _ticket_repos(pack, ticket: str) -> list:

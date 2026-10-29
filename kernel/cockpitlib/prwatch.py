@@ -501,9 +501,12 @@ def _owes_done(ticket: str) -> bool:
 
 def _covered(intents, numbers) -> bool:
     """A ticket-done row covers these PRs: one still waiting for the ack covers what is merged now, one written before rows
-    named their PRs covers everything it saw, and any other covers the PRs it names."""
-    return any(row["type"] == "ticket-done" and (row.get("status") in OPEN_STATUSES or not (row.get("payload") or {}).get("numbers")
-                                                or set(numbers) <= set((row.get("payload") or {}).get("numbers") or ()))
+    named their PRs covers everything it saw, and any other covers the PRs it names. A `reopened` row covers nothing: the
+    ticket was reopened or reworked after it, so the next time every PR is merged and nothing is open, a fresh row asks for
+    the ack, whether that merge is a new PR or the same numbers."""
+    return any(row["type"] == "ticket-done" and row.get("status") != "reopened"
+               and (row.get("status") in OPEN_STATUSES or not (row.get("payload") or {}).get("numbers")
+                    or set(numbers) <= set((row.get("payload") or {}).get("numbers") or ()))
                for row in intents)
 
 
