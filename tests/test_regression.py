@@ -3497,12 +3497,13 @@ def test_standup_without_a_command_is_stored_and_not_sent(env, pack_file, monkey
     stored = standup_send(quiet, f"note {pack['name']}")
     assert stored["sent"] is False
     assert result["sent"] is False
-    assert result["out"] == "standup stored"
+    assert result["out"] == "standup kept: the pack has no notify.standup command to send it"
     note = open(os.path.join(platform_dir(), "standup.md"), encoding="utf-8").read()
     assert pack["name"] in note
     assert other["name"] not in note
     assert not os.path.isfile(os.path.join(platform_dir(), "standup.sent"))
-    assert _client().get("/standup").json()["status"] == "draft"
+    # confirmed with no channel to send it to: kept, and its Inbox row (shown only for a draft) leaves
+    assert _client().get("/standup").json()["status"] == "kept"
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

@@ -3008,8 +3008,8 @@ function Inbox({ rows, refresh, openAll }) {
       if (it.href) host.navigate(it.href);
       return;
     }
-    if (it.card || it.detail || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged || it.advisory || it.answer || it.note) setSel(sel && sel.key === it.key ? null : it);
-    else openIntent(it.intent);
+    if (it.card || it.detail || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged || it.advisory || it.answer || it.note || it.merge) setSel(sel && sel.key === it.key ? null : it);
+    else if (it.intent) openIntent(it.intent);
   };
   const header = (k, title, hint) => h(
     "div",

@@ -1113,9 +1113,11 @@ def mount(router):
             text = open(path, encoding="utf-8").read()
         sent_path = os.path.join(platform_dir(), "standup.sent")
         sent_body = open(sent_path, encoding="utf-8").read() if os.path.isfile(sent_path) else ""
+        kept_path = os.path.join(platform_dir(), "standup.kept")
+        kept_body = open(kept_path, encoding="utf-8").read() if os.path.isfile(kept_path) else ""
         status = ""
         if text.strip():
-            status = "sent" if sent_body.strip() == text.strip() else "draft"
+            status = "sent" if sent_body.strip() == text.strip() else "kept" if kept_body.strip() == text.strip() else "draft"
         since = ""
         for line in text.splitlines():
             if line.startswith("Since "):

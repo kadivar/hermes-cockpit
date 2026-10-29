@@ -2692,9 +2692,13 @@ def standup_send(pack, text) -> dict:
         handle.write(body + "\n")
     sent_path = os.path.join(folder, "standup.sent")
     if not command(pack, "standup"):
+        # no channel to send it to: the confirmed note is kept here, and that closes its row (it stayed a draft, so
+        # Confirm seemed to do nothing)
         if os.path.isfile(sent_path):
             os.remove(sent_path)
-        return {"ok": True, "sent": False, "out": "standup stored"}
+        with open(os.path.join(folder, "standup.kept"), "w", encoding="utf-8") as handle:
+            handle.write(body + "\n")
+        return {"ok": True, "sent": False, "out": "standup kept: the pack has no notify.standup command to send it"}
     # The human sends the standup and sees a failure at once, so it is not kept for the Inbox.
     sent, detail = run(pack, "standup", body, key=time.strftime("%Y-%m-%d"))
     if not sent:
