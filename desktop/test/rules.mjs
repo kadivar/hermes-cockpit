@@ -38,7 +38,7 @@ const entry = [
   `export { default as plugin } from ${JSON.stringify(src('index.js'))}`,
   `export { OutboxPage, KickoffForm } from ${JSON.stringify(src('app.js'))}`,
   `export { Detail, CiOverride } from ${JSON.stringify(src('views/outbox.js'))}`,
-  `export { BlockedCard, ReReviewPanel, credentialAsk, PrGroupPanel, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel } from ${JSON.stringify(src('views/inbox.js'))}`,
+  `export { BlockedCard, ReReviewPanel, credentialAsk, PrGroupPanel, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel } from ${JSON.stringify(src('views/inbox.js'))}`,
   `export { DiffView } from ${JSON.stringify(src('lib/diff.js'))}`,
   `export { Board, splitDone, stackByTicket, RECENT_HOURS } from ${JSON.stringify(src('views/board.js'))}`,
   `export { DemoSection, SessionCard } from ${JSON.stringify(src('views/demo.js'))}`,
@@ -46,7 +46,7 @@ const entry = [
   `export { Settings } from ${JSON.stringify(src('views/settings.js'))}`,
   `export { Tickets } from ${JSON.stringify(src('views/tickets.js'))}`,
   `export { DecidePanel, decisionText } from ${JSON.stringify(src('views/decide.js'))}`,
-  `export { ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS } from ${JSON.stringify(src('views/outbox.js'))}`,
+  `export { ReworkForm, ReopenForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS } from ${JSON.stringify(src('views/outbox.js'))}`,
   `export { TerminalModal } from ${JSON.stringify(src('views/chat.js'))}`,
   `export { ChangeModal, MapPopover, changeLabel, fileOf } from ${JSON.stringify(src('views/platform.js'))}`,
   `export { AdvisoryPanel, AdvisoriesTab } from ${JSON.stringify(src('views/advisories.js'))}`,
@@ -75,7 +75,7 @@ const ctx = {
   registerMany(items) { this.registered.push(...items) },
 }
 const mod = await import(pathToFileURL(outfile).href)
-const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, Usage, Settings, Tickets, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml } = mod
+const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, Usage, Settings, Tickets, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml } = mod
 mod.plugin.register(ctx)
 const chip = ctx.registered.find((x) => x.id === 'chip')
 
@@ -1042,6 +1042,43 @@ test('decide: the gatekeeper\'s ask, reason and rework render as markdown when t
   assert.match(html, /<code>row 3<\/code>/); assert.match(html, /<strong>gaps<\/strong>/)   // the rework sits in a collapsed section
   const plain = render(createElement(DecidePanel, { r: { ...r, hold_html: undefined } }))
   assert.ok(plain.includes('Keep `row 3`?') && !plain.includes('<code>row 3</code>'))
+})
+test('inbox: a finished question card is a row (use answer) with the lane\'s summary; its pane has the one-click Reopen with this, Rework only with repos, Kick off, Dismiss, the references and the follow-up preset', () => {
+  const answer = { card: 't_1d726ff1', ticket: 'TASK-13363', title: 'TASK-13363: analysis', lane: 'analyst-2', mode: 'analyst', kind: 'analyst', completed: ago(30), follows: '',
+    summary: 'The divider is white because `page.css` ignores the background. See qa/TASK-13363/analyst-findings.md', summary_html: '<p>The divider is white because <code>page.css</code> ignores the background.</p>',
+    references: [{ name: 'analyst-findings.md', rel: 'hermes/qa/TASK-13363/analyst-findings.md', path: '/ws/hermes/qa/TASK-13363/analyst-findings.md', size: 1200, mtime: 1 }, { name: 'before-A4.png', rel: 'hermes/qa/TASK-13363/evidences/before-A4.png', path: '/ws/hermes/qa/TASK-13363/evidences/before-A4.png', size: 90000, mtime: 2 }],
+    report_html: '<h2>Findings</h2><p>the report body</p>', report_name: 'analyst-findings.md', followup_text: 'Follow-up to card t_1d726ff1 on TASK-13363. Read hermes/qa/TASK-13363/analyst-findings.md. Do not redo the investigation.',
+    reopen_prompt: 'The divider is white…\n\nReferences:\n- hermes/qa/TASK-13363/analyst-findings.md', rework_repos: [], used_by: [], dismissed: '' }
+  // the row: after the blocked cards, before the intents; action "use answer"
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], answers: [answer] }, 'sweep-state': { running: false, requested: false } })
+  const t = table(render(createElement(OutboxPage, { initialView: 'inbox' }))); assert.equal(t.rows.length, 1)
+  const [tk, a, w] = t.rows[0]; assert.deepEqual([tk.text, a.text.replace(/^\S*\s/, ''), a.color], ['TASK-13363', 'use answer', ACCENT])
+  assert.match(w.text, /^analyst-2 answered: The divider is white because/)
+  // the pane
+  const pane = render(createElement(AnswerPanel, { a: answer, onDone() {} }))
+  assert.match(pane, /TASK-13363 · analyst-2 answered/); assert.match(pane, /<code>page.css<\/code>/)
+  assert.equal(buttons(pane, 'Reopen with this').length, 1); assert.equal(buttons(pane, 'Dismiss').length, 1); assert.equal(buttons(pane, 'Kick off with this').length, 1)
+  assert.equal(buttons(pane, 'Ask for a patch plan').length, 1); assert.equal(buttons(pane, 'Rework with this').length, 0, 'no delivered repo: no rework')
+  assert.match(pane, /edit first/); assert.match(pane, /References \(2\)/); assert.match(pane, /analyst-findings\.md/); assert.match(pane, /before-A4\.png/)
+  assert.deepEqual(sections(pane).map((x) => x.title), ['Report · analyst-findings.md']); assert.equal(sections(pane)[0].open, false, 'the report is folded; the summary is open')
+  assert.match(pane, /Follow-up to card t_1d726ff1 on TASK-13363/)   // the follow-up box carries the preset
+  assert.equal(all(parse(pane), (n) => n.tag === 'input' && n.attrs.value === 'TASK-13363').length, 1, 'the kick-off ticket box is prefilled with the answer\'s ticket')
+  // delivered repos: the rework button appears; a follow-up row names the card it follows
+  const more = render(createElement(AnswerPanel, { a: { ...answer, rework_repos: ['repo-api'], follows: 't_0556d9a7' }, onDone() {} }))
+  assert.equal(buttons(more, 'Rework with this').length, 1); assert.match(more, /follow-up to card t_0556d9a7/)
+  // a reference a later card rewrote is the ticket's, marked shared
+  const shared = render(createElement(AnswerPanel, { a: { ...answer, references: [{ ...answer.references[0], shared: true }] }, onDone() {} }))
+  assert.equal(all(parse(shared), (n) => n.attrs['data-shared'] === '1').length, 1); assert.match(shared, /a later card rewrote it/)
+  assert.equal(all(parse(pane), (n) => n.attrs['data-shared'] === '1').length, 0)
+  // a card that ended without a summary and wrote no file still shows, with its files line saying so
+  const bare = render(createElement(AnswerPanel, { a: { ...answer, summary: '', summary_html: '', references: [], report_html: '' }, onDone() {} }))
+  assert.match(bare, /ended without a summary/); assert.match(bare, /no file under qa\/ was written/)
+  // the "edit first" form is the Reopen form prefilled: ReopenForm takes `initial`
+  const form = render(createElement(mod.ReopenForm, { ticket: 'TASK-13363', initial: { prompt: answer.reopen_prompt, files: [{ name: 'analyst-findings.md', path: 'hermes/qa/TASK-13363/analyst-findings.md' }], from_answer: 't_1d726ff1' }, onDone() {} }))
+  assert.match(form, /References:/); assert.match(form, /analyst-findings\.md/); assert.equal(buttons(form, /Reopen → intake proposes/).length, 1)
+  // an older backend without the key renders the Inbox as before
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false } })
+  assert.equal(table(render(createElement(OutboxPage, { initialView: 'inbox' }))).rows.length, 0)
 })
 test('inbox: a refusal\'s reason renders as markdown when the backend sends reason_html', () => {
   const r = { key: 'TASK-13076|jira-comment|t_82|', ticket: 'TASK-13076', type: 'jira-comment', card: 't_82', card_title: 'TASK-13076: test', card_lane: 'tester-3', card_status: 'done', lane: 'tester-3', intent: '', reason: 'no `Summary` table', reason_html: '<p>no <code>Summary</code> table</p>', time: '2026-10-28T12:14:17+02:00' }

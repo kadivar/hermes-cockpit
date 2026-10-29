@@ -405,6 +405,9 @@ def kickoff(body: dict):
                      evidence=body.get("evidence") or [])
         if isinstance(made, dict) and not made.get("out"):   # the toast says what started
             made["out"] = f"{made.get('card_id') or ''} {made.get('title') or ''} for {made.get('lane') or 'a lane'}".strip()
+        if body.get("from_answer"):   # kicked off from an answer row: the row records it and leaves
+            from cockpitlib.answers import use
+            use(str(body["from_answer"]), body.get("mode") or "intake", (made or {}).get("card_id") or "")
         return made
     except CockpitError as exc:
         raise HTTPException(409, str(exc)) from exc
@@ -520,9 +523,11 @@ def needs_you():
     pending_update = inbox_row()
     if pending_update:
         rows.append(pending_update)
+    from cockpitlib.answers import rows as answer_rows
     from cockpitlib.prwatch import merge_ready
+    # answers: a finished question card's summary and files, a row until used or dismissed (cockpitlib.answers)
     return {"rows": rows, "cards": open_card_rows(pack["board"], pack), "watchers": rows, "privileged": inbox_rows(pack),
-            "plugins": plugin_rows(), "merge_ready": merge_ready()}
+            "plugins": plugin_rows(), "merge_ready": merge_ready(), "answers": answer_rows(pack)}
 
 
 from dashboard.cockpit.routes import mount

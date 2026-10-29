@@ -578,7 +578,7 @@ def mount(router):
         from cockpitlib.acts import continue_ticket
         from cockpitlib.errors import Conflict
         try:
-            return continue_ticket(
+            made = continue_ticket(
                 pack,
                 body.get("ticket") or "",
                 body.get("prompt") or "",
@@ -588,6 +588,33 @@ def mount(router):
             )
         except Conflict as exc:
             raise HTTPException(409, str(exc)) from exc
+        except CockpitError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if body.get("from_answer"):   # reopened from an answer row: the row records it and leaves
+            from cockpitlib.answers import use
+            use(str(body["from_answer"]), body.get("kind") or "reopen", made.get("card_id") or "")
+        return made
+
+    @router.post("/answer-followup")
+    def answer_followup(body: dict):
+        """A follow-up question on a finished answer (the patch plan is the preset): a new card of the same mode with the
+        answer's files as evidence."""
+        pack = _guard()
+        from cockpitlib.answers import followup
+        from cockpitlib.errors import Conflict
+        try:
+            return followup(pack, body.get("card") or "", body.get("prompt") or "")
+        except Conflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except CockpitError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @router.post("/answer-dismiss")
+    def answer_dismiss(body: dict):
+        pack = _guard()
+        from cockpitlib.answers import dismiss
+        try:
+            return dismiss(pack, body.get("card") or "")
         except CockpitError as exc:
             raise HTTPException(400, str(exc)) from exc
 

@@ -2709,8 +2709,16 @@ def standup_send(pack, text) -> dict:
 def kickoff_text(pack, ticket, mode, prompt) -> str:
     from .pack import agent_launch
     from .prompts import resolve
+    from .registry import kickoff_modes
     skills = ((pack.get("skills") or {}).get("kickoff") or {}).get(mode) or []
     launch = agent_launch(pack)
+    # A question's answer is read in the Inbox (cockpitlib.answers): the complete call's summary and the files the lane
+    # wrote under qa/<ticket>/ are the row. The other modes' work reaches the human through their intents and cards.
+    question = (kickoff_modes(pack).get(mode) or {}).get("capacity_bucket") == "question"
+    finish = ("Finish with the board's complete call: your summary and every file you wrote under "
+              f"{os.path.join(qa(), ticket)}/ reach the human's Inbox as the answer. Name each file you wrote in the summary; "
+              "a question for the human is a block, as always.") if question else \
+        "Finish with the board's complete call. The human reads it on the Cockpit page."
     lines = [
         f"{ticket}: {mode}",
         resolve(pack, prompt) if prompt else f"Kick off {ticket}.",
@@ -2728,11 +2736,3 @@ def kickoff_text(pack, ticket, mode, prompt) -> str:
     if checkout and os.path.isdir(checkout):
         lines.append(f"Ticket checkout: {checkout}")
     return "\n".join(lines) + "\n"
-    from .registry import kickoff_modes
-    # A question's answer is read in the Inbox (cockpitlib.answers): the complete call's summary and the files the lane
-    # wrote under qa/<ticket>/ are the row. The other modes' work reaches the human through their intents and cards.
-    question = (kickoff_modes(pack).get(mode) or {}).get("capacity_bucket") == "question"
-    finish = ("Finish with the board's complete call: your summary and every file you wrote under "
-              f"{os.path.join(qa(), ticket)}/ reach the human's Inbox as the answer. Name each file you wrote in the summary; "
-              "a question for the human is a block, as always.") if question else \
-        "Finish with the board's complete call. The human reads it on the Cockpit page."

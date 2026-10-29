@@ -154,7 +154,8 @@
     "fails": 0,
     "last_ok": "2026-10-11T15:00:00Z"
    }
-  ]
+  ],
+  "answers": []
  },
  "sweep-state": {
   "running": false,

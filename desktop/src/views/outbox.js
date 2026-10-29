@@ -60,12 +60,13 @@ function ReworkForm({ ticket, repos, delivered, onDone }) {
     h(ClearableTextarea, { value: prompt, onChange: (e) => setPrompt(e.target.value), rows: 4, autoFocus: true, placeholder: 'e.g. CS: slides.js:1045 uses if/else — the code-style rule asks for early returns and guard clauses', className: 'rounded border bg-transparent px-1.5 py-1', style: { borderColor: stroke } }),
     h('div', { className: 'flex gap-1.5' }, h('button', { type: 'button', disabled: busy || !prompt.trim() || !chosen.length, onClick: go, className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-warning, #c98a00)', color: '#fff' } }, busy ? 'working' : `Rework ${chosen.join(', ') || '…'}`), btn('Cancel', () => onDone && onDone())))
 }
-function ReopenForm({ ticket, onDone, title }) {
-  const [prompt, setPrompt] = useState(''); const [files, setFiles] = useState([]); const [busy, setBusy] = useState(false)
+// initial: an answer row's "edit first" opens it prefilled ({ prompt, files, from_answer }); the ticket-done row opens it empty
+function ReopenForm({ ticket, onDone, title, initial }) {
+  const [prompt, setPrompt] = useState((initial && initial.prompt) || ''); const [files, setFiles] = useState((initial && initial.files) || []); const [busy, setBusy] = useState(false)
   const qc = useQueryClient()
   const go = async () => {
     if (!prompt.trim() || busy) return; setBusy(true)
-    try { const r = await post('/reopen-flow', { ticket, prompt, evidence: files.map((f) => f.path), title }); host.notify({ kind: 'success', title: `${ticket} reopened`, message: r.out }); qc.invalidateQueries({ queryKey: ['cockpit'] }); onDone && onDone() }
+    try { const r = await post('/reopen-flow', { ticket, prompt, evidence: files.map((f) => f.path), title, ...(initial && initial.from_answer ? { from_answer: initial.from_answer } : {}) }); host.notify({ kind: 'success', title: `${ticket} reopened`, message: r.out }); qc.invalidateQueries({ queryKey: ['cockpit'] }); onDone && onDone() }
     catch (e) { host.notifyError(e, 'reopen failed') } finally { setBusy(false) }
   }
   return h('div', { className: 'flex flex-col gap-2 rounded border p-2 text-xs', style: { borderColor: 'var(--ui-accent)' } },

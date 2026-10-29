@@ -1267,16 +1267,16 @@ function ReworkForm({ ticket, repos, delivered, onDone }) {
     h("div", { className: "flex gap-1.5" }, h("button", { type: "button", disabled: busy || !prompt.trim() || !chosen.length, onClick: go, className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-warning, #c98a00)", color: "#fff" } }, busy ? "working" : `Rework ${chosen.join(", ") || "\u2026"}`), btn("Cancel", () => onDone && onDone()))
   );
 }
-function ReopenForm({ ticket, onDone, title }) {
-  const [prompt, setPrompt] = useState8("");
-  const [files, setFiles] = useState8([]);
+function ReopenForm({ ticket, onDone, title, initial }) {
+  const [prompt, setPrompt] = useState8(initial && initial.prompt || "");
+  const [files, setFiles] = useState8(initial && initial.files || []);
   const [busy, setBusy] = useState8(false);
   const qc = useQueryClient();
   const go = async () => {
     if (!prompt.trim() || busy) return;
     setBusy(true);
     try {
-      const r = await post("/reopen-flow", { ticket, prompt, evidence: files.map((f) => f.path), title });
+      const r = await post("/reopen-flow", { ticket, prompt, evidence: files.map((f) => f.path), title, ...initial && initial.from_answer ? { from_answer: initial.from_answer } : {} });
       host.notify({ kind: "success", title: `${ticket} reopened`, message: r.out });
       qc.invalidateQueries({ queryKey: ["cockpit"] });
       onDone && onDone();
@@ -2751,6 +2751,86 @@ function PrivilegedPanel({ row, onDone }) {
     )
   );
 }
+var TICKET_KEY = /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)+$/;
+function AnswerPanel({ a, onDone }) {
+  const [busy, setBusy] = useState11(false);
+  const [ask, setAsk] = useState11(a.followup_text || "");
+  const [edit, setEdit] = useState11(false);
+  const [kickTicket, setKickTicket] = useState11(a.ticket || "");
+  const qc = useQueryClient();
+  const refs = a.references || [];
+  const paths = refs.map((f) => f.rel || f.path);
+  const prompt = a.reopen_prompt || a.summary || "";
+  const act = async (fn, done) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await fn();
+      host.notify({ kind: "success", title: `${a.ticket}: ${done}`, message: r && r.out || "" });
+      qc.invalidateQueries({ queryKey: ["cockpit"] });
+      onDone();
+    } catch (e) {
+      host.notifyError(e, `${done} failed`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const primary = (label, onClick, extra = {}) => h("button", { type: "button", disabled: busy || extra.disabled, onClick, title: extra.title || "", className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: extra.bg || "var(--ui-accent)", color: "#fff" } }, label);
+  const key = kickTicket.trim().toUpperCase();
+  return h(
+    "div",
+    { className: "flex h-full min-h-0 flex-col gap-2 overflow-auto p-3 text-xs", "data-answer": a.card },
+    detailHead(`${a.ticket} \xB7 ${a.lane || a.mode} answered`, { text: "answer \xB7 use it or dismiss", color: "var(--ui-accent)" }, a.card),
+    a.follows ? h("div", { style: sub }, `follow-up to card ${a.follows}`) : null,
+    h(
+      "div",
+      { className: "rounded-md border px-3 py-2", style: { borderColor: "var(--ui-accent)", background: "rgba(56,139,253,.06)" } },
+      h("div", { className: "cockpit-head mb-1" }, "the answer"),
+      a.summary_html ? h(RichMd, { html: a.summary_html, className: "leading-relaxed" }) : h("div", { style: sub }, "the card ended without a summary; the files below are the answer")
+    ),
+    refs.length ? h(
+      "div",
+      { className: "flex flex-col gap-1" },
+      h("div", { className: "cockpit-head" }, `References (${refs.length})`),
+      h("div", { className: "flex flex-wrap gap-1" }, ...refs.map((f) => h(
+        "span",
+        { key: f.path, className: "flex items-center gap-1 rounded border px-1", style: { borderColor: stroke, ...f.shared ? { borderStyle: "dashed" } : {} }, title: f.shared ? `${f.rel || f.path} \xB7 the ticket's file: a later card rewrote it, so it is listed here as shared` : f.rel || f.path, "data-shared": f.shared ? "1" : void 0 },
+        h("button", { type: "button", onClick: () => openFile(f.path), style: { color: "var(--ui-accent)" } }, f.name),
+        f.shared ? h("span", { style: sub }, "shared") : null,
+        copyBtn(f.rel || f.path, "path")
+      )))
+    ) : h("div", { style: sub }, "no file under qa/ was written by this card"),
+    a.report_html ? h(Section, { title: `Report \xB7 ${a.report_name || ""}` }, h(RichMd, { html: a.report_html, className: "leading-relaxed" })) : null,
+    h(
+      "div",
+      { className: "flex flex-wrap items-center gap-2" },
+      primary("Reopen with this", () => act(() => post("/reopen-flow", { ticket: a.ticket, prompt, evidence: paths, from_answer: a.card }), "reopened"), { title: "intake reads the answer and its files, proposes, and waits for your go; the ticket-done row, if any, leaves" }),
+      h("a", { href: "#", onClick: (e) => {
+        e.preventDefault();
+        setEdit(!edit);
+      }, style: sub }, edit ? "close the form" : "edit first"),
+      (a.rework_repos || []).length ? primary("Rework with this", () => act(() => post("/kickoff", { ticket: a.ticket, mode: "rework", prompt, repos: a.rework_repos, evidence: paths, from_answer: a.card }), "rework queued"), { bg: "var(--ui-warning, #c98a00)", title: `straight to the worker on ${a.rework_repos.join(", ")}, with a tester and a reviewer behind it` }) : null,
+      btn("Dismiss", () => act(() => post("/answer-dismiss", { card: a.card }), "answer dismissed"), { disabled: busy, title: "read; the row leaves (the card stays on the Board)" })
+    ),
+    edit ? h(ReopenForm, { ticket: a.ticket, initial: { prompt, files: refs.map((f) => ({ name: f.name, path: f.rel || f.path })), from_answer: a.card }, onDone: () => {
+      setEdit(false);
+      onDone();
+    } }) : null,
+    h(
+      "div",
+      { className: "flex items-center gap-2" },
+      h("input", { value: kickTicket, onChange: (e) => setKickTicket(e.target.value), placeholder: "TASK-1", className: "w-32 rounded border bg-transparent px-1.5 py-0.5", style: { ...mono, borderColor: stroke } }),
+      btn("Kick off with this", () => act(() => post("/kickoff", { ticket: key, mode: "intake", prompt, evidence: paths, from_answer: a.card }), `${key} \u2192 intake`), { disabled: busy || !TICKET_KEY.test(key), title: "intake on this ticket, or another one, with the answer and its files as the evidence" })
+    ),
+    h(
+      "div",
+      { className: "flex flex-col gap-1 rounded-md border px-3 py-2", style: { borderColor: stroke } },
+      h("div", { className: "cockpit-head" }, "ask a follow-up (a patch plan is the preset)"),
+      h(ClearableTextarea, { value: ask, onChange: (e) => setAsk(e.target.value), rows: 4, className: "w-full rounded border bg-transparent px-2 py-1 text-xs", style: { borderColor: stroke, resize: "vertical" } }),
+      h("div", { className: "flex items-center gap-2" }, primary("Ask for a patch plan", () => act(() => post("/answer-followup", { card: a.card, prompt: ask }), "follow-up asked"), { disabled: !ask.trim(), title: "a new card of the same lane with the references; its answer comes back here as a row of its own" }))
+    )
+  );
+}
 function Inbox({ rows, refresh, openAll }) {
   const q = useQuery({ queryKey: ["cockpit", "needs-you"], queryFn: () => CTX.rest("/needs-you"), refetchInterval: POLL_MS, retry: 1 });
   const bq = useQuery({ queryKey: ["cockpit", "bumps"], queryFn: () => CTX.rest("/bumps"), refetchInterval: POLL_MS * 6, retry: 0 });
@@ -2776,6 +2856,7 @@ function Inbox({ rows, refresh, openAll }) {
   const cards = q.data && q.data.cards || [];
   const items = [];
   for (const c of cards.filter((x) => (x.status === "blocked" || x.status === "triage") && !(notReady(x) && !x.parked && Date.now() / 1e3 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: "b" + c.id, icon: "\u2753", ticket: c.ticket || "", what: `${c.assignee}${c.status === "triage" ? " (asked twice)" : ""} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, " ").slice(0, 140)}`, action: notReady(c) ? "send back" : credentialAsk(c.question) ? "staging login" : "answer", ts: c.created_at ? new Date(c.created_at * 1e3).toISOString() : null, color: "var(--ui-warning, #c98a00)", card: c });
+  for (const a of q.data && q.data.answers || []) items.push({ key: "ans" + a.card, icon: "\u{1F4A1}", ticket: a.ticket || "", what: `${a.lane || a.mode || "the analyst"} answered: ${(a.summary || (a.references || []).map((f) => f.name).join(", ") || a.title || "").replace(/\s+/g, " ").slice(0, 140)}`, action: "use answer", ts: a.completed || null, color: "var(--ui-accent)", answer: a });
   const seenPr = /* @__PURE__ */ new Set();
   const seenCi = /* @__PURE__ */ new Set();
   for (const r of rows) {
@@ -2893,7 +2974,7 @@ function Inbox({ rows, refresh, openAll }) {
       if (it.href) host.navigate(it.href);
       return;
     }
-    if (it.card || it.detail || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged || it.advisory) setSel(sel && sel.key === it.key ? null : it);
+    if (it.card || it.detail || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged || it.advisory || it.answer) setSel(sel && sel.key === it.key ? null : it);
     else openIntent(it.intent);
   };
   const header = (k, title, hint) => h(
@@ -2973,6 +3054,10 @@ function Inbox({ rows, refresh, openAll }) {
         refresh();
         setSel(null);
       } }) : sel && sel.privileged ? h(PrivilegedPanel, { row: sel.privileged, onDone: () => {
+        q.refetch && q.refetch();
+        refresh();
+        setSel(null);
+      } }) : sel && sel.answer ? h(AnswerPanel, { a: sel.answer, onDone: () => {
         q.refetch && q.refetch();
         refresh();
         setSel(null);
@@ -4587,7 +4672,7 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
     { className: "flex flex-col gap-2 border-b px-3 py-2 text-xs", style: { borderColor: "var(--ui-accent)" } },
     h("div", { className: "flex items-center gap-2" }, h("div", { className: "font-medium" }, "Kick off"), tabs(mode, setMode, [...KICKOFF_TABS, ...added.map((m) => [m.mode, m.label])])),
     mode === "test" ? h("div", { className: "flex items-center gap-2" }, h("span", { style: sub }, "where"), tabs(env, setEnv, envs.map((e) => [e.name, e.slot ? `${e.name} (a slot of this machine)` : `${e.name} (test accounts)`]))) : null,
-    h("div", { style: sub }, mode === "intake" ? 'A tracker key is enough: intake reads the ticket, reproduces on a free slot, proposes the plan on a card and asks you "go?" here. For an issue without a ticket, pick a key like ' + localKey(PROJECT) + " and describe it; intake proposes the ticket too." : mode === "test" ? !slotted ? 'A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on staging with the test accounts in its vault (it never sees a password; a failed login asks you here in a masked form). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. Nothing destructive, nothing outside the test accounts; the test data it creates is kept as the reference and the evidence.' : `A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on its local slot (the ticket's worktree branches when there are any, else the base branch). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. The test data it creates is kept as the reference and the evidence.` : mode === "review" ? "The reviewer checks each PR head out in a worktree, runs your pr-review skill (review \u2192 judge \u2192 moderate) against the real code, leaves the findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing reaches the forge before that." : mode === "bumps" ? "Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you which (the skill's batch confirmation); then per PR: tracker ticket, retarget onto the base branch, rebase, the push (dependency-bot branches only), and the approval once CI is green \u2014 every write comes back here for you to publish. The weekday scan offers the candidates in the Inbox by itself." : plugged ? plugged.text || plugged.label : "The analyst answers with evidence from code, staging and logs (read-only) and posts it on the card."),
+    h("div", { style: sub }, mode === "intake" ? 'A tracker key is enough: intake reads the ticket, reproduces on a free slot, proposes the plan on a card and asks you "go?" here. For an issue without a ticket, pick a key like ' + localKey(PROJECT) + " and describe it; intake proposes the ticket too." : mode === "test" ? !slotted ? 'A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on staging with the test accounts in its vault (it never sees a password; a failed login asks you here in a masked form). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. Nothing destructive, nothing outside the test accounts; the test data it creates is kept as the reference and the evidence.' : `A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on its local slot (the ticket's worktree branches when there are any, else the base branch). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. The test data it creates is kept as the reference and the evidence.` : mode === "review" ? "The reviewer checks each PR head out in a worktree, runs your pr-review skill (review \u2192 judge \u2192 moderate) against the real code, leaves the findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing reaches the forge before that." : mode === "bumps" ? "Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you which (the skill's batch confirmation); then per PR: tracker ticket, retarget onto the base branch, rebase, the push (dependency-bot branches only), and the approval once CI is green \u2014 every write comes back here for you to publish. The weekday scan offers the candidates in the Inbox by itself." : plugged ? plugged.text || plugged.label : "The analyst answers with evidence from code, staging and logs (read-only). Its answer and the files it wrote come to the Inbox as a row: reopen, rework or kick off with them in one click, ask for a patch plan, or dismiss."),
     h(
       "div",
       { className: "flex gap-2" },

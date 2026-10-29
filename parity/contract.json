@@ -141,6 +141,14 @@
     },
     {
       "method": "POST",
+      "path": "/answer-followup"
+    },
+    {
+      "method": "POST",
+      "path": "/answer-dismiss"
+    },
+    {
+      "method": "POST",
       "path": "/verify"
     },
     {
@@ -581,7 +589,7 @@
       "id": "chip.needs",
       "pane": "shell",
       "fixture": "needs-you",
-      "assertion": "Status bar area statusBar.right shows cockpit \u00b7 N need you, or cockpit \u00b7 N at the gate when nothing needs the human. Click navigates to /cockpit."
+      "assertion": "Status bar area statusBar.right shows cockpit · N need you, or cockpit · N at the gate when nothing needs the human. Click navigates to /cockpit."
     },
     {
       "id": "toolbar.inbox",

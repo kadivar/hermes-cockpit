@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react'
-import { host, useQuery, CTX, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, ago, toMs, post, openFile, openIde, trow, SplitList, detailHead, BriefGrid, Section, prButtons, prList } from '../lib/sdk.js'
+import { host, useQuery, useQueryClient, CTX, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, ago, toMs, post, openFile, openIde, trow, SplitList, detailHead, BriefGrid, Section, prButtons, prList } from '../lib/sdk.js'
 import { RichMd } from '../lib/markdown.js'
 import { DiffView, DiffPanel } from '../lib/diff.js'
-import { ReworkForm, Row, Detail, typeCell, prCell, ciCell, typeColor, riskColor, OUTBOX_COLS, COMPACT_COLS, LABELS, pickCells } from './outbox.js'
+import { ReworkForm, ReopenForm, Row, Detail, typeCell, prCell, ciCell, typeColor, riskColor, OUTBOX_COLS, COMPACT_COLS, LABELS, pickCells } from './outbox.js'
 import { Viewer, fmtSize } from './qa.js'
 import { TicketTools, ticketOf, intentCard, copyBtn } from './demo.js'
 import { NextLine } from './settings.js'
@@ -321,6 +321,42 @@ function PrivilegedPanel({ row, onDone }) {
       h('button', { type: 'button', disabled: busy, onClick: () => act('/privileged-approve'), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' } }, 'Approve this step'),
       h('button', { type: 'button', disabled: busy, onClick: () => act('/privileged-deny'), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-danger, #d33)', color: '#fff' } }, 'Deny')))
 }
+// a finished question card (the analyst): its summary and the files it wrote are the answer, a row until you use it or dismiss it
+// (cockpitlib.answers). Reopen with this is one click: the same /reopen-flow the ticket-done row's form posts, with the answer as
+// the prompt and its files as the evidence; "edit first" opens that form prefilled instead.
+const TICKET_KEY = /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)+$/
+function AnswerPanel({ a, onDone }) {
+  const [busy, setBusy] = useState(false); const [ask, setAsk] = useState(a.followup_text || ''); const [edit, setEdit] = useState(false); const [kickTicket, setKickTicket] = useState(a.ticket || '')
+  const qc = useQueryClient()
+  const refs = a.references || []; const paths = refs.map((f) => f.rel || f.path); const prompt = a.reopen_prompt || a.summary || ''
+  const act = async (fn, done) => { if (busy) return; setBusy(true); try { const r = await fn(); host.notify({ kind: 'success', title: `${a.ticket}: ${done}`, message: (r && r.out) || '' }); qc.invalidateQueries({ queryKey: ['cockpit'] }); onDone() } catch (e) { host.notifyError(e, `${done} failed`) } finally { setBusy(false) } }
+  const primary = (label, onClick, extra = {}) => h('button', { type: 'button', disabled: busy || extra.disabled, onClick, title: extra.title || '', className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: extra.bg || 'var(--ui-accent)', color: '#fff' } }, label)
+  const key = kickTicket.trim().toUpperCase()
+  return h('div', { className: 'flex h-full min-h-0 flex-col gap-2 overflow-auto p-3 text-xs', 'data-answer': a.card },
+    detailHead(`${a.ticket} · ${a.lane || a.mode} answered`, { text: 'answer · use it or dismiss', color: 'var(--ui-accent)' }, a.card),
+    a.follows ? h('div', { style: sub }, `follow-up to card ${a.follows}`) : null,
+    h('div', { className: 'rounded-md border px-3 py-2', style: { borderColor: 'var(--ui-accent)', background: 'rgba(56,139,253,.06)' } },
+      h('div', { className: 'cockpit-head mb-1' }, 'the answer'),
+      a.summary_html ? h(RichMd, { html: a.summary_html, className: 'leading-relaxed' }) : h('div', { style: sub }, 'the card ended without a summary; the files below are the answer')),
+    refs.length ? h('div', { className: 'flex flex-col gap-1' }, h('div', { className: 'cockpit-head' }, `References (${refs.length})`),
+      h('div', { className: 'flex flex-wrap gap-1' }, ...refs.map((f) => h('span', { key: f.path, className: 'flex items-center gap-1 rounded border px-1', style: { borderColor: stroke, ...(f.shared ? { borderStyle: 'dashed' } : {}) }, title: f.shared ? `${f.rel || f.path} · the ticket's file: a later card rewrote it, so it is listed here as shared` : (f.rel || f.path), 'data-shared': f.shared ? '1' : undefined },
+        h('button', { type: 'button', onClick: () => openFile(f.path), style: { color: 'var(--ui-accent)' } }, f.name), f.shared ? h('span', { style: sub }, 'shared') : null, copyBtn(f.rel || f.path, 'path')))))
+      : h('div', { style: sub }, 'no file under qa/ was written by this card'),
+    a.report_html ? h(Section, { title: `Report · ${a.report_name || ''}` }, h(RichMd, { html: a.report_html, className: 'leading-relaxed' })) : null,
+    h('div', { className: 'flex flex-wrap items-center gap-2' },
+      primary('Reopen with this', () => act(() => post('/reopen-flow', { ticket: a.ticket, prompt, evidence: paths, from_answer: a.card }), 'reopened'), { title: 'intake reads the answer and its files, proposes, and waits for your go; the ticket-done row, if any, leaves' }),
+      h('a', { href: '#', onClick: (e) => { e.preventDefault(); setEdit(!edit) }, style: sub }, edit ? 'close the form' : 'edit first'),
+      (a.rework_repos || []).length ? primary('Rework with this', () => act(() => post('/kickoff', { ticket: a.ticket, mode: 'rework', prompt, repos: a.rework_repos, evidence: paths, from_answer: a.card }), 'rework queued'), { bg: 'var(--ui-warning, #c98a00)', title: `straight to the worker on ${a.rework_repos.join(', ')}, with a tester and a reviewer behind it` }) : null,
+      btn('Dismiss', () => act(() => post('/answer-dismiss', { card: a.card }), 'answer dismissed'), { disabled: busy, title: 'read; the row leaves (the card stays on the Board)' })),
+    edit ? h(ReopenForm, { ticket: a.ticket, initial: { prompt, files: refs.map((f) => ({ name: f.name, path: f.rel || f.path })), from_answer: a.card }, onDone: () => { setEdit(false); onDone() } }) : null,
+    h('div', { className: 'flex items-center gap-2' },
+      h('input', { value: kickTicket, onChange: (e) => setKickTicket(e.target.value), placeholder: 'TASK-1', className: 'w-32 rounded border bg-transparent px-1.5 py-0.5', style: { ...mono, borderColor: stroke } }),
+      btn('Kick off with this', () => act(() => post('/kickoff', { ticket: key, mode: 'intake', prompt, evidence: paths, from_answer: a.card }), `${key} → intake`), { disabled: busy || !TICKET_KEY.test(key), title: 'intake on this ticket, or another one, with the answer and its files as the evidence' })),
+    h('div', { className: 'flex flex-col gap-1 rounded-md border px-3 py-2', style: { borderColor: stroke } },
+      h('div', { className: 'cockpit-head' }, 'ask a follow-up (a patch plan is the preset)'),
+      h(ClearableTextarea, { value: ask, onChange: (e) => setAsk(e.target.value), rows: 4, className: 'w-full rounded border bg-transparent px-2 py-1 text-xs', style: { borderColor: stroke, resize: 'vertical' } }),
+      h('div', { className: 'flex items-center gap-2' }, primary('Ask for a patch plan', () => act(() => post('/answer-followup', { card: a.card, prompt: ask }), 'follow-up asked'), { disabled: !ask.trim(), title: 'a new card of the same lane with the references; its answer comes back here as a row of its own' }))))
+}
 function Inbox({ rows, refresh, openAll }) {
   const q = useQuery({ queryKey: ['cockpit', 'needs-you'], queryFn: () => CTX.rest('/needs-you'), refetchInterval: POLL_MS, retry: 1 })
   const bq = useQuery({ queryKey: ['cockpit', 'bumps'], queryFn: () => CTX.rest('/bumps'), refetchInterval: POLL_MS * 6, retry: 0 })
@@ -339,6 +375,8 @@ function Inbox({ rows, refresh, openAll }) {
   const cards = (q.data && q.data.cards) || []
   const items = []
   for (const c of cards.filter((x) => (x.status === 'blocked' || x.status === 'triage') && !(notReady(x) && !x.parked && Date.now() / 1000 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: 'b' + c.id, icon: '❓', ticket: c.ticket || '', what: `${c.assignee}${c.status === 'triage' ? ' (asked twice)' : ''} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, ' ').slice(0, 140)}`, action: notReady(c) ? 'send back' : credentialAsk(c.question) ? 'staging login' : 'answer', ts: c.created_at ? new Date(c.created_at * 1000).toISOString() : null, color: 'var(--ui-warning, #c98a00)', card: c })
+  // a finished question card: the answer and its files, until you use them (reopen, rework, kick off) or dismiss the row
+  for (const a of (q.data && q.data.answers) || []) items.push({ key: 'ans' + a.card, icon: '💡', ticket: a.ticket || '', what: `${a.lane || a.mode || 'the analyst'} answered: ${(a.summary || (a.references || []).map((f) => f.name).join(', ') || a.title || '').replace(/\s+/g, ' ').slice(0, 140)}`, action: 'use answer', ts: a.completed || null, color: 'var(--ui-accent)', answer: a })
   const seenPr = new Set(); const seenCi = new Set()
   for (const r of rows) {
     // step 1 of a chain publishes with the intent that follows it: one row for the pair, unless step 1 itself waits for you
@@ -436,7 +474,7 @@ function Inbox({ rows, refresh, openAll }) {
     window.addEventListener('hashchange', follow)
     return () => window.removeEventListener('hashchange', follow)
   }, [items.length])
-  const pick = (it) => { if (it.href !== undefined && !it.card && !it.detail) { if (it.href) host.navigate(it.href); return } if (it.card || it.detail || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged || it.advisory) setSel(sel && sel.key === it.key ? null : it); else openIntent(it.intent) }
+  const pick = (it) => { if (it.href !== undefined && !it.card && !it.detail) { if (it.href) host.navigate(it.href); return } if (it.card || it.detail || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged || it.advisory || it.answer) setSel(sel && sel.key === it.key ? null : it); else openIntent(it.intent) }
   const header = (k, title, hint) => h('div', { key: 'h' + k, onClick: () => setOpen(k, !open[k]), className: 'cockpit-group flex items-center gap-2 px-3 py-1 border-b text-xs cursor-pointer select-none', style: { borderColor: stroke, background: 'rgba(127,127,127,.06)' } },
     h('span', { style: sub }, open[k] ? '▾' : '▸'), h('span', { className: 'font-medium' }, `${title} · ${counts[k]}`), hint ? h('span', { className: 'truncate', style: sub }, hint) : null,
     k === 'published' && open[k] ? h('input', { value: search, onClick: (e) => e.stopPropagation(), onChange: (e) => setSearch(e.target.value), placeholder: 'search all published: ticket, type, target', className: 'ml-auto w-64 rounded border bg-transparent px-1.5 py-0.5', style: { borderColor: stroke } }) : null)
@@ -468,6 +506,7 @@ function Inbox({ rows, refresh, openAll }) {
         : sel && sel.merge ? h(MergePanel, { m: sel.merge })
         : sel && sel.advisory ? h(AdvisoryPanel, { a: sel.advisory, onDone: () => { aq.refetch && aq.refetch(); refresh(); setSel(null) } })
         : sel && sel.privileged ? h(PrivilegedPanel, { row: sel.privileged, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
+        : sel && sel.answer ? h(AnswerPanel, { a: sel.answer, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
         : sel && sel.card ? h('div', { className: 'flex h-full min-h-0 flex-col gap-2 p-3' }, detailHead(sel.card.title, { text: 'blocked · needs your answer', color: 'var(--ui-warning, #c98a00)' }, sel.card.id), h(BlockedCard, { c: sel.card, refresh: () => { refresh(); setSel(null) } }))
         : sel && sel.detail ? h(PluginPanel, { row: sel })
         : sel && sel.intent ? h(Detail, { id: sel.intent }) : null }))
@@ -578,4 +617,4 @@ function WatcherPanel({ w }) {
     w.error ? h(Section, { title: 'Stack trace', open: false, extra: copyBtn(w.error, 'stack trace') }, h('pre', { className: 'whitespace-pre-wrap', style: mono }, w.error)) : h('div', { style: sub }, '(no output recorded)'))
 }
 
-export { Inbox, BlockedCard, credentialAsk, groupByPr, PrGroupPanel, CardView, FileButtons, ReReviewPanel, PrDiffPanel, BumpsPanel, WatcherPanel, StandupPanel, RefusalPanel, PrivilegedPanel, PluginPanel, stillOpen }
+export { Inbox, BlockedCard, credentialAsk, groupByPr, PrGroupPanel, CardView, FileButtons, ReReviewPanel, PrDiffPanel, BumpsPanel, WatcherPanel, StandupPanel, RefusalPanel, PrivilegedPanel, PluginPanel, AnswerPanel, stillOpen }
