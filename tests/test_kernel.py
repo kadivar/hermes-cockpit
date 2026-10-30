@@ -1074,7 +1074,10 @@ def test_egress_seat_keys_are_shaped(env, tmp_path):
                          (text.replace("role_deny:\n  tester:", "role_deny:\n  planner:"), "egress.yaml role_deny is keyed by seat kind"),
                          (text.replace(deny_line, '  tester: ["("]'), "egress.yaml role_deny.tester:"),
                          (text.replace(deny_line, "  tester: x"), "egress.yaml role_deny.tester must be a list of patterns"),
-                         (text.replace(root_line, '  tester: ["evidence"]'), "egress.yaml write_roots.tester: each is absolute")):
+                         (text.replace(root_line, '  tester: ["evidence"]'), "egress.yaml write_roots.tester: each is absolute"),
+                         (text + "git_deny:\n  planner: [commit]\n", "egress.yaml git_deny is keyed by seat kind"),
+                         (text + "git_deny:\n  tester: commit\n", "egress.yaml git_deny.tester lists git verbs"),
+                         (text + 'git_deny:\n  tester: ["Commit!"]\n', "egress.yaml git_deny.tester lists git verbs")):
         (copied / "egress.yaml").write_text(new, encoding="utf-8")
         with pytest.raises(PackError, match=re.escape(message)):
             load(str(copied / "pack.yaml"))

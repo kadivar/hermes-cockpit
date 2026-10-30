@@ -494,3 +494,75 @@ def test_a_redo_with_skill_hold_with_a_rework_carries_the_skill(env, pack_file, 
     monkeypatch.setattr("cockpitlib.gate.return_intent", lambda *a, **k: seen.update(k) or {"status": "returned"})
     outbox.hold(intent["id"], "redo with skill pr-review loaded", rework="redo it", pack=pack, skills=["finding-moderation"])
     assert seen["extra_skills"] == ["finding-moderation", "pr-review"]
+
+
+def test_a_git_move_is_refused_by_verb_in_every_shell_form(env, tmp_path, monkeypatch):
+    """egress.git_deny judges git on its argv, not on a regex over the line: options before the verb are skipped, the
+    verb is compared exactly (merge-base is not merge), a flagged entry needs its flag, and tag/branch alone mean the
+    forms that change the repository. V3-11-0, 2026-10-30: the regex rule refused `git merge-base` and let `git -C x
+    merge` through."""
+    from cockpitlib import egress
+    copied = tmp_path / "packs" / "acme"
+    shutil.copytree(os.path.join(ROOT, "packs", "acme"), copied)
+    with open(copied / "egress.yaml", "a", encoding="utf-8") as handle:
+        handle.write('git_deny:\n  reviewer: [commit, push, reset, rebase, merge, cherry-pick, revert, tag, branch,'
+                     ' "checkout -b -B --orphan", "switch -c -C"]\n  tester: [commit, push]\n')
+    monkeypatch.setenv("COCKPIT_PACK", str(copied / "pack.yaml"))
+    monkeypatch.setenv("COCKPIT_LANE", "reviewer-1")
+    pack = load(str(copied / "pack.yaml"))
+    entries = pack["egress"]["git_deny"]["reviewer"]
+    refused = {
+        "git commit -m x": "commit", "git -C d commit -m x": "commit", "git -Cd commit": "commit",
+        "git -c a=b --no-pager push origin x": "push", "git --git-dir=.git reset --hard": "reset",
+        "git --git-dir .git --work-tree . rebase rc": "rebase", "sudo git tag v1": "tag", "git tag -a v1 -m x": "tag",
+        "git tag -d v1": "tag", "git branch new": "branch", "git branch -D old": "branch", "git branch -m a b": "branch",
+        "cd x && git checkout -b y": "checkout -b -B --orphan", "git checkout -bqa": "checkout -b -B --orphan",
+        "git checkout -qb qa": "checkout -b -B --orphan", "git checkout --orphan=x": "checkout -b -B --orphan",
+        "git switch -c x": "switch -c -C", "bash -c 'git merge rc'": "merge", "echo $(git reset --hard)": "reset",
+        "GIT_DIR=.git git rebase rc": "rebase", "git -C 'a b' push": "push", "git -c 'a=b c' commit": "commit",
+        "/usr/bin/git cherry-pick abc": "cherry-pick", "x=1; git revert abc": "revert", "git  commit": "commit",
+        "git\tpush": "push", "eval 'git commit -m x'": "commit", "cat f | git -p merge rc": "merge",
+        # the shell's keywords before the command, a wrapper's bare flag before git, bare backticks, a later bad quote
+        "{ git push; }": "push", "if git push; then :; fi": "push", "! git push": "push", "while :; do git push; done": "push",
+        "true && { git push; }": "push", "env -i git push": "push", "sudo -E git push": "push", "sudo -n git push": "push",
+        "xargs -0 git push": "push", "xargs -I{} git push {}": "push", "stdbuf -oL git push": "push",
+        "echo `git push`": "push", "x=`git push`": "push", "git push\necho '": "push", "exec git push": "push",
+        # tag/branch: -v, --format, --sort, -i, --abbrev do not list; a name beside them creates the ref
+        "git branch -v new": "branch", "git branch --abbrev=7 new": "branch", "git tag -i v1": "tag",
+        "git tag --sort=x v1": "tag", "git tag --format=x v1": "tag", "git tag --column v1": "tag",
+    }
+    for command, entry in refused.items():
+        assert egress.git_moves(command, entries) == entry, command
+    allowed = [
+        'echo "git commit"', "git merge-base rc HEAD", "git -C ../web merge-base origin/rc HEAD", "git merge-tree a b",
+        "git reset-notes", "git commit-tree abc", "git tag", "git tag -l", "git tag -l 'v*'", "git tag -n5",
+        "git tag --list --sort=-v:refname", "git tag --contains abc", "git tag --points-at HEAD", "git tag -- ",
+        "git branch", "git branch -a", "git branch -vv", "git branch --merged rc", "git branch --show-current",
+        "git --no-pager log -3", "git -c color.ui=never diff rc...HEAD", "git -C x status", "git checkout rc",
+        "git checkout -- file", "git checkout -- -bfile", "git switch rc", "git -C x", "git", "ls", "git log --merges", "git describe --tags",
+        "printf 'git push'", "git -c a=b", "git stash push", "git switch -", "git branch -vv", "git tag --sort=x",
+        "ls 'unbalanced", "{ ls; }", "if true; then :; fi",
+    ]
+    for command in allowed:
+        assert egress.git_moves(command, entries) == "", command
+    # a line the shell may run that the fence cannot read is refused when it names git, not let through
+    assert egress.git_moves("git commit 'unbalanced", entries) == egress.UNREADABLE
+    assert egress.git_moves("echo 'x; git push", entries) == egress.UNREADABLE
+    assert egress.git_moves("cat gitlog 'x", entries) == ""
+    # the fence: the verb is named, a code text is not read as a shell line, another seat kind has its own list
+    assert egress.check_bound("git -C d commit -m x") == "blocked"
+    assert egress.explained("blocked") == "blocked: refused to a reviewer (git commit)"
+    assert egress.check_bound("git tag -l") == ""
+    assert egress.check_bound("git commit 'unbalanced") == "blocked"
+    assert egress.explained("blocked") == "blocked: refused to a reviewer (git on a line the fence cannot read: fix the quoting)"
+    assert egress.check_bound("subprocess.run(['git', '-C', 'd', 'commit'])", shell=False) == ""
+    monkeypatch.setenv("COCKPIT_LANE", "tester-1")
+    assert egress.check_bound("git tag v1") == "" and egress.check_bound("git -C d commit -m x") == "blocked"
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    assert egress.check_bound("git -C d commit -m x") == ""
+    # bounded cost: options are read once each, nesting stops at the depth the write walker uses
+    started = time.time()
+    assert egress.git_moves("git " + "--opt " * 2000 + "status", entries) == ""
+    assert egress.git_moves(("bash -c '" * 10) + "git commit" + ("'" * 10), entries) in ("", "commit")
+    assert time.time() - started < 0.2
+    assert egress._argvs("git commit", depth=egress._DEPTH + 1) == []

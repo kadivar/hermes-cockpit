@@ -891,7 +891,7 @@ def _patterns(value, label) -> None:
 
 
 def _egress(egress) -> None:
-    """The per-seat keys: role_deny and write_roots by seat kind, and the MCP tools that may write."""
+    """The per-seat keys: role_deny, git_deny and write_roots by seat kind, and the MCP tools that may write."""
     if not isinstance(egress, dict):
         raise PackError("egress.yaml must be a mapping")
     allowed = egress.get("mcp_allow") or []
@@ -917,6 +917,13 @@ def _egress(egress) -> None:
                 continue
             if not isinstance(value, list) or not all(isinstance(item, str) and (os.path.isabs(item) or item.startswith(("{workspace}", "{root}"))) for item in value):
                 raise PackError(f"egress.yaml write_roots.{kind}: each is absolute or starts at {{workspace}} or {{root}}")
+    moves = egress.get("git_deny") or {}
+    if not isinstance(moves, dict) or any(kind not in seats for kind in moves):
+        raise PackError("egress.yaml git_deny is keyed by seat kind")
+    for kind, value in moves.items():
+        if not isinstance(value, list) or not all(
+                isinstance(item, str) and re.fullmatch(r"[a-z][a-z-]*(?:\s+--?[A-Za-z][\w-]*)*", item.strip()) for item in value):
+            raise PackError(f"egress.yaml git_deny.{kind} lists git verbs, each with the flags that make it a move (`commit`, `checkout -b`)")
 
 
 def _agent(data) -> None:

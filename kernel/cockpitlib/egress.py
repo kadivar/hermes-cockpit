@@ -481,6 +481,214 @@ def _copy_target(tool: str, words: list) -> str:
     return args[-1] if args else ""
 
 
+def _lines(text: str) -> list:
+    """The token lists of a shell text, one per line as the shell reads it: a backslash-newline continues the line, a
+    here-document's body is data until its delimiter (<<- strips leading tabs only). ValueError on an unbalanced quote."""
+    return [tokens for tokens, _raw, _inner in _read_lines(text)]
+
+
+_BACKTICKS = re.compile(r"`([^`]*)`")
+
+
+def _read_lines(text: str, lenient: bool = False) -> list:
+    """One (tokens, raw line, lifted backtick lines) per logical line. Strict: ValueError ends the reading. Lenient (the
+    git check): bash runs every complete line before the one with the unbalanced quote, so a line that does not parse is
+    kept as (None, raw, []) and the rest are read; backtick groups are lifted out first, so `` echo `git push` `` is one
+    inner line rather than words split around the backticks."""
+    entries, pending, carry = [], [], ""
+
+    def read(line: str) -> None:
+        inner = _BACKTICKS.findall(line) if lenient else []
+        source = _BACKTICKS.sub("x", line) if lenient else line
+        try:
+            tokens = _tokens(source)
+        except ValueError:
+            if not lenient:
+                raise
+            entries.append((None, line, inner))
+            return
+        entries.append((tokens, line, inner))
+        pending.extend((_plain(tokens[index + 1]), token == "<<-") for index, token in enumerate(tokens[:-1])
+                       if token in ("<<", "<<-"))
+
+    for line in text.split("\n"):
+        if pending:
+            if (line.lstrip("\t") if pending[0][1] else line) == pending[0][0]:
+                pending.pop(0)
+            continue
+        line, carry = carry + line, ""
+        if re.search(r"(?<!\\)(?:\\\\)*\\$", line):
+            carry = line[:-1]
+            continue
+        read(line)
+    if carry:
+        read(carry)
+    return entries
+
+
+def _simple_commands(tokens: list) -> list:
+    """One (items, operator after it) per simple command of a line: $( ), ( ) and { ( } each start a command of their own."""
+    segments, current = [], []
+    for token in tokens:
+        if token in _OPERATORS or token in ("(", ")"):
+            segments.append((current, token))
+            current = []
+        else:
+            current.append(token)
+    segments.append((current, "\n"))
+    return segments
+
+
+def _command_words(items: list) -> tuple:
+    """A simple command's words (still masked) and the files its redirections write."""
+    words, targets, index = [], [], 0
+    while index < len(items):
+        token = items[index]
+        if token in _REDIRECTS or token in ("<", "<<", "<<-", "<<<", ">&", "<&"):
+            target = items[index + 1] if index + 1 < len(items) else ""
+            if target and (token in _REDIRECTS or (token == ">&" and not re.fullmatch(r"\d+-?|-", target))):
+                targets.append(_plain(target))   # >&2 duplicates a descriptor; >& file writes the file
+            if words and re.fullmatch(r"\d+", words[-1]):
+                words.pop()   # the descriptor of 2>, not an argument
+            index += 2
+            continue
+        if token not in ("(", ")"):
+            words.append(token)
+        index += 1
+    return words, targets
+
+
+# Words the shell reads before a command, not as its name: `{ git push; }`, `if git push; then`, `! git push`.
+_KEYWORDS = {"{", "}", "!", "if", "then", "else", "elif", "fi", "while", "until", "do", "done", "case", "esac", "coproc", "time"}
+UNREADABLE = "\0unreadable"
+
+
+def _argvs(text: str, depth: int = 0) -> list:
+    """Every command a shell text runs, as argv behind its wrappers (sudo, env, X=1 …) and the shell's own keywords, the
+    inner lines of `sh -c`, eval, $( ) and backticks included. A line that does not parse (an unbalanced quote) is kept as
+    [UNREADABLE, the line]: the lines before it ran, and the caller decides what an unreadable line means. Nesting past
+    _DEPTH yields nothing."""
+    if depth > _DEPTH:
+        return []
+    found = []
+    for tokens, raw, lifted in _read_lines(str(text or ""), lenient=True):
+        for inner in lifted:
+            found.extend(_argvs(inner, depth + 1))
+        if tokens is None:
+            found.append([UNREADABLE, raw])
+            continue
+        for items, _after in _simple_commands(tokens):
+            words, _targets = _command_words(items)
+            plain = [_plain(word) for word in words]
+            literal = [_plain(word, literal=True) for word in words]
+            while plain and plain[0] in _KEYWORDS:
+                plain, literal = plain[1:], literal[1:]
+            if not plain:
+                continue
+            start = max(_after_wrappers(plain), 0)
+            # a wrapper's bare flag reads the next word as its value (`env -i git push`, `xargs -0 git push`): git itself
+            # is never a value, so the command starts at git when the wrappers would have skipped it
+            first_git = next((index for index, word in enumerate(plain) if os.path.basename(word) == "git"), None)
+            if first_git is not None and first_git < start:
+                start = first_git
+            argv = plain[start:]
+            found.append(argv)
+            for inner in _inner_lines(argv, literal):
+                found.extend(_argvs(inner, depth + 1))
+    return found
+
+
+# git's own options before the verb: these take a value (attached, after `=`, or the next word); any other -x/--x is a flag.
+_GIT_VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--attr-source",
+                      "--super-prefix", "--list-cmds")
+# `git tag` / `git branch` with only these read; with a name or one of the moving options they change the repository.
+# Only these put tag/branch in list mode with a name beside them; -v, --sort, --format, --abbrev … still create the ref.
+_GIT_READ_OPTIONS = {
+    "tag": {"-l", "--list", "-n", "--contains", "--no-contains", "--points-at", "--merged", "--no-merged"},
+    "branch": {"-l", "--list", "-a", "--all", "-r", "--remotes", "--contains", "--no-contains", "--merged", "--no-merged",
+               "--points-at", "--show-current"},
+}
+_GIT_MOVE_OPTIONS = {
+    "tag": {"-a", "--annotate", "-s", "--sign", "-u", "--local-user", "-m", "--message", "-F", "--file", "-e", "--edit",
+            "-d", "--delete", "-f", "--force", "--cleanup", "--create-reflog"},
+    "branch": {"-d", "-D", "--delete", "-m", "-M", "--move", "-c", "-C", "--copy", "-f", "--force", "-u",
+               "--set-upstream-to", "--unset-upstream", "-t", "--track", "--no-track", "--edit-description",
+               "--create-reflog", "--recurse-submodules"},
+}
+
+
+def _git_verb(argv: list) -> tuple:
+    """git's verb and the arguments after it, behind the global options; ("", []) for any other command or no verb."""
+    while argv and os.path.basename(argv[0]) in _WRAPPERS:   # a wrapper that stayed in front (`exec git …` behind another)
+        argv = argv[1:]
+    if not argv or os.path.basename(argv[0]) != "git":
+        return "", []
+    index = 1
+    while index < len(argv) and argv[index].startswith("-"):
+        index += 2 if argv[index] in _GIT_VALUE_OPTIONS else 1   # `-C dir` takes the next word; -Cdir, --git-dir=x, -p do not
+    if index >= len(argv):
+        return "", []
+    return argv[index], argv[index + 1:]
+
+
+def _option_name(arg: str) -> str:
+    """`--sort=x` → --sort, `-n5` → -n, a word → ""."""
+    if arg.startswith("--"):
+        return arg.split("=", 1)[0]
+    if arg.startswith("-") and len(arg) > 1:
+        return arg[:2]
+    return ""
+
+
+def _has_flag(args: list, flag: str) -> bool:
+    """`-b` as its own word, attached (-bname) or clustered (-qb); `--orphan` as a word or `--orphan=x`."""
+    for arg in args:
+        if arg == "--":   # what follows are paths and names, whatever they look like
+            return False
+        if arg == flag or (flag.startswith("--") and arg.startswith(flag + "=")):
+            return True
+        if not flag.startswith("--") and arg.startswith("-") and not arg.startswith("--") and flag[1] in arg[1:]:
+            return True
+    return False
+
+
+def _git_mutates(verb: str, args: list) -> bool:
+    """`git tag` / `git branch`: a moving option, or a name without a listing option, changes the repository."""
+    names = [_option_name(arg) for arg in args]
+    if any(name in _GIT_MOVE_OPTIONS[verb] for name in names if name):
+        return True
+    if any(name in _GIT_READ_OPTIONS[verb] for name in names if name):
+        return False
+    return any(not name and arg != "--" for name, arg in zip(names, args))
+
+
+def git_moves(command: str, entries) -> str:
+    """The git_deny entry a shell text matches, or "". An entry is a verb (`commit`) or a verb with the flags that make it
+    a move (`checkout -b`): the verb is compared exactly (merge-base is not merge), options between `git` and the verb are
+    skipped, and `tag`/`branch` alone mean their moving forms. Aliases (`git co`) are not resolved."""
+    for argv in _argvs(command):
+        if argv[0] == UNREADABLE:   # a line the shell may still run: refused when it names git at all
+            if entries and re.search(r"(?<![\w/.-])git(?![\w-])", argv[1]):
+                return UNREADABLE
+            continue
+        verb, args = _git_verb(argv)
+        if not verb:
+            continue
+        for entry in entries or ():
+            parts = str(entry).split()
+            if not parts or parts[0] != verb:
+                continue
+            if parts[1:]:
+                if any(_has_flag(args, flag) for flag in parts[1:]):
+                    return entry
+            elif verb in _GIT_MOVE_OPTIONS:
+                if _git_mutates(verb, args):
+                    return entry
+            else:
+                return entry
+    return ""
+
+
 def _write_targets(command: str, shell: bool = True, depth: int = 0) -> list:
     """Every path a line writes: a redirection, tee's files, cp/mv/install/rsync/ln's target, an in-place sed or perl, and
     what a `sh -c` / `bash -c` / `eval` argument writes. A shell line is read as the shell reads it: quoted text is data,
@@ -494,22 +702,7 @@ def _write_targets(command: str, shell: bool = True, depth: int = 0) -> list:
     if depth > _DEPTH:
         return [UNRESOLVED + "shell lines nested too deep to read"]
     try:
-        lines, pending, carry = [], [], ""
-        for line in text.split("\n"):
-            if pending:   # a here-document's body: data until its delimiter line (<<- strips leading tabs only)
-                if (line.lstrip("\t") if pending[0][1] else line) == pending[0][0]:
-                    pending.pop(0)
-                continue
-            line, carry = carry + line, ""
-            if re.search(r"(?<!\\)(?:\\\\)*\\$", line):   # a backslash-newline continues the line
-                carry = line[:-1]
-                continue
-            tokens = _tokens(line)
-            lines.append(tokens)
-            pending.extend((_plain(tokens[index + 1]), token == "<<-") for index, token in enumerate(tokens[:-1])
-                           if token in ("<<", "<<-"))
-        if carry:
-            lines.append(_tokens(carry))
+        lines = _lines(text)
     except ValueError:   # an unbalanced quote: the kernel's earlier reading, and any absolute target the line names
         floor = [match.group(1) for match in re.finditer(r"(?:\d*|&)>>?\s*(/[^\s'\";&|<>]+|~[^\s'\";&|<>]*)", text)]
         return _legacy_targets(text) + floor
@@ -523,29 +716,8 @@ def _write_targets(command: str, shell: bool = True, depth: int = 0) -> list:
     made = set()          # folders this line makes before it moves there
     found = []
     for tokens in lines:
-        segments, current = [], []
-        for token in tokens:
-            if token in _OPERATORS or token in ("(", ")"):   # $( ), ( ) and { ( } each start a command of their own
-                segments.append((current, token))
-                current = []
-            else:
-                current.append(token)
-        segments.append((current, "\n"))
-        for items, after in segments:
-            words, targets, index = [], [], 0
-            while index < len(items):
-                token = items[index]
-                if token in _REDIRECTS or token in ("<", "<<", "<<-", "<<<", ">&", "<&"):
-                    target = items[index + 1] if index + 1 < len(items) else ""
-                    if target and (token in _REDIRECTS or (token == ">&" and not re.fullmatch(r"\d+-?|-", target))):
-                        targets.append(_plain(target))   # >&2 duplicates a descriptor; >& file writes the file
-                    if words and re.fullmatch(r"\d+", words[-1]):
-                        words.pop()   # the descriptor of 2>, not an argument
-                    index += 2
-                    continue
-                if token not in ("(", ")"):
-                    words.append(token)
-                index += 1
+        for items, after in _simple_commands(tokens):
+            words, targets = _command_words(items)
             start = _after_wrappers([_plain(word) for word in words])
             literal = [_plain(word, literal=True) for word in words]
             words = [_plain(word) for word in words][max(start, 0):]   # the command behind sudo, env, X=1 ...
@@ -665,6 +837,18 @@ def _readonly_write(command: str, pack, targets=None, shell: bool = True) -> str
     return ""
 
 
+def _git_deny(command: str, pack) -> str:
+    """egress.git_deny.<kind>: the git moves refused to that seat kind, judged on the command's argv (shell lines only)."""
+    kind = (os.environ.get("COCKPIT_LANE") or "").split("-")[0]
+    entries = ((((pack or {}).get("egress") or {}).get("git_deny") or {}).get(kind) or []) if kind else []
+    hit = git_moves(command, entries) if entries else ""
+    if hit == UNREADABLE:
+        return _blocked(f"refused to a {kind} (git on a line the fence cannot read: fix the quoting)")
+    if hit:
+        return _blocked(f"refused to a {kind} (git {hit})")
+    return ""
+
+
 def _role_deny(texts, pack) -> str:
     """egress.role_deny.<kind>: patterns refused for that seat kind only."""
     kind = (os.environ.get("COCKPIT_LANE") or "").split("-")[0]
@@ -769,6 +953,8 @@ def check_bound(command: str, shell: bool = True) -> str:
     if _http_write(str(command or ""), forge_hosts(pack)):
         return _blocked("a write to the forge over HTTP: publishing goes through the outbox")
     if _role_deny([str(command or "")], pack):
+        return "blocked"
+    if shell and _git_deny(str(command or ""), pack):
         return "blocked"
     shared = _shared_browser(command, pack)
     if shared:
