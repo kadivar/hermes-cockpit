@@ -38,7 +38,7 @@ const entry = [
   `export { default as plugin } from ${JSON.stringify(src('index.js'))}`,
   `export { OutboxPage, KickoffForm } from ${JSON.stringify(src('app.js'))}`,
   `export { Detail, CiOverride } from ${JSON.stringify(src('views/outbox.js'))}`,
-  `export { BlockedCard, ReReviewPanel, credentialAsk, PrGroupPanel, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel } from ${JSON.stringify(src('views/inbox.js'))}`,
+  `export { BlockedCard, ReReviewPanel, credentialAsk, PrGroupPanel, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, PrivilegedPanel } from ${JSON.stringify(src('views/inbox.js'))}`,
   `export { DiffView } from ${JSON.stringify(src('lib/diff.js'))}`,
   `export { Board, splitDone, stackByTicket, RECENT_HOURS } from ${JSON.stringify(src('views/board.js'))}`,
   `export { DemoSection, SessionCard } from ${JSON.stringify(src('views/demo.js'))}`,
@@ -75,7 +75,7 @@ const ctx = {
   registerMany(items) { this.registered.push(...items) },
 }
 const mod = await import(pathToFileURL(outfile).href)
-const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, Settings, Tickets, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml } = mod
+const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, Settings, Tickets, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel } = mod
 mod.plugin.register(ctx)
 const chip = ctx.registered.find((x) => x.id === 'chip')
 
@@ -138,8 +138,8 @@ const revPr = (over = {}) => ({ repo: 'lab-app', number: 900, url: 'https://git.
 const revRow = (pr, over = {}) => intent({ ticket: 'TASK-900', type: 'pr-review-submit', status: 'published', payload: { repo: 'lab-app', number: 900 }, prs: [pr], ...over })
 const card = (over = {}) => ({ id: 'c-1', ticket: 'TASK-700', status: 'blocked', assignee: 'intake', title: 'TASK-700 intake plan', question: 'Follow the page background?', created_at: Math.floor(Date.now() / 1000) - 600, ...over })
 
-function inbox(rows, { cards = [], watchers = [] } = {}) {
-  setFx({ list: { counts: {}, rows }, 'needs-you': { cards, watchers }, 'sweep-state': { running: false, requested: false } })
+function inbox(rows, { cards = [], watchers = [], privileged = [] } = {}) {
+  setFx({ list: { counts: {}, rows }, 'needs-you': { cards, watchers, privileged }, 'sweep-state': { running: false, requested: false } })
   const t = table(render(createElement(OutboxPage, { initialView: 'inbox' })))   // the groups under the to-do stay collapsed: only your rows render
   return { labels: t.labels, rows: t.rows.map(([tk, a, w, risk, ty]) => ({ ticket: tk.text, type: ty.text, action: a.text.replace(/^\S*\s/, ''), color: a.color, what: w.text })) }
 }
@@ -1103,6 +1103,29 @@ test('inbox: a refusal\'s reason renders as markdown when the backend sends reas
 })
 test('markdown: a file the backend did not render goes into the page as text, never as markup', () => {
   assert.equal(escapeHtml('<script>x</script> & "q"'), '&lt;script&gt;x&lt;/script&gt; &amp; &quot;q&quot;')
+})
+test('inbox: a card blocked on a privileged-login request is one row, the 🔑 one; its pane leads back to the card; without the request row the card row stands', () => {
+  // SA-12420 (2026-10-29): the tester blocked with PRIVILEGED LOGIN NEEDED and the Inbox showed two rows for one decision,
+  // "tester-1 asks: PRIVILEGED LOGIN NEEDED …" (answer) and the 🔑 row (approve or deny). One decision, one row.
+  const ask = 'PRIVILEGED LOGIN NEEDED · staging · publish the survey as its owner · the test account is not in that organization'
+  const asked = card({ id: 't_aa772bc8', ticket: 'TASK-12420', assignee: 'tester-1', title: 'TASK-12420: test', question: ask, block_reason: ask })
+  const other = card({ id: 't_other', ticket: 'TASK-12421', assignee: 'intake', question: 'Follow the page background?' })
+  const p = { name: 'privileged', ok: false, reason: ask, summary: 'publish the survey as its owner', card: 't_aa772bc8', options: ['Approve this step', 'Deny'] }
+  const res = inbox([], { cards: [asked, other], privileged: [p] })
+  assert.equal(res.rows.length, 2, JSON.stringify(res.rows))
+  const key = res.rows.find((r) => r.action === 'approve or deny'); assert.ok(key, JSON.stringify(res.rows))
+  assert.deepEqual([key.ticket, key.color], ['TASK-12420', WARN])
+  assert.match(key.what, /^tester-1 asks: PRIVILEGED LOGIN NEEDED · staging · publish the survey as its owner/)
+  assert.ok(!res.rows.some((r) => r.action === 'answer' && /TASK-12420/.test(r.ticket)), 'the card row is folded into the 🔑 row: ' + JSON.stringify(res.rows))
+  assert.deepEqual([res.rows.find((r) => r.ticket === 'TASK-12421').action], ['answer'])
+  // denied, or a backend without the privileged rows: the card's own row is back, as before
+  assert.deepEqual([only(inbox([], { cards: [asked] })).action], ['answer'])
+  // the pane: approve, deny, and the card's own pane for anything else; without a known card only the two decisions
+  const pane = render(createElement(PrivilegedPanel, { row: p, card: asked, openCard() {}, onDone() {} }))
+  assert.equal(buttons(pane, 'Approve this step').length, 1); assert.equal(buttons(pane, 'Deny').length, 1); assert.equal(buttons(pane, 'Answer the card instead').length, 1)
+  assert.match(pane, /TASK-12420 · tester-1/); assert.match(pane, /The card t_aa772bc8 is blocked on this request/)
+  const bare = render(createElement(PrivilegedPanel, { row: p, onDone() {} }))
+  assert.equal(buttons(bare, 'Answer the card instead').length, 0); assert.equal(buttons(bare, 'Approve this step').length, 1)
 })
 test('inbox: a triage card (asked twice) is answered like a blocked one, and a plugin\'s row names that plugin', () => {
   const c = { id: 't_9', title: 'TASK-77: analyst', status: 'triage', assignee: 'analyst-1', ticket: 'TASK-77', block_reason: 'which window should the plan use?', question: 'which window should the plan use?', created_at: 1792200000, blocked_at: 1 }

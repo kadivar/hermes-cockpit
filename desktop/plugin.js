@@ -2725,7 +2725,7 @@ function RefusalPanel({ r, onDone }) {
     )
   );
 }
-function PrivilegedPanel({ row, onDone }) {
+function PrivilegedPanel({ row, onDone, card = null, openCard = null }) {
   const [busy, setBusy] = useState11(false);
   const act = async (path) => {
     if (busy) return;
@@ -2743,13 +2743,15 @@ function PrivilegedPanel({ row, onDone }) {
   return h(
     "div",
     { className: "flex flex-col gap-2 p-3 text-xs" },
-    detailHead(row.card || "privileged login", { text: "needs a decision", color: "var(--ui-warning, #c98a00)" }, row.summary || ""),
+    detailHead(card ? `${card.ticket || row.card} \xB7 ${card.assignee}` : row.card || "privileged login", { text: "needs a decision", color: "var(--ui-warning, #c98a00)" }, row.summary || ""),
     h("div", { className: "whitespace-pre-wrap" }, row.reason || ""),
+    card ? h("div", { style: sub }, `The card ${card.id} is blocked on this request. Approve lends the login for the step named and resumes the card; Deny leaves the card blocked with your refusal.`) : null,
     h(
       "div",
-      { className: "flex gap-2" },
+      { className: "flex flex-wrap items-center gap-2" },
       h("button", { type: "button", disabled: busy, onClick: () => act("/privileged-approve"), className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" } }, "Approve this step"),
-      h("button", { type: "button", disabled: busy, onClick: () => act("/privileged-deny"), className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-danger, #d33)", color: "#fff" } }, "Deny")
+      h("button", { type: "button", disabled: busy, onClick: () => act("/privileged-deny"), className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-danger, #d33)", color: "#fff" } }, "Deny"),
+      openCard ? btn("Answer the card instead", openCard, { title: "the card's own pane: a free answer, stop, or archive" }) : null
     )
   );
 }
@@ -2891,7 +2893,9 @@ function Inbox({ rows, refresh, openAll }) {
   const alerts = (aq.data && aq.data.advisories || []).filter(alertable);
   const cards = q.data && q.data.cards || [];
   const items = [];
-  for (const c of cards.filter((x) => (x.status === "blocked" || x.status === "triage") && !(notReady(x) && !x.parked && Date.now() / 1e3 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: "b" + c.id, icon: "\u2753", ticket: c.ticket || "", what: `${c.assignee}${c.status === "triage" ? " (asked twice)" : ""} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, " ").slice(0, 140)}`, action: notReady(c) ? "send back" : credentialAsk(c.question) ? "staging login" : "answer", ts: c.created_at ? new Date(c.created_at * 1e3).toISOString() : null, color: "var(--ui-warning, #c98a00)", card: c });
+  const privileged = q.data && q.data.privileged || [];
+  const lendAsked = new Set(privileged.map((p) => p.card).filter(Boolean));
+  for (const c of cards.filter((x) => (x.status === "blocked" || x.status === "triage") && !lendAsked.has(x.id) && !(notReady(x) && !x.parked && Date.now() / 1e3 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: "b" + c.id, icon: "\u2753", ticket: c.ticket || "", what: `${c.assignee}${c.status === "triage" ? " (asked twice)" : ""} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, " ").slice(0, 140)}`, action: notReady(c) ? "send back" : credentialAsk(c.question) ? "staging login" : "answer", ts: c.created_at ? new Date(c.created_at * 1e3).toISOString() : null, color: "var(--ui-warning, #c98a00)", card: c });
   for (const a of q.data && q.data.answers || []) items.push({ key: "ans" + a.card, icon: "\u{1F4A1}", ticket: a.ticket || "", what: `${a.lane || a.mode || "the analyst"} answered: ${(a.summary || (a.references || []).map((f) => f.name).join(", ") || a.title || "").replace(/\s+/g, " ").slice(0, 140)}`, action: "use answer", ts: a.completed || null, color: "var(--ui-accent)", answer: a });
   for (const n of q.data && q.data.tracker_notes || []) items.push({ key: "tn" + n.id, icon: "\u{1F4AC}", ticket: n.ticket || "", what: `Jira comment ${n.kind === "edited" ? "edited" : "added"} by ${n.author || "someone"} while the done row waits: ${(n.text || "").replace(/\s+/g, " ").slice(0, 140)}`, action: "read", ts: n.at || null, color: "var(--ui-accent)", note: n });
   const seenPr = /* @__PURE__ */ new Set();
@@ -2984,7 +2988,20 @@ function Inbox({ rows, refresh, openAll }) {
   const counts = { flight: flight.length, advisories: advs.length, published: needle ? `${shown.length} of ${published.length}` : `${shown.length} today \xB7 ${published.length} in all`, dropped: dropped.length };
   const openIntent = (id) => setSel(sel && sel.intent === id ? null : { key: "o" + id, intent: id });
   for (const p of q.data && q.data.plugins || []) items.push({ key: "pl" + p.plugin + p.id, icon: p.icon || "\u2022", ticket: p.plugin, what: p.what, action: p.action_label || (p.detail ? "read" : "open"), ts: p.at ? new Date(p.at * 1e3).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || "", detail: p.detail || null, plugin: p.plugin, id: p.id, pticket: p.ticket || "" });
-  for (const p of q.data && q.data.privileged || []) items.push({ key: "priv" + (p.card || p.reason), icon: "\u{1F511}", ticket: p.card || "login", what: p.reason || "privileged login", action: "approve or deny", ts: null, color: "var(--ui-warning, #c98a00)", privileged: p });
+  for (const p of privileged) {
+    const c = cards.find((x) => x.id === p.card) || null;
+    items.push({
+      key: "priv" + (p.card || p.reason),
+      icon: "\u{1F511}",
+      ticket: c && c.ticket || p.card || "login",
+      what: `${c ? c.assignee + " asks: " : ""}${(p.reason || "privileged login").replace(/\s+/g, " ").slice(0, 140)}`,
+      action: "approve or deny",
+      ts: c && c.created_at ? new Date(c.created_at * 1e3).toISOString() : null,
+      color: "var(--ui-warning, #c98a00)",
+      privileged: p,
+      lendCard: c
+    });
+  }
   useEffect6(() => {
     if (typeof window === "undefined" || !window.location) return void 0;
     const follow = () => {
@@ -3090,7 +3107,7 @@ function Inbox({ rows, refresh, openAll }) {
         aq.refetch && aq.refetch();
         refresh();
         setSel(null);
-      } }) : sel && sel.privileged ? h(PrivilegedPanel, { row: sel.privileged, onDone: () => {
+      } }) : sel && sel.privileged ? h(PrivilegedPanel, { row: sel.privileged, card: sel.lendCard || null, openCard: sel.lendCard ? () => setSel({ key: "b" + sel.lendCard.id, card: sel.lendCard }) : null, onDone: () => {
         q.refetch && q.refetch();
         refresh();
         setSel(null);

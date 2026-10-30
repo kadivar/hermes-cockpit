@@ -303,7 +303,9 @@ function RefusalPanel({ r, onDone }) {
       h('button', { type: 'button', disabled: busy, onClick: () => act('/refusal-send-back', `${r.ticket}: sent back`), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' }, title: 'a card to the same kind of lane with the refusal and your note: it fixes the cause and makes the act again, or asks you one question' }, 'Send back to the lane'),
       btn('Dismiss', () => act('/refusal-dismiss', `${r.ticket}: dismissed`), { disabled: busy, title: 'it is fine as it is: the row leaves (a new refusal brings it back)' })))
 }
-function PrivilegedPanel({ row, onDone }) {
+// card: the blocked card that asked, when the board row is known (its ❓ row is folded into this one); openCard opens that
+// card's own pane, for an answer that is neither approve nor deny
+function PrivilegedPanel({ row, onDone, card = null, openCard = null }) {
   const [busy, setBusy] = useState(false)
   const act = async (path) => {
     if (busy) return
@@ -315,11 +317,13 @@ function PrivilegedPanel({ row, onDone }) {
     } catch (e) { host.notifyError(e, 'privileged login') } finally { setBusy(false) }
   }
   return h('div', { className: 'flex flex-col gap-2 p-3 text-xs' },
-    detailHead(row.card || 'privileged login', { text: 'needs a decision', color: 'var(--ui-warning, #c98a00)' }, row.summary || ''),
+    detailHead(card ? `${card.ticket || row.card} · ${card.assignee}` : row.card || 'privileged login', { text: 'needs a decision', color: 'var(--ui-warning, #c98a00)' }, row.summary || ''),
     h('div', { className: 'whitespace-pre-wrap' }, row.reason || ''),
-    h('div', { className: 'flex gap-2' },
+    card ? h('div', { style: sub }, `The card ${card.id} is blocked on this request. Approve lends the login for the step named and resumes the card; Deny leaves the card blocked with your refusal.`) : null,
+    h('div', { className: 'flex flex-wrap items-center gap-2' },
       h('button', { type: 'button', disabled: busy, onClick: () => act('/privileged-approve'), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' } }, 'Approve this step'),
-      h('button', { type: 'button', disabled: busy, onClick: () => act('/privileged-deny'), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-danger, #d33)', color: '#fff' } }, 'Deny')))
+      h('button', { type: 'button', disabled: busy, onClick: () => act('/privileged-deny'), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-danger, #d33)', color: '#fff' } }, 'Deny'),
+      openCard ? btn('Answer the card instead', openCard, { title: 'the card\'s own pane: a free answer, stop, or archive' }) : null))
 }
 // a finished question card (the analyst): its summary and the files it wrote are the answer, a row until you use it or dismiss it
 // (cockpitlib.answers). Reopen with this is one click: the same /reopen-flow the ticket-done row's form posts, with the answer as
@@ -393,7 +397,11 @@ function Inbox({ rows, refresh, openAll }) {
   const alerts = ((aq.data && aq.data.advisories) || []).filter(alertable)
   const cards = (q.data && q.data.cards) || []
   const items = []
-  for (const c of cards.filter((x) => (x.status === 'blocked' || x.status === 'triage') && !(notReady(x) && !x.parked && Date.now() / 1000 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: 'b' + c.id, icon: '❓', ticket: c.ticket || '', what: `${c.assignee}${c.status === 'triage' ? ' (asked twice)' : ''} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, ' ').slice(0, 140)}`, action: notReady(c) ? 'send back' : credentialAsk(c.question) ? 'staging login' : 'answer', ts: c.created_at ? new Date(c.created_at * 1000).toISOString() : null, color: 'var(--ui-warning, #c98a00)', card: c })
+  // a card blocked on a privileged-login request is one row, the 🔑 one below (approve or deny): its ❓ row said the same
+  // thing a second time, and the human who only wanted to lend the login had two rows for one decision
+  const privileged = (q.data && q.data.privileged) || []
+  const lendAsked = new Set(privileged.map((p) => p.card).filter(Boolean))
+  for (const c of cards.filter((x) => (x.status === 'blocked' || x.status === 'triage') && !lendAsked.has(x.id) && !(notReady(x) && !x.parked && Date.now() / 1000 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: 'b' + c.id, icon: '❓', ticket: c.ticket || '', what: `${c.assignee}${c.status === 'triage' ? ' (asked twice)' : ''} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, ' ').slice(0, 140)}`, action: notReady(c) ? 'send back' : credentialAsk(c.question) ? 'staging login' : 'answer', ts: c.created_at ? new Date(c.created_at * 1000).toISOString() : null, color: 'var(--ui-warning, #c98a00)', card: c })
   // a finished question card: the answer and its files, until you use them (reopen, rework, kick off) or dismiss the row
   for (const a of (q.data && q.data.answers) || []) items.push({ key: 'ans' + a.card, icon: '💡', ticket: a.ticket || '', what: `${a.lane || a.mode || 'the analyst'} answered: ${(a.summary || (a.references || []).map((f) => f.name).join(', ') || a.title || '').replace(/\s+/g, ' ').slice(0, 140)}`, action: 'use answer', ts: a.completed || null, color: 'var(--ui-accent)', answer: a })
   // a Jira comment added or edited while a ticket's done row waits: read and dismiss
@@ -471,7 +479,11 @@ function Inbox({ rows, refresh, openAll }) {
   const groupRows = { flight, advisories: advs, published: shown, dropped }; const counts = { flight: flight.length, advisories: advs.length, published: needle ? `${shown.length} of ${published.length}` : `${shown.length} today · ${published.length} in all`, dropped: dropped.length }
   const openIntent = (id) => setSel(sel && sel.intent === id ? null : { key: 'o' + id, intent: id })   // the detail opens; no group opens for it
   for (const p of (q.data && q.data.plugins) || []) items.push({ key: 'pl' + p.plugin + p.id, icon: p.icon || '•', ticket: p.plugin, what: p.what, action: p.action_label || (p.detail ? 'read' : 'open'), ts: p.at ? new Date(p.at * 1000).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || '', detail: p.detail || null, plugin: p.plugin, id: p.id, pticket: p.ticket || '' })
-  for (const p of (q.data && q.data.privileged) || []) items.push({ key: 'priv' + (p.card || p.reason), icon: '🔑', ticket: p.card || 'login', what: p.reason || 'privileged login', action: 'approve or deny', ts: null, color: 'var(--ui-warning, #c98a00)', privileged: p })
+  for (const p of privileged) {
+    const c = cards.find((x) => x.id === p.card) || null
+    items.push({ key: 'priv' + (p.card || p.reason), icon: '🔑', ticket: (c && c.ticket) || p.card || 'login', what: `${c ? c.assignee + ' asks: ' : ''}${(p.reason || 'privileged login').replace(/\s+/g, ' ').slice(0, 140)}`, action: 'approve or deny',
+      ts: c && c.created_at ? new Date(c.created_at * 1000).toISOString() : null, color: 'var(--ui-warning, #c98a00)', privileged: p, lendCard: c })
+  }
   // A plugin row carrying a `detail` opens a pane here instead of navigating away. A row without one
   // keeps the old path exactly, so a plugin that never sets it — or an install without that plugin —
   // behaves as it always did.
@@ -528,7 +540,7 @@ function Inbox({ rows, refresh, openAll }) {
         : sel && sel.watcher ? (sel.watcher.update ? h(UpdatePanel, { w: sel.watcher }) : h(WatcherPanel, { w: sel.watcher }))
         : sel && sel.merge ? h(MergePanel, { m: sel.merge })
         : sel && sel.advisory ? h(AdvisoryPanel, { a: sel.advisory, onDone: () => { aq.refetch && aq.refetch(); refresh(); setSel(null) } })
-        : sel && sel.privileged ? h(PrivilegedPanel, { row: sel.privileged, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
+        : sel && sel.privileged ? h(PrivilegedPanel, { row: sel.privileged, card: sel.lendCard || null, openCard: sel.lendCard ? () => setSel({ key: 'b' + sel.lendCard.id, card: sel.lendCard }) : null, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
         : sel && sel.answer ? h(AnswerPanel, { a: sel.answer, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
         : sel && sel.note ? h(TrackerNotePanel, { n: sel.note, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
         : sel && sel.card ? h('div', { className: 'flex h-full min-h-0 flex-col gap-2 p-3' }, detailHead(sel.card.title, { text: 'blocked · needs your answer', color: 'var(--ui-warning, #c98a00)' }, sel.card.id), h(BlockedCard, { c: sel.card, refresh: () => { refresh(); setSel(null) } }))
