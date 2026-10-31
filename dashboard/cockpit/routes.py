@@ -1022,7 +1022,9 @@ def mount(router):
     def privileged_approve(body: dict):
         pack = _guard()
         from cockpitlib.lend import approve
-        return _act(lambda: {"ok": True, "out": approve(body.get("card") or "", body.get("lane") or "", body.get("slot") or 1, pack)})
+        from cockpitlib.vaultkey import human_present
+        with human_present():   # the human pressed Approve: the vault key may ask them
+            return _act(lambda: {"ok": True, "out": approve(body.get("card") or "", body.get("lane") or "", body.get("slot") or 1, pack)})
 
     @router.post("/privileged-deny")
     def privileged_deny(body: dict):
@@ -1094,7 +1096,9 @@ def mount(router):
             email = body.get("email") or ""
             if not lane and not readers(pack, origin, email):
                 raise CockpitError("name the lane that owns this login, or list it in the pack's shared logins")
-            out = vault_put(pack, origin, email, body.get("password") or "", otp=body.get("otp") or body.get("otp_secret") or None, lane=lane)
+            from cockpitlib.vaultkey import human_present
+            with human_present():   # the human typed this login in: the vault key may ask them
+                out = vault_put(pack, origin, email, body.get("password") or "", otp=body.get("otp") or body.get("otp_secret") or None, lane=lane)
             resumed = ""
             if body.get("id"):   # the card that asked resumes, parked in triage or blocked
                 from cockpitlib.acts import answer_card
@@ -1482,9 +1486,11 @@ def mount(router):
         login = provider_for(pack.get("slot_provider"), pack).login(ticket, user)
         slot = int(body.get("slot") or 1)
         from cockpitlib.vault import human_secret
+        from cockpitlib.vaultkey import human_present
         secret = ""
         for candidate in _login_origins(_staging(pack).get("origins") or {}, pack) if user else []:
-            secret = human_secret(candidate, user)
+            with human_present():   # the human pressed New password
+                secret = human_secret(candidate, user)
             if secret:
                 break
         password = secret or login.get("password") or ""

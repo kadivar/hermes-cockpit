@@ -6,11 +6,17 @@ human act: the Desktop's Unlock (the passphrase or the card's PIN, handed to gpg
 ``cockpit vault unlock`` in a terminal (gpg-agent's own pinentry: pinentry-mac, a card's PIN entry, its touch).
 gpg-agent keeps the passphrase under the user's own cache times; cockpit never stores it. Lock clears that cache.
 
-The older read path (``vault._decrypt``, used by the lanes' tooling) is not changed by any of this.
+The older read path (``vault._decrypt``: secret masking, the demo card, the seat audit, account renewal, lends) is
+quiet too unless a human asked for it (``human_present``): a key that would ask for a passphrase or a security key is
+not used there, and the caller sees ``VaultLocked`` at once instead of a dialog or a blinking key. A key without a
+passphrase, or one gpg-agent caches, reads exactly as before.
 """
+import contextlib
+import contextvars
 import os
 import secrets
 import subprocess
+import time
 
 from .errors import CockpitError
 
@@ -34,6 +40,62 @@ class VaultLocked(CockpitError):
     def __init__(self, message: str, needs: str = "unlock"):
         super().__init__(message)
         self.needs = needs
+
+
+_HUMAN = contextvars.ContextVar("cockpit_vault_human", default=False)
+_STATE = {}          # (GNUPGHOME, fingerprint) -> (when, state): the gate asks gpg-agent at most every few seconds
+STATE_SECONDS = 5
+
+
+@contextlib.contextmanager
+def human_present(present: bool = True):
+    """A human asked for this act (a Desktop button, a terminal): the key may ask them for its passphrase or touch."""
+    token = _HUMAN.set(bool(present))
+    try:
+        yield
+    finally:
+        _HUMAN.reset(token)
+
+
+def is_human() -> bool:
+    return _HUMAN.get()
+
+
+def at_terminal() -> bool:
+    """A person at a terminal, not a lane: stdin is a TTY and no lane runs this process."""
+    try:
+        return bool(os.isatty(0)) and not os.environ.get("COCKPIT_LANE")
+    except OSError:
+        return False
+
+
+def _cached_state() -> dict:
+    from .vault import sealed_to
+    key = (os.environ.get("GNUPGHOME", ""), sealed_to())
+    found = _STATE.get(key)
+    if found and time.monotonic() - found[0] < STATE_SECONDS:
+        return found[1]
+    state = VaultKey().state()
+    _STATE[key] = (time.monotonic(), state)
+    return state
+
+
+def forget_state() -> None:
+    _STATE.clear()
+
+
+def quiet_gate() -> None:
+    """Before a decrypt nobody asked for: refuse a key that would prompt for its passphrase or wait for a security key.
+    A missing key or an unsealed vault passes: gpg fails at once there, as it always did. So does a key whose state
+    cannot be read: the gate refuses only what it knows would prompt, and never adds a failure of its own."""
+    try:
+        state = _cached_state()
+    except (OSError, ValueError):
+        return
+    if state["secret"] == "card":
+        raise VaultLocked("the vault key is on a security key: it is used only when you ask (the Vault page, or cockpit vault unlock)", "card")
+    if state["secret"] == "disk" and state["protected"] and not state["cached"]:
+        raise VaultLocked("the vault key is locked: unlock it on the Vault page or with cockpit vault unlock", "passphrase")
 
 
 class VaultKey:
@@ -150,6 +212,7 @@ class VaultKey:
                            (secret + "\n").encode(), timeout)
         if result.returncode != 0:
             raise _failure(_text(result.stderr))
+        forget_state()
         return "vault unlocked"
 
     def unlock_here(self) -> str:
@@ -159,10 +222,12 @@ class VaultKey:
         result = subprocess.run(["gpg", "--yes", "--decrypt", "--output", os.devnull, path], check=False)
         if result.returncode != 0:
             raise VaultLocked("the vault key did not open", "unlock")
+        forget_state()
         return "vault unlocked"
 
     def lock(self) -> str:
         """Forget the cached passphrase (a disk key) or the card's verified PIN."""
+        forget_state()
         state = self.state()
         if state["secret"] == "card":
             self._agent("SCD RESET")

@@ -176,10 +176,17 @@ def _encrypt(fingerprint: str, payload: bytes, output: str = "") -> None:
 
 
 def _decrypt(path: str = "") -> bytes:
+    """One sealed file. Nobody asked (a lane's tool call, a cron, a page's poll): a key that would prompt or wait for a
+    touch is not used (vaultkey.quiet_gate) and gpg never starts a pinentry. A human act may let gpg-agent ask."""
     target = path or _blob_path()
     if not os.path.isfile(target):
         return b"[]"
-    result = _gpg(["--decrypt", target])
+    from .vaultkey import is_human, quiet_gate
+    if is_human():
+        result = _gpg(["--decrypt", target])
+    else:
+        quiet_gate()
+        result = _gpg(["--pinentry-mode", "error", "--decrypt", target])
     if result.returncode != 0:
         detail = _text(result.stderr).strip() or "gpg decrypt failed"
         raise CockpitError(detail or "gpg decrypt failed")

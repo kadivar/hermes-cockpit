@@ -886,6 +886,9 @@ LOCKED = "skipped: the vault's private key is not on this machine"
 def _locked(exc) -> bool:
     """A step that needed to open a vault entry on a machine that holds only the public key. That is the sealed
     install, not a fault: the step waits for the machine with the key."""
+    from .vaultkey import VaultLocked
+    if isinstance(exc, VaultLocked):   # a passphrase or a security key the step may not use on its own
+        return True
     text = str(exc).lower()
     return "no secret key" in text or "decryption failed" in text
 

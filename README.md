@@ -136,6 +136,12 @@ The Desktop's **Vault** tab, before Settings, is the human's credential manager 
 
 `cockpit vault status | unlock | lock | scopes | rm <origin> <email> | reindex` cover the same from a terminal.
 
+**The lanes' own reads never prompt either.** Some reads happen without anyone asking: secret masking on a lane's tool call, the demo and session cards' 20-second refresh, the housekeeping seat audit and lend returns, account renewal, and upload scanning.
+
+- When the key would ask for a passphrase, or is on a security key, those reads are skipped and the caller sees "locked" at once. Masking keeps the secrets it learned when each was stored. The demo card falls back to the seat stores. Housekeeping reports the step as locked, not failed.
+- A key without a passphrase, or one gpg-agent already caches, reads as before (`--pinentry-mode error` only stops a prompt that cannot be answered).
+- Acts a human starts may let gpg-agent ask: saving a staging login, Approve on a privileged lend, New password on the demo card, and any `cockpit` command typed at a terminal (not one run by a lane or a cron).
+
 Or point `~/.hermes/cockpit.yaml` at a pack you already checked. Then run setup by the path above, from any directory:
 
 ```sh

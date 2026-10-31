@@ -128,7 +128,9 @@ def main(argv=None) -> int:
         if argv[0] in ZERO_ARGS and argv[1:] and argv[:2] != ["watch-base", "verdict"]:
             _header("stray argument", EXAMPLES.get(argv[0], "cockpit " + argv[0]))
             return 2
-        return handler(argv[1:])
+        from .vaultkey import at_terminal, human_present
+        with human_present(at_terminal()):   # a person at a terminal may be asked for the vault key; a cron or a lane never
+            return handler(argv[1:])
     except NeedMigrate as exc:
         print(f"cockpit: {exc}", file=sys.stderr)
         return exc.exit_code

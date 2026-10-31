@@ -311,7 +311,11 @@ def take_back(now=None, status_of=None) -> list:
             remove(lane, item)
             returned.append((card, lane, "no lend record"))
             _log(f"RETURN {card} ← {lane}: no lend record")
-    for item, path in entry_records():
+    try:
+        records = entry_records()
+    except CockpitError:   # the key is locked here: the sealed lent copies wait for the next run that can read them
+        records = []
+    for item, path in records:
         if item.get("lent") and item.get("lent") not in held and os.path.isfile(path):
             os.remove(path)
     return returned
