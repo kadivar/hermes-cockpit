@@ -7,6 +7,7 @@ import { QaIndex } from './views/qa.js'
 import { Live } from './views/live.js'
 import { Usage } from './views/usage.js'
 import { Settings } from './views/settings.js'
+import { Vault } from './views/vault.js'
 import { Platform } from './views/platform.js'
 import { Board } from './views/board.js'
 import { ChatButton } from './views/chat.js'
@@ -108,9 +109,9 @@ function OutboxPage({ initialView, openGroups } = {}) {   // initialView / openG
   const renumber = async () => { try { await post('/digest'); host.notify({ kind: 'info', message: 'Digest renumbered' }); refresh() } catch (e) { host.notifyError(e, 'renumber failed') } }
   const sweep = async () => { try { const r = await post('/sweep'); host.notify({ kind: 'info', title: 'Gatekeeper', message: r.out }) } catch (e) { host.notifyError(e, 'sweep failed') } }
   const toolbar = h('div', { className: 'flex items-center gap-3 px-3 py-2 border-b', style: { borderColor: stroke } },
-    h('div', { className: 'flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, seg(view, 'inbox', 'Inbox', setView), seg(view, 'board', 'Board', setView), seg(view, 'live', 'Live', setView), seg(view, 'worktrees', 'Tickets', setView), seg(view, 'qa', 'QA evidence', setView), seg(view, 'platform', 'Platform', setView), seg(view, 'usage', 'Usage', setView), seg(view, 'settings', 'Settings', setView)),
+    h('div', { className: 'flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, seg(view, 'inbox', 'Inbox', setView), seg(view, 'board', 'Board', setView), seg(view, 'live', 'Live', setView), seg(view, 'worktrees', 'Tickets', setView), seg(view, 'qa', 'QA evidence', setView), seg(view, 'platform', 'Platform', setView), seg(view, 'usage', 'Usage', setView), seg(view, 'vault', 'Vault', setView), seg(view, 'settings', 'Settings', setView)),
     h(PluginPages, {}),
-    view === 'inbox' || view === 'board' ? null : view === 'qa' ? h('div', { className: 'text-xs', style: sub }, 'every ticket with test runs under qa/') : view === 'live' ? h('div', { className: 'text-xs', style: sub }, 'the bots at work: lane run logs and coding tool transcripts, following the tail') : view === 'usage' ? h('div', { className: 'text-xs', style: sub }, 'tokens and estimated cost: every lane and every coding tool run, against the plan windows') : view === 'platform' ? h('div', { className: 'text-xs', style: sub }, 'what the platform does, down to the code; what landed on the base branch per area, explained') : h('div', { className: 'text-xs', style: sub }, 'every ticket this machine holds'),
+    view === 'inbox' || view === 'board' ? null : view === 'qa' ? h('div', { className: 'text-xs', style: sub }, 'every ticket with test runs under qa/') : view === 'live' ? h('div', { className: 'text-xs', style: sub }, 'the bots at work: lane run logs and coding tool transcripts, following the tail') : view === 'usage' ? h('div', { className: 'text-xs', style: sub }, 'tokens and estimated cost: every lane and every coding tool run, against the plan windows') : view === 'platform' ? h('div', { className: 'text-xs', style: sub }, 'what the platform does, down to the code; what landed on the base branch per area, explained') : view === 'vault' ? h('div', { className: 'text-xs', style: sub }, 'vaults and the logins, keys and notes they hold; values open only when you ask') : h('div', { className: 'text-xs', style: sub }, 'every ticket this machine holds'),
     h('div', { className: 'ml-auto flex items-center gap-1.5' },
       h(CapacityPills, {}),
       btn(kick ? 'Close' : '+ Kick off', () => setKick(!kick), { accent: !kick, title: 'a ticket key (or a described issue) → intake proposes a plan and asks you "go?" here' }),
@@ -127,7 +128,7 @@ function OutboxPage({ initialView, openGroups } = {}) {   // initialView / openG
     q.error ? (q.data || /ticket bootstrap|Timed out connecting|ECONNREFUSED|ECONNRESET/i.test(String(q.error.message || q.error))
       ? h('div', { className: 'px-3 py-1 text-[0.6875rem]', 'data-reconnecting': '1', style: { color: 'var(--ui-text-tertiary)' } }, 'Hermes did not answer for a moment — retrying' + (q.data ? '; the last data is shown' : ''))
       : h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, 'Backend not reachable: ', String(q.error.message || q.error), ' — is cockpit in plugins.enabled (~/.hermes/config.yaml)? cockpit setup apply does that.')) : null,
-    view === 'usage' ? h(Usage, {}) : view === 'settings' ? h(Settings, {}) : view === 'platform' ? h(Platform, {}) : view === 'live' ? h(Live, {}) : view === 'qa' ? h(QaIndex, {}) : view === 'board' ? h(Board, {}) : view === 'worktrees' ? h(Tickets, {}) : h(Inbox, { rows: allRows, refresh, openAll: openGroups }),
+    view === 'usage' ? h(Usage, {}) : view === 'vault' ? h(Vault, {}) : view === 'settings' ? h(Settings, {}) : view === 'platform' ? h(Platform, {}) : view === 'live' ? h(Live, {}) : view === 'qa' ? h(QaIndex, {}) : view === 'board' ? h(Board, {}) : view === 'worktrees' ? h(Tickets, {}) : h(Inbox, { rows: allRows, refresh, openAll: openGroups }),
     h('div', { className: 'border-t px-3 py-1 text-[0.6875rem]', style: { ...sub, borderColor: stroke } },
       'Inbox = your to-do, then the gate under it (in flight · published · dropped: the gatekeeper endorses, you publish) · Live = the bots at work · Kanban page = the big picture.'))
 }

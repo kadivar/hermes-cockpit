@@ -4,7 +4,7 @@
 // Below them: the plugin against its own repository (cockpitlib.selfupdate): what is installed, whether the repository is ahead, Update.
 import { useState } from 'react'
 import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, ago, post } from '../lib/sdk.js'
-import { copyBtn } from './demo.js'
+import { copyBtn } from '../lib/secret.js'
 
 const SEATS = [['slots', 'Agent slots', 'a worker and a tester per slot (the slot stacks exist for three)'], ['intake', 'Intake seats', 'Dev kickoffs: intake reproduces and proposes'], ['reviewer', 'Reviewer seats', 'Review and Bump'], ['analyst', 'Analyst seats', 'Question']]
 const num = (v) => (v === '' || v == null ? '' : Number(v))

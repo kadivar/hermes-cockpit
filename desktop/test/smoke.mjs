@@ -55,6 +55,7 @@ const views = {
   qa: ['every ticket with test runs under qa/', 'TASK-13200'],
   platform: ['what the platform does, down to the code', 'Cross-cutting components'],
   usage: ['tokens and estimated cost: every lane and every coding tool run', 'provider plan windows'],
+  vault: ['vaults and the logins, keys and notes they hold', 'Staging admin', 'Lane logins'],
 }
 // h() passes `key` inside the props object (pre-existing, fine in React 18); dev React logs one warning per keyed element. Everything else on console.error stays visible.
 const consoleError = console.error

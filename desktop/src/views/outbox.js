@@ -3,7 +3,8 @@ import { host, haptic, useQuery, useQueryClient, CTX, OPEN, POLL_MS, h, sub, mon
 import { RichMd } from '../lib/markdown.js'
 import { DiffPanel } from '../lib/diff.js'
 import { Evidence } from './qa.js'
-import { TicketTools, intentCard, copyBtn } from './demo.js'
+import { TicketTools, intentCard } from './demo.js'
+import { copyBtn } from '../lib/secret.js'
 import { gateOf, endorserOf } from '../lib/sdk.js'
 import { DecidePanel } from './decide.js'
 

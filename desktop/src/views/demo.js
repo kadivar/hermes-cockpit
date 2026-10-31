@@ -1,18 +1,7 @@
 import { useState } from 'react'
 import { ChatButton } from './chat.js'
+import { copyBtn, CredRows } from '../lib/secret.js'
 import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, post, ago, Section, openIde } from '../lib/sdk.js'
-
-// copy a value to the clipboard with a short confirmation
-const copy = async (text, what) => { try { await CTX.os.writeClipboard(text); host.notify({ kind: 'info', message: `${what} copied` }) } catch (e) { host.notifyError(e, 'copy failed') } }
-export const copyBtn = (text, what) => h('button', { type: 'button', onClick: (e) => { e.stopPropagation(); copy(text, what) }, title: `copy ${what}`, className: 'rounded px-1.5 py-0.5 text-[0.6875rem]', style: { border: `1px solid ${stroke}`, color: 'var(--ui-accent)' } }, '⧉ copy')
-
-// a login as label · value · copy rows, the password masked until shown (the slot card and the staging card share it)
-function CredRows({ username, password }) {
-  const [show, setShow] = useState(false)
-  return h('div', { className: 'grid items-center gap-x-3 gap-y-1', style: { gridTemplateColumns: '6rem 1fr auto' } },
-    h('span', { style: sub }, 'username'), h('span', { style: mono }, username), copyBtn(username, 'username'),
-    h('span', { style: sub }, 'password'), h('span', { style: mono }, show ? password : '•'.repeat(12), ' ', h('button', { type: 'button', onClick: () => setShow(!show), className: 'text-[0.6875rem]', style: { color: 'var(--ui-text-tertiary)' } }, show ? 'hide' : 'show')), copyBtn(password, 'password'))
-}
 
 // a staging Test run's demo (qa/<T>/demo.json with env: staging): the survey the tester prepared, the steps that are yours,
 // and the test account's login from the vault, shown to you only

@@ -1104,6 +1104,25 @@ def cmd_vault(argv) -> int:
             return 2
         print(store_login(argv[1], argv[2], given[0], otp=(given[1] if len(given) > 1 and given[1] else None), privileged=True, pack=_pack()))
         return 0
+    if argv[0] == "scopes":
+        if _fits(argv, 1, 1, "cockpit vault scopes"):
+            return 2
+        from .vaultbook import VaultBook
+        for row in VaultBook(pack=_pack()).vaults():
+            print(f"{row['name']} {row['count']}{' (built in)' if row['builtin'] else ''}")
+        return 0
+    if argv[0] == "rm":
+        if _fits(argv, 3, 3, "cockpit vault rm <origin> <email>"):
+            return 2
+        from .vaultbook import VaultBook
+        print(VaultBook(pack=_pack()).remove_login(argv[1], argv[2]))
+        return 0
+    if argv[0] == "reindex":
+        if _fits(argv, 1, 1, "cockpit vault reindex"):
+            return 2
+        from .vaultbook import VaultBook
+        print(VaultBook(pack=_pack()).reindex())
+        return 0
     if argv[0] == "index":
         if _fits(argv, 1, 1, "cockpit vault index"):
             return 2

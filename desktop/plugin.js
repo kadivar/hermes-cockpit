@@ -145,7 +145,7 @@ var ago = (iso) => {
   const s = Math.max(0, (Date.now() - toMs(iso)) / 1e3);
   return s < 3600 ? `${Math.round(s / 60)} min` : s < 86400 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} d`;
 };
-var REPEATABLE = /* @__PURE__ */ new Set(["/chat-open", "/chat-write", "/chat-resize", "/chat-end", "/open-file", "/open-ide", "/fetch", "/platform-seen", "/pr-seen", "/sweep", "/digest", "/pr-scan", "/platform-scan", "/verify", "/ack", "/bumps-dismiss", "/ci-dismiss"]);
+var REPEATABLE = /* @__PURE__ */ new Set(["/chat-open", "/chat-write", "/chat-resize", "/chat-end", "/open-file", "/open-ide", "/fetch", "/platform-seen", "/pr-seen", "/sweep", "/digest", "/pr-scan", "/platform-scan", "/verify", "/ack", "/bumps-dismiss", "/ci-dismiss", "/vault-reveal"]);
 var inflight = /* @__PURE__ */ new Map();
 var COOLDOWN_MS = 2e3;
 var post = (path, body) => {
@@ -269,16 +269,16 @@ var gateOf = () => "gatekeeper";
 var endorserOf = (r) => r && r.endorsed && r.endorsed.by || "gatekeeper";
 
 // src/app.js
-import { useState as useState17, useEffect as useEffect11 } from "react";
+import { useState as useState20, useEffect as useEffect12 } from "react";
 
 // src/views/inbox.js
-import { useState as useState11, useEffect as useEffect6 } from "react";
+import { useState as useState12, useEffect as useEffect7 } from "react";
 
 // src/lib/markdown.js
 import { useState as useState2, useEffect as useEffect2, useMemo } from "react";
 var useMermaidUrl = () => {
-  const q = useQuery({ queryKey: ["cockpit", "repos"], queryFn: () => CTX.rest("/repos"), refetchInterval: POLL_MS * 6, retry: 0 });
-  return q.data && q.data.mermaid_url || "";
+  const q2 = useQuery({ queryKey: ["cockpit", "repos"], queryFn: () => CTX.rest("/repos"), refetchInterval: POLL_MS * 6, retry: 0 });
+  return q2.data && q2.data.mermaid_url || "";
 };
 var mermaidPage = (url, id, source, pad, size, dark) => `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:${pad}px;background:transparent;color:#ddd;font:${size}px -apple-system,system-ui,sans-serif}.mermaid{display:flex;justify-content:center}svg{max-width:100%;height:auto}pre{white-space:pre-wrap}</style></head><body>` + (url ? `<pre class="mermaid">${source.replace(/</g, "&lt;")}</pre>
 <script type="module">
@@ -539,9 +539,9 @@ function DiffPanel({ params, defaultMode, chained, rebaseOnly }) {
   const [mode, setMode] = useState3(defaultMode || "rc");
   const qc = useQueryClient();
   const qs = Object.entries({ ...params, mode }).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
-  const q = useQuery({ queryKey: ["cockpit", "diff", qs], queryFn: () => CTX.rest("/diff?" + qs), staleTime: 15e3, retry: 0 });
+  const q2 = useQuery({ queryKey: ["cockpit", "diff", qs], queryFn: () => CTX.rest("/diff?" + qs), staleTime: 15e3, retry: 0 });
   const fetchOrigin = async () => {
-    const d = q.data;
+    const d = q2.data;
     if (!d) return;
     const branch = (d.remote || "").replace(/^origin\//, "");
     try {
@@ -559,13 +559,13 @@ function DiffPanel({ params, defaultMode, chained, rebaseOnly }) {
     seg(mode, "rc", "vs base (what the whole branch changes)", setMode),
     chained ? seg(mode, "rebase", "the rebase (what the base branch brings under the branch)", setMode) : null
   );
-  if (q.isLoading) return h("div", { className: "flex flex-col gap-2" }, toggle, h("div", { className: "text-xs p-2", style: sub }, "computing diff"));
-  if (q.error) return h("div", { className: "flex flex-col gap-2" }, toggle, h("div", { className: "text-xs p-2", style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error)));
-  return h("div", { className: "flex flex-col gap-2" }, toggle, h(DiffView, { data: q.data, onFetch: mode === "origin" || mode === "rebase" ? fetchOrigin : null }));
+  if (q2.isLoading) return h("div", { className: "flex flex-col gap-2" }, toggle, h("div", { className: "text-xs p-2", style: sub }, "computing diff"));
+  if (q2.error) return h("div", { className: "flex flex-col gap-2" }, toggle, h("div", { className: "text-xs p-2", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error)));
+  return h("div", { className: "flex flex-col gap-2" }, toggle, h(DiffView, { data: q2.data, onFetch: mode === "origin" || mode === "rebase" ? fetchOrigin : null }));
 }
 
 // src/views/outbox.js
-import { useState as useState8, useEffect as useEffect5 } from "react";
+import { useState as useState9, useEffect as useEffect6 } from "react";
 
 // src/views/qa.js
 import { useState as useState4, useEffect as useEffect3 } from "react";
@@ -671,11 +671,11 @@ function Run({ run, ticket, onView, selected }) {
   );
 }
 function Evidence({ ticket }) {
-  const q = useQuery({ queryKey: ["cockpit", "qa", ticket], queryFn: () => CTX.rest("/qa?ticket=" + encodeURIComponent(ticket)), refetchInterval: 3e4, retry: 1 });
+  const q2 = useQuery({ queryKey: ["cockpit", "qa", ticket], queryFn: () => CTX.rest("/qa?ticket=" + encodeURIComponent(ticket)), refetchInterval: 3e4, retry: 1 });
   const [file, setFile] = useState4(null);
-  if (q.isLoading) return h("div", { className: "p-2 text-xs", style: sub }, "loading evidence");
-  if (q.error) return h("div", { className: "p-2 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error));
-  const d = q.data;
+  if (q2.isLoading) return h("div", { className: "p-2 text-xs", style: sub }, "loading evidence");
+  if (q2.error) return h("div", { className: "p-2 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error));
+  const d = q2.data;
   if (!d.dir) return h("div", { className: "p-2 text-xs", style: sub }, `No qa/${ticket} folder yet: the tester lane has not run a plan for this ticket.`);
   return h(
     "div",
@@ -706,14 +706,14 @@ function Counts({ c, total }) {
   );
 }
 function QaIndex() {
-  const q = useQuery({ queryKey: ["cockpit", "qa", ""], queryFn: () => CTX.rest("/qa"), refetchInterval: 6e4, retry: 1 });
+  const q2 = useQuery({ queryKey: ["cockpit", "qa", ""], queryFn: () => CTX.rest("/qa"), refetchInterval: 6e4, retry: 1 });
   const [selected, setSelected] = useState4(null);
-  if (q.isLoading) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
-  if (q.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error));
+  if (q2.isLoading) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
+  if (q2.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error));
   return h(SplitList, {
     cols: QA_COLS,
     labels: ["ticket", ">runs", "last run", "date", h("div", { className: "grid gap-x-3", style: { gridTemplateColumns: "3rem 3rem 3rem 3.5rem" } }, h("div", { className: "text-right" }, "pass"), h("div", { className: "text-right" }, "fail"), h("div", { className: "text-right" }, "partial"), h("div", { className: "text-right" }, "total")), ">age"],
-    rows: q.data.tickets,
+    rows: q2.data.tickets,
     selected,
     onSelect: setSelected,
     empty: "No test runs under qa/.",
@@ -730,7 +730,7 @@ function QaIndex() {
 }
 
 // src/views/demo.js
-import { useState as useState6 } from "react";
+import { useState as useState7 } from "react";
 
 // src/views/chat.js
 import { useState as useState5, useEffect as useEffect4, useRef, useMemo as useMemo3 } from "react";
@@ -894,9 +894,9 @@ post({ type: 'ready' }); sendSize();
 }
 function ChatButton({ ticket, from, card, label }) {
   const [open, setOpen] = useState5(false);
-  const q = useQuery({ queryKey: ["cockpit", "chat-state", ticket, card || ""], queryFn: () => CTX.rest("/chat-state?ticket=" + encodeURIComponent(ticket) + (card ? "&card=" + encodeURIComponent(card) : "")), refetchInterval: 15e3, retry: 0, enabled: Boolean(ticket) });
+  const q2 = useQuery({ queryKey: ["cockpit", "chat-state", ticket, card || ""], queryFn: () => CTX.rest("/chat-state?ticket=" + encodeURIComponent(ticket) + (card ? "&card=" + encodeURIComponent(card) : "")), refetchInterval: 15e3, retry: 0, enabled: Boolean(ticket) });
   if (!ticket) return null;
-  const st = q.data || {};
+  const st = q2.data || {};
   const best = st.best || {};
   const text = label || (st.exists ? st.running ? "\u25CF Chat" : "Chat" : "Chat");
   const title = ticket === "own" ? "your own coding tool in the workspace, like one started in a shell: outside every flow, one conversation that persists and resumes here" : st.exists ? `your session ${(st.session || "").slice(0, 8)} (${st.forked_source ? "forked from " + st.forked_source : "fresh"}), since ${st.created ? ago(st.created) + " ago" : ""}` : best.session ? `opens an interactive coding tool forked from ${best.source} (${best.session.slice(0, 8)}, its full context); the chat persists until the flow ends` : `opens a fresh interactive coding tool in ${best.cwd || "the ticket folder"}; the chat persists until the flow ends`;
@@ -908,7 +908,8 @@ function ChatButton({ ticket, from, card, label }) {
   );
 }
 
-// src/views/demo.js
+// src/lib/secret.js
+import { useState as useState6, useEffect as useEffect5, useRef as useRef2 } from "react";
 var copy = async (text, what) => {
   try {
     await CTX.os.writeClipboard(text);
@@ -934,6 +935,71 @@ function CredRows({ username, password }) {
     copyBtn(password, "password")
   );
 }
+var POOL = { letters: "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ", digits: "23456789", symbols: "!@#$%^&*-_=+?" };
+var genPassword = (length = 20, symbols = true) => {
+  const pools = [POOL.letters, POOL.digits, ...symbols ? [POOL.symbols] : []];
+  const all = pools.join("");
+  const pick = (set) => {
+    const b = new Uint32Array(1);
+    const max = Math.floor(4294967296 / set.length) * set.length;
+    do {
+      crypto.getRandomValues(b);
+    } while (b[0] >= max);
+    return set[b[0] % set.length];
+  };
+  const out = pools.map(pick);
+  while (out.length < length) out.push(pick(all));
+  for (let i = out.length - 1; i > 0; i--) {
+    const r = new Uint32Array(1);
+    crypto.getRandomValues(r);
+    const k = r[0] % (i + 1);
+    [out[i], out[k]] = [out[k], out[i]];
+  }
+  return out.join("");
+};
+function SecretField({ label, reveal, disabled, why, multiline }) {
+  const [value, setValue] = useState6(null);
+  const [busy, setBusy] = useState6(false);
+  const timer = useRef2(null);
+  const hide = () => {
+    clearTimeout(timer.current);
+    setValue(null);
+  };
+  useEffect5(() => hide, []);
+  const open = async (keep) => {
+    if (busy) return null;
+    setBusy(true);
+    try {
+      const r = await reveal();
+      if (keep) {
+        setValue(r.value);
+        clearTimeout(timer.current);
+        timer.current = setTimeout(hide, (r.expires_in || 30) * 1e3);
+      }
+      return r.value;
+    } catch (e) {
+      host.notifyError(e, `${label} could not be shown`);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const copyIt = async () => {
+    const v = value !== null ? value : await open(false);
+    if (v !== null && v !== void 0) await copy(v, label);
+  };
+  const off = Boolean(disabled);
+  const small = { color: "var(--ui-text-tertiary)" };
+  return h(
+    "div",
+    { className: "flex items-start gap-2" },
+    value !== null ? h("span", { style: { ...mono, whiteSpace: multiline ? "pre-wrap" : "normal", wordBreak: "break-all" } }, value) : h("span", { style: mono }, "\u2022".repeat(12)),
+    h("button", { type: "button", disabled: off || busy, title: off ? why : "", onClick: () => value !== null ? hide() : open(true), className: "text-[0.6875rem] disabled:opacity-40", style: small }, value !== null ? "hide" : "show"),
+    h("button", { type: "button", disabled: off || busy, title: off ? why : `copy ${label}`, onClick: copyIt, className: "rounded px-1.5 py-0.5 text-[0.6875rem] disabled:opacity-40", style: { border: `1px solid ${stroke}`, color: "var(--ui-accent)" } }, "\u29C9 copy")
+  );
+}
+
+// src/views/demo.js
 function StagingDemo({ d }) {
   const open = (url) => CTX.os.openExternal(url);
   const steps = d.steps || [];
@@ -971,11 +1037,11 @@ function StagingDemo({ d }) {
   );
 }
 function SessionCard({ ticket }) {
-  const q = useQuery({ queryKey: ["cockpit", "session-card", ticket], queryFn: () => CTX.rest("/session-card?ticket=" + encodeURIComponent(ticket)), refetchInterval: 2e4, retry: 0, enabled: Boolean(ticket) });
-  const [pick, setPick] = useState6("");
-  const [cred, setCred] = useState6(null);
-  const [busy, setBusy] = useState6(false);
-  const d = q.data;
+  const q2 = useQuery({ queryKey: ["cockpit", "session-card", ticket], queryFn: () => CTX.rest("/session-card?ticket=" + encodeURIComponent(ticket)), refetchInterval: 2e4, retry: 0, enabled: Boolean(ticket) });
+  const [pick, setPick] = useState7("");
+  const [cred, setCred] = useState7(null);
+  const [busy, setBusy] = useState7(false);
+  const d = q2.data;
   if (!ticket || !d || !d.open) return null;
   const label = pick || d.default;
   const chosen = (d.logins || []).find((l) => l.label === label);
@@ -1033,9 +1099,9 @@ function SessionCard({ ticket }) {
 }
 function DemoSection({ ticket }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["cockpit", "demo", ticket], queryFn: () => CTX.rest("/demo?ticket=" + encodeURIComponent(ticket)), refetchInterval: 2e4, retry: 0, enabled: Boolean(ticket) });
-  const [busy, setBusy] = useState6("");
-  const d = q.data;
+  const q2 = useQuery({ queryKey: ["cockpit", "demo", ticket], queryFn: () => CTX.rest("/demo?ticket=" + encodeURIComponent(ticket)), refetchInterval: 2e4, retry: 0, enabled: Boolean(ticket) });
+  const [busy, setBusy] = useState7("");
+  const d = q2.data;
   if (ticket && d && d.env === "staging") return h(StagingDemo, { d });
   if (!ticket || !d || !d.slot) return null;
   const refresh = () => qc.invalidateQueries({ queryKey: ["cockpit", "demo", ticket] });
@@ -1113,7 +1179,7 @@ function TicketTools({ ticket, card, part }) {
 }
 
 // src/views/decide.js
-import { useState as useState7 } from "react";
+import { useState as useState8 } from "react";
 var WARN = "var(--ui-warning, #c98a00)";
 var decisionText = (hold, choice, note) => {
   const answer = [choice, (note || "").trim()].filter(Boolean).join(" \u2014 ");
@@ -1125,9 +1191,9 @@ function DecidePanel({ r, onDone }) {
   const hold = r.hold || {};
   const options = hold.options || [];
   const hh = r.hold_html || {};
-  const [choice, setChoice] = useState7("");
-  const [note, setNote] = useState7("");
-  const [busy, setBusy] = useState7(false);
+  const [choice, setChoice] = useState8("");
+  const [note, setNote] = useState8("");
+  const [busy, setBusy] = useState8(false);
   const ready = Boolean(choice || note.trim());
   const send = async () => {
     if (!ready || busy) return;
@@ -1239,9 +1305,9 @@ var onPasteImages = (ticket, setFiles) => (e) => {
 };
 function ReworkForm({ ticket, repos, delivered, onDone }) {
   const can = delivered || repos;
-  const [prompt, setPrompt] = useState8("");
-  const [chosen, setChosen] = useState8(can);
-  const [busy, setBusy] = useState8(false);
+  const [prompt, setPrompt] = useState9("");
+  const [chosen, setChosen] = useState9(can);
+  const [busy, setBusy] = useState9(false);
   const qc = useQueryClient();
   const go = async () => {
     if (!prompt.trim() || !chosen.length || busy) return;
@@ -1268,9 +1334,9 @@ function ReworkForm({ ticket, repos, delivered, onDone }) {
   );
 }
 function ReopenForm({ ticket, onDone, title, initial }) {
-  const [prompt, setPrompt] = useState8(initial && initial.prompt || "");
-  const [files, setFiles] = useState8(initial && initial.files || []);
-  const [busy, setBusy] = useState8(false);
+  const [prompt, setPrompt] = useState9(initial && initial.prompt || "");
+  const [files, setFiles] = useState9(initial && initial.files || []);
+  const [busy, setBusy] = useState9(false);
   const qc = useQueryClient();
   const go = async () => {
     if (!prompt.trim() || busy) return;
@@ -1307,7 +1373,7 @@ function ReopenForm({ ticket, onDone, title, initial }) {
 }
 var ciMark = (ci) => !ci ? null : ci.state === "none" ? { t: "no CI", c: "var(--ui-text-tertiary)" } : ci.state === "green" ? { t: "\u2713 green", c: "var(--ui-success, #2a9d5c)" } : ci.state === "failed" ? { t: ci.handled ? "\u2717 failed \xB7 analysed" : ci.analysing ? "\u2717 failed \xB7 analysing" : "\u2717 failed", c: ci.handled ? "var(--ui-text-tertiary)" : ci.analysing ? "var(--ui-warning, #c98a00)" : "var(--ui-danger, #d33)" } : { t: "\u25CF running", c: "var(--ui-warning, #c98a00)" };
 function PrBox({ pr, ticket, repo, refresh }) {
-  const [busy, setBusy] = useState8(false);
+  const [busy, setBusy] = useState9(false);
   const treat = async () => {
     setBusy(true);
     try {
@@ -1395,9 +1461,9 @@ function PrBox({ pr, ticket, repo, refresh }) {
   );
 }
 function CiOverride({ r, onDone }) {
-  const [open, setOpen] = useState8(false);
-  const [reason, setReason] = useState8("");
-  const [busy, setBusy] = useState8(false);
+  const [open, setOpen] = useState9(false);
+  const [reason, setReason] = useState9("");
+  const [busy, setBusy] = useState9(false);
   if (!r.ci_override_allowed || !OPEN.has(r.status)) return null;
   const given = r.ci_override && r.payload && r.ci_override.sha === (r.payload.sha || "") ? r.ci_override : null;
   if (given) return h("div", { className: "text-xs", "data-ci-override": "given", style: { color: "var(--ui-warning, #c98a00)" } }, `CI overridden by you ${given.time ? ago(given.time) + " ago" : ""}: ${given.reason}`);
@@ -1424,8 +1490,8 @@ function CiOverride({ r, onDone }) {
   );
 }
 function SubmitReviewForm({ r, busy, setBusy, onDone }) {
-  const [event, setEvent] = useState8(r.review && r.review.proposed_event || r.payload && r.payload.event || "COMMENT");
-  const [summary, setSummary] = useState8(r.file_contents && r.file_contents.body_file || "");
+  const [event, setEvent] = useState9(r.review && r.review.proposed_event || r.payload && r.payload.event || "COMMENT");
+  const [summary, setSummary] = useState9(r.file_contents && r.file_contents.body_file || "");
   const go = async () => {
     if (busy) return;
     setBusy(true);
@@ -1499,7 +1565,7 @@ var prettySource = (source, kind) => {
   }
 };
 function LeavesBody({ html, source, path }) {
-  const [view, setView] = useState8("preview");
+  const [view, setView] = useState9("preview");
   const kind = sourceKind(path);
   const raw = h("pre", { className: "cockpit-source whitespace-pre-wrap text-xs", style: mono }, prettySource(source, kind));
   if (!html) return raw;
@@ -1512,23 +1578,23 @@ function LeavesBody({ html, source, path }) {
 }
 function Detail({ id }) {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["cockpit", "intent", id], queryFn: () => CTX.rest("/intent?id=" + encodeURIComponent(id)), refetchInterval: POLL_MS, retry: 1 });
-  const [tab, setTab] = useState8("intent");
-  const [ask, setAsk] = useState8(null);
-  const [reason, setReason] = useState8("");
-  const [busy, setBusy] = useState8(false);
-  const [files, setFiles] = useState8([]);
-  useEffect5(() => {
+  const q2 = useQuery({ queryKey: ["cockpit", "intent", id], queryFn: () => CTX.rest("/intent?id=" + encodeURIComponent(id)), refetchInterval: POLL_MS, retry: 1 });
+  const [tab, setTab] = useState9("intent");
+  const [ask, setAsk] = useState9(null);
+  const [reason, setReason] = useState9("");
+  const [busy, setBusy] = useState9(false);
+  const [files, setFiles] = useState9([]);
+  useEffect6(() => {
     setAsk(null);
     setReason("");
     setTab("intent");
   }, [id]);
-  useEffect5(() => {
+  useEffect6(() => {
     setFiles([]);
   }, [id, ask]);
-  if (q.isLoading) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
-  if (q.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error));
-  const r = q.data;
+  if (q2.isLoading) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
+  if (q2.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error));
+  const r = q2.data;
   const p = r.payload || {};
   const m = statusMark(r);
   const refresh = () => qc.invalidateQueries({ queryKey: ["cockpit"] });
@@ -1863,15 +1929,15 @@ function Detail({ id }) {
 }
 
 // src/views/settings.js
-import { useState as useState9 } from "react";
+import { useState as useState10 } from "react";
 var SEATS = [["slots", "Agent slots", "a worker and a tester per slot (the slot stacks exist for three)"], ["intake", "Intake seats", "Dev kickoffs: intake reproduces and proposes"], ["reviewer", "Reviewer seats", "Review and Bump"], ["analyst", "Analyst seats", "Question"]];
 var num = (v) => v === "" || v == null ? "" : Number(v);
 var box = (title, ...kids) => h("div", { className: "flex flex-col gap-1 rounded border px-3 py-2", style: { borderColor: stroke } }, h("div", { className: "cockpit-head mb-1" }, title), ...kids);
 function PluginUpdate() {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["cockpit", "update"], queryFn: () => CTX.rest("/update"), refetchInterval: 6e4, retry: 0 });
-  const [busy, setBusy] = useState9("");
-  const [last, setLast] = useState9(null);
+  const q2 = useQuery({ queryKey: ["cockpit", "update"], queryFn: () => CTX.rest("/update"), refetchInterval: 6e4, retry: 0 });
+  const [busy, setBusy] = useState10("");
+  const [last, setLast] = useState10(null);
   const act = async (key, path, title) => {
     setBusy(key);
     try {
@@ -1885,8 +1951,8 @@ function PluginUpdate() {
       setBusy("");
     }
   };
-  if (q.error) return box("Plugin update", h("div", { style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error)));
-  const d = q.data || {};
+  if (q2.error) return box("Plugin update", h("div", { style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error)));
+  const d = q2.data || {};
   const i = d.installed || {};
   const r = d.remote || {};
   const behind = r.behind == null ? null : Number(r.behind);
@@ -1944,14 +2010,14 @@ function NextLine({ next }) {
   );
 }
 function Settings() {
-  const q = useQuery({ queryKey: ["cockpit", "settings"], queryFn: () => CTX.rest("/settings"), refetchInterval: (d2) => d2 && d2.apply && d2.apply.running ? 2e3 : 2e4, retry: 1 });
+  const q2 = useQuery({ queryKey: ["cockpit", "settings"], queryFn: () => CTX.rest("/settings"), refetchInterval: (d2) => d2 && d2.apply && d2.apply.running ? 2e3 : 2e4, retry: 1 });
   const qc = useQueryClient();
-  const [edit, setForm] = useState9(null);
-  const [busy, setBusy] = useState9(false);
-  const [gcOut, setGcOut] = useState9(null);
-  if (q.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error));
-  if (q.isLoading || !q.data) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
-  const d = q.data;
+  const [edit, setForm] = useState10(null);
+  const [busy, setBusy] = useState10(false);
+  const [gcOut, setGcOut] = useState10(null);
+  if (q2.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error));
+  if (q2.isLoading || !q2.data) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
+  const d = q2.data;
   const b = d.budget || {};
   const lim = d.limits || {};
   const form = edit || d.settings;
@@ -2050,7 +2116,7 @@ function Settings() {
 }
 
 // src/views/advisories.js
-import { useState as useState10 } from "react";
+import { useState as useState11 } from "react";
 var DANGER = "var(--ui-danger, #d33)";
 var WARN2 = "var(--ui-warning, #c98a00)";
 var ACCENT = "var(--ui-accent)";
@@ -2103,8 +2169,8 @@ function AdvisoryRow({ a, selected, onClick }) {
   );
 }
 function AdvisoryPanel({ a, onDone }) {
-  const [note, setNote] = useState10("");
-  const [busy, setBusy] = useState10(false);
+  const [note, setNote] = useState11("");
+  const [busy, setBusy] = useState11(false);
   const act = async (path, body, msg) => {
     if (busy) return;
     setBusy(true);
@@ -2178,7 +2244,7 @@ function AdvisoryPanel({ a, onDone }) {
   );
 }
 function AdvisoriesTab({ data, onDone }) {
-  const [sel, setSel] = useState10(null);
+  const [sel, setSel] = useState11(null);
   const advs = data && data.advisories || [];
   const picked = sel ? advs.find((a) => a.id === sel) : null;
   const comps = Object.entries((data && data.manifest || {}).components || {}).map(([k, n]) => `${n} ${k}`).join(" \xB7 ");
@@ -2200,7 +2266,7 @@ function AdvisoriesTab({ data, onDone }) {
 
 // src/views/inbox.js
 function FileButtons({ files }) {
-  const [file, setFile] = useState11(null);
+  const [file, setFile] = useState12(null);
   const media = files.filter((f) => f.kind === "image" || f.kind === "video" || f.kind === "pdf");
   const rest = files.filter((f) => !(f.kind === "image" || f.kind === "video" || f.kind === "pdf"));
   const fileBtn = (f) => h("button", {
@@ -2242,16 +2308,16 @@ function CardView({ c }) {
   );
 }
 var CRED = /^CREDENTIALS NEEDED\s*·\s*(\S+)\s*·\s*([^\s·]+)\s*(?:·\s*([\s\S]*))?$/;
-var credentialAsk = (q) => {
-  const m = CRED.exec((q || "").trim());
+var credentialAsk = (q2) => {
+  const m = CRED.exec((q2 || "").trim());
   if (!m || !String(m[2]).includes("@")) return null;
   return { email: m[2], why: (m[3] || "").trim() };
 };
 function CredentialsForm({ c, ask, refresh }) {
-  const [email, setEmail] = useState11(ask.email);
-  const [pw, setPw] = useState11("");
-  const [key, setKey] = useState11("");
-  const [busy, setBusy] = useState11(false);
+  const [email, setEmail] = useState12(ask.email);
+  const [pw, setPw] = useState12("");
+  const [key, setKey] = useState12("");
+  const [busy, setBusy] = useState12(false);
   const twoFactor = /^2FA\b/i.test(ask.why || "");
   const ok = Boolean(email.trim() && pw);
   const save = async () => {
@@ -2303,8 +2369,8 @@ function CredentialsForm({ c, ask, refresh }) {
 }
 function PackAskForm({ c, refresh }) {
   const ask = c.pack_ask;
-  const [busy, setBusy] = useState11(false);
-  const [reason, setReason] = useState11("");
+  const [busy, setBusy] = useState12(false);
+  const [reason, setReason] = useState12("");
   const act = async (fn, done) => {
     if (busy) return;
     setBusy(true);
@@ -2337,8 +2403,8 @@ var rowsOf = (c) => c.not_ready.map((r) => String(r).replace(/·.*$/, ""));
 var SEND_BACK_GRACE_S = 120;
 var ROW_TONE = { info: "var(--ui-accent)", ok: "var(--ui-success, #2a9d5c)", warn: "var(--ui-warning, #c98a00)", danger: "var(--ui-danger, #d33)" };
 function BlockedCard({ c, refresh }) {
-  const [text, setText] = useState11("");
-  const [busy, setBusy] = useState11(false);
+  const [text, setText] = useState12("");
+  const [busy, setBusy] = useState12(false);
   const cq = useQuery({ queryKey: ["cockpit", "card-detail", c.id], queryFn: () => CTX.rest("/card-detail?id=" + c.id), retry: 0 });
   const send = async (t) => {
     const msg = (t || text).trim();
@@ -2422,9 +2488,9 @@ function BlockedCard({ c, refresh }) {
   );
 }
 function PrDiffPanel({ ticket, pr }) {
-  const [mode, setMode] = useState11("since");
+  const [mode, setMode] = useState12("since");
   const qs = `ticket=${encodeURIComponent(ticket)}&repo=${encodeURIComponent(pr.repo)}&number=${pr.number}&mode=${mode}`;
-  const q = useQuery({ queryKey: ["cockpit", "pr-diff", qs], queryFn: () => CTX.rest("/pr-diff?" + qs), staleTime: 6e4, retry: 0 });
+  const q2 = useQuery({ queryKey: ["cockpit", "pr-diff", qs], queryFn: () => CTX.rest("/pr-diff?" + qs), staleTime: 6e4, retry: 0 });
   const sr = pr.since_review || {};
   const toggle = h(
     "div",
@@ -2432,22 +2498,22 @@ function PrDiffPanel({ ticket, pr }) {
     seg(mode, "since", `since your review (what the author pushed${sr.commits ? `, ${sr.commits} commit(s)` : ""})`, setMode),
     seg(mode, "full", `vs ${pr.base || "the base branch"} (what the whole PR changes)`, setMode)
   );
-  if (q.isLoading) return h("div", { className: "flex flex-col gap-2" }, toggle, h("div", { className: "text-xs", style: sub }, "reading the diff from the forge\u2026"));
-  if (q.error) return h("div", { className: "flex flex-col gap-2" }, toggle, h("div", { className: "text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error)));
+  if (q2.isLoading) return h("div", { className: "flex flex-col gap-2" }, toggle, h("div", { className: "text-xs", style: sub }, "reading the diff from the forge\u2026"));
+  if (q2.error) return h("div", { className: "flex flex-col gap-2" }, toggle, h("div", { className: "text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error)));
   return h(
     "div",
     { className: "flex flex-col gap-2" },
     toggle,
-    q.data && q.data.note ? h("div", { className: "rounded border px-2 py-1 text-xs", style: { borderColor: "var(--ui-warning, #c98a00)" } }, q.data.note) : null,
-    q.data && mode === "since" && !(q.data.commits || []).length && !(q.data.diff || "").trim() ? h("div", { className: "text-xs", style: sub }, "Nothing pushed since your review: the head is still what you reviewed.") : null,
-    q.data ? h(DiffView, { data: q.data }) : null
+    q2.data && q2.data.note ? h("div", { className: "rounded border px-2 py-1 text-xs", style: { borderColor: "var(--ui-warning, #c98a00)" } }, q2.data.note) : null,
+    q2.data && mode === "since" && !(q2.data.commits || []).length && !(q2.data.diff || "").trim() ? h("div", { className: "text-xs", style: sub }, "Nothing pushed since your review: the head is still what you reviewed.") : null,
+    q2.data ? h(DiffView, { data: q2.data }) : null
   );
 }
 function ReReviewPanel({ ticket, pr, onDone }) {
-  const [note, setNote] = useState11("");
-  const [busy, setBusy] = useState11(false);
-  const [tab, setTab] = useState11("review");
-  useEffect6(() => {
+  const [note, setNote] = useState12("");
+  const [busy, setBusy] = useState12(false);
+  const [tab, setTab] = useState12("review");
+  useEffect7(() => {
     setTab("review");
   }, [ticket, pr.repo, pr.number]);
   const mt = pr.my_threads || {};
@@ -2539,9 +2605,9 @@ function groupByPr(items) {
   });
 }
 function PrGroupPanel({ g, ticket, goOutbox, onDone }) {
-  const [busy, setBusy] = useState11(false);
-  const [ask, setAsk] = useState11(false);
-  const [rework, setRework] = useState11(false);
+  const [busy, setBusy] = useState12(false);
+  const [ask, setAsk] = useState12(false);
+  const [rework, setRework] = useState12(false);
   const members = [...g.members].sort((a, b) => (a.row.order ?? 99) - (b.row.order ?? 99));
   const ready = members.filter((x) => x.action === "publish" && x.row.status === "endorsed" && !x.row.stale_head);
   const publishAll = async () => {
@@ -2620,9 +2686,9 @@ function itemRow(it, selected, onClick, compact) {
   ], compact) });
 }
 function BumpsPanel({ repo, prs, onDone, release }) {
-  const [chosen, setChosen] = useState11(prs.map((p) => p.number));
-  const [note, setNote] = useState11("");
-  const [busy, setBusy] = useState11(false);
+  const [chosen, setChosen] = useState12(prs.map((p) => p.number));
+  const [note, setNote] = useState12("");
+  const [busy, setBusy] = useState12(false);
   const act = async (path, body, msg) => {
     setBusy(true);
     try {
@@ -2663,9 +2729,9 @@ ${p.url}`, className: "rounded border px-2 py-0.5 text-xs whitespace-nowrap", st
   );
 }
 function StandupPanel({ d, onDone }) {
-  const [text, setText] = useState11(d.note || d.draft || "");
-  const [busy, setBusy] = useState11(false);
-  useEffect6(() => {
+  const [text, setText] = useState12(d.note || d.draft || "");
+  const [busy, setBusy] = useState12(false);
+  useEffect7(() => {
     setText(d.note || d.draft || "");
   }, [d.day, d.drafted_at, d.note, d.draft]);
   const act = async (path, body, msg) => {
@@ -2696,8 +2762,8 @@ function StandupPanel({ d, onDone }) {
   );
 }
 function RefusalPanel({ r, onDone }) {
-  const [note, setNote] = useState11("");
-  const [busy, setBusy] = useState11(false);
+  const [note, setNote] = useState12("");
+  const [busy, setBusy] = useState12(false);
   const act = async (path, msg) => {
     setBusy(true);
     try {
@@ -2726,7 +2792,7 @@ function RefusalPanel({ r, onDone }) {
   );
 }
 function PrivilegedPanel({ row, onDone, card = null, openCard = null }) {
-  const [busy, setBusy] = useState11(false);
+  const [busy, setBusy] = useState12(false);
   const act = async (path) => {
     if (busy) return;
     setBusy(true);
@@ -2757,7 +2823,7 @@ function PrivilegedPanel({ row, onDone, card = null, openCard = null }) {
 }
 var TICKET_KEY = /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)+$/;
 function TrackerNotePanel({ n, onDone }) {
-  const [busy, setBusy] = useState11(false);
+  const [busy, setBusy] = useState12(false);
   const dismiss = async () => {
     if (busy) return;
     setBusy(true);
@@ -2791,10 +2857,10 @@ function TrackerNotePanel({ n, onDone }) {
   );
 }
 function AnswerPanel({ a, onDone }) {
-  const [busy, setBusy] = useState11(false);
-  const [ask, setAsk] = useState11(a.followup_text || "");
-  const [edit, setEdit] = useState11(false);
-  const [kickTicket, setKickTicket] = useState11(a.ticket || "");
+  const [busy, setBusy] = useState12(false);
+  const [ask, setAsk] = useState12(a.followup_text || "");
+  const [edit, setEdit] = useState12(false);
+  const [kickTicket, setKickTicket] = useState12(a.ticket || "");
   const qc = useQueryClient();
   const refs = a.references || [];
   const paths = refs.map((f) => f.rel || f.path);
@@ -2870,34 +2936,34 @@ function AnswerPanel({ a, onDone }) {
   );
 }
 function Inbox({ rows, refresh, openAll }) {
-  const q = useQuery({ queryKey: ["cockpit", "needs-you"], queryFn: () => CTX.rest("/needs-you"), refetchInterval: POLL_MS, retry: 1 });
+  const q2 = useQuery({ queryKey: ["cockpit", "needs-you"], queryFn: () => CTX.rest("/needs-you"), refetchInterval: POLL_MS, retry: 1 });
   const bq = useQuery({ queryKey: ["cockpit", "bumps"], queryFn: () => CTX.rest("/bumps"), refetchInterval: POLL_MS * 6, retry: 0 });
   const rfq = useQuery({ queryKey: ["cockpit", "refusals"], queryFn: () => CTX.rest("/refusals"), refetchInterval: POLL_MS * 2, retry: 0 });
   const aq = useQuery({ queryKey: ["cockpit", "advisories"], queryFn: () => CTX.rest("/advisories"), refetchInterval: POLL_MS * 6, retry: 0 });
   const stq = useQuery({ queryKey: ["cockpit", "standup"], queryFn: () => CTX.rest("/standup"), refetchInterval: POLL_MS * 6, retry: 0 });
   const sq = useQuery({ queryKey: ["cockpit", "sweep-state"], queryFn: () => CTX.rest("/sweep-state"), refetchInterval: POLL_MS, retry: 1 });
   const sweep = sq.data;
-  const [sel, setSel] = useState11(null);
-  const [open, setOpenRaw] = useState11(() => openAll ? { flight: true, advisories: true, published: true, dropped: true } : CTX.storage.get("groups1", {}));
+  const [sel, setSel] = useState12(null);
+  const [open, setOpenRaw] = useState12(() => openAll ? { flight: true, advisories: true, published: true, dropped: true } : CTX.storage.get("groups1", {}));
   const setOpen = (g, v) => {
     const n = { ...open, [g]: v };
     setOpenRaw(n);
     CTX.storage.set("groups1", n);
   };
-  const [search, setSearch] = useState11("");
-  const [security, setSecurityRaw] = useState11(() => Boolean(CTX.storage.get("showSecurity", false)));
+  const [search, setSearch] = useState12("");
+  const [security, setSecurityRaw] = useState12(() => Boolean(CTX.storage.get("showSecurity", false)));
   const setSecurity = (v) => {
     setSecurityRaw(v);
     CTX.storage.set("showSecurity", v);
   };
   const alerts = (aq.data && aq.data.advisories || []).filter(alertable);
-  const cards = q.data && q.data.cards || [];
+  const cards = q2.data && q2.data.cards || [];
   const items = [];
-  const privileged = q.data && q.data.privileged || [];
+  const privileged = q2.data && q2.data.privileged || [];
   const lendAsked = new Set(privileged.map((p) => p.card).filter(Boolean));
   for (const c of cards.filter((x) => (x.status === "blocked" || x.status === "triage") && !lendAsked.has(x.id) && !(notReady(x) && !x.parked && Date.now() / 1e3 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: "b" + c.id, icon: "\u2753", ticket: c.ticket || "", what: `${c.assignee}${c.status === "triage" ? " (asked twice)" : ""} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, " ").slice(0, 140)}`, action: notReady(c) ? "send back" : credentialAsk(c.question) ? "staging login" : "answer", ts: c.created_at ? new Date(c.created_at * 1e3).toISOString() : null, color: "var(--ui-warning, #c98a00)", card: c });
-  for (const a of q.data && q.data.answers || []) items.push({ key: "ans" + a.card, icon: "\u{1F4A1}", ticket: a.ticket || "", what: `${a.lane || a.mode || "the analyst"} answered: ${(a.summary || (a.references || []).map((f) => f.name).join(", ") || a.title || "").replace(/\s+/g, " ").slice(0, 140)}`, action: "use answer", ts: a.completed || null, color: "var(--ui-accent)", answer: a });
-  for (const n of q.data && q.data.tracker_notes || []) items.push({ key: "tn" + n.id, icon: "\u{1F4AC}", ticket: n.ticket || "", what: `Jira comment ${n.kind === "edited" ? "edited" : "added"} by ${n.author || "someone"} while the done row waits: ${(n.text || "").replace(/\s+/g, " ").slice(0, 140)}`, action: "read", ts: n.at || null, color: "var(--ui-accent)", note: n });
+  for (const a of q2.data && q2.data.answers || []) items.push({ key: "ans" + a.card, icon: "\u{1F4A1}", ticket: a.ticket || "", what: `${a.lane || a.mode || "the analyst"} answered: ${(a.summary || (a.references || []).map((f) => f.name).join(", ") || a.title || "").replace(/\s+/g, " ").slice(0, 140)}`, action: "use answer", ts: a.completed || null, color: "var(--ui-accent)", answer: a });
+  for (const n of q2.data && q2.data.tracker_notes || []) items.push({ key: "tn" + n.id, icon: "\u{1F4AC}", ticket: n.ticket || "", what: `Jira comment ${n.kind === "edited" ? "edited" : "added"} by ${n.author || "someone"} while the done row waits: ${(n.text || "").replace(/\s+/g, " ").slice(0, 140)}`, action: "read", ts: n.at || null, color: "var(--ui-accent)", note: n });
   const seenPr = /* @__PURE__ */ new Set();
   const seenCi = /* @__PURE__ */ new Set();
   for (const r of rows) {
@@ -2964,7 +3030,7 @@ function Inbox({ rows, refresh, openAll }) {
     items.push({ key: "bumpheld" + repo, icon: "\u{1F4E6}", ticket: "bumps", what: `${repo}: ${prs.length} bump PR(s) in progress \u2014 release returns them to the candidates`, action: "release bumps", ts: bq.data.time, color: "var(--ui-accent)", bumps: { repo, prs, release: true } });
   }
   for (const a of security ? alerts : []) items.push({ key: "adv" + a.id, icon: "\u{1F6E1}", ticket: "platform", what: advisoryWhat(a), action: "advisory", ts: a.last_seen, color: severityColor(a), advisory: a });
-  for (const m of q.data && q.data.merge_ready || []) items.push({
+  for (const m of q2.data && q2.data.merge_ready || []) items.push({
     key: `merge:${m.repo}#${m.number}`,
     icon: "\u{1F44D}",
     ticket: m.tickets[0] || "platform",
@@ -2974,7 +3040,7 @@ function Inbox({ rows, refresh, openAll }) {
     color: "var(--ui-success, #2a9d5c)",
     merge: m
   });
-  for (const w of (q.data && q.data.watchers || []).filter((w2) => !w2.ok)) items.push(w.update ? { key: "w" + w.name, icon: "\u2B06", ticket: "platform", what: w.reason, action: "update", ts: "", color: "var(--ui-accent)", watcher: w } : w.restart ? { key: "w" + w.name, icon: "\u21BB", ticket: "platform", what: w.reason, action: "restart needed", ts: w.last_error || w.last_ok, color: "var(--ui-accent)", watcher: w } : { key: "w" + w.name, icon: "\u26A0", ticket: "platform", what: `watcher ${w.name}: ${w.reason || "is not running properly"} \u2014 ${w.fails} failure(s) in a row, last success ${w.last_ok ? ago(w.last_ok) + " ago" : "never"}`, action: "fix watcher", ts: w.last_error || w.last_ok, color: "var(--ui-danger, #d33)", watcher: w });
+  for (const w of (q2.data && q2.data.watchers || []).filter((w2) => !w2.ok)) items.push(w.update ? { key: "w" + w.name, icon: "\u2B06", ticket: "platform", what: w.reason, action: "update", ts: "", color: "var(--ui-accent)", watcher: w } : w.restart ? { key: "w" + w.name, icon: "\u21BB", ticket: "platform", what: w.reason, action: "restart needed", ts: w.last_error || w.last_ok, color: "var(--ui-accent)", watcher: w } : { key: "w" + w.name, icon: "\u26A0", ticket: "platform", what: `watcher ${w.name}: ${w.reason || "is not running properly"} \u2014 ${w.fails} failure(s) in a row, last success ${w.last_ok ? ago(w.last_ok) + " ago" : "never"}`, action: "fix watcher", ts: w.last_error || w.last_ok, color: "var(--ui-danger, #d33)", watcher: w });
   const yours = new Set(items.flatMap((it) => it.group ? it.group.members.map((x) => x.row.id) : it.intent ? [it.intent] : []));
   const digestOrder = (a, b) => (a.type === "ticket-done" ? 0 : 1) - (b.type === "ticket-done" ? 0 : 1) || (a.digest_no || 999) - (b.digest_no || 999) || a.id.localeCompare(b.id);
   const leftAt = (r) => r.receipt && r.receipt.time || r.created_at || "";
@@ -2987,7 +3053,7 @@ function Inbox({ rows, refresh, openAll }) {
   const groupRows = { flight, advisories: advs, published: shown, dropped };
   const counts = { flight: flight.length, advisories: advs.length, published: needle ? `${shown.length} of ${published.length}` : `${shown.length} today \xB7 ${published.length} in all`, dropped: dropped.length };
   const openIntent = (id) => setSel(sel && sel.intent === id ? null : { key: "o" + id, intent: id });
-  for (const p of q.data && q.data.plugins || []) items.push({ key: "pl" + p.plugin + p.id, icon: p.icon || "\u2022", ticket: p.plugin, what: p.what, action: p.action_label || (p.detail ? "read" : "open"), ts: p.at ? new Date(p.at * 1e3).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || "", detail: p.detail || null, plugin: p.plugin, id: p.id, pticket: p.ticket || "" });
+  for (const p of q2.data && q2.data.plugins || []) items.push({ key: "pl" + p.plugin + p.id, icon: p.icon || "\u2022", ticket: p.plugin, what: p.what, action: p.action_label || (p.detail ? "read" : "open"), ts: p.at ? new Date(p.at * 1e3).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || "", detail: p.detail || null, plugin: p.plugin, id: p.id, pticket: p.ticket || "" });
   for (const p of privileged) {
     const c = cards.find((x) => x.id === p.card) || null;
     items.push({
@@ -3002,7 +3068,7 @@ function Inbox({ rows, refresh, openAll }) {
       lendCard: c
     });
   }
-  useEffect6(() => {
+  useEffect7(() => {
     if (typeof window === "undefined" || !window.location) return void 0;
     const follow = () => {
       const asked = /(?:^|[#&])plugin=([^&]+)/.exec(window.location.hash || "");
@@ -3108,15 +3174,15 @@ function Inbox({ rows, refresh, openAll }) {
         refresh();
         setSel(null);
       } }) : sel && sel.privileged ? h(PrivilegedPanel, { row: sel.privileged, card: sel.lendCard || null, openCard: sel.lendCard ? () => setSel({ key: "b" + sel.lendCard.id, card: sel.lendCard }) : null, onDone: () => {
-        q.refetch && q.refetch();
+        q2.refetch && q2.refetch();
         refresh();
         setSel(null);
       } }) : sel && sel.answer ? h(AnswerPanel, { a: sel.answer, onDone: () => {
-        q.refetch && q.refetch();
+        q2.refetch && q2.refetch();
         refresh();
         setSel(null);
       } }) : sel && sel.note ? h(TrackerNotePanel, { n: sel.note, onDone: () => {
-        q.refetch && q.refetch();
+        q2.refetch && q2.refetch();
         refresh();
         setSel(null);
       } }) : sel && sel.card ? h("div", { className: "flex h-full min-h-0 flex-col gap-2 p-3" }, detailHead(sel.card.title, { text: "blocked \xB7 needs your answer", color: "var(--ui-warning, #c98a00)" }, sel.card.id), h(BlockedCard, { c: sel.card, refresh: () => {
@@ -3146,8 +3212,8 @@ function MergePanel({ m }) {
 function PluginPanel({ row, initialDone = {} }) {
   const d = row.detail || {};
   const fields = (d.fields || []).filter((f) => f && f.label);
-  const [done, setDone] = useState11(initialDone);
-  const [busy, setBusy] = useState11(null);
+  const [done, setDone] = useState12(initialDone);
+  const [busy, setBusy] = useState12(null);
   const pressed = [.../* @__PURE__ */ new Set([...done[row.id] || [], ...row.queued || [], ...d.pressed || []])];
   const actions = (d.actions || []).filter((a) => a && a.label);
   const act = async (a, i) => {
@@ -3208,8 +3274,8 @@ function PluginPanel({ row, initialDone = {} }) {
   );
 }
 function UpdatePanel({ w }) {
-  const [busy, setBusy] = useState11(false);
-  const [last, setLast] = useState11(null);
+  const [busy, setBusy] = useState12(false);
+  const [last, setLast] = useState12(null);
   const apply = async () => {
     if (busy) return;
     setBusy(true);
@@ -3240,7 +3306,7 @@ function UpdatePanel({ w }) {
   );
 }
 function WatcherPanel({ w }) {
-  const [running, setRunning] = useState11(false);
+  const [running, setRunning] = useState12(false);
   const run = async () => {
     if (running) return;
     setRunning(true);
@@ -3284,40 +3350,40 @@ function WatcherPanel({ w }) {
 }
 
 // src/views/tickets.js
-import { useState as useState12, useEffect as useEffect7 } from "react";
+import { useState as useState13, useEffect as useEffect8 } from "react";
 function PlanView({ path, sections }) {
-  const q = useQuery({ queryKey: ["cockpit", "plan", path], queryFn: () => CTX.rest("/qa-file?path=" + encodeURIComponent(path)), refetchInterval: 2e4, retry: 1 });
-  if (q.isLoading) return h("div", { className: "text-xs", style: sub }, "loading");
-  if (q.error) return h("div", { className: "text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error));
+  const q2 = useQuery({ queryKey: ["cockpit", "plan", path], queryFn: () => CTX.rest("/qa-file?path=" + encodeURIComponent(path)), refetchInterval: 2e4, retry: 1 });
+  if (q2.isLoading) return h("div", { className: "text-xs", style: sub }, "loading");
+  if (q2.error) return h("div", { className: "text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error));
   const stages = ["Decision", "Worker plan", "Delivered", "Tested", "Reviewed"];
   const done = (st) => sections.some((x) => x.toLowerCase().startsWith(st.toLowerCase()));
   return h(
     "div",
     { className: "flex flex-col gap-2" },
     h("div", { className: "flex flex-wrap items-center gap-2 text-xs" }, h("span", { style: sub }, "trail:"), ...stages.map((st) => h("span", { key: st, className: "rounded px-1.5", style: { background: done(st) ? "rgba(42,157,92,.18)" : "rgba(127,127,127,.12)", color: done(st) ? "var(--ui-success, #2a9d5c)" : "var(--ui-text-tertiary)" } }, (done(st) ? "\u2713 " : "\xB7 ") + st)), h("span", { className: "ml-auto flex gap-1" }, btn("Open", () => openFile(path)), btn("Reveal", () => CTX.os.revealPath(path)))),
-    h(RichMd, { className: "rounded border px-3 py-1", style: { borderColor: stroke }, html: q.data.html || "<pre>" + escapeHtml(q.data.text || "") + "</pre>" })
+    h(RichMd, { className: "rounded border px-3 py-1", style: { borderColor: stroke }, html: q2.data.html || "<pre>" + escapeHtml(q2.data.text || "") + "</pre>" })
   );
 }
 var TICKET_COLS = "9rem 6rem 8rem 5rem 5.5rem 1fr 4rem 7rem 4rem";
 var phaseColor = (p) => p === "blocked" ? "var(--ui-danger, #d33)" : p === "running" || p === "in review" ? "var(--ui-accent)" : p === "at the gate" ? "var(--ui-success, #2a9d5c)" : p === "manual session" ? "var(--ui-warning, #c98a00)" : p.startsWith("done (unpushed") ? "var(--ui-warning, #c98a00)" : "var(--ui-text-tertiary)";
 function TicketDetail({ ticket, refresh }) {
-  const q = useQuery({ queryKey: ["cockpit", "ticket", ticket], queryFn: () => CTX.rest("/ticket?ticket=" + encodeURIComponent(ticket)), refetchInterval: 15e3, retry: 1 });
-  const [tab, setTab] = useState12("overview");
-  const [ask, setAsk] = useState12(null);
-  const [force, setForce] = useState12(false);
-  const [busy, setBusy] = useState12(false);
-  const [note, setNote] = useState12("");
-  const [slot, setSlot] = useState12("auto");
-  const [cardId, setCardId] = useState12(null);
+  const q2 = useQuery({ queryKey: ["cockpit", "ticket", ticket], queryFn: () => CTX.rest("/ticket?ticket=" + encodeURIComponent(ticket)), refetchInterval: 15e3, retry: 1 });
+  const [tab, setTab] = useState13("overview");
+  const [ask, setAsk] = useState13(null);
+  const [force, setForce] = useState13(false);
+  const [busy, setBusy] = useState13(false);
+  const [note, setNote] = useState13("");
+  const [slot, setSlot] = useState13("auto");
+  const [cardId, setCardId] = useState13(null);
   const cq = useQuery({ queryKey: ["cockpit", "card-detail", cardId], queryFn: () => CTX.rest("/card-detail?id=" + cardId), enabled: Boolean(cardId), retry: 0 });
-  useEffect7(() => {
+  useEffect8(() => {
     setTab("overview");
     setAsk(null);
     setCardId(null);
   }, [ticket]);
-  if (q.isLoading) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
-  if (q.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error));
-  const t = q.data;
+  if (q2.isLoading) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
+  if (q2.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error));
+  const t = q2.data;
   const act = async (path, body, okTitle) => {
     setBusy(true);
     try {
@@ -3411,13 +3477,13 @@ function TicketDetail({ ticket, refresh }) {
   );
 }
 function Tickets() {
-  const q = useQuery({ queryKey: ["cockpit", "tickets"], queryFn: () => CTX.rest("/tickets"), refetchInterval: 3e4, retry: 1 });
+  const q2 = useQuery({ queryKey: ["cockpit", "tickets"], queryFn: () => CTX.rest("/tickets"), refetchInterval: 3e4, retry: 1 });
   const qc = useQueryClient();
-  const [selected, setSelected] = useState12(null);
-  const [showAll, setShowAll] = useState12(false);
-  if (q.isLoading) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
-  if (q.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error));
-  const all = q.data.tickets || [];
+  const [selected, setSelected] = useState13(null);
+  const [showAll, setShowAll] = useState13(false);
+  if (q2.isLoading) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
+  if (q2.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error));
+  const all = q2.data.tickets || [];
   const rows = showAll ? all : all.filter((t) => t.phase !== "evidence only");
   const refresh = () => qc.invalidateQueries({ queryKey: ["cockpit"] });
   return h(SplitList, {
@@ -3447,13 +3513,13 @@ function Tickets() {
 }
 
 // src/views/live.js
-import { useState as useState13, useEffect as useEffect8 } from "react";
+import { useState as useState14, useEffect as useEffect9 } from "react";
 var LIVE_COLS = "1rem 5.5rem 1fr 4rem";
 var ENTRY_COLOR = { prompt: "var(--ui-accent)", text: "var(--ui-text-primary, inherit)", tool_use: "var(--ui-text-secondary)", tool_result: "var(--ui-text-tertiary)", thinking: "var(--ui-text-quaternary)", result: "var(--ui-success, #2a9d5c)", system: "var(--ui-text-quaternary)" };
 var errText = (e) => String(e && (e.detail || e.message) || e || "request failed").slice(0, 300);
 var StreamError = ({ err }) => err ? h("span", { className: "truncate", style: { color: "var(--ui-danger, #d33)", maxWidth: "60%" }, title: err }, "\u26A0 backend error, retrying: " + err) : null;
 function TranscriptEntry({ e, showThinking }) {
-  const [open, setOpen] = useState13(false);
+  const [open, setOpen] = useState14(false);
   if (e.kind === "thinking" && !showThinking) return null;
   const lane = e.src === "hermes" && e.who ? e.who + " " : e.src === "claude" && e.who === "advisor" ? "advisor " : "";
   const head = lane + (e.kind === "prompt" ? "\u203A prompt" : e.kind === "text" ? "\u25C6 " + (e.model ? e.model.replace("claude-", "") : "says") : e.kind === "tool_use" ? "\u2699 " + (e.name || "tool") : e.kind === "tool_result" ? (e.error ? "\u2717 " : "\u21B3 ") + (e.name || "result") : e.kind === "result" ? "\u25A0 result" : e.kind === "thinking" ? "\u2234 thinking" : "\xB7 " + e.kind);
@@ -3469,19 +3535,19 @@ function TranscriptEntry({ e, showThinking }) {
   );
 }
 function Transcript({ path }) {
-  const [err, setErr] = useState13("");
-  const [entries, setEntries] = useState13([]);
-  const [off, setOff] = useState13(-1);
-  const [running, setRunning] = useState13(false);
-  const [follow, setFollow] = useState13(true);
-  const [showThinking, setShowThinking] = useState13(false);
+  const [err, setErr] = useState14("");
+  const [entries, setEntries] = useState14([]);
+  const [off, setOff] = useState14(-1);
+  const [running, setRunning] = useState14(false);
+  const [follow, setFollow] = useState14(true);
+  const [showThinking, setShowThinking] = useState14(false);
   const boxRef = { current: null };
-  useEffect8(() => {
+  useEffect9(() => {
     setEntries([]);
     setOff(-1);
     setRunning(true);
   }, [path]);
-  useEffect8(() => {
+  useEffect9(() => {
     let stop = false;
     let timer = null;
     const tick = async () => {
@@ -3506,7 +3572,7 @@ function Transcript({ path }) {
       if (timer) clearTimeout(timer);
     };
   }, [path, off]);
-  useEffect8(() => {
+  useEffect9(() => {
     if (follow && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
   });
   return h(
@@ -3537,17 +3603,17 @@ function Transcript({ path }) {
   );
 }
 function LaneStream({ card }) {
-  const [err, setErr] = useState13("");
-  const [entries, setEntries] = useState13([]);
-  const [last, setLast] = useState13("");
-  const [running, setRunning] = useState13(false);
-  const [follow, setFollow] = useState13(true);
+  const [err, setErr] = useState14("");
+  const [entries, setEntries] = useState14([]);
+  const [last, setLast] = useState14("");
+  const [running, setRunning] = useState14(false);
+  const [follow, setFollow] = useState14(true);
   const boxRef = { current: null };
-  useEffect8(() => {
+  useEffect9(() => {
     setEntries([]);
     setLast("");
   }, [card]);
-  useEffect8(() => {
+  useEffect9(() => {
     let stop = false;
     let timer = null;
     const tick = async () => {
@@ -3574,7 +3640,7 @@ function LaneStream({ card }) {
       if (timer) clearTimeout(timer);
     };
   }, [card, last]);
-  useEffect8(() => {
+  useEffect9(() => {
     if (follow && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
   });
   return h(
@@ -3595,18 +3661,18 @@ function LaneStream({ card }) {
   );
 }
 function LaneLog({ path }) {
-  const [err, setErr] = useState13("");
-  const [text, setText] = useState13("");
-  const [off, setOff] = useState13(-1);
-  const [running, setRunning] = useState13(true);
-  const [follow, setFollow] = useState13(true);
+  const [err, setErr] = useState14("");
+  const [text, setText] = useState14("");
+  const [off, setOff] = useState14(-1);
+  const [running, setRunning] = useState14(true);
+  const [follow, setFollow] = useState14(true);
   const boxRef = { current: null };
-  useEffect8(() => {
+  useEffect9(() => {
     setText("");
     setOff(-1);
     setRunning(true);
   }, [path]);
-  useEffect8(() => {
+  useEffect9(() => {
     let stop = false;
     let timer = null;
     const tick = async () => {
@@ -3631,7 +3697,7 @@ function LaneLog({ path }) {
       if (timer) clearTimeout(timer);
     };
   }, [path, off]);
-  useEffect8(() => {
+  useEffect9(() => {
     if (follow && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
   });
   return h(
@@ -3647,18 +3713,18 @@ function LaneLog({ path }) {
   );
 }
 function JobStream({ ticket }) {
-  const [err, setErr] = useState13("");
-  const [entries, setEntries] = useState13([]);
-  const [last, setLast] = useState13("");
-  const [running, setRunning] = useState13(false);
-  const [follow, setFollow] = useState13(true);
-  const [who, setWho] = useState13("all");
+  const [err, setErr] = useState14("");
+  const [entries, setEntries] = useState14([]);
+  const [last, setLast] = useState14("");
+  const [running, setRunning] = useState14(false);
+  const [follow, setFollow] = useState14(true);
+  const [who, setWho] = useState14("all");
   const boxRef = { current: null };
-  useEffect8(() => {
+  useEffect9(() => {
     setEntries([]);
     setLast("");
   }, [ticket]);
-  useEffect8(() => {
+  useEffect9(() => {
     let stop = false;
     let timer = null;
     const tick = async () => {
@@ -3685,7 +3751,7 @@ function JobStream({ ticket }) {
       if (timer) clearTimeout(timer);
     };
   }, [ticket, last]);
-  useEffect8(() => {
+  useEffect9(() => {
     if (follow && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
   });
   const LANE_ORDER = ["intake", "orchestrator", "worker-1", "worker-2", "worker-3", "tester-1", "tester-2", "tester-3", "reviewer", "gatekeeper", "analyst", "claude", "advisor", "default"];
@@ -3723,13 +3789,13 @@ function JobStream({ ticket }) {
   );
 }
 function Live() {
-  const [sub2, setSub2] = useState13("all");
-  const [scope, setScope] = useState13("pipeline");
+  const [sub2, setSub2] = useState14("all");
+  const [scope, setScope] = useState14("pipeline");
   const jobs = useQuery({ queryKey: ["cockpit", "jobs"], queryFn: () => CTX.rest("/jobs"), refetchInterval: 1e4, retry: 1 });
   const lanes = useQuery({ queryKey: ["cockpit", "lane-runs"], queryFn: () => CTX.rest("/lane-runs"), refetchInterval: 5e3, retry: 1, enabled: sub2 === "hermes" });
   const cc = useQuery({ queryKey: ["cockpit", "coding-sessions", scope], queryFn: () => CTX.rest("/coding-sessions?scope=" + scope), refetchInterval: 5e3, retry: 1, enabled: sub2 === "claude" });
-  const [job, setJob] = useState13("all");
-  const [sel, setSel] = useState13(null);
+  const [job, setJob] = useState14("all");
+  const [sel, setSel] = useState14(null);
   const jobList = jobs.data && jobs.data.jobs || [];
   const activeJob = job;
   const dot = (on) => h("span", { style: { color: on ? "var(--ui-success, #2a9d5c)" : "var(--ui-text-quaternary)" } }, on ? "\u25CF" : "\u25CB");
@@ -3775,8 +3841,8 @@ function Live() {
   ));
 }
 function LaneDetail({ sel }) {
-  const [raw, setRaw] = useState13(null);
-  useEffect8(() => setRaw(null), [sel.card]);
+  const [raw, setRaw] = useState14(null);
+  useEffect9(() => setRaw(null), [sel.card]);
   const mode = raw === "transcript" || raw === null && sel.transcript ? "transcript" : raw === true ? "raw" : "conv";
   if (sel.kind !== "lane") return h(
     "div",
@@ -3794,24 +3860,24 @@ function LaneDetail({ sel }) {
 }
 
 // src/views/usage.js
-import { useState as useState14 } from "react";
+import { useState as useState15 } from "react";
 var fmtN = (n) => n >= 1e9 ? (n / 1e9).toFixed(2) + "B" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e8 ? 0 : n >= 1e7 ? 1 : 2) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "k" : String(n || 0);
 var fmt$ = (c) => c ? "$" + c.toFixed(2) : "\u2013";
 var USAGE_COLS = "1fr 4rem 5rem 5rem 5rem 5.5rem 5rem 5.5rem 4.5rem";
 var PERIOD_LABEL = { today: "today", week: "last 7 days", month: "last 30 days", all: "all time" };
 function Usage() {
-  const [period, setPeriod] = useState14("week");
-  const [by, setBy] = useState14("who");
-  const [stackOnly, setStackOnlyRaw] = useState14(() => CTX.storage.get("usageStackOnly", true));
+  const [period, setPeriod] = useState15("week");
+  const [by, setBy] = useState15("who");
+  const [stackOnly, setStackOnlyRaw] = useState15(() => CTX.storage.get("usageStackOnly", true));
   const setStackOnly = (v) => {
     setStackOnlyRaw(v);
     CTX.storage.set("usageStackOnly", v);
   };
   const scope = stackOnly ? "hermes" : "all";
-  const q = useQuery({ queryKey: ["cockpit", "usage", period, by, scope], queryFn: () => CTX.rest(`/usage?period=${period}&by=${by}&scope=${scope}`), refetchInterval: 6e4, retry: 1 });
-  if (q.isLoading) return h("div", { className: "p-3 text-xs", style: sub }, "adding up every session");
-  if (q.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error));
-  const d = q.data;
+  const q2 = useQuery({ queryKey: ["cockpit", "usage", period, by, scope], queryFn: () => CTX.rest(`/usage?period=${period}&by=${by}&scope=${scope}`), refetchInterval: 6e4, retry: 1 });
+  if (q2.isLoading) return h("div", { className: "p-3 text-xs", style: sub }, "adding up every session");
+  if (q2.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error));
+  const d = q2.data;
   const T = d.totals || {};
   const periodOf = (k) => T[k] || { total: 0, sessions: 0, cost: 0, output: 0, cache_read: 0 };
   const num2 = (n, cls) => h("div", { className: "text-right " + (cls || ""), style: { fontVariantNumeric: "tabular-nums" } }, n);
@@ -3887,8 +3953,315 @@ function Usage() {
   );
 }
 
+// src/views/vault.js
+import { useState as useState17 } from "react";
+
+// src/views/vault-record.js
+import { useState as useState16 } from "react";
+var KIND_FIELDS = {
+  login: [["title", "Title (optional)", "text"], ["origin", "Website (URL)", "url"], ["email", "Username", "text"], ["secret", "Password", "secret"], ["otp", "Authenticator key (2FA, optional)", "secret"], ["lane", "Lane that fills it (optional)", "text"]],
+  key: [["title", "Name", "text"], ["origin", "Service (URL, optional)", "url"], ["secret", "Key or token", "secret"]],
+  note: [["title", "Title", "text"], ["secret", "Note", "area"]]
+};
+var NEEDS = { login: ["origin", "email"], key: ["title"], note: ["title"] };
+function RecordForm({ vault, kinds, record, placed, onDone, onCancel }) {
+  const editing = Boolean(record);
+  const [kind, setKind] = useState16(record ? record.kind : "login");
+  const [f, setF] = useState16(() => ({ title: record?.title || "", origin: record?.origin || "", email: record?.email || "", lane: record?.lane || "", tags: (record?.tags || []).join(", "), secret: "", otp: "", notes: "" }));
+  const [notesTouched, setNotesTouched] = useState16(false);
+  const [busy, setBusy] = useState16(false);
+  const qc = useQueryClient();
+  const set = (k, v) => setF((p) => ({ ...p, [k]: v }));
+  const missing = NEEDS[kind].filter((k) => !String(f[k] || "").trim());
+  const ok = missing.length === 0 && (editing || kind !== "note" || f.secret.trim() || f.notes.trim());
+  const loadNotes = async () => {
+    try {
+      const r = await post("/vault-reveal", { vault, id: record.id, field: "notes" });
+      set("notes", r.value || "");
+      setNotesTouched(true);
+    } catch (e) {
+      host.notifyError(e, "notes could not be loaded");
+    }
+  };
+  const save = async () => {
+    if (!ok || busy) return;
+    setBusy(true);
+    const body = { vault, kind, title: f.title, origin: f.origin, email: f.email, tags: f.tags, ...placed && kind === "login" ? { lane: f.lane } : {} };
+    if (editing) body.id = record.id;
+    if (f.secret) body.secret = f.secret;
+    if (f.otp) body.otp = f.otp.replace(/\s+/g, "");
+    if (notesTouched) body.notes = f.notes;
+    try {
+      const r = await post("/vault-save", body);
+      host.notify({ kind: "success", title: "Vault", message: r.out });
+      qc.invalidateQueries({ queryKey: ["cockpit"] });
+      onDone(r.id);
+    } catch (e) {
+      host.notifyError(e, "saving failed");
+    } finally {
+      setF((p) => ({ ...p, secret: "", otp: "" }));
+      setBusy(false);
+    }
+  };
+  const input = (props) => h("input", { ...props, className: "w-full rounded border bg-transparent px-2 py-1 text-xs", style: { borderColor: stroke } });
+  const field = ([k, label, type]) => h(
+    "label",
+    { key: k, className: "flex flex-col gap-0.5" },
+    h("span", { style: sub }, label + (editing && type === "secret" ? " \u2014 blank keeps it" : "")),
+    type === "area" ? h(ClearableTextarea, { rows: 6, value: f[k], onChange: (e) => set(k, e.target.value), autoComplete: "off", spellCheck: false, className: "rounded border bg-transparent px-2 py-1 text-xs", style: { borderColor: stroke } }) : h(
+      "div",
+      { className: "flex items-center gap-1" },
+      input({ type: type === "secret" ? "password" : type === "url" ? "url" : "text", value: f[k], onChange: (e) => set(k, e.target.value), autoComplete: type === "secret" ? "new-password" : "off", spellCheck: false }),
+      k === "secret" && kind === "login" ? btn("Generate", () => set("secret", genPassword()), { title: "a random 20-character password" }) : null
+    )
+  );
+  return h(
+    "div",
+    { className: "cockpit-vault-form flex flex-col gap-2 p-3 text-xs" },
+    h("div", { className: "cockpit-head" }, editing ? `Change ${record.title}` : "New record"),
+    editing ? null : h("div", { className: "flex items-center gap-1" }, ...(kinds || []).map((k) => btn(k.label, () => setKind(k.name), { accent: kind === k.name }))),
+    ...KIND_FIELDS[kind].filter(([k]) => k !== "lane" || placed).map(field),
+    h("label", { className: "flex flex-col gap-0.5" }, h("span", { style: sub }, "Tags (comma separated)"), input({ type: "text", value: f.tags, onChange: (e) => set("tags", e.target.value), autoComplete: "off" })),
+    kind === "note" ? null : h(
+      "label",
+      { className: "flex flex-col gap-0.5" },
+      h("span", { className: "flex items-center gap-2", style: sub }, "Notes", editing && record.has_notes && !notesTouched ? btn("Load current notes", loadNotes, { title: "opens the stored notes (the reveal is logged)" }) : null, editing && record.has_notes && !notesTouched ? h("span", null, "blank keeps them") : null),
+      h(ClearableTextarea, { rows: 3, value: f.notes, onChange: (e) => {
+        set("notes", e.target.value);
+        setNotesTouched(true);
+      }, spellCheck: false, className: "rounded border bg-transparent px-2 py-1 text-xs", style: { borderColor: stroke } })
+    ),
+    h("div", { style: sub }, "Sealed to the vault key on this machine. The secret is never shown in a list and is cleared from this form after saving."),
+    h(
+      "div",
+      { className: "flex items-center gap-2" },
+      h("button", { type: "button", disabled: !ok || busy, onClick: save, className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? "working" : editing ? "Save changes" : "Add to vault"),
+      btn("Cancel", onCancel)
+    )
+  );
+}
+
+// src/views/vault.js
+var DANGER2 = "var(--ui-danger, #d33)";
+var COLS = "5.5rem minmax(0,1.4fr) minmax(0,1.4fr) minmax(0,1fr) 4rem";
+var q = (o) => Object.entries(o).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+function Danger({ label, what, explain, run }) {
+  const [ask, setAsk] = useState17(false);
+  if (!ask) return btn(label, () => setAsk(true), { danger: true });
+  return h(
+    "div",
+    { className: "flex flex-col gap-1 rounded border px-2 py-1.5 text-xs", style: { borderColor: DANGER2 } },
+    h("div", null, explain),
+    h(
+      "div",
+      { className: "flex items-center gap-2" },
+      h("button", { type: "button", onClick: () => {
+        setAsk(false);
+        run();
+      }, className: "rounded px-2 py-0.5 text-xs font-medium", style: { background: DANGER2, color: "#fff" } }, `Delete ${what} now`),
+      btn("Cancel", () => setAsk(false))
+    )
+  );
+}
+function RecordDetail({ vault, id, state, vaults, placed, onEdit, onGone }) {
+  const qc = useQueryClient();
+  const d = useQuery({ queryKey: ["cockpit", "vault-record", vault, id], queryFn: () => CTX.rest(`/vault-record?${q({ vault, id })}`), retry: 0 });
+  const [to, setTo] = useState17("");
+  if (d.error) return h("div", { className: "p-3 text-xs", style: { color: DANGER2 } }, String(d.error.message || d.error));
+  if (!d.data) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
+  const r = d.data.record;
+  const kind = (state.kinds || []).find((k) => k.name === r.kind) || { label: r.kind, secret_label: "secret" };
+  const refresh = () => qc.invalidateQueries({ queryKey: ["cockpit"] });
+  const reveal = (field, index) => () => post("/vault-reveal", { vault, id, field, ...index === void 0 ? {} : { index } });
+  const act = async (path, body, title, gone) => {
+    try {
+      const x = await post(path, body);
+      host.notify({ kind: "success", title, message: x.out });
+      refresh();
+      if (gone) onGone();
+    } catch (e) {
+      host.notifyError(e, `${title} failed`);
+    }
+  };
+  const off = state.locked;
+  const why = state.reason;
+  const row = (label, value) => [h("span", { key: "l" + label, style: sub }, label), value];
+  const rows = [
+    ...row("type", h("span", null, kind.label)),
+    ...r.origin ? row(r.kind === "login" ? "website" : "service", h("span", { className: "flex items-center gap-2" }, h("span", { style: mono }, r.origin), copyBtn(r.origin, "website"))) : [],
+    ...r.email ? row("username", h("span", { className: "flex items-center gap-2" }, h("span", { style: mono }, r.email), copyBtn(r.email, "username"))) : [],
+    ...r.has_secret ? row(kind.secret_label, h(SecretField, { label: kind.secret_label, reveal: reveal("secret"), disabled: off, why, multiline: r.kind === "note" })) : [],
+    ...r.two_factor ? row("2FA code", h(SecretField, { label: "2FA code", reveal: reveal("code"), disabled: off, why })) : [],
+    ...r.two_factor ? row("2FA key", h(SecretField, { label: "2FA key", reveal: reveal("otp"), disabled: off, why })) : [],
+    ...r.has_notes ? row("notes", h(SecretField, { label: "notes", reveal: reveal("notes"), disabled: off, why, multiline: true })) : [],
+    ...r.lane ? row("lane", h("span", null, r.lane)) : [],
+    ...row("tags", r.tags && r.tags.length ? h("span", { className: "flex flex-wrap gap-1" }, ...r.tags.map((t) => h("span", { key: t, className: "rounded border px-1.5", style: { borderColor: stroke } }, t))) : h("span", { style: sub }, "none")),
+    ...row("changed", h("span", { style: sub }, `${ago(r.updated)} ago \xB7 created ${ago(r.created)} ago`))
+  ];
+  const others = vaults.filter((v) => v.name !== vault);
+  return h(
+    "div",
+    { className: "flex flex-col gap-2 p-3 text-xs" },
+    detailHead(r.title, null, vault),
+    off ? h("div", { style: { color: "var(--ui-warning, #c98a00)" } }, why) : null,
+    h("div", { className: "grid items-center gap-x-3 gap-y-1.5", style: { gridTemplateColumns: "6rem 1fr" } }, ...rows),
+    placed ? h(Section, { title: `On seats (${d.data.seats.length})`, open: true }, d.data.seats.length ? h("div", { className: "flex flex-col gap-0.5" }, ...d.data.seats.map((s) => h("div", { key: s.lane + s.kind }, `${s.lane} \xB7 ${s.kind === "shared" ? "shared" : "its own login"}`)), h("div", { style: sub }, "Cockpit keeps these copies in step when you save, move or delete.")) : h("div", { style: sub }, "no seat holds a copy")) : null,
+    r.history.length ? h(Section, { title: `Previous passwords (${r.history.length})` }, h("div", { className: "flex flex-col gap-1" }, ...r.history.map((x, i) => h("div", { key: i, className: "flex items-center gap-3" }, h("span", { style: sub }, `replaced ${ago(x.until)} ago`), h(SecretField, { label: "old password", reveal: reveal("history", i), disabled: off, why }))).reverse())) : null,
+    d.data.audit.length ? h(Section, { title: "Activity" }, h("div", { className: "flex flex-col gap-0.5" }, ...d.data.audit.map((a, i) => h("div", { key: i, style: sub }, `${ago(a.at)} ago \xB7 ${a.act}${a.field ? " " + a.field : ""}`)))) : null,
+    h(
+      "div",
+      { className: "flex flex-wrap items-center gap-2 pt-1" },
+      btn("Edit", onEdit, { accent: true }),
+      others.length ? h(
+        "span",
+        { className: "flex items-center gap-1" },
+        h("select", { value: to, onChange: (e) => setTo(e.target.value), className: "rounded border bg-transparent px-1 py-0.5 text-xs", style: { borderColor: stroke } }, h("option", { value: "" }, "Move to\u2026"), ...others.map((v) => h("option", { key: v.name, value: v.name }, v.title))),
+        to ? btn("Move", () => act("/vault-move", { vault, id, to }, "Move", true)) : null
+      ) : null,
+      h(Danger, { label: "Delete", what: r.title, explain: `${r.title} is removed from this vault${placed ? " and from every seat that holds it" : ""}. Its old passwords go with it.`, run: () => act("/vault-record-delete", { vault, id, confirm: id }, "Delete", true) })
+    )
+  );
+}
+function VaultRail({ vaults, vault, setVault, refresh }) {
+  const [adding, setAdding] = useState17(false);
+  const [name, setName] = useState17("");
+  const [renaming, setRenaming] = useState17(false);
+  const [to, setTo] = useState17("");
+  const act = async (path, body, title) => {
+    try {
+      const x = await post(path, body);
+      host.notify({ kind: "success", title, message: x.out });
+      refresh();
+      return true;
+    } catch (e) {
+      host.notifyError(e, `${title} failed`);
+      return false;
+    }
+  };
+  const current = vaults.find((v) => v.name === vault);
+  const input = (value, set, go) => h("input", { value, onChange: (e) => set(e.target.value), onKeyDown: (e) => {
+    if (e.key === "Enter") go();
+  }, autoFocus: true, className: "w-full rounded border bg-transparent px-1.5 py-0.5 text-xs", style: { borderColor: stroke } });
+  return h(
+    "div",
+    { className: "flex w-52 shrink-0 flex-col gap-1 border-r p-2 text-xs", style: { borderColor: stroke } },
+    h("div", { className: "cockpit-head" }, "Vaults"),
+    ...vaults.map((v) => h(
+      "div",
+      { key: v.name, onClick: () => setVault(v.name), className: "cockpit-row flex cursor-pointer items-center gap-2 rounded px-2 py-1", style: { background: v.name === vault ? "var(--ui-bg-selected, rgba(127,127,127,.15))" : "transparent" } },
+      h("span", { className: "min-w-0 flex-1 truncate", title: v.name }, v.title),
+      v.builtin ? h("span", { style: sub, title: "named by the pack; cannot be renamed or deleted" }, "\u{1F512}") : null,
+      h("span", { style: sub }, v.count)
+    )),
+    adding ? h("div", { className: "flex flex-col gap-1" }, input(name, setName, async () => {
+      if (await act("/vault-create", { name }, "New vault")) {
+        setVault(name);
+        setAdding(false);
+        setName("");
+      }
+    }), h("div", { style: sub }, "letters, digits, - and _"), btn("Cancel", () => setAdding(false))) : btn("+ New vault", () => setAdding(true)),
+    current && !current.builtin ? h(
+      "div",
+      { className: "mt-2 flex flex-col gap-1 border-t pt-2", style: { borderColor: stroke } },
+      renaming ? h("div", { className: "flex flex-col gap-1" }, input(to, setTo, async () => {
+        if (await act("/vault-rename", { name: vault, to }, "Rename")) {
+          setVault(to);
+          setRenaming(false);
+        }
+      }), btn("Cancel", () => setRenaming(false))) : btn("Rename vault", () => {
+        setTo(vault);
+        setRenaming(true);
+      }),
+      h(Danger, { label: "Delete vault", what: current.title, explain: current.count ? `${current.title} holds ${current.count} record${current.count === 1 ? "" : "s"}. Deleting the vault removes them all.` : `${current.title} is empty.`, run: async () => {
+        if (await act("/vault-delete", { name: vault, confirm: vault, force: current.count > 0 }, "Delete vault")) setVault("");
+      } })
+    ) : null
+  );
+}
+function Vault() {
+  const qc = useQueryClient();
+  const vq = useQuery({ queryKey: ["cockpit", "vaults"], queryFn: () => CTX.rest("/vaults"), refetchInterval: 2e4, retry: 1 });
+  const [vault, setVaultRaw] = useState17(() => CTX.storage.get("vault.current", ""));
+  const setVault = (v) => {
+    setVaultRaw(v);
+    CTX.storage.set("vault.current", v);
+    setSel(null);
+    setMode(null);
+  };
+  const [query, setQuery] = useState17("");
+  const [kind, setKind] = useState17("");
+  const [tag, setTag] = useState17("");
+  const [sel, setSel] = useState17(null);
+  const [mode, setMode] = useState17(null);
+  const vaults = vq.data && vq.data.vaults || [];
+  const active = vaults.find((v) => v.name === vault) || vaults[0];
+  const name = active ? active.name : "";
+  const rq = useQuery({ queryKey: ["cockpit", "vault-records", name, query, kind, tag], queryFn: () => CTX.rest(`/vault-records?${q({ vault: name, q: query, kind, tag })}`), enabled: Boolean(name), refetchInterval: 2e4, retry: 1 });
+  const refresh = () => qc.invalidateQueries({ queryKey: ["cockpit"] });
+  if (vq.error) return h("div", { className: "p-3 text-xs", style: { color: DANGER2 } }, String(vq.error.message || vq.error));
+  if (!vq.data) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
+  const state = vq.data;
+  const records = rq.data && rq.data.records || [];
+  const tags = rq.data && rq.data.tags || [];
+  const rec = records.find((r) => r.id === sel);
+  const kinds = state.kinds || [];
+  const detail = mode === "new" ? h(RecordForm, { key: "new", vault: name, kinds, placed: active.placed, onDone: (id) => {
+    setMode(null);
+    setSel(id);
+  }, onCancel: () => setMode(null) }) : mode === "edit" && rec ? h(RecordForm, { key: rec.id, vault: name, kinds, record: rec, placed: active.placed, onDone: () => setMode(null), onCancel: () => setMode(null) }) : sel ? h(RecordDetail, { key: sel, vault: name, id: sel, state, vaults, placed: active.placed, onEdit: () => setMode("edit"), onGone: () => setSel(null) }) : null;
+  const label = (k) => (kinds.find((x) => x.name === k) || { label: k }).label;
+  return h(
+    "div",
+    { className: "flex min-h-0 flex-1", "data-vault": "1" },
+    h(VaultRail, { vaults, vault: name, setVault, refresh }),
+    h(
+      "div",
+      { className: "flex min-h-0 min-w-0 flex-1 flex-col" },
+      state.locked ? h("div", { className: "px-3 py-1 text-[0.6875rem]", style: { color: "var(--ui-warning, #c98a00)" } }, state.reason) : null,
+      h(
+        "div",
+        { className: "flex flex-wrap items-center gap-2 border-b px-3 py-1.5", style: { borderColor: stroke } },
+        h("input", { value: query, onChange: (e) => setQuery(e.target.value), placeholder: "Search title, website, username, tag", className: "w-64 rounded border bg-transparent px-2 py-0.5 text-xs", style: { borderColor: stroke } }),
+        h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(kind, "", "All", setKind), ...kinds.map((k) => seg(kind, k.name, k.label, setKind))),
+        tags.length ? h("select", { value: tag, onChange: (e) => setTag(e.target.value), className: "rounded border bg-transparent px-1 py-0.5 text-xs", style: { borderColor: stroke } }, h("option", { value: "" }, "Any tag"), ...tags.map((t) => h("option", { key: t, value: t }, t))) : null,
+        h("div", { className: "ml-auto" }, btn("+ New record", () => {
+          setSel(null);
+          setMode("new");
+        }, { accent: true }))
+      ),
+      h(SplitList, {
+        cols: COLS,
+        labels: ["type", "title", "username / website", "tags", ">changed"],
+        rows: records,
+        selected: sel || mode,
+        onSelect: (v) => {
+          setSel(v);
+          setMode(null);
+        },
+        onClose: () => {
+          setSel(null);
+          setMode(null);
+        },
+        detailWidth: "52%",
+        empty: query || kind || tag ? "no record matches" : `${active ? active.title : "this vault"} is empty \u2014 add the first record`,
+        renderRow: (r) => trow(COLS, { key: r.id, onClick: () => {
+          setSel(r.id);
+          setMode(null);
+        }, selected: r.id === sel, children: [
+          h("span", { style: sub }, label(r.kind)),
+          h("span", { className: "truncate font-medium" }, r.title),
+          h("span", { className: "truncate", style: mono }, r.email || r.origin || ""),
+          h("span", { className: "truncate", style: sub }, (r.tags || []).join(", ")),
+          h("span", { className: "text-right", style: sub }, ago(r.updated))
+        ] }),
+        detail
+      })
+    )
+  );
+}
+
 // src/views/platform.js
-import { useState as useState15, useEffect as useEffect9, useMemo as useMemo4, useRef as useRef2 } from "react";
+import { useState as useState18, useEffect as useEffect10, useMemo as useMemo4, useRef as useRef3 } from "react";
 var RANGE_LABEL = { 1: "24 h", 7: "1 week", 14: "2 weeks", 30: "1 month" };
 function changeLabel(c) {
   if (c && typeof c.verdict === "string" && String(c.verdict).trim()) return c.verdict;
@@ -3901,26 +4274,26 @@ function fileOf(f) {
 }
 var STATUS_MARK = { explained: ["\u25CF changed a user flow", "var(--ui-accent)"], pending: ["\u25D4 analyst reading", "var(--ui-warning, #c98a00)"], unmapped: ["? unmapped area", "var(--ui-warning, #c98a00)"], noise: ["\xB7 no flow change", "var(--ui-text-tertiary)"], skipped: ["\xB7 skipped", "var(--ui-text-quaternary)"] };
 function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
-  useEffect9(() => {
+  useEffect10(() => {
     window.__cockpitModalOpen = true;
     return () => {
       window.__cockpitModalOpen = false;
     };
   }, []);
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["cockpit", "platform-change", repo, number], queryFn: () => CTX.rest(`/platform-change?repo=${encodeURIComponent(repo)}&number=${number}`), retry: 0 });
-  const c = q.data;
+  const q2 = useQuery({ queryKey: ["cockpit", "platform-change", repo, number], queryFn: () => CTX.rest(`/platform-change?repo=${encodeURIComponent(repo)}&number=${number}`), retry: 0 });
+  const c = q2.data;
   const verdictText = c && typeof c.verdict === "string" ? c.verdict : "";
-  const [text, setText] = useState15(verdictText);
-  const [busy, setBusy] = useState15(false);
-  useEffect9(() => {
+  const [text, setText] = useState18(verdictText);
+  const [busy, setBusy] = useState18(false);
+  useEffect10(() => {
     const k = (e) => {
       if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, []);
-  useEffect9(() => {
+  useEffect10(() => {
     setText(verdictText);
   }, [verdictText]);
   const v = c && c.verdict && typeof c.verdict === "object" ? c.verdict : {};
@@ -3954,7 +4327,7 @@ function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
       h(
         "div",
         { className: "flex-1 overflow-auto p-3 flex flex-col gap-2" },
-        !c ? h("div", { style: sub }, q.error ? String(q.error.message || q.error) : "loading") : [
+        !c ? h("div", { style: sub }, q2.error ? String(q2.error.message || q2.error) : "loading") : [
           h(Section, { key: "b", title: "Brief", open: true, color: "var(--ui-accent)" }, typeof c.verdict === "string" ? h(BriefGrid, { fields: [
             { label: "Verdict", text: c.verdict },
             { label: "Status", text: (STATUS_MARK[c.status] || [c.status])[0], color: (STATUS_MARK[c.status] || [])[1] },
@@ -4019,9 +4392,9 @@ function layoutMap(nodes) {
 }
 function MapGraph({ nodes, byId, counts, inherited, onPick, picked }) {
   const { W, H, pos } = useMemo4(() => layoutMap(nodes), [nodes]);
-  const [hover, setHover] = useState15(null);
-  const [vb, setVb] = useState15({ x: 0, y: 0, w: W, h: H });
-  const drag = useRef2(null);
+  const [hover, setHover] = useState18(null);
+  const [vb, setVb] = useState18({ x: 0, y: 0, w: W, h: H });
+  const drag = useRef3(null);
   const unseen = (id) => ((counts[id] || {}).unseen || 0) + ((inherited[id] || {}).unseen || 0);
   const total = (id) => ((counts[id] || {}).total || 0) + ((inherited[id] || {}).total || 0);
   const edges = [];
@@ -4148,7 +4521,7 @@ function MapPopover({ node, byId, changes, onDetails, onClose, onOpenChange, onR
   );
 }
 function AnchorsCard({ node, root, days, base = "the base branch" }) {
-  const [tab, setTab] = useState15("anchors");
+  const [tab, setTab] = useState18("anchors");
   return h(
     "div",
     { className: "flex flex-col gap-2" },
@@ -4157,10 +4530,10 @@ function AnchorsCard({ node, root, days, base = "the base branch" }) {
   );
 }
 function NodeDiff({ id, days, base = "the base branch" }) {
-  const q = useQuery({ queryKey: ["cockpit", "platform-node-diff", id, days], queryFn: () => CTX.rest(`/platform-node-diff?id=${encodeURIComponent(id)}&days=${days}`), staleTime: 3e5, retry: 0 });
-  if (q.isLoading) return h("div", { className: "text-xs", style: sub }, `fetching origin/${base} and reading the diff under the anchors\u2026`);
-  if (q.error) return h("div", { className: "text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error));
-  const repos = q.data && q.data.repos || [];
+  const q2 = useQuery({ queryKey: ["cockpit", "platform-node-diff", id, days], queryFn: () => CTX.rest(`/platform-node-diff?id=${encodeURIComponent(id)}&days=${days}`), staleTime: 3e5, retry: 0 });
+  if (q2.isLoading) return h("div", { className: "text-xs", style: sub }, `fetching origin/${base} and reading the diff under the anchors\u2026`);
+  if (q2.error) return h("div", { className: "text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error));
+  const repos = q2.data && q2.data.repos || [];
   return h("div", { className: "flex flex-col gap-3" }, ...repos.map((r) => h(
     "div",
     { key: r.repo, className: "flex flex-col gap-1" },
@@ -4170,7 +4543,7 @@ function NodeDiff({ id, days, base = "the base branch" }) {
 }
 function Platform() {
   const qc = useQueryClient();
-  const [days, setDaysRaw] = useState15(() => {
+  const [days, setDaysRaw] = useState18(() => {
     try {
       return Number(CTX.storage.get("platformDays", 1)) || 1;
     } catch (e) {
@@ -4184,31 +4557,31 @@ function Platform() {
     } catch (e) {
     }
   };
-  const q = useQuery({ queryKey: ["cockpit", "platform", days], queryFn: () => CTX.rest("/platform?days=" + days), refetchInterval: 3e4, retry: 1 });
+  const q2 = useQuery({ queryKey: ["cockpit", "platform", days], queryFn: () => CTX.rest("/platform?days=" + days), refetchInterval: 3e4, retry: 1 });
   const aq = useQuery({ queryKey: ["cockpit", "advisories"], queryFn: () => CTX.rest("/advisories"), refetchInterval: 18e4, retry: 0 });
-  const [sel, setSel] = useState15(null);
-  const [picked, setPicked] = useState15(null);
-  const [mode, setMode] = useState15("tree");
-  const [showAll, setShowAll] = useState15(false);
-  const [openChange, setOpenChange] = useState15(null);
-  const [busy, setBusy] = useState15(false);
-  useEffect9(() => {
+  const [sel, setSel] = useState18(null);
+  const [picked, setPicked] = useState18(null);
+  const [mode, setMode] = useState18("tree");
+  const [showAll, setShowAll] = useState18(false);
+  const [openChange, setOpenChange] = useState18(null);
+  const [busy, setBusy] = useState18(false);
+  useEffect10(() => {
     const k = (e) => {
       if (e.key === "Escape" && !window.__cockpitModalOpen && picked) setPicked(null);
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [picked]);
-  const [collapsed, setCollapsed] = useState15(() => {
+  const [collapsed, setCollapsed] = useState18(() => {
     try {
       return new Set(CTX.storage.get("platformCollapsed", []));
     } catch (e) {
       return /* @__PURE__ */ new Set();
     }
   });
-  if (q.isLoading) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
-  if (q.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q.error.message || q.error));
-  const d = q.data;
+  if (q2.isLoading) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
+  if (q2.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error));
+  const d = q2.data;
   const base = d.base || "the base branch";
   const map = d.map && !Array.isArray(d.map) ? d.map : { nodes: [] };
   const nodes = map.nodes || [];
@@ -4387,7 +4760,7 @@ function Platform() {
 }
 
 // src/views/board.js
-import { useState as useState16, useEffect as useEffect10, useMemo as useMemo5, useRef as useRef3 } from "react";
+import { useState as useState19, useEffect as useEffect11, useMemo as useMemo5, useRef as useRef4 } from "react";
 var TONE = { triage: "var(--ui-text-tertiary)", todo: "var(--ui-text-secondary)", ready: "#60a5fa", claimed: "#34d399", in_progress: "#34d399", running: "#34d399", review: "#fbbf24", blocked: "#f87171", done: "var(--ui-text-tertiary)", archived: "var(--ui-text-quaternary)", cancelled: "var(--ui-text-quaternary)" };
 var tone = (status) => TONE[status] || "var(--ui-text-secondary)";
 var STATUS_LABEL = { in_progress: "in progress" };
@@ -4408,7 +4781,7 @@ var initials = (name) => {
   return `${(p[0] || "?")[0]}${p[1] ? p[1][0] : ""}`.toUpperCase();
 };
 var WARN3 = "var(--ui-warning, #c98a00)";
-var DANGER2 = "var(--ui-danger, #d33)";
+var DANGER3 = "var(--ui-danger, #d33)";
 var NONE = [];
 var ts = (iso) => iso ? new Date(iso).getTime() : 0;
 var bareTitle = (c) => {
@@ -4424,17 +4797,17 @@ var elapsed = (iso) => {
   return s < 60 ? `${Math.round(s)}s` : s < 3600 ? `${Math.round(s / 60)}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`;
 };
 function useTick(on) {
-  const [, force] = useState16(0);
-  useEffect10(() => {
+  const [, force] = useState19(0);
+  useEffect11(() => {
     if (!on) return;
     const id = window.setInterval(() => force((n) => n + 1), 5e3);
     return () => window.clearInterval(id);
   }, [on]);
 }
 function useLeaving(cards) {
-  const prev = useRef3(/* @__PURE__ */ new Map());
-  const [ghosts, setGhosts] = useState16([]);
-  useEffect10(() => {
+  const prev = useRef4(/* @__PURE__ */ new Map());
+  const [ghosts, setGhosts] = useState19([]);
+  useEffect11(() => {
     const now = new Map(cards.map((c) => [c.id, c]));
     const gone = [...prev.current.values()].filter((c) => !now.has(c.id));
     prev.current = now;
@@ -4470,7 +4843,7 @@ function Card({ c, column, selected, onOpen, leaving }) {
     h("div", { className: "flex items-center gap-1.5 min-w-0" }, ticketChip(c.ticket), flowPill(c.flow), column.statuses.length > 1 ? h("span", { className: "cockpit-kb-sub", style: { color: t } }, statusLabel(c.status)) : null, h("span", { className: "ml-auto cockpit-kb-age" }, c.created ? ago(c.created) : "")),
     h("div", { className: "cockpit-kb-title" }, bareTitle(c)),
     c.status === "blocked" && c.question ? h("div", { className: "cockpit-kb-sum", style: { color: WARN3 } }, c.question) : null,
-    c.error ? h("div", { className: "cockpit-kb-line", style: { color: DANGER2 } }, c.error) : null,
+    c.error ? h("div", { className: "cockpit-kb-line", style: { color: DANGER3 } }, c.error) : null,
     last ? h("div", { className: "cockpit-kb-line", style: sub }, `${c.last_comment.author}: ${last}`) : null,
     h(
       "div",
@@ -4517,7 +4890,7 @@ var stackByTicket = (cards) => {
 };
 function Stack({ s, title, waits, column, selected, onOpen, leaving }) {
   const holds = s.cards.some((c) => c.id === selected);
-  const [open, setOpen] = useState16(false);
+  const [open, setOpen] = useState19(false);
   const top = s.cards[0];
   const lanes = [...new Set(s.cards.map((c) => c.lane).filter(Boolean))];
   const t = tone("done");
@@ -4543,7 +4916,7 @@ function Stack({ s, title, waits, column, selected, onOpen, leaving }) {
 }
 var Unit = ({ u, titles, live, column, selected, onOpen, leaving }) => u.stack ? h(Stack, { s: u, title: (titles || {})[u.ticket], waits: waitsLine((live || {})[u.ticket]), column, selected, onOpen, leaving }) : h(Card, { c: u, column, selected: !leaving && u.id === selected, onOpen, leaving });
 function Column({ column, cards, activity, titles, live, selected, onOpen, recentHours }) {
-  const [showDone, setShowDone] = useState16(false);
+  const [showDone, setShowDone] = useState19(false);
   const { recent, hidden } = column.closed ? splitDone(cards, activity, Date.now(), recentHours || RECENT_HOURS, live) : { recent: cards, hidden: NONE };
   const visible = !column.closed || showDone ? cards : recent;
   const shown = useMemo5(() => column.closed ? stackByTicket(visible) : visible, [column.closed, visible]);
@@ -4593,14 +4966,14 @@ function CardPane({ card, refresh }) {
     h(
       "div",
       { className: "min-h-0 flex-1 " + (blocked ? "flex flex-col" : "overflow-auto") },
-      blocked ? h(BlockedCard, { c: { ...card, assignee: card.lane }, refresh }) : cq.data ? h(CardView, { c: cq.data }) : cq.error ? h("div", { className: "text-xs", style: { color: DANGER2 } }, String(cq.error.message || cq.error)) : h("div", { className: "text-xs", style: sub }, "loading the card")
+      blocked ? h(BlockedCard, { c: { ...card, assignee: card.lane }, refresh }) : cq.data ? h(CardView, { c: cq.data }) : cq.error ? h("div", { className: "text-xs", style: { color: DANGER3 } }, String(cq.error.message || cq.error)) : h("div", { className: "text-xs", style: sub }, "loading the card")
     )
   );
 }
 function Board() {
-  const q = useQuery({ queryKey: ["cockpit", "board"], queryFn: () => CTX.rest("/board"), refetchInterval: 5e3, retry: 1 });
+  const q2 = useQuery({ queryKey: ["cockpit", "board"], queryFn: () => CTX.rest("/board"), refetchInterval: 5e3, retry: 1 });
   const qc = useQueryClient();
-  const [lanes, setLanesRaw] = useState16(() => {
+  const [lanes, setLanesRaw] = useState19(() => {
     const v = CTX.storage.get("boardLanes", []);
     return Array.isArray(v) ? v : [];
   });
@@ -4608,10 +4981,10 @@ function Board() {
     setLanesRaw(v);
     CTX.storage.set("boardLanes", v);
   };
-  const [text, setText] = useState16("");
-  const [selected, setSelected] = useState16(null);
-  const cards = q.data && q.data.cards || [];
-  const allLanes = useMemo5(() => [.../* @__PURE__ */ new Set([...q.data && q.data.lanes || [], ...lanes])].sort(), [q.data, lanes]);
+  const [text, setText] = useState19("");
+  const [selected, setSelected] = useState19(null);
+  const cards = q2.data && q2.data.cards || [];
+  const allLanes = useMemo5(() => [.../* @__PURE__ */ new Set([...q2.data && q2.data.lanes || [], ...lanes])].sort(), [q2.data, lanes]);
   const needle = text.trim().toLowerCase();
   const keep = (c) => (!lanes.length || lanes.includes(c.lane)) && (!needle || `${c.ticket} ${c.title} ${c.id} ${c.lane} ${c.question || ""} ${c.error || ""}`.toLowerCase().includes(needle));
   const byColumn = useMemo5(() => COLUMNS.map((col) => [col, cards.filter((c) => col.statuses.includes(c.status) && keep(c)).sort((a, b) => col.closed ? ts(b.completed || b.created) - ts(a.completed || a.created) : ts(b.created) - ts(a.created))]), [cards, lanes, needle]);
@@ -4619,9 +4992,9 @@ function Board() {
   const closed = byColumn.filter(([col]) => col.closed).reduce((n, [, cs]) => n + cs.length, 0);
   const unmatched = cards.filter((c) => !COLUMNS.some((col) => col.statuses.includes(c.status))).length;
   const current = selected ? cards.find((c) => c.id === selected) : null;
-  useEffect10(() => {
-    if (selected && q.data && !current) setSelected(null);
-  }, [selected, q.data, current]);
+  useEffect11(() => {
+    if (selected && q2.data && !current) setSelected(null);
+  }, [selected, q2.data, current]);
   const refresh = () => qc.invalidateQueries({ queryKey: ["cockpit"] });
   const toggleLane = (l) => setLanes(lanes.includes(l) ? lanes.filter((x) => x !== l) : [...lanes, l]);
   const laneChip = (l) => {
@@ -4640,7 +5013,7 @@ function Board() {
     lanes.length ? btn("all lanes", () => setLanes([]), { title: "clear the lane filter" }) : null,
     h("input", { value: text, onChange: (e) => setText(e.target.value), placeholder: "filter: ticket, title, lane, question", className: "cockpit-kb-input ml-auto rounded border bg-transparent px-1.5 py-0.5 text-xs", style: { borderColor: stroke } })
   );
-  const strip = q.error && !q.data ? h("div", { className: "p-3 text-xs", style: { color: DANGER2 } }, String(q.error.message || q.error)) : !q.data ? h("div", { className: "p-6 text-center text-xs", style: sub }, "loading the board") : h("div", { className: "cockpit-kb-lanes" }, ...byColumn.map(([col, cs]) => h(Column, { key: col.id, column: col, cards: cs, activity: q.data && q.data.ticket_activity, titles: q.data && q.data.ticket_titles, live: q.data && q.data.live, recentHours: q.data && q.data.recent_hours, selected, onOpen: (id) => setSelected(id === selected ? null : id) })));
+  const strip = q2.error && !q2.data ? h("div", { className: "p-3 text-xs", style: { color: DANGER3 } }, String(q2.error.message || q2.error)) : !q2.data ? h("div", { className: "p-6 text-center text-xs", style: sub }, "loading the board") : h("div", { className: "cockpit-kb-lanes" }, ...byColumn.map(([col, cs]) => h(Column, { key: col.id, column: col, cards: cs, activity: q2.data && q2.data.ticket_activity, titles: q2.data && q2.data.ticket_titles, live: q2.data && q2.data.live, recentHours: q2.data && q2.data.recent_hours, selected, onOpen: (id) => setSelected(id === selected ? null : id) })));
   return h(
     "div",
     { className: "cockpit-kb flex min-h-0 flex-1" },
@@ -4651,8 +5024,8 @@ function Board() {
 
 // src/app.js
 function useRepoInfo() {
-  const q = useQuery({ queryKey: ["cockpit", "repos"], queryFn: () => CTX.rest("/repos"), refetchInterval: POLL_MS * 6, retry: 0 });
-  return q.data || {};
+  const q2 = useQuery({ queryKey: ["cockpit", "repos"], queryFn: () => CTX.rest("/repos"), refetchInterval: POLL_MS * 6, retry: 0 });
+  return q2.data || {};
 }
 var localKey = (project) => `${project || "KEY"}-LOCAL-7`;
 var TONE2 = { ok: "var(--ui-success, #2a9d5c)", warn: "var(--ui-warning, #c98a00)", danger: "var(--ui-danger, #d33)" };
@@ -4660,8 +5033,8 @@ function useCapacity() {
   return useQuery({ queryKey: ["cockpit", "capacity"], queryFn: () => CTX.rest("/capacity"), refetchInterval: POLL_MS, retry: 0 });
 }
 function CapacityPills() {
-  const q = useCapacity();
-  const flows = q.data && q.data.flows || [];
+  const q2 = useCapacity();
+  const flows = q2.data && q2.data.flows || [];
   return h(
     "div",
     { className: "flex items-center gap-1" },
@@ -4672,8 +5045,8 @@ function CapacityPills() {
   );
 }
 function PluginPages() {
-  const q = useQuery({ queryKey: ["cockpit", "plugin-pages"], queryFn: () => CTX.rest("/plugin-pages"), refetchInterval: POLL_MS * 30, retry: 0 });
-  const pages = q.data && q.data.pages || [];
+  const q2 = useQuery({ queryKey: ["cockpit", "plugin-pages"], queryFn: () => CTX.rest("/plugin-pages"), refetchInterval: POLL_MS * 30, retry: 0 });
+  const pages = q2.data && q2.data.pages || [];
   if (!pages.length) return null;
   return h(
     "span",
@@ -4696,16 +5069,16 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
   const info = useRepoInfo();
   const REPOS = info.repos || [];
   const PROJECT = info.project;
-  const [ticket, setTicket] = useState17("");
-  const [prompt, setPrompt] = useState17("");
-  const [files, setFiles] = useState17([]);
-  const [busy, setBusy] = useState17(false);
-  const [mode, setMode] = useState17(initialMode);
-  const [pickedEnv, setEnv] = useState17("");
-  const [chrome, setChrome] = useState17(false);
+  const [ticket, setTicket] = useState20("");
+  const [prompt, setPrompt] = useState20("");
+  const [files, setFiles] = useState20([]);
+  const [busy, setBusy] = useState20(false);
+  const [mode, setMode] = useState20(initialMode);
+  const [pickedEnv, setEnv] = useState20("");
+  const [chrome, setChrome] = useState20(false);
   const scq = useQuery({ queryKey: ["cockpit", "shared-chrome"], queryFn: () => CTX.rest("/shared-chrome"), refetchInterval: POLL_MS * 2, retry: 0 });
   const lent = scq.data && scq.data.ticket ? scq.data : null;
-  const [repos, setRepos] = useState17([]);
+  const [repos, setRepos] = useState20([]);
   const qc = useQueryClient();
   const key = ticket.trim().toUpperCase();
   const mq = useQuery({ queryKey: ["cockpit", "kickoff-modes"], queryFn: () => CTX.rest("/kickoff-modes"), staleTime: POLL_MS * 6, retry: 0 });
@@ -4764,7 +5137,7 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
   );
 }
 function OutboxPage({ initialView, openGroups } = {}) {
-  const q = useList();
+  const q2 = useList();
   const asksInbox = () => {
     try {
       return /(?:^|[#&])plugin=/.test((window.location || {}).hash || "");
@@ -4772,7 +5145,7 @@ function OutboxPage({ initialView, openGroups } = {}) {
       return false;
     }
   };
-  const [view, setViewRaw] = useState17(() => {
+  const [view, setViewRaw] = useState20(() => {
     if (asksInbox()) return "inbox";
     const v = initialView ?? CTX.storage.get("view3", "inbox");
     return v === "outbox" ? "inbox" : v;
@@ -4781,9 +5154,9 @@ function OutboxPage({ initialView, openGroups } = {}) {
     setViewRaw(v);
     CTX.storage.set("view3", v);
   };
-  const [kick, setKick] = useState17(false);
-  const [tools, setTools] = useState17(false);
-  useEffect11(() => {
+  const [kick, setKick] = useState20(false);
+  const [tools, setTools] = useState20(false);
+  useEffect12(() => {
     if (typeof window === "undefined" || !window.addEventListener) return void 0;
     const follow = () => {
       if (asksInbox()) setView("inbox");
@@ -4792,7 +5165,7 @@ function OutboxPage({ initialView, openGroups } = {}) {
     return () => window.removeEventListener("hashchange", follow);
   }, []);
   const qc = useQueryClient();
-  const allRows = q.data && q.data.rows || [];
+  const allRows = q2.data && q2.data.rows || [];
   const refresh = () => qc.invalidateQueries({ queryKey: ["cockpit"] });
   const renumber = async () => {
     try {
@@ -4814,9 +5187,9 @@ function OutboxPage({ initialView, openGroups } = {}) {
   const toolbar = h(
     "div",
     { className: "flex items-center gap-3 px-3 py-2 border-b", style: { borderColor: stroke } },
-    h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(view, "inbox", "Inbox", setView), seg(view, "board", "Board", setView), seg(view, "live", "Live", setView), seg(view, "worktrees", "Tickets", setView), seg(view, "qa", "QA evidence", setView), seg(view, "platform", "Platform", setView), seg(view, "usage", "Usage", setView), seg(view, "settings", "Settings", setView)),
+    h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(view, "inbox", "Inbox", setView), seg(view, "board", "Board", setView), seg(view, "live", "Live", setView), seg(view, "worktrees", "Tickets", setView), seg(view, "qa", "QA evidence", setView), seg(view, "platform", "Platform", setView), seg(view, "usage", "Usage", setView), seg(view, "vault", "Vault", setView), seg(view, "settings", "Settings", setView)),
     h(PluginPages, {}),
-    view === "inbox" || view === "board" ? null : view === "qa" ? h("div", { className: "text-xs", style: sub }, "every ticket with test runs under qa/") : view === "live" ? h("div", { className: "text-xs", style: sub }, "the bots at work: lane run logs and coding tool transcripts, following the tail") : view === "usage" ? h("div", { className: "text-xs", style: sub }, "tokens and estimated cost: every lane and every coding tool run, against the plan windows") : view === "platform" ? h("div", { className: "text-xs", style: sub }, "what the platform does, down to the code; what landed on the base branch per area, explained") : h("div", { className: "text-xs", style: sub }, "every ticket this machine holds"),
+    view === "inbox" || view === "board" ? null : view === "qa" ? h("div", { className: "text-xs", style: sub }, "every ticket with test runs under qa/") : view === "live" ? h("div", { className: "text-xs", style: sub }, "the bots at work: lane run logs and coding tool transcripts, following the tail") : view === "usage" ? h("div", { className: "text-xs", style: sub }, "tokens and estimated cost: every lane and every coding tool run, against the plan windows") : view === "platform" ? h("div", { className: "text-xs", style: sub }, "what the platform does, down to the code; what landed on the base branch per area, explained") : view === "vault" ? h("div", { className: "text-xs", style: sub }, "vaults and the logins, keys and notes they hold; values open only when you ask") : h("div", { className: "text-xs", style: sub }, "every ticket this machine holds"),
     h(
       "div",
       { className: "ml-auto flex items-center gap-1.5" },
@@ -4845,8 +5218,8 @@ function OutboxPage({ initialView, openGroups } = {}) {
     kick ? h(KickoffForm, { onDone: () => setKick(false) }) : null,
     // Hermes's gateway sometimes stops answering for a few seconds (busy starting lane workers): that is not a plugin
     // that is missing, so it reads as a quiet retry over the last data, not as a red setup hint.
-    q.error ? q.data || /ticket bootstrap|Timed out connecting|ECONNREFUSED|ECONNRESET/i.test(String(q.error.message || q.error)) ? h("div", { className: "px-3 py-1 text-[0.6875rem]", "data-reconnecting": "1", style: { color: "var(--ui-text-tertiary)" } }, "Hermes did not answer for a moment \u2014 retrying" + (q.data ? "; the last data is shown" : "")) : h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, "Backend not reachable: ", String(q.error.message || q.error), " \u2014 is cockpit in plugins.enabled (~/.hermes/config.yaml)? cockpit setup apply does that.") : null,
-    view === "usage" ? h(Usage, {}) : view === "settings" ? h(Settings, {}) : view === "platform" ? h(Platform, {}) : view === "live" ? h(Live, {}) : view === "qa" ? h(QaIndex, {}) : view === "board" ? h(Board, {}) : view === "worktrees" ? h(Tickets, {}) : h(Inbox, { rows: allRows, refresh, openAll: openGroups }),
+    q2.error ? q2.data || /ticket bootstrap|Timed out connecting|ECONNREFUSED|ECONNRESET/i.test(String(q2.error.message || q2.error)) ? h("div", { className: "px-3 py-1 text-[0.6875rem]", "data-reconnecting": "1", style: { color: "var(--ui-text-tertiary)" } }, "Hermes did not answer for a moment \u2014 retrying" + (q2.data ? "; the last data is shown" : "")) : h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, "Backend not reachable: ", String(q2.error.message || q2.error), " \u2014 is cockpit in plugins.enabled (~/.hermes/config.yaml)? cockpit setup apply does that.") : null,
+    view === "usage" ? h(Usage, {}) : view === "vault" ? h(Vault, {}) : view === "settings" ? h(Settings, {}) : view === "platform" ? h(Platform, {}) : view === "live" ? h(Live, {}) : view === "qa" ? h(QaIndex, {}) : view === "board" ? h(Board, {}) : view === "worktrees" ? h(Tickets, {}) : h(Inbox, { rows: allRows, refresh, openAll: openGroups }),
     h(
       "div",
       { className: "border-t px-3 py-1 text-[0.6875rem]", style: { ...sub, borderColor: stroke } },
@@ -4855,10 +5228,10 @@ function OutboxPage({ initialView, openGroups } = {}) {
   );
 }
 function Chip() {
-  const q = useList();
+  const q2 = useList();
   const nq = useQuery({ queryKey: ["cockpit", "needs-you"], queryFn: () => CTX.rest("/needs-you"), refetchInterval: POLL_MS, retry: 1 });
   const aq = useQuery({ queryKey: ["cockpit", "advisories"], queryFn: () => CTX.rest("/advisories"), refetchInterval: POLL_MS * 6, retry: 0 });
-  const rows = q.data && q.data.rows || [];
+  const rows = q2.data && q2.data.rows || [];
   const endorsedIds = rows.filter((r) => r.status === "endorsed" && r.type !== "ticket-done" && !r.waits).map((r) => r.id);
   const prNew = rows.filter((r) => r.pr && r.pr.new_count && r.pr.role !== "reviewer").map((r) => `${r.ticket}#${r.pr.number}:${r.pr.new.map((c) => c.id).join("+")}`);
   const reReq = [...new Set(rows.flatMap((r) => (r.prs || []).filter((p) => p.role === "reviewer" && !p.merged && (p.re_requested || p.my_threads && p.my_threads.total && p.my_threads.resolved === p.my_threads.total)).map((p) => `${r.ticket}#${p.number}:${p.re_requested ? "req" : "resolved"}`)))];
@@ -4869,8 +5242,8 @@ function Chip() {
   const watchersBad = (nq.data && nq.data.watchers || []).filter((w) => !w.ok).map((w) => w.name);
   const blocked = (nq.data && nq.data.cards || []).filter((c) => c.status === "blocked" || c.status === "triage").map((c) => c.id);
   const advisories = CTX.storage.get("showSecurity", false) ? (aq.data && aq.data.advisories || []).filter((a) => a.alert && !a.acknowledged).map((a) => a.id) : [];
-  const watch = (key, ids, title, body) => useEffect11(() => {
-    if (!q.data) return;
+  const watch = (key, ids, title, body) => useEffect12(() => {
+    if (!q2.data) return;
     const seen = new Set(CTX.storage.get(key, []));
     const fresh = ids.filter((x) => !seen.has(x));
     if (fresh.length) CTX.os.notify({ title, body: body(fresh), activate: true, onActivate: () => host.navigate("/cockpit") });
@@ -4886,9 +5259,9 @@ function Chip() {
   watch("seenWatchers", watchersBad, "A watcher is failing", (f) => f.join(", "));
   watch("seenBlocked", blocked, "A lane needs your answer", (f) => `${f.length} blocked card(s) \u2014 answer in the Outbox`);
   watch("seenAdvisories", advisories, "Stack advisory: a component we run is vulnerable", (f) => f.join(", "));
-  const open = q.data && q.data.counts ? (q.data.counts.pending || 0) + (q.data.counts.endorsed || 0) + (q.data.counts.held || 0) + (q.data.counts.returned || 0) : 0;
+  const open = q2.data && q2.data.counts ? (q2.data.counts.pending || 0) + (q2.data.counts.endorsed || 0) + (q2.data.counts.held || 0) + (q2.data.counts.returned || 0) : 0;
   const needs = endorsedIds.length + blocked.length + acks.length + ciFail.length + prNew.length + posted.length + approved.length + watchersBad.length + reReq.length + advisories.length;
-  if (!q.data) return null;
+  if (!q2.data) return null;
   return h("button", {
     type: "button",
     onClick: () => {

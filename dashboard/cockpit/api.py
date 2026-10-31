@@ -533,5 +533,7 @@ def needs_you():
 
 
 from dashboard.cockpit.routes import mount
+from dashboard.cockpit.vault_routes import mount as mount_vault
 
 mount(router)
+mount_vault(router)

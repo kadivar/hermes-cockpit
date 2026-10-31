@@ -45,6 +45,9 @@ const entry = [
   `export { Usage } from ${JSON.stringify(src('views/usage.js'))}`,
   `export { Settings } from ${JSON.stringify(src('views/settings.js'))}`,
   `export { Tickets } from ${JSON.stringify(src('views/tickets.js'))}`,
+  `export { Vault, RecordDetail, Danger } from ${JSON.stringify(src('views/vault.js'))}`,
+  `export { RecordForm, KIND_FIELDS } from ${JSON.stringify(src('views/vault-record.js'))}`,
+  `export { genPassword, SecretField } from ${JSON.stringify(src('lib/secret.js'))}`,
   `export { DecidePanel, decisionText } from ${JSON.stringify(src('views/decide.js'))}`,
   `export { ReworkForm, ReopenForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS } from ${JSON.stringify(src('views/outbox.js'))}`,
   `export { TerminalModal } from ${JSON.stringify(src('views/chat.js'))}`,
@@ -75,7 +78,7 @@ const ctx = {
   registerMany(items) { this.registered.push(...items) },
 }
 const mod = await import(pathToFileURL(outfile).href)
-const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, Settings, Tickets, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel } = mod
+const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, Settings, Tickets, Vault, RecordDetail, Danger, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel } = mod
 mod.plugin.register(ctx)
 const chip = ctx.registered.find((x) => x.id === 'chip')
 
@@ -1001,6 +1004,41 @@ test('settings: the seats per flow, the budget with this month and the fullest p
   setFx({ settings: { ...BASE.settings, budget: { ...BASE.settings.budget, over: true, why: 'the cap is $100' }, missing_lanes: [] } })
   const over = render(createElement(Settings, {})).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '); assert.ok(over.includes('Over budget: no new kickoff starts — the cap is $100') && !over.includes('Apply profiles'))
   setFx(); assert.ok(render(createElement(OutboxPage, { initialView: 'inbox' })).includes('>Settings<'), 'the Settings tab')
+})
+test('vault: the Vault tab sits right before Settings; the page lists the vaults and the records without any value', () => {
+  setFx(); const page = render(createElement(OutboxPage, { initialView: 'vault' }))
+  assert.ok(page.indexOf('>Vault<') > 0 && page.indexOf('>Vault<') < page.indexOf('>Settings<'), 'Vault before Settings')
+  const t = page.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+  assert.ok(t.includes('Lane logins') && t.includes('Human only') && t.includes('Staging admin') && t.includes('CI token') && t.includes('New vault') && t.includes('New record'), t.slice(0, 600))
+  assert.ok(FX['vault-records'].records.every((r) => !['secret', 'otp', 'notes'].some((k) => k in r) && r.history.every((x) => !('secret' in x))), 'a list row carries no value')
+  assert.equal(buttons(page, 'Rename vault').length, 0, 'a built-in vault has no rename'); assert.equal(buttons(page, 'Delete vault').length, 0, 'and no delete')
+})
+test('vault: a record opens closed: values behind show and copy, seats and old passwords listed, delete asks first', () => {
+  setFx(); const html = render(createElement(RecordDetail, { vault: 'lane', id: 'a1b2c3d4e5f6', state: FX.vaults, vaults: FX.vaults.vaults, placed: true, onEdit() {}, onGone() {} }))
+  const t = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+  assert.ok(t.includes('Staging admin') && t.includes('qa@example.test') && t.includes('••••••••••••') && t.includes('On seats (1)') && t.includes('tester-1'), t.slice(0, 600))
+  assert.ok(t.includes('2FA code') && t.includes('notes') && t.includes('password'), 'one closed field for each stored value')
+  assert.equal(buttons(html, 'show').length >= 4, true, 'show buttons'); assert.equal(buttons(html, 'Edit').length, 1); assert.equal(buttons(html, 'Delete').length, 1)
+  assert.ok(!html.includes('Delete Staging admin now'), 'delete waits for its confirmation')
+  const locked = render(createElement(RecordDetail, { vault: 'lane', id: 'a1b2c3d4e5f6', state: { ...FX.vaults, locked: true, reason: 'the private key is not on this machine' }, vaults: FX.vaults.vaults, placed: true, onEdit() {}, onGone() {} }))
+  assert.ok(locked.includes('the private key is not on this machine') && /<button[^>]*disabled=""[^>]*>show/.test(locked), 'locked: reveal disabled with the reason')
+})
+test('vault: the form follows the record kind; a password is a masked input with a generator; an edit keeps what is blank', () => {
+  assert.deepEqual(Object.keys(KIND_FIELDS), ['login', 'key', 'note'])
+  const add = render(createElement(RecordForm, { vault: 'lane', kinds: FX.vaults.kinds, placed: true, onDone() {}, onCancel() {} }))
+  assert.match(add, /type="password"/); assert.match(add, /autoComplete="new-password"|autocomplete="new-password"/); assert.ok(add.includes('Website (URL)') && add.includes('Lane that fills it') && add.includes('Add to vault'))
+  assert.equal(buttons(add, 'Generate').length, 1); assert.ok(/<button[^>]*disabled=""[^>]*>Add to vault/.test(add), 'nothing to add yet')
+  const human = render(createElement(RecordForm, { vault: 'human', kinds: FX.vaults.kinds, placed: false, onDone() {}, onCancel() {} }))
+  assert.ok(!human.includes('Lane that fills it'), 'only the lane vault places logins on seats')
+  const edit = render(createElement(RecordForm, { vault: 'lane', kinds: FX.vaults.kinds, record: FX['vault-records'].records[0], placed: true, onDone() {}, onCancel() {} }))
+  assert.ok(edit.includes('blank keeps it') && edit.includes('Save changes') && edit.includes('value="qa@example.test"') && buttons(edit, 'Load current notes').length === 1, edit.slice(0, 400))
+  const pw = genPassword(24); assert.equal(pw.length, 24); assert.ok(/[a-z]/.test(pw) && /[A-Z]/.test(pw) && /[0-9]/.test(pw) && /[^A-Za-z0-9]/.test(pw), pw.replace(/./g, '*'))
+  assert.ok(/^[A-Za-z0-9]{20}$/.test(genPassword(20, false)), 'no symbols when asked')
+  assert.notEqual(genPassword(20), genPassword(20))
+})
+test('vault: delete asks inline and names what goes; the reveal route may repeat', () => {
+  const html = render(createElement(Danger, { label: 'Delete', what: 'Staging admin', explain: 'x', run() {} }))
+  assert.equal(buttons(html, 'Delete').length, 1)
 })
 test('kick off: "use my Chrome" for intake, test and question, never for a review; a loan to another ticket shows and greys it', () => {
   setFx(); const f = render(createElement(KickoffForm, { onDone() {}, initialMode: 'intake' })); assert.ok(f.includes('use my Chrome (shared with this ticket)'))

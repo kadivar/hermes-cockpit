@@ -96,8 +96,9 @@ def _gpg_source(salt: str, previous: dict, learned=(), wrote: bool = False) -> d
         return kept
     entries = []
     for item in items:
-        for key in ("secret", "otp"):
-            value = str((item or {}).get(key) or "").split("|", 1)[0]
+        held = [(item or {}).get("secret"), (item or {}).get("otp"), *[row.get("secret") for row in (item or {}).get("history") or [] if isinstance(row, dict)]]
+        for raw in held:
+            value = str(raw or "").split("|", 1)[0]
             if len(value) >= MIN_LEN:
                 entries.append(_entry(salt, value))
     return {"source": "gpg", "mtime": mtime, "entries": entries, "locked": False}

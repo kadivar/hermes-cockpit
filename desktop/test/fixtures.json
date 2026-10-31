@@ -678,7 +678,16 @@
  "standup": {},
  "capacity": {
   "time": "t",
-  "environments": [{"name": "staging", "slot": false}, {"name": "local", "slot": true}],
+  "environments": [
+   {
+    "name": "staging",
+    "slot": false
+   },
+   {
+    "name": "local",
+    "slot": true
+   }
+  ],
   "flows": [
    {
     "key": "dev",
@@ -788,5 +797,139 @@
  "shared-chrome": {},
  "refusals": {
   "refusals": []
+ },
+ "vaults": {
+  "vaults": [
+   {
+    "name": "lane",
+    "title": "Lane logins",
+    "builtin": true,
+    "count": 2,
+    "placed": true
+   },
+   {
+    "name": "human",
+    "title": "Human only",
+    "builtin": true,
+    "count": 0,
+    "placed": false
+   },
+   {
+    "name": "ops",
+    "title": "ops",
+    "builtin": false,
+    "count": 1,
+    "placed": false
+   }
+  ],
+  "sealed": true,
+  "locked": false,
+  "reason": "",
+  "reveal_seconds": 30,
+  "kinds": [
+   {
+    "name": "login",
+    "label": "Login",
+    "secret_label": "password"
+   },
+   {
+    "name": "key",
+    "label": "API key",
+    "secret_label": "secret"
+   },
+   {
+    "name": "note",
+    "label": "Secure note",
+    "secret_label": "note"
+   }
+  ]
+ },
+ "vault-records": {
+  "records": [
+   {
+    "id": "a1b2c3d4e5f6",
+    "kind": "login",
+    "title": "Staging admin",
+    "origin": "https://app.example.test",
+    "email": "qa@example.test",
+    "org": "",
+    "lane": "tester-1",
+    "tags": [
+     "staging"
+    ],
+    "privileged": false,
+    "has_secret": true,
+    "two_factor": true,
+    "has_notes": true,
+    "created": "2026-10-20T09:00:00Z",
+    "updated": "2026-10-30T09:00:00Z",
+    "history": [
+     {
+      "until": "2026-10-25T09:00:00Z"
+     }
+    ]
+   },
+   {
+    "id": "ffeeddccbbaa",
+    "kind": "key",
+    "title": "CI token",
+    "origin": "",
+    "email": "",
+    "org": "",
+    "lane": "",
+    "tags": [],
+    "privileged": false,
+    "has_secret": true,
+    "two_factor": false,
+    "has_notes": false,
+    "created": "2026-10-20T09:00:00Z",
+    "updated": "2026-10-30T09:00:00Z",
+    "history": []
+   }
+  ],
+  "tags": [
+   "staging"
+  ]
+ },
+ "vault-record": {
+  "record": {
+   "id": "a1b2c3d4e5f6",
+   "kind": "login",
+   "title": "Staging admin",
+   "origin": "https://app.example.test",
+   "email": "qa@example.test",
+   "org": "",
+   "lane": "tester-1",
+   "tags": [
+    "staging"
+   ],
+   "privileged": false,
+   "has_secret": true,
+   "two_factor": true,
+   "has_notes": true,
+   "created": "2026-10-20T09:00:00Z",
+   "updated": "2026-10-30T09:00:00Z",
+   "history": [
+    {
+     "until": "2026-10-25T09:00:00Z"
+    }
+   ]
+  },
+  "seats": [
+   {
+    "lane": "tester-1",
+    "kind": "lane"
+   }
+  ],
+  "audit": [
+   {
+    "at": "2026-10-30T09:00:00Z",
+    "act": "reveal-secret",
+    "vault": "lane",
+    "id": "a1b2c3d4e5f6",
+    "title": "Staging admin",
+    "field": "secret"
+   }
+  ]
  }
 }

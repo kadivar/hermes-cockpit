@@ -317,6 +317,25 @@ def _remember(origin: str, email: str, two_factor: bool = False, lane: str = "")
         os.close(fd)
 
 
+def _forget(origin: str, email: str) -> None:
+    """Drop a login from the metadata list, so the seat audit does not put it back."""
+    path = _index_path()
+    if not os.path.isfile(path):
+        return
+    try:
+        loaded = json.loads(open(path, encoding="utf-8").read() or "[]")
+    except json.JSONDecodeError:
+        return
+    if not isinstance(loaded, list):
+        return
+    rows = [row for row in loaded if not (isinstance(row, dict) and row.get("origin") == origin and row.get("email") == email)]
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, json.dumps(rows).encode())
+    finally:
+        os.close(fd)
+
+
 def _previous(origin: str, email: str, scope: str = ""):
     """The latest item for this origin and email. A scope keeps the search inside that vault list."""
     try:
@@ -372,10 +391,7 @@ def store_login(origin: str, email: str, password: str = "", org: str = "", otp=
     if not fingerprint:
         raise CockpitError("vault is not sealed. cockpit vault init --key <fingerprint>")
     pack = _bound_pack() if pack is None else pack
-    from .lanevault import check_origin, place, readers
-    owners = [] if privileged or lent else [*([lane] if lane else []), *[seat for seat in readers(pack, origin, email) if seat != lane]]
-    if owners:
-        check_origin(pack, origin)
+    from .vaultbook import Record, Scope, VaultBook, legacy_id, now
     scope = _scope_for(bool(privileged) and not lent)
     previous = _previous(origin, email, scope)
     seed = normalize_otp(otp) if otp else otp
@@ -383,29 +399,26 @@ def store_login(origin: str, email: str, password: str = "", org: str = "", otp=
         seed = previous.get("otp") or ""
     if seed is None:
         seed = ""
-    item = {"origin": origin, "email": email, "org": org, "lane": lane}
-    if password:
-        item["secret"] = password
-    elif previous and previous.get("secret"):
-        item["secret"] = previous["secret"]
-    if seed:
-        item["otp"] = seed
-    if privileged:
-        item["privileged"] = True
-    if lent:
-        item["lent"] = lent
-    folder = _entry_dir(scope)
-    os.makedirs(folder, mode=0o700, exist_ok=True)
-    _encrypt(fingerprint, json.dumps(item).encode(), os.path.join(folder, f"{len(_entry_paths(scope)):04d}.gpg"))
-    if not privileged and not lent:
-        _remember(origin, email, bool(seed), lane)
+    book = VaultBook(pack=pack)
+    if lent:   # a lent copy is the lend's own file, not a record of the book
+        record = Record(id=legacy_id(scope, origin, email), origin=origin, email=email, org=org, lane=lane, lent=lent, otp=seed,
+                        secret=password or str((previous or {}).get("secret") or ""), created=now(), updated=now())
+        owners = []
+        folder = Scope(scope, book.sealer)
+        os.makedirs(folder.folder, mode=0o700, exist_ok=True)
+        name = folder.next_file()
+        _encrypt(fingerprint, json.dumps(record.to_entry()).encode(), os.path.join(folder.folder, name))
+        folder.note_file(name)
+        from .scrub import rebuild
+        rebuild(learned=[value for value in (record.secret, str(record.otp).split("|", 1)[0]) if value], wrote=True)
+    else:
+        record = Record.from_entry({**(previous or {}), "origin": origin, "email": email, "org": org, "lane": lane}, scope, now())
+        record.privileged, record.otp, record.updated = bool(privileged), seed, now()
+        if password:
+            record.replace_secret(password)
+        owners = book.put(scope, record)
     if not os.path.isfile(_blob_path()):
         _encrypt(fingerprint, b"[]")
-    for owner in owners:
-        place(owner, origin, email, item.get("secret") or "", seed, kind="lane" if owner == lane else "shared")
-    from .scrub import rebuild
-    rebuild(learned=[value for value in (item.get("secret") or "", str(item.get("otp") or "").split("|", 1)[0]) if value],
-            wrote=True)   # indexed now: the private key may be elsewhere
     if not owners and not privileged and not lent:
         return "vault stored for the human: no lane owns this login"
     return "vault stored"
@@ -560,7 +573,7 @@ def login_metadata(lane: str = "") -> list:
             loaded = None
         if isinstance(loaded, list):
             return [{"origin": (row.get("origin") or "") if isinstance(row, dict) else "", "email": (row.get("email") or "") if isinstance(row, dict) else "", "two_factor": bool(row.get("two_factor")) if isinstance(row, dict) else False, "lane": (row.get("lane") or "") if isinstance(row, dict) else ""} for row in loaded]
-    visible = [item for item in _items() if not item.get("lent") and not item.get("privileged")]
+    visible = [item for item in _items() if not item.get("lent") and not item.get("privileged") and (item.get("kind") or "login") == "login"]
     return [{"origin": item.get("origin") or "", "email": item.get("email") or "", "two_factor": bool(item.get("otp")), "lane": item.get("lane") or ""} for item in visible]
 
 
@@ -608,6 +621,8 @@ def backup_vault(keep: int = 4) -> str:
     if _entry_paths():
         for path in _entry_paths():
             _copy_file(path, os.path.join(dest, os.path.relpath(path, vault_dir())))
+        for path in _book_files():
+            _copy_file(path, os.path.join(dest, os.path.relpath(path, vault_dir())))
         copied.append("entries")
     if _back_up_seats(fingerprint, dest):
         copied.append("seats")
@@ -622,6 +637,13 @@ def backup_vault(keep: int = 4) -> str:
     while len(names) > limit:
         shutil.rmtree(os.path.join(_backup_root(), names.pop(0)))
     return f"vault backup {len(copied)}"
+
+
+def _book_files() -> list:
+    """The plaintext index of each vault and the audit log: metadata only, they travel with the sealed entries."""
+    found = [os.path.join(os.path.dirname(folder), "index.json") for folder in _entry_dirs()]
+    found.append(os.path.join(vault_dir(), "audit.log"))
+    return [path for path in found if os.path.isfile(path)]
 
 
 def _seat_stores() -> list:
