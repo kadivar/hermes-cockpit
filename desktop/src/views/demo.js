@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ChatButton } from './chat.js'
 import { copyBtn, CredRows } from '../lib/secret.js'
-import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, post, ago, Section, openIde } from '../lib/sdk.js'
+import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, selectBox, post, ago, Section, openIde } from '../lib/sdk.js'
 
 // a staging Test run's demo (qa/<T>/demo.json with env: staging): the survey the tester prepared, the steps that are yours,
 // and the test account's login from the vault, shown to you only
@@ -53,8 +53,7 @@ export function SessionCard({ ticket }) {
       (d.logins || []).length ? h('div', { className: 'flex flex-col gap-1 rounded border px-2.5 py-2', style: { borderColor: stroke } },
         h('div', { className: 'flex items-center gap-2' },
           h('span', { className: 'cockpit-head' }, 'login on the slot'),
-          h('select', { value: label, onChange: (e) => setPick(e.target.value), className: 'rounded border px-1 text-xs', style: { borderColor: stroke } },
-            ...d.logins.map((l) => h('option', { key: l.label, value: l.label }, `${l.label} · ${l.user}`))),
+          selectBox(label, setPick, d.logins.map((l) => [l.label, `${l.label} · ${l.user}`])),
           h('span', { className: 'ml-auto' }, btn(busy ? 'working…' : 'Get password', get, { title: 'set a password for this user on the slot database only' }))),
         shown ? h(CredRows, { username: shown.username, password: shown.password }) : h('div', { style: sub }, 'no password yet for this user: Get password')) : null))
 }

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, ago, fmtDur, post, openIde, openFile, trow, SplitList, detailHead, tabs, Section, prList } from '../lib/sdk.js'
+import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, selectBox, ago, fmtDur, post, openIde, openFile, trow, SplitList, detailHead, tabs, Section, prList } from '../lib/sdk.js'
 import { RichMd, escapeHtml } from '../lib/markdown.js'
 import { DiffPanel } from '../lib/diff.js'
 import { Evidence } from './qa.js'
@@ -52,7 +52,7 @@ function TicketDetail({ ticket, refresh }) {
       btn('Delete', () => setAsk(ask === 'delete' ? null : 'delete'), { danger: true, title: 'local only: archive + outbox/qa folders + local branches' }),
       btn('Reveal qa', () => CTX.os.revealPath(t.qa && t.qa.dir ? t.qa.dir : t.worktrees && t.worktrees[0] ? t.worktrees[0].dir : ''))),
     ask === 'session' ? h('div', { className: 'flex items-center gap-2 rounded border p-2 text-xs', style: { borderColor: stroke } },
-      h('span', null, 'Open a manual session on slot'), h('select', { value: slot, onChange: (e) => setSlot(e.target.value), className: 'rounded border bg-transparent px-1', style: { borderColor: stroke } }, ...['auto', '1', '2', '3'].map((v) => h('option', { key: v, value: v }, v))),
+      h('span', null, 'Open a manual session on slot'), selectBox(slot, setSlot, ['auto', '1', '2', '3'].map((v) => [v, v])),
       h('span', { style: sub }, '(stack from the golden dump, worktrees, own Chrome, VS Code; takes ~1 min)'),
       h('button', { type: 'button', disabled: busy, onClick: () => act('/session', { action: 'open', ticket: t.ticket, slot }, 'manual session open'), className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : 'Open'), btn('Cancel', () => setAsk(null))) : null,
     ask === 'halt' ? h('div', { className: 'flex flex-col gap-1 rounded border p-2 text-xs', style: { borderColor: 'var(--ui-danger, #d33)' } },

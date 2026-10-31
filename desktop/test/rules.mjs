@@ -54,7 +54,7 @@ const entry = [
   `export { ChangeModal, MapPopover, changeLabel, fileOf } from ${JSON.stringify(src('views/platform.js'))}`,
   `export { AdvisoryPanel, AdvisoriesTab } from ${JSON.stringify(src('views/advisories.js'))}`,
   `export { calls } from ${JSON.stringify(path.join(here, 'sdk-stub.js'))}`,
-  `export { post } from ${JSON.stringify(src('lib/sdk.js'))}`,
+  `export { post, CSS } from ${JSON.stringify(src('lib/sdk.js'))}`,
   `export { escapeHtml } from ${JSON.stringify(src('lib/markdown.js'))}`,
 ].join('\n')
 const outfile = path.join(outDir, 'rules.test.mjs')
@@ -78,7 +78,7 @@ const ctx = {
   registerMany(items) { this.registered.push(...items) },
 }
 const mod = await import(pathToFileURL(outfile).href)
-const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, Settings, Tickets, Vault, RecordDetail, Danger, KeyBar, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel } = mod
+const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, Settings, Tickets, Vault, RecordDetail, Danger, KeyBar, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel, CSS } = mod
 mod.plugin.register(ctx)
 const chip = ctx.registered.find((x) => x.id === 'chip')
 
@@ -1051,6 +1051,17 @@ test('vault: the key bar says what opens the vault — open, locked with Unlock,
   const page = render(createElement(OutboxPage, { initialView: 'vault' }))
   assert.ok(page.includes('older single-file store') && page.includes('2 files in this vault not read yet'), 'legacy and unread hints')
   setFx()
+})
+test('dropdowns: every select on the page is one cockpit-input, and its open list takes the theme colours (dark mode: no white list under white text)', () => {
+  assert.match(CSS, /select\.cockpit-input\{color-scheme:light dark\}/)
+  assert.match(CSS, /select\.cockpit-input option\{background:var\(--ui-bg-elevated,Canvas\);color:var\(--ui-text-primary,CanvasText\)\}/)
+  setFx()
+  const html = [render(createElement(RecordDetail, { vault: 'lane', id: 'a1b2c3d4e5f6', state: FX.vaults, vaults: FX.vaults.vaults, placed: true, onEdit() {}, onGone() {} })),
+    render(createElement(OutboxPage, { initialView: 'vault' })), render(createElement(Tickets, {}))].join('')
+  const selects = all(parse(html), (n) => n.tag === 'select')
+  assert.ok(selects.length >= 2, 'the Move to and tag pickers render')
+  assert.ok(selects.every((n) => cls(n) === 'cockpit-input' && !/bg-transparent/.test(cls(n))), selects.map(cls).join(' | '))
+  assert.ok(html.includes('Move to…'))
 })
 test('vault: delete asks inline and names what goes; the reveal route may repeat', () => {
   const html = render(createElement(Danger, { label: 'Delete', what: 'Staging admin', explain: 'x', run() {} }))

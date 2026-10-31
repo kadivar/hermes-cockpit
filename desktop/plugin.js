@@ -33,6 +33,7 @@ var btn = (label, onClick, extra = {}) => h("button", {
   style: { borderColor: extra.accent ? "var(--ui-accent)" : stroke, color: extra.danger ? "var(--ui-danger, #d33)" : extra.accent ? "var(--ui-accent)" : "var(--ui-text-secondary)", ...extra.style || {} },
   title: extra.title || ""
 }, label);
+var selectBox = (value, onChange, options, extra = {}) => h("select", { value, onChange: (e) => onChange(e.target.value), className: "cockpit-input", ...extra }, ...options.map(([v, l]) => h("option", { key: v, value: v }, l)));
 var seg = (active, id, label, set) => h("button", {
   type: "button",
   onClick: () => set(id),
@@ -122,6 +123,10 @@ var CSS = `
 .cockpit-kb-arc{pointer-events:none;position:absolute;inset:-1px;border-radius:inherit;padding:1.5px;background:conic-gradient(from var(--cockpit-kb-arc),transparent 0deg,var(--cockpit-kb-tone,var(--ui-stroke-primary)) 55deg,transparent 110deg);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:cockpitKbArc 2.2s linear infinite}
 .cockpit-kb-arc.stale{--cockpit-kb-tone:#fbbf24;animation-duration:6s}
 @keyframes cockpitKbArc{to{--cockpit-kb-arc:360deg}}
+.cockpit-input{border:1px solid var(--ui-stroke-secondary);border-radius:4px;background:var(--ui-bg-elevated,transparent);color:var(--ui-text-primary);padding:.1rem .4rem;font-size:.75rem}
+/* the picker's open list is drawn by the system unless its options are given the theme's colours */
+select.cockpit-input{color-scheme:light dark}
+select.cockpit-input option{background:var(--ui-bg-elevated,Canvas);color:var(--ui-text-primary,CanvasText)}
 `;
 var fmtDur = (s) => {
   if (s == null || isNaN(s) || s < 0) return "\u2013";
@@ -1085,11 +1090,7 @@ function SessionCard({ ticket }) {
           "div",
           { className: "flex items-center gap-2" },
           h("span", { className: "cockpit-head" }, "login on the slot"),
-          h(
-            "select",
-            { value: label, onChange: (e) => setPick(e.target.value), className: "rounded border px-1 text-xs", style: { borderColor: stroke } },
-            ...d.logins.map((l) => h("option", { key: l.label, value: l.label }, `${l.label} \xB7 ${l.user}`))
-          ),
+          selectBox(label, setPick, d.logins.map((l) => [l.label, `${l.label} \xB7 ${l.user}`])),
           h("span", { className: "ml-auto" }, btn(busy ? "working\u2026" : "Get password", get, { title: "set a password for this user on the slot database only" }))
         ),
         shown ? h(CredRows, { username: shown.username, password: shown.password }) : h("div", { style: sub }, "no password yet for this user: Get password")
@@ -3425,7 +3426,7 @@ function TicketDetail({ ticket, refresh }) {
       "div",
       { className: "flex items-center gap-2 rounded border p-2 text-xs", style: { borderColor: stroke } },
       h("span", null, "Open a manual session on slot"),
-      h("select", { value: slot, onChange: (e) => setSlot(e.target.value), className: "rounded border bg-transparent px-1", style: { borderColor: stroke } }, ...["auto", "1", "2", "3"].map((v) => h("option", { key: v, value: v }, v))),
+      selectBox(slot, setSlot, ["auto", "1", "2", "3"].map((v) => [v, v])),
       h("span", { style: sub }, "(stack from the golden dump, worktrees, own Chrome, VS Code; takes ~1 min)"),
       h("button", { type: "button", disabled: busy, onClick: () => act("/session", { action: "open", ticket: t.ticket, slot }, "manual session open"), className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? "working" : "Open"),
       btn("Cancel", () => setAsk(null))
@@ -3811,7 +3812,7 @@ function Live() {
     "div",
     { className: "flex items-center gap-3 px-3 py-1.5 border-b text-xs", style: { borderColor: stroke } },
     h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(sub2, "all", "All (one job, every lane)", setSub2), seg(sub2, "hermes", "Hermes (lane runs)", setSub2), seg(sub2, "claude", "coding tool (transcripts)", setSub2)),
-    sub2 === "all" ? h("div", { className: "flex items-center gap-1" }, h("span", { style: sub }, "job:"), h("select", { value: activeJob || "all", onChange: (e) => setJob(e.target.value), className: "rounded border bg-transparent px-1", style: { ...mono, borderColor: stroke } }, h("option", { value: "all" }, `all jobs (${jobList.length})`), ...jobList.map((j) => h("option", { key: j.ticket, value: j.ticket }, `${j.ticket} \xB7 ${ago(j.last)} ago`)))) : null,
+    sub2 === "all" ? h("div", { className: "flex items-center gap-1" }, h("span", { style: sub }, "job:"), selectBox(activeJob || "all", setJob, [["all", `all jobs (${jobList.length})`], ...jobList.map((j) => [j.ticket, `${j.ticket} \xB7 ${ago(j.last)} ago`])], { style: mono })) : null,
     sub2 === "claude" ? h("div", { className: "ml-auto flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(scope, "pipeline", "pipeline", setScope), seg(scope, "all", "all sessions", setScope)) : null
   );
   if (sub2 === "all") return h("div", { className: "flex min-h-0 flex-1 flex-col" }, bar, jobList.length || activeJob !== "all" ? h("div", { className: "min-h-0 flex-1 p-3" }, h(JobStream, { ticket: activeJob })) : h("div", { className: "p-6 text-center text-xs", style: sub }, "No job on the board yet. Kick one off from the Inbox."));
@@ -4117,7 +4118,7 @@ function RecordDetail({ vault, id, state, vaults, placed, onEdit, onGone }) {
       others.length ? h(
         "span",
         { className: "flex items-center gap-1" },
-        h("select", { value: to, onChange: (e) => setTo(e.target.value), className: "rounded border bg-transparent px-1 py-0.5 text-xs", style: { borderColor: stroke } }, h("option", { value: "" }, "Move to\u2026"), ...others.map((v) => h("option", { key: v.name, value: v.name }, v.title))),
+        selectBox(to, setTo, [["", "Move to\u2026"], ...others.map((v) => [v.name, v.title])]),
         to ? btn("Move", () => act("/vault-move", { vault, id, to }, "Move", true)) : null
       ) : null,
       h(Danger, { label: "Delete", what: r.title, explain: `${r.title} is removed from this vault${placed ? " and from every seat that holds it" : ""}. Its old passwords go with it.`, run: () => act("/vault-record-delete", { vault, id, confirm: id }, "Delete", true) })
@@ -4298,7 +4299,7 @@ function Vault() {
         { className: "flex flex-wrap items-center gap-2 border-b px-3 py-1.5", style: { borderColor: stroke } },
         h("input", { value: query, onChange: (e) => setQuery(e.target.value), placeholder: "Search title, website, username, tag", className: "w-64 rounded border bg-transparent px-2 py-0.5 text-xs", style: { borderColor: stroke } }),
         h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(kind, "", "All", setKind), ...kinds.map((k) => seg(kind, k.name, k.label, setKind))),
-        tags.length ? h("select", { value: tag, onChange: (e) => setTag(e.target.value), className: "rounded border bg-transparent px-1 py-0.5 text-xs", style: { borderColor: stroke } }, h("option", { value: "" }, "Any tag"), ...tags.map((t) => h("option", { key: t, value: t }, t))) : null,
+        tags.length ? selectBox(tag, setTag, [["", "Any tag"], ...tags.map((t) => [t, t])]) : null,
         h("div", { className: "ml-auto" }, btn("+ New record", () => {
           setSel(null);
           setMode("new");

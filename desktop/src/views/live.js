@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useQuery, CTX, h, sub, mono, stroke, btn, seg, ago, thead, trow, Pane, detailHead } from '../lib/sdk.js'
+import { useQuery, CTX, h, sub, mono, stroke, btn, seg, selectBox, ago, thead, trow, Pane, detailHead } from '../lib/sdk.js'
 import { RichMd } from '../lib/markdown.js'
 import { ChatButton } from './chat.js'
 
@@ -119,7 +119,7 @@ function Live() {
   const row = (key, on, who, what, when, item) => trow(LIVE_COLS, { key, onClick: () => setSel(sel && sel.path === item.path ? null : item), selected: sel && sel.path === item.path, children: [h('div', { key: 'd' }, dot(on)), h('div', { key: 'w', className: 'truncate', style: mono }, who), h('div', { key: 't', className: 'truncate', title: what }, what), h('div', { key: 'a', className: 'text-right truncate', style: sub }, when)] })
   const bar = h('div', { className: 'flex items-center gap-3 px-3 py-1.5 border-b text-xs', style: { borderColor: stroke } },
     h('div', { className: 'flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, seg(sub2, 'all', 'All (one job, every lane)', setSub2), seg(sub2, 'hermes', 'Hermes (lane runs)', setSub2), seg(sub2, 'claude', 'coding tool (transcripts)', setSub2)),
-    sub2 === 'all' ? h('div', { className: 'flex items-center gap-1' }, h('span', { style: sub }, 'job:'), h('select', { value: activeJob || 'all', onChange: (e) => setJob(e.target.value), className: 'rounded border bg-transparent px-1', style: { ...mono, borderColor: stroke } }, h('option', { value: 'all' }, `all jobs (${jobList.length})`), ...jobList.map((j) => h('option', { key: j.ticket, value: j.ticket }, `${j.ticket} · ${ago(j.last)} ago`)))) : null,
+    sub2 === 'all' ? h('div', { className: 'flex items-center gap-1' }, h('span', { style: sub }, 'job:'), selectBox(activeJob || 'all', setJob, [['all', `all jobs (${jobList.length})`], ...jobList.map((j) => [j.ticket, `${j.ticket} · ${ago(j.last)} ago`])], { style: mono })) : null,
     sub2 === 'claude' ? h('div', { className: 'ml-auto flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, seg(scope, 'pipeline', 'pipeline', setScope), seg(scope, 'all', 'all sessions', setScope)) : null)
   if (sub2 === 'all') return h('div', { className: 'flex min-h-0 flex-1 flex-col' }, bar, jobList.length || activeJob !== 'all' ? h('div', { className: 'min-h-0 flex-1 p-3' }, h(JobStream, { ticket: activeJob })) : h('div', { className: 'p-6 text-center text-xs', style: sub }, 'No job on the board yet. Kick one off from the Inbox.'))
   const laneRows = (lanes.data && lanes.data.runs) || []; const ccRows = (cc.data && cc.data.sessions) || []

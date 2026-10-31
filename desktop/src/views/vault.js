@@ -1,6 +1,6 @@
 // the Vault page: the human's vaults on the left, a vault's records in the middle, one record on the right
 import { useState } from 'react'
-import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, seg, post, ago, SplitList, trow, detailHead, Section } from '../lib/sdk.js'
+import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, seg, selectBox, post, ago, SplitList, trow, detailHead, Section } from '../lib/sdk.js'
 import { copyBtn, SecretField } from '../lib/secret.js'
 import { RecordForm } from './vault-record.js'
 
@@ -57,7 +57,7 @@ export function RecordDetail({ vault, id, state, vaults, placed, onEdit, onGone 
     h('div', { className: 'flex flex-wrap items-center gap-2 pt-1' },
       btn('Edit', onEdit, { accent: true }),
       others.length ? h('span', { className: 'flex items-center gap-1' },
-        h('select', { value: to, onChange: (e) => setTo(e.target.value), className: 'rounded border bg-transparent px-1 py-0.5 text-xs', style: { borderColor: stroke } }, h('option', { value: '' }, 'Move to…'), ...others.map((v) => h('option', { key: v.name, value: v.name }, v.title))),
+        selectBox(to, setTo, [['', 'Move to…'], ...others.map((v) => [v.name, v.title])]),
         to ? btn('Move', () => act('/vault-move', { vault, id, to }, 'Move', true)) : null) : null,
       h(Danger, { label: 'Delete', what: r.title, explain: `${r.title} is removed from this vault${placed ? ' and from every seat that holds it' : ''}. Its old passwords go with it.`, run: () => act('/vault-record-delete', { vault, id, confirm: id }, 'Delete', true) })))
 }
@@ -141,7 +141,7 @@ export function Vault() {
       h('div', { className: 'flex flex-wrap items-center gap-2 border-b px-3 py-1.5', style: { borderColor: stroke } },
         h('input', { value: query, onChange: (e) => setQuery(e.target.value), placeholder: 'Search title, website, username, tag', className: 'w-64 rounded border bg-transparent px-2 py-0.5 text-xs', style: { borderColor: stroke } }),
         h('div', { className: 'flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, seg(kind, '', 'All', setKind), ...kinds.map((k) => seg(kind, k.name, k.label, setKind))),
-        tags.length ? h('select', { value: tag, onChange: (e) => setTag(e.target.value), className: 'rounded border bg-transparent px-1 py-0.5 text-xs', style: { borderColor: stroke } }, h('option', { value: '' }, 'Any tag'), ...tags.map((t) => h('option', { key: t, value: t }, t))) : null,
+        tags.length ? selectBox(tag, setTag, [['', 'Any tag'], ...tags.map((t) => [t, t])]) : null,
         h('div', { className: 'ml-auto' }, btn('+ New record', () => { setSel(null); setMode('new') }, { accent: true }))),
       h(SplitList, {
         cols: COLS, labels: ['type', 'title', 'username / website', 'tags', '>changed'], rows: records, selected: sel || mode, onSelect: (v) => { setSel(v); setMode(null) },

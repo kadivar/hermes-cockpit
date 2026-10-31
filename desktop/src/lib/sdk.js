@@ -28,6 +28,8 @@ const btn = (label, onClick, extra = {}) =>
     style: { borderColor: extra.accent ? 'var(--ui-accent)' : stroke, color: extra.danger ? 'var(--ui-danger, #d33)' : extra.accent ? 'var(--ui-accent)' : 'var(--ui-text-secondary)', ...(extra.style || {}) },
     title: extra.title || ''
   }, label)
+// one look for every dropdown, its open list included (the theme's colours, not the system's white): options = [[value, label]]
+const selectBox = (value, onChange, options, extra = {}) => h('select', { value, onChange: (e) => onChange(e.target.value), className: 'cockpit-input', ...extra }, ...options.map(([v, l]) => h('option', { key: v, value: v }, l)))
 const seg = (active, id, label, set) => h('button', { type: 'button', onClick: () => set(id), className: 'px-2 py-0.5 text-xs rounded',
   style: { background: active === id ? 'var(--ui-accent)' : 'transparent', color: active === id ? 'var(--ui-on-accent, #fff)' : 'var(--ui-text-secondary)' } }, label)
 
@@ -114,6 +116,10 @@ const CSS = `
 .cockpit-kb-arc{pointer-events:none;position:absolute;inset:-1px;border-radius:inherit;padding:1.5px;background:conic-gradient(from var(--cockpit-kb-arc),transparent 0deg,var(--cockpit-kb-tone,var(--ui-stroke-primary)) 55deg,transparent 110deg);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:cockpitKbArc 2.2s linear infinite}
 .cockpit-kb-arc.stale{--cockpit-kb-tone:#fbbf24;animation-duration:6s}
 @keyframes cockpitKbArc{to{--cockpit-kb-arc:360deg}}
+.cockpit-input{border:1px solid var(--ui-stroke-secondary);border-radius:4px;background:var(--ui-bg-elevated,transparent);color:var(--ui-text-primary);padding:.1rem .4rem;font-size:.75rem}
+/* the picker's open list is drawn by the system unless its options are given the theme's colours */
+select.cockpit-input{color-scheme:light dark}
+select.cockpit-input option{background:var(--ui-bg-elevated,Canvas);color:var(--ui-text-primary,CanvasText)}
 `
 
 // a duration in seconds as people read it: 45s · 12m · 1h 05m · 2d 4h
@@ -186,7 +192,7 @@ function Section({ title, open: initial = false, color, extra, children }) {
 function setCTX(ctx) { CTX = ctx }
 
 export { host, haptic, useQuery, useQueryClient, ROUTES_AREA, SIDEBAR_NAV_AREA, SandboxedFrame, jsx }
-export { CTX, setCTX, KEY, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, CSS, ago, toMs, fmtDur, post, openIde, openFile, prButtons, prList, useList, thead, trow, closeBtn, Pane, SplitList, detailHead, tabs, BriefGrid, Section }
+export { CTX, setCTX, KEY, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, selectBox, seg, CSS, ago, toMs, fmtDur, post, openIde, openFile, prButtons, prList, useList, thead, trow, closeBtn, Pane, SplitList, detailHead, tabs, BriefGrid, Section }
 
 // who checks and who endorsed: the lane, never a model name (the record keeps the model for the history)
 export const gateOf = () => 'gatekeeper'
