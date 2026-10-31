@@ -3713,6 +3713,16 @@ function LaneLog({ path }) {
     } }, text || "waiting")
   );
 }
+var perLane = (entries, n) => {
+  const seen = {};
+  const kept = [];
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const w = entries[i].who || "";
+    seen[w] = (seen[w] || 0) + 1;
+    if (seen[w] <= n) kept.push(entries[i]);
+  }
+  return kept.reverse();
+};
 function JobStream({ ticket }) {
   const [err, setErr] = useState14("");
   const [entries, setEntries] = useState14([]);
@@ -3720,10 +3730,12 @@ function JobStream({ ticket }) {
   const [running, setRunning] = useState14(false);
   const [follow, setFollow] = useState14(true);
   const [who, setWho] = useState14("all");
+  const [offered, setOffered] = useState14([]);
   const boxRef = { current: null };
   useEffect9(() => {
     setEntries([]);
     setLast("");
+    setOffered([]);
   }, [ticket]);
   useEffect9(() => {
     let stop = false;
@@ -3734,9 +3746,10 @@ function JobStream({ ticket }) {
         if (stop) return;
         setErr("");
         if (r.entries.length) {
-          setEntries((xs) => [...xs, ...r.entries].slice(-1500));
+          setEntries((xs) => perLane([...xs, ...r.entries], r.per_lane || 300));
           setLast(r.last || last);
         }
+        if (r.lanes) setOffered(r.lanes);
         setRunning(r.running);
         timer = setTimeout(tick, r.running ? 3e3 : 1e4);
       } catch (e) {
@@ -3756,7 +3769,7 @@ function JobStream({ ticket }) {
     if (follow && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
   });
   const LANE_ORDER = ["intake", "orchestrator", "worker-1", "worker-2", "worker-3", "tester-1", "tester-2", "tester-3", "reviewer", "gatekeeper", "analyst", "claude", "advisor", "default"];
-  const lanes = [...new Set(entries.map((e) => e.who).filter(Boolean))].sort((a, b) => (LANE_ORDER.indexOf(a) + 1 || 99) - (LANE_ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b));
+  const lanes = [...new Set([...offered, ...entries.map((e) => e.who)].filter(Boolean))].sort((a, b) => (LANE_ORDER.indexOf(a) + 1 || 99) - (LANE_ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b));
   const shown = entries.filter((e) => who === "all" || e.who === who);
   const kindColor = (e) => e.src === "board" ? e.kind === "blocked" || e.kind === "gave_up" || e.kind === "protocol_violation" ? "var(--ui-danger, #d33)" : e.kind === "completed" || e.kind === "review_requested" ? "var(--ui-success, #2a9d5c)" : "var(--ui-text-secondary)" : ENTRY_COLOR[e.kind] || sub.color;
   return h(

@@ -53,6 +53,7 @@ const entry = [
   `export { TerminalModal } from ${JSON.stringify(src('views/chat.js'))}`,
   `export { ChangeModal, MapPopover, changeLabel, fileOf } from ${JSON.stringify(src('views/platform.js'))}`,
   `export { AdvisoryPanel, AdvisoriesTab } from ${JSON.stringify(src('views/advisories.js'))}`,
+  `export { perLane } from ${JSON.stringify(src('views/live.js'))}`,
   `export { calls } from ${JSON.stringify(path.join(here, 'sdk-stub.js'))}`,
   `export { post, CSS } from ${JSON.stringify(src('lib/sdk.js'))}`,
   `export { escapeHtml } from ${JSON.stringify(src('lib/markdown.js'))}`,
@@ -78,7 +79,7 @@ const ctx = {
   registerMany(items) { this.registered.push(...items) },
 }
 const mod = await import(pathToFileURL(outfile).href)
-const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, Settings, Tickets, Vault, RecordDetail, Danger, KeyBar, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel, CSS } = mod
+const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, Settings, Tickets, Vault, RecordDetail, Danger, KeyBar, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel, CSS, perLane } = mod
 mod.plugin.register(ctx)
 const chip = ctx.registered.find((x) => x.id === 'chip')
 
@@ -1062,6 +1063,12 @@ test('dropdowns: every select on the page is one cockpit-input, and its open lis
   assert.ok(selects.length >= 2, 'the Move to and tag pickers render')
   assert.ok(selects.every((n) => cls(n) === 'cockpit-input' && !/bg-transparent/.test(cls(n))), selects.map(cls).join(' | '))
   assert.ok(html.includes('Move to…'))
+})
+test('live: a job stream keeps the newest rows of each lane, so one busy lane never pushes the others out', () => {
+  const row = (who, n) => ({ who, ts: `2026-10-31T10:00:${String(n).padStart(2, '0')}Z` })
+  const rows = [row('tester-1', 1), row('analyst', 2), row('tester-1', 3), row('analyst', 4), row('analyst', 5), row('analyst', 6), row('', 7), row('brain', 8)]
+  assert.deepEqual(perLane(rows, 2).map((r) => `${r.who || '-'}${r.ts.slice(-3, -1)}`), ['tester-101', 'tester-103', 'analyst05', 'analyst06', '-07', 'brain08'])
+  assert.equal(perLane([], 3).length, 0)
 })
 test('vault: delete asks inline and names what goes; the reveal route may repeat', () => {
   const html = render(createElement(Danger, { label: 'Delete', what: 'Staging admin', explain: 'x', run() {} }))

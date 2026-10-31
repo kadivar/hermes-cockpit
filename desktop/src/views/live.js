@@ -80,20 +80,22 @@ function LaneLog({ path }) {
     h('div', { className: 'flex items-center gap-2 text-xs' }, h('span', { style: { color: running ? 'var(--ui-success, #2a9d5c)' : sub.color } }, running ? '● live' : '○ finished'), h(StreamError, { err }), h('label', { className: 'ml-auto flex items-center gap-1 cursor-pointer', style: sub }, h('input', { type: 'checkbox', checked: follow, onChange: (e) => setFollow(e.target.checked) }), 'follow'), btn('Reveal', () => CTX.os.revealPath(path))),
     h('pre', { ref: (el) => { boxRef.current = el }, className: 'flex-1 overflow-auto whitespace-pre-wrap rounded border p-2 text-xs', style: { ...mono, borderColor: stroke, minHeight: 0 }, onScroll: (e) => { const el = e.target; if (el.scrollHeight - el.scrollTop - el.clientHeight > 40 && follow) setFollow(false) } }, text || 'waiting'))
 }
+// the newest `n` rows of each lane, in order: one busy lane never pushes the others out of the stream (lanefeed.per_lane)
+const perLane = (entries, n) => { const seen = {}; const kept = []; for (let i = entries.length - 1; i >= 0; i--) { const w = entries[i].who || ''; seen[w] = (seen[w] || 0) + 1; if (seen[w] <= n) kept.push(entries[i]) } return kept.reverse() }
 function JobStream({ ticket }) {
   const [err, setErr] = useState('')
-  const [entries, setEntries] = useState([]); const [last, setLast] = useState(''); const [running, setRunning] = useState(false); const [follow, setFollow] = useState(true); const [who, setWho] = useState('all')
+  const [entries, setEntries] = useState([]); const [last, setLast] = useState(''); const [running, setRunning] = useState(false); const [follow, setFollow] = useState(true); const [who, setWho] = useState('all'); const [offered, setOffered] = useState([])
   const boxRef = { current: null }
-  useEffect(() => { setEntries([]); setLast('') }, [ticket])
+  useEffect(() => { setEntries([]); setLast(''); setOffered([]) }, [ticket])
   useEffect(() => {
     let stop = false; let timer = null
     const tick = async () => { try { const r = await CTX.rest(`/job-stream?ticket=${encodeURIComponent(ticket)}&since=${encodeURIComponent(last)}`); if (stop) return; setErr('')
-        if (r.entries.length) { setEntries((xs) => [...xs, ...r.entries].slice(-1500)); setLast(r.last || last) } setRunning(r.running); timer = setTimeout(tick, r.running ? 3000 : 10000) } catch (e) { if (!stop) { setErr(errText(e)); timer = setTimeout(tick, 10000) } } }
+        if (r.entries.length) { setEntries((xs) => perLane([...xs, ...r.entries], r.per_lane || 300)); setLast(r.last || last) } if (r.lanes) setOffered(r.lanes); setRunning(r.running); timer = setTimeout(tick, r.running ? 3000 : 10000) } catch (e) { if (!stop) { setErr(errText(e)); timer = setTimeout(tick, 10000) } } }
     tick(); return () => { stop = true; if (timer) clearTimeout(timer) }
   }, [ticket, last])
   useEffect(() => { if (follow && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight })
   const LANE_ORDER = ['intake', 'orchestrator', 'worker-1', 'worker-2', 'worker-3', 'tester-1', 'tester-2', 'tester-3', 'reviewer', 'gatekeeper', 'analyst', 'claude', 'advisor', 'default']
-  const lanes = [...new Set(entries.map((e) => e.who).filter(Boolean))].sort((a, b) => (LANE_ORDER.indexOf(a) + 1 || 99) - (LANE_ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b))
+  const lanes = [...new Set([...offered, ...entries.map((e) => e.who)].filter(Boolean))].sort((a, b) => (LANE_ORDER.indexOf(a) + 1 || 99) - (LANE_ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b))
   const shown = entries.filter((e) => who === 'all' || e.who === who)
   const kindColor = (e) => e.src === 'board' ? (e.kind === 'blocked' || e.kind === 'gave_up' || e.kind === 'protocol_violation' ? 'var(--ui-danger, #d33)' : e.kind === 'completed' || e.kind === 'review_requested' ? 'var(--ui-success, #2a9d5c)' : 'var(--ui-text-secondary)') : (ENTRY_COLOR[e.kind] || sub.color)
   return h('div', { className: 'flex h-full flex-col gap-1' },
@@ -146,4 +148,4 @@ function LaneDetail({ sel }) {
     mode === 'transcript' ? h(Transcript, { path: sel.transcript }) : mode === 'raw' ? h(LaneLog, { path: sel.path }) : h(LaneStream, { card: sel.card }))
 }
 
-export { Live, Transcript, TranscriptEntry, LaneStream, LaneLog, JobStream, LaneDetail, LIVE_COLS, ENTRY_COLOR }
+export { Live, perLane, Transcript, TranscriptEntry, LaneStream, LaneLog, JobStream, LaneDetail, LIVE_COLS, ENTRY_COLOR }
