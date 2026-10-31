@@ -1104,6 +1104,28 @@ def cmd_vault(argv) -> int:
             return 2
         print(store_login(argv[1], argv[2], given[0], otp=(given[1] if len(given) > 1 and given[1] else None), privileged=True, pack=_pack()))
         return 0
+    if argv[0] in ("status", "unlock", "lock"):
+        if _fits(argv, 1, 1, f"cockpit vault {argv[0]}"):
+            return 2
+        from .vaultbook import VaultBook
+        book = VaultBook(pack=_pack())
+        if argv[0] == "status":
+            state = book.state()
+            key = state["key"]
+            print(f"sealed: {'yes' if state['sealed'] else 'no'} · key: {key['secret']}"
+                  f"{' (passphrase, ' + ('cached' if key['cached'] else 'locked') + ')' if key['protected'] else ''}"
+                  f" · values open now: {'yes' if not state['locked'] else 'no'}{' · ' + state['reason'] if state['reason'] else ''}")
+            return 0
+        if argv[0] == "lock":
+            print(book.lock())
+            return 0
+        if sys.stdin.isatty():   # gpg-agent's own pinentry asks: passphrase, PIN, touch
+            from .fence import refuse_outside
+            refuse_outside()
+            print(book.sealer.key.unlock_here())
+            return 0
+        print(book.unlock(sys.stdin.readline().rstrip("\n")))
+        return 0
     if argv[0] == "scopes":
         if _fits(argv, 1, 1, "cockpit vault scopes"):
             return 2

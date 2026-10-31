@@ -153,7 +153,8 @@ def _labelled_login(items) -> dict:
     from .pack import load
     from .paths import pack_path
     label = str((load(pack_path()).get("privileged") or {}).get("label") or "")
-    privileged = [item for item in items or [] if isinstance(item, dict) and item.get("privileged") and not item.get("lent")]
+    privileged = [item for item in items or [] if isinstance(item, dict) and item.get("privileged") and not item.get("lent")
+                  and (item.get("kind") or "login") == "login"]   # a key or a note in the human's vault is never lent
     if label:
         for item in privileged:
             if str(item.get("email") or "") == label or str(item.get("label") or "") == label:

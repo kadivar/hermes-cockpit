@@ -124,7 +124,7 @@ def test_vaults_are_created_renamed_moved_between_and_deleted_but_the_pack_ones_
         book.scope("ghost")
     assert book.move("ops", saved["id"], "human") == "Runbook moved to human"
     assert book.records("ops")["records"] == [] and book.reveal("human", saved["id"], "secret")["value"] == "step one"
-    assert book.record("human", saved["id"])["record"]["privileged"] is True
+    assert book.record("human", saved["id"])["record"]["privileged"] is False   # only a login is ever lent
     with pytest.raises(CockpitError, match="already in that vault"):
         book.move("human", saved["id"], "human")
     with pytest.raises(CockpitError, match="no such record"):
@@ -195,7 +195,8 @@ def test_a_removed_record_never_lets_the_next_file_overwrite_another(book):
     third = book.save("human", {"kind": "key", "title": "c", "secret": "cccccc"})
     book.delete("human", second["id"])
     fourth = book.save("human", {"kind": "key", "title": "d", "secret": "dddddd"})
-    assert scope.files() == ["0000.gpg", "0002.gpg", "0003.gpg"]
+    assert scope.files() == ["0000.gpg", "0001.gpg", "0002.gpg", "0003.gpg"]     # the removed record's file is a tombstone
+    assert json.loads(scope.sealer.open(os.path.join(scope.folder, "0001.gpg"))) == {"v": 2, "deleted": True}
     assert sorted(r["title"] for r in book.records("human")["records"]) == ["a", "c", "d"]
     assert book.reveal("human", third["id"], "secret")["value"] == "cccccc" and book.reveal("human", fourth["id"], "secret")["value"] == "dddddd"
     assert Scope("empty", scope.sealer).next_file() == "0000.gpg"
@@ -214,8 +215,9 @@ def test_an_older_login_file_is_read_by_the_index_and_the_index_follows_other_wr
     assert [(r["title"], r["id"]) for r in rows] == [("legacy.test", legacy_id("human", "https://legacy.test", "me@legacy.test"))]
     assert book.reveal("human", rows[0]["id"], "secret")["value"] == "v1-two"       # the last file wins
     book.save("human", {"id": rows[0]["id"], "kind": "login", "origin": "https://legacy.test", "email": "me@legacy.test", "secret": "v2-three"})
-    assert scope.files() == ["0001.gpg", "0002.gpg", "0003.gpg"]                      # the superseded file went; the others stay
-    assert book.reveal("human", rows[0]["id"], "history", 0)["value"] == "v1-two"
+    assert scope.files() == ["0000.gpg", "0001.gpg", "0002.gpg", "0003.gpg"]          # the superseded file is a tombstone now
+    assert json.loads(scope.sealer.open(os.path.join(scope.folder, "0000.gpg"))) == {"v": 2, "deleted": True}
+    assert [book.reveal("human", rows[0]["id"], "history", n)["value"] for n in (0, 1)] == ["v1-one", "v1-two"]   # the superseded file's secret is kept
     # another writer adds a file the index has not seen
     _encrypt(sealed_to(), json.dumps({"kind": "key", "id": "feedfacecafe", "title": "outside", "secret": "outside-1"}).encode(), os.path.join(scope.folder, "0009.gpg"))
     assert {r["title"] for r in book.records("human")["records"]} == {"legacy.test", "outside"}
@@ -244,8 +246,7 @@ def test_a_machine_without_the_private_key_lists_and_adds_but_cannot_open_a_valu
     assert {r["title"] for r in book.records("human")["records"]} == {"Token", "Second"}
     book.delete("human", added["id"])
     assert [r["title"] for r in book.records("human")["records"]] == ["Token"]
-    other_file = book.scope("human").files()
-    assert other_file == ["0000.gpg"]
+    assert book.scope("human").files() == ["0000.gpg", "0001.gpg"]   # the deleted one is a tombstone, sealed with the public key alone
     # a login stored here supersedes the older file, which it cannot open: both files stay until a machine with the key rewrites it
     from cockpitlib.vault import store_login
     store_login("https://a.example.test", "me@a.test", "first-aa", privileged=True, pack=book.pack)

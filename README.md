@@ -114,6 +114,28 @@ cockpit vault restore
 
 Passwords are not written into the workspace. `cockpit vault list` prints origin and email and never the secret. The agent sees those two fields. Reading a stored secret, or unwrapping `vault.key`, needs the private key.
 
+### The Vault page
+
+The Desktop's **Vault** tab, before Settings, is the human's credential manager over the same store.
+
+- **Vaults.** A vault is a folder under `~/.hermes/vault/scopes/`. The pack's `login_scope` (the lane logins, copied to the seats that own or read them) and `privileged_scope` (human only) are built in. Any other vault is the human's own: create, rename and delete it freely. Its logins never reach a seat, and the lookups the lanes use never read it.
+- **Records.** A record is a login (URL, username, password, an optional 2FA key), an API key, or a secure note. Each has a title, tags and notes.
+  - A changed secret keeps the last 10 it replaced.
+  - Each vault keeps a plaintext `index.json` of what its records are, never a value, so the list opens without the private key.
+  - A value leaves only through Show or Copy (`POST /vault-reveal`, human only) and hides again after 30 seconds.
+  - `vault/audit.log` records every reveal and change, without the value.
+- **Deletes.** A deleted record's file becomes a sealed tombstone, so file numbers stay dense for any kernel that counts them.
+- **Unknown fields.** A field an older kernel wrote (a `label`, say) is kept through every rewrite.
+- **Older single-file store.** Logins still in `cockpit-vault.json.gpg` move into the vaults with **Re-read vault** (`cockpit vault reindex`).
+
+**The key never prompts on its own.** Every read the page makes runs with `--pinentry-mode error`. It reads a file by itself only when the key opens with nobody at the keyboard: no passphrase, or one gpg-agent already caches. The older paths the lanes use are unchanged.
+
+- **Passphrase key.** **Unlock** hands the passphrase to gpg once over loopback, and gpg-agent caches it for its own `default-cache-ttl` / `max-cache-ttl`. Cockpit stores nothing. **Lock** clears the cache. In a terminal, `cockpit vault unlock` lets gpg-agent's own pinentry ask instead (pinentry-mac, for one). Use that when the agent refuses loopback (`no-allow-loopback-pinentry`).
+- **Security key.** It is never used in the background. **Enter PIN** verifies the PIN once, and Show, Edit, Move or Re-read may each wait up to 45 seconds for its touch. **Lock** resets the card.
+- **No private key on this machine.** The list, adding and deleting still work. Show and Edit say why they cannot.
+
+`cockpit vault status | unlock | lock | scopes | rm <origin> <email> | reindex` cover the same from a terminal.
+
 Or point `~/.hermes/cockpit.yaml` at a pack you already checked. Then run setup by the path above, from any directory:
 
 ```sh

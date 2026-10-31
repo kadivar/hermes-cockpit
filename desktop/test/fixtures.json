@@ -842,7 +842,16 @@
     "label": "Secure note",
     "secret_label": "note"
    }
-  ]
+  ],
+  "key": {
+   "secret": "disk",
+   "protected": false,
+   "cached": false,
+   "quiet": true,
+   "needs": "",
+   "ttl": {}
+  },
+  "legacy": false
  },
  "vault-records": {
   "records": [
@@ -889,7 +898,8 @@
   ],
   "tags": [
    "staging"
-  ]
+  ],
+  "unread": 0
  },
  "vault-record": {
   "record": {

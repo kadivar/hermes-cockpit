@@ -55,6 +55,11 @@ def mount(router):
         fields = {key: value for key, value in body.items() if key != "vault"}
         return _act(lambda: {"ok": True, **vb.save(str(body.get("vault") or ""), fields)})
 
+    @router.post("/vault-reindex")
+    def vault_reindex(body: dict):
+        vb = book()
+        return _act(lambda: {"ok": True, "out": vb.reindex()})
+
     @router.post("/vault-record-delete")
     def vault_record_delete(body: dict):
         vb = book()
@@ -66,6 +71,16 @@ def mount(router):
     def vault_move(body: dict):
         vb = book()
         return _act(lambda: {"ok": True, "out": vb.move(str(body.get("vault") or ""), str(body.get("id") or ""), str(body.get("to") or ""))})
+
+    @router.post("/vault-unlock")
+    def vault_unlock(body: dict):
+        vb = book()
+        return _act(lambda: {"ok": True, "out": vb.unlock(str(body.get("secret") or ""))})
+
+    @router.post("/vault-lock")
+    def vault_lock(body: dict):
+        vb = book()
+        return _act(lambda: {"ok": True, "out": vb.lock()})
 
     @router.post("/vault-reveal")
     def vault_reveal(body: dict):

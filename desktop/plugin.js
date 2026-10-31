@@ -957,7 +957,7 @@ var genPassword = (length = 20, symbols = true) => {
   }
   return out.join("");
 };
-function SecretField({ label, reveal, disabled, why, multiline }) {
+function SecretField({ label, reveal, disabled, why, multiline, card }) {
   const [value, setValue] = useState6(null);
   const [busy, setBusy] = useState6(false);
   const timer = useRef2(null);
@@ -993,7 +993,7 @@ function SecretField({ label, reveal, disabled, why, multiline }) {
   return h(
     "div",
     { className: "flex items-start gap-2" },
-    value !== null ? h("span", { style: { ...mono, whiteSpace: multiline ? "pre-wrap" : "normal", wordBreak: "break-all" } }, value) : h("span", { style: mono }, "\u2022".repeat(12)),
+    value !== null ? h("span", { style: { ...mono, whiteSpace: multiline ? "pre-wrap" : "normal", wordBreak: "break-all" } }, value) : busy && card ? h("span", { style: { color: "var(--ui-warning, #c98a00)" } }, "touch your security key if it blinks\u2026") : h("span", { style: mono }, "\u2022".repeat(12)),
     h("button", { type: "button", disabled: off || busy, title: off ? why : "", onClick: () => value !== null ? hide() : open(true), className: "text-[0.6875rem] disabled:opacity-40", style: small }, value !== null ? "hide" : "show"),
     h("button", { type: "button", disabled: off || busy, title: off ? why : `copy ${label}`, onClick: copyIt, className: "rounded px-1.5 py-0.5 text-[0.6875rem] disabled:opacity-40", style: { border: `1px solid ${stroke}`, color: "var(--ui-accent)" } }, "\u29C9 copy")
   );
@@ -4085,15 +4085,17 @@ function RecordDetail({ vault, id, state, vaults, placed, onEdit, onGone }) {
   };
   const off = state.locked;
   const why = state.reason;
+  const card = (state.key || {}).needs === "card";
+  const SF = (props) => h(SecretField, { ...props, disabled: off, why, card });
   const row = (label, value) => [h("span", { key: "l" + label, style: sub }, label), value];
   const rows = [
     ...row("type", h("span", null, kind.label)),
     ...r.origin ? row(r.kind === "login" ? "website" : "service", h("span", { className: "flex items-center gap-2" }, h("span", { style: mono }, r.origin), copyBtn(r.origin, "website"))) : [],
     ...r.email ? row("username", h("span", { className: "flex items-center gap-2" }, h("span", { style: mono }, r.email), copyBtn(r.email, "username"))) : [],
-    ...r.has_secret ? row(kind.secret_label, h(SecretField, { label: kind.secret_label, reveal: reveal("secret"), disabled: off, why, multiline: r.kind === "note" })) : [],
-    ...r.two_factor ? row("2FA code", h(SecretField, { label: "2FA code", reveal: reveal("code"), disabled: off, why })) : [],
-    ...r.two_factor ? row("2FA key", h(SecretField, { label: "2FA key", reveal: reveal("otp"), disabled: off, why })) : [],
-    ...r.has_notes ? row("notes", h(SecretField, { label: "notes", reveal: reveal("notes"), disabled: off, why, multiline: true })) : [],
+    ...r.has_secret ? row(kind.secret_label, SF({ label: kind.secret_label, reveal: reveal("secret"), multiline: r.kind === "note" })) : [],
+    ...r.two_factor ? row("2FA code", SF({ label: "2FA code", reveal: reveal("code") })) : [],
+    ...r.two_factor ? row("2FA key", SF({ label: "2FA key", reveal: reveal("otp") })) : [],
+    ...r.has_notes ? row("notes", SF({ label: "notes", reveal: reveal("notes"), multiline: true })) : [],
     ...r.lane ? row("lane", h("span", null, r.lane)) : [],
     ...row("tags", r.tags && r.tags.length ? h("span", { className: "flex flex-wrap gap-1" }, ...r.tags.map((t) => h("span", { key: t, className: "rounded border px-1.5", style: { borderColor: stroke } }, t))) : h("span", { style: sub }, "none")),
     ...row("changed", h("span", { style: sub }, `${ago(r.updated)} ago \xB7 created ${ago(r.created)} ago`))
@@ -4106,7 +4108,7 @@ function RecordDetail({ vault, id, state, vaults, placed, onEdit, onGone }) {
     off ? h("div", { style: { color: "var(--ui-warning, #c98a00)" } }, why) : null,
     h("div", { className: "grid items-center gap-x-3 gap-y-1.5", style: { gridTemplateColumns: "6rem 1fr" } }, ...rows),
     placed ? h(Section, { title: `On seats (${d.data.seats.length})`, open: true }, d.data.seats.length ? h("div", { className: "flex flex-col gap-0.5" }, ...d.data.seats.map((s) => h("div", { key: s.lane + s.kind }, `${s.lane} \xB7 ${s.kind === "shared" ? "shared" : "its own login"}`)), h("div", { style: sub }, "Cockpit keeps these copies in step when you save, move or delete.")) : h("div", { style: sub }, "no seat holds a copy")) : null,
-    r.history.length ? h(Section, { title: `Previous passwords (${r.history.length})` }, h("div", { className: "flex flex-col gap-1" }, ...r.history.map((x, i) => h("div", { key: i, className: "flex items-center gap-3" }, h("span", { style: sub }, `replaced ${ago(x.until)} ago`), h(SecretField, { label: "old password", reveal: reveal("history", i), disabled: off, why }))).reverse())) : null,
+    r.history.length ? h(Section, { title: `Previous passwords (${r.history.length})` }, h("div", { className: "flex flex-col gap-1" }, ...r.history.map((x, i) => h("div", { key: i, className: "flex items-center gap-3" }, h("span", { style: sub }, `replaced ${ago(x.until)} ago`), SF({ label: "old password", reveal: reveal("history", i) }))).reverse())) : null,
     d.data.audit.length ? h(Section, { title: "Activity" }, h("div", { className: "flex flex-col gap-0.5" }, ...d.data.audit.map((a, i) => h("div", { key: i, style: sub }, `${ago(a.at)} ago \xB7 ${a.act}${a.field ? " " + a.field : ""}`)))) : null,
     h(
       "div",
@@ -4120,6 +4122,77 @@ function RecordDetail({ vault, id, state, vaults, placed, onEdit, onGone }) {
       ) : null,
       h(Danger, { label: "Delete", what: r.title, explain: `${r.title} is removed from this vault${placed ? " and from every seat that holds it" : ""}. Its old passwords go with it.`, run: () => act("/vault-record-delete", { vault, id, confirm: id }, "Delete", true) })
     )
+  );
+}
+var KEY_TEXT = { "": "vault key open on this machine", passphrase: "vault key locked", card: "vault key on a security key", elsewhere: "private key not on this machine", unsealed: "vault not sealed" };
+function KeyBar({ state, refresh }) {
+  const key = state.key || {};
+  const [open, setOpen] = useState17(false);
+  const [secret, setSecret] = useState17("");
+  const [busy, setBusy] = useState17(false);
+  const unlock = async () => {
+    if (!secret || busy) return;
+    setBusy(true);
+    try {
+      const r = await CTX.rest("/vault-unlock", { method: "POST", body: { secret } });
+      host.notify({ kind: "success", title: "Vault", message: r.out });
+      setOpen(false);
+      refresh();
+    } catch (e) {
+      host.notifyError(e, "unlock failed");
+    } finally {
+      setSecret("");
+      setBusy(false);
+    }
+  };
+  const act = async (path, title) => {
+    try {
+      const r = await post(path, {});
+      host.notify({ kind: "info", title: "Vault", message: r.out });
+      refresh();
+    } catch (e) {
+      host.notifyError(e, `${title} failed`);
+    }
+  };
+  const mins = (s) => s >= 60 ? `${Math.round(s / 60)} min` : `${s}s`;
+  const canUnlock = key.needs === "passphrase" || key.needs === "card";
+  const color = key.needs === "" ? "var(--ui-success, #2a9d5c)" : key.needs === "card" ? "var(--ui-text-secondary)" : "var(--ui-warning, #c98a00)";
+  return h(
+    "div",
+    { className: "cockpit-vault-key flex flex-wrap items-center gap-2 border-b px-3 py-1 text-[0.6875rem]", style: { borderColor: stroke } },
+    h("span", { style: { color } }, key.needs === "" && key.protected ? "vault key unlocked" : KEY_TEXT[key.needs] ?? ""),
+    state.reason ? h("span", { style: sub }, state.reason) : null,
+    key.protected && key.ttl && key.ttl.idle ? h("span", { style: sub }, `gpg-agent keeps an unlock ${mins(key.ttl.idle)} after last use, ${mins(key.ttl.max)} at most`) : null,
+    h(
+      "span",
+      { className: "ml-auto flex items-center gap-1" },
+      canUnlock && !open ? btn(key.needs === "card" ? "Enter PIN" : "Unlock", () => setOpen(true), { accent: true, title: "handed to gpg once; gpg-agent caches it, cockpit keeps nothing. In a terminal: cockpit vault unlock" }) : null,
+      key.protected && key.cached || key.needs === "card" ? btn("Lock", () => act("/vault-lock", "lock"), { title: "gpg-agent forgets the passphrase (a security key asks for its PIN again)" }) : null,
+      key.needs === "" || key.needs === "card" ? btn("Re-read vault", () => act("/vault-reindex", "re-read"), { title: "open every file and rebuild the list (a security key may want one touch per file)" }) : null
+    ),
+    open ? h(
+      "div",
+      { className: "flex w-full items-center gap-2 pt-1" },
+      h("input", {
+        type: "password",
+        value: secret,
+        onChange: (e) => setSecret(e.target.value),
+        onKeyDown: (e) => {
+          if (e.key === "Enter") unlock();
+        },
+        autoComplete: "off",
+        autoFocus: true,
+        spellCheck: false,
+        placeholder: key.needs === "card" ? "security key PIN" : "vault key passphrase",
+        className: "w-64 rounded border bg-transparent px-2 py-0.5 text-xs",
+        style: { borderColor: stroke }
+      }),
+      h("button", { type: "button", disabled: !secret || busy, onClick: unlock, className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? key.needs === "card" ? "touch your key if it blinks\u2026" : "working" : "Unlock"),
+      btn("Cancel", () => {
+        setSecret("");
+        setOpen(false);
+      })
+    ) : null
   );
 }
 function VaultRail({ vaults, vault, setVault, refresh }) {
@@ -4217,7 +4290,9 @@ function Vault() {
     h(
       "div",
       { className: "flex min-h-0 min-w-0 flex-1 flex-col" },
-      state.locked ? h("div", { className: "px-3 py-1 text-[0.6875rem]", style: { color: "var(--ui-warning, #c98a00)" } }, state.reason) : null,
+      h(KeyBar, { state, refresh }),
+      state.legacy ? h("div", { className: "px-3 py-1 text-[0.6875rem]", style: { color: "var(--ui-warning, #c98a00)" } }, "Your logins are still in the older single-file store. Re-read vault moves them into the vaults (the lanes read the same logins afterwards).") : null,
+      rq.data && rq.data.unread ? h("div", { className: "px-3 py-1 text-[0.6875rem]", style: sub }, `${rq.data.unread} file${rq.data.unread === 1 ? "" : "s"} in this vault not read yet: unlock, or Re-read vault, to list ${rq.data.unread === 1 ? "it" : "them"}.`) : null,
       h(
         "div",
         { className: "flex flex-wrap items-center gap-2 border-b px-3 py-1.5", style: { borderColor: stroke } },

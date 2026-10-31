@@ -27,7 +27,7 @@ export const genPassword = (length = 20, symbols = true) => {
 }
 
 // one stored value, closed until asked: Show and Copy fetch it through `reveal` ({value, expires_in}), and it closes itself after the time the backend names
-export function SecretField({ label, reveal, disabled, why, multiline }) {
+export function SecretField({ label, reveal, disabled, why, multiline, card }) {
   const [value, setValue] = useState(null)
   const [busy, setBusy] = useState(false)
   const timer = useRef(null)
@@ -48,6 +48,7 @@ export function SecretField({ label, reveal, disabled, why, multiline }) {
   return h('div', { className: 'flex items-start gap-2' },
     value !== null
       ? h('span', { style: { ...mono, whiteSpace: multiline ? 'pre-wrap' : 'normal', wordBreak: 'break-all' } }, value)
+      : busy && card ? h('span', { style: { color: 'var(--ui-warning, #c98a00)' } }, 'touch your security key if it blinks…')
       : h('span', { style: mono }, '•'.repeat(12)),
     h('button', { type: 'button', disabled: off || busy, title: off ? why : '', onClick: () => (value !== null ? hide() : open(true)), className: 'text-[0.6875rem] disabled:opacity-40', style: small }, value !== null ? 'hide' : 'show'),
     h('button', { type: 'button', disabled: off || busy, title: off ? why : `copy ${label}`, onClick: copyIt, className: 'rounded px-1.5 py-0.5 text-[0.6875rem] disabled:opacity-40', style: { border: `1px solid ${stroke}`, color: 'var(--ui-accent)' } }, '⧉ copy'))

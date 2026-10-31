@@ -45,7 +45,7 @@ const entry = [
   `export { Usage } from ${JSON.stringify(src('views/usage.js'))}`,
   `export { Settings } from ${JSON.stringify(src('views/settings.js'))}`,
   `export { Tickets } from ${JSON.stringify(src('views/tickets.js'))}`,
-  `export { Vault, RecordDetail, Danger } from ${JSON.stringify(src('views/vault.js'))}`,
+  `export { Vault, RecordDetail, Danger, KeyBar } from ${JSON.stringify(src('views/vault.js'))}`,
   `export { RecordForm, KIND_FIELDS } from ${JSON.stringify(src('views/vault-record.js'))}`,
   `export { genPassword, SecretField } from ${JSON.stringify(src('lib/secret.js'))}`,
   `export { DecidePanel, decisionText } from ${JSON.stringify(src('views/decide.js'))}`,
@@ -78,7 +78,7 @@ const ctx = {
   registerMany(items) { this.registered.push(...items) },
 }
 const mod = await import(pathToFileURL(outfile).href)
-const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, Settings, Tickets, Vault, RecordDetail, Danger, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel } = mod
+const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, Settings, Tickets, Vault, RecordDetail, Danger, KeyBar, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel } = mod
 mod.plugin.register(ctx)
 const chip = ctx.registered.find((x) => x.id === 'chip')
 
@@ -1035,6 +1035,22 @@ test('vault: the form follows the record kind; a password is a masked input with
   const pw = genPassword(24); assert.equal(pw.length, 24); assert.ok(/[a-z]/.test(pw) && /[A-Z]/.test(pw) && /[0-9]/.test(pw) && /[^A-Za-z0-9]/.test(pw), pw.replace(/./g, '*'))
   assert.ok(/^[A-Za-z0-9]{20}$/.test(genPassword(20, false)), 'no symbols when asked')
   assert.notEqual(genPassword(20), genPassword(20))
+})
+test('vault: the key bar says what opens the vault — open, locked with Unlock, a security key with Enter PIN and its touch — and never keeps the passphrase', () => {
+  const bar = (key, extra = {}) => render(createElement(KeyBar, { state: { ...FX.vaults, key: { ttl: {}, ...key }, ...extra }, refresh() {} }))
+  const open = bar({ secret: 'disk', needs: '', protected: false, quiet: true })
+  assert.ok(open.includes('vault key open on this machine') && buttons(open, 'Re-read vault').length === 1 && buttons(open, 'Unlock').length === 0 && buttons(open, 'Lock').length === 0)
+  const locked = bar({ secret: 'disk', needs: 'passphrase', protected: true, cached: false, ttl: { idle: 600, max: 7200 } }, { locked: true, reason: 'the vault key is locked: unlock it with its passphrase' })
+  assert.ok(locked.includes('vault key locked') && locked.includes('10 min after last use, 120 min at most') && buttons(locked, 'Unlock').length === 1 && buttons(locked, 'Re-read vault').length === 0)
+  const cached = bar({ secret: 'disk', needs: '', protected: true, cached: true, quiet: true, ttl: { idle: 600, max: 7200 } })
+  assert.ok(cached.includes('vault key unlocked') && buttons(cached, 'Lock').length === 1)
+  const card = bar({ secret: 'card', needs: 'card' }, { reason: 'the vault key is on a security key' })
+  assert.ok(card.includes('vault key on a security key') && buttons(card, 'Enter PIN').length === 1 && buttons(card, 'Lock').length === 1)
+  assert.ok(bar({ secret: 'none', needs: 'elsewhere' }).includes('private key not on this machine'))
+  setFx({ vaults: { ...BASE.vaults, legacy: true }, 'vault-records': { ...BASE['vault-records'], unread: 2 } })
+  const page = render(createElement(OutboxPage, { initialView: 'vault' }))
+  assert.ok(page.includes('older single-file store') && page.includes('2 files in this vault not read yet'), 'legacy and unread hints')
+  setFx()
 })
 test('vault: delete asks inline and names what goes; the reveal route may repeat', () => {
   const html = render(createElement(Danger, { label: 'Delete', what: 'Staging admin', explain: 'x', run() {} }))

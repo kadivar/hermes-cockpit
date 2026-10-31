@@ -271,7 +271,7 @@ def entry_records() -> list:
             data = json.loads(_decrypt(path).decode("utf-8") or "null")
         except json.JSONDecodeError as exc:
             raise CockpitError("vault is unreadable") from exc
-        if not isinstance(data, dict):
+        if not isinstance(data, dict) or data.get("deleted"):   # a removed record's tombstone
             continue
         found.append((data, path))
     return found
@@ -336,8 +336,34 @@ def _forget(origin: str, email: str) -> None:
         os.close(fd)
 
 
+def _custom_scopes() -> bool:
+    """The human made a vault of their own (the Vault page): its records are not the lanes' logins."""
+    folder = os.path.join(vault_dir(), "scopes")
+    built = {_scope_for(False), _scope_for(True)}
+    return os.path.isdir(folder) and any(name not in built for name in os.listdir(folder))
+
+
+def _builtin_items() -> list:
+    """Every record of the two vaults the pack names (and the older layouts), never one of a vault the human made."""
+    if not _custom_scopes():
+        return _items()
+    built = {_scope_for(False), _scope_for(True)}
+    legacy = os.path.join(vault_dir(), "entries")
+    keep = [path for path in _entry_paths()
+            if os.path.dirname(path) == legacy or os.path.basename(os.path.dirname(os.path.dirname(path))) in built]
+    if not keep:
+        return _items()
+    rows = []
+    for path in keep:
+        data = json.loads(_decrypt(path).decode("utf-8") or "null")
+        if isinstance(data, dict) and not data.get("deleted"):
+            rows.append(data)
+    return rows
+
+
 def _previous(origin: str, email: str, scope: str = ""):
-    """The latest item for this origin and email. A scope keeps the search inside that vault list."""
+    """The latest login for this origin and email. A scope keeps the search inside that vault list; without one, the
+    vaults the pack names are searched, never one the human made."""
     try:
         found = None
         rows = []
@@ -347,9 +373,10 @@ def _previous(origin: str, email: str, scope: str = ""):
                 if isinstance(data, dict):
                     rows.append(data)
         else:
-            rows = _items()
+            rows = _builtin_items()
         for item in rows:
-            if item.get("origin") == origin and item.get("email") == email and not item.get("lent"):
+            if (item.get("origin") == origin and item.get("email") == email and not item.get("lent") and not item.get("deleted")
+                    and (item.get("kind") or "login") == "login"):
                 found = item
         return found
     except (CockpitError, json.JSONDecodeError):
@@ -416,7 +443,7 @@ def store_login(origin: str, email: str, password: str = "", org: str = "", otp=
         record.privileged, record.otp, record.updated = bool(privileged), seed, now()
         if password:
             record.replace_secret(password)
-        owners = book.put(scope, record)
+        owners = book.put(scope, record, loaded=previous is not None)
     if not os.path.isfile(_blob_path()):
         _encrypt(fingerprint, b"[]")
     if not owners and not privileged and not lent:

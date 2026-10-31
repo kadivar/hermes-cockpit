@@ -7,6 +7,10 @@ of what a record is (never a value), so the list opens without the private key. 
 The classes each own one thing: ``Kind`` what a record may hold, ``Record`` one record, ``GpgSealer`` the keys,
 ``Scope`` one vault folder, ``SeatSync`` the copies in the seats' Hermes stores, ``VaultAudit`` the log of what was
 revealed or changed, ``VaultBook`` the whole book. ``vault.store_login`` writes through ``VaultBook.put``.
+
+The book never prompts for the key (``vaultkey``): it reads a file on its own only when the key opens with nobody at
+the keyboard, and a human act (Show, Edit, Move, Re-read) may wait for a security key's touch. A record is never
+removed from disk: its file becomes a sealed tombstone, so file numbers stay dense for every kernel that reads them.
 """
 import hashlib
 import json
@@ -40,6 +44,11 @@ KINDS = {kind.name: kind for kind in (
     Kind("key", "API key", ("title",), "secret"),
     Kind("note", "Secure note", ("title",), "note"),
 )}
+
+
+ENTRY_KEYS = {"v", "id", "kind", "title", "origin", "email", "org", "lane", "tags", "secret", "otp", "notes", "privileged",
+              "lent", "created", "updated", "history"}
+TOMBSTONE = {"v": 2, "deleted": True}
 
 
 def now() -> str:
@@ -85,6 +94,7 @@ class Record:
     created: str = ""
     updated: str = ""
     history: list = field(default_factory=list)
+    extra: dict = field(default_factory=dict)   # keys this kernel does not know (another writer's): kept as they are
 
     @classmethod
     def from_entry(cls, entry: dict, scope: str, stamp: str = "") -> "Record":
@@ -96,16 +106,19 @@ class Record:
                    secret=str(entry.get("secret") or ""), otp=str(entry.get("otp") or ""), notes=str(entry.get("notes") or ""),
                    privileged=bool(entry.get("privileged")), lent=str(entry.get("lent") or ""),
                    created=str(entry.get("created") or stamp), updated=str(entry.get("updated") or stamp),
-                   history=[row for row in entry.get("history") or [] if isinstance(row, dict) and row.get("secret")])
+                   history=[row for row in entry.get("history") or [] if isinstance(row, dict) and row.get("secret")],
+                   extra={key: value for key, value in entry.items() if key not in ENTRY_KEYS})
 
     def to_entry(self) -> dict:
         """The sealed form. The v1 keys stay (origin, email, org, lane, secret, otp, privileged, lent) so everything
         that reads an entry keeps working."""
-        entry = {"v": 2, "id": self.id, "kind": self.kind, "title": self.title, "origin": self.origin, "email": self.email,
+        entry = {**self.extra, "v": 2, "id": self.id, "kind": self.kind, "title": self.title, "origin": self.origin, "email": self.email,
                  "org": self.org, "lane": self.lane, "created": self.created, "updated": self.updated}
         for key in ("tags", "secret", "otp", "notes", "history"):
             if getattr(self, key):
                 entry[key] = getattr(self, key)
+        entry.pop("privileged", None)
+        entry.pop("lent", None)
         if self.privileged:
             entry["privileged"] = True
         if self.lent:
@@ -120,6 +133,17 @@ class Record:
                 "created": self.created, "updated": self.updated,
                 "history": [{"until": row.get("until") or ""} for row in self.history]}
 
+    def fold(self, older: list) -> None:
+        """Secrets of files this record supersedes (an older kernel appended a file per change) join the history,
+        oldest first, so a rewrite in place loses none."""
+        known = {row["secret"] for row in self.history} | {self.secret}
+        earlier = []
+        for secret, until in older:
+            if secret and secret not in known:
+                earlier.append({"secret": secret, "until": until})
+                known.add(secret)
+        self.history = [*earlier, *self.history][-HISTORY_KEEP:]
+
     def replace_secret(self, new: str) -> None:
         """A different secret pushes the one it replaces onto the history."""
         if new == self.secret:
@@ -130,7 +154,11 @@ class Record:
 
 
 class GpgSealer:
-    """Cockpit's keys: writing needs the public key, reading the private one."""
+    """Cockpit's keys for the book: writing needs the public key; reading goes through VaultKey, which never prompts."""
+
+    def __init__(self, key=None):
+        from .vaultkey import VaultKey
+        self.key = key or VaultKey()
 
     def fingerprint(self) -> str:
         from . import vault
@@ -144,14 +172,26 @@ class GpgSealer:
         vault._encrypt(fingerprint, payload, path)
 
     def open(self, path: str) -> bytes:
-        from . import vault
-        return vault._decrypt(path)
+        return self.key.open(path)
 
-    def can_open(self) -> bool:
-        """The private key for the recipient is on this machine."""
-        from . import vault
-        fingerprint = self.fingerprint()
-        return bool(fingerprint) and vault._gpg(["--list-secret-keys", fingerprint]).returncode == 0
+    def state(self) -> dict:
+        return self.key.state()
+
+    def quiet(self) -> bool:
+        """Opens with nobody at the keyboard: what the book may do on its own."""
+        return bool(self.state()["quiet"])
+
+    def check_human(self) -> None:
+        """A human act may open a file now: a quiet key, or a security key that may ask for its touch. Else say why."""
+        from .vaultkey import VaultLocked
+        state = self.state()
+        if state["quiet"] or state["secret"] == "card":
+            return
+        if state["needs"] == "passphrase":
+            raise VaultLocked("the vault key is locked: unlock it first", "passphrase")
+        if state["needs"] == "unsealed":
+            raise VaultLocked("the vault is not sealed. cockpit vault init --key <fingerprint>", "unsealed")
+        raise VaultLocked("the private key is not on this machine: values stay closed here", "elsewhere")
 
 
 class Scope:
@@ -199,21 +239,25 @@ class Scope:
             os.close(fd)
 
     def _read(self, name: str):
+        """One entry; None for a tombstone or anything that is not a record."""
         try:
             data = json.loads(self.sealer.open(os.path.join(self.folder, name)).decode("utf-8") or "null")
         except json.JSONDecodeError as exc:
             raise CockpitError("vault is unreadable") from exc
-        return data if isinstance(data, dict) else None
+        return data if isinstance(data, dict) and not data.get("deleted") else None
+
+    def _stamp(self, name: str) -> str:
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(os.path.getmtime(os.path.join(self.folder, name))))
 
     def reindex(self) -> list:
-        """Open every file and write the index again. Needs the private key."""
-        grouped = {}
+        """Open every file and write the index again. The caller decides whether the key may be used."""
+        grouped, buried = {}, []
         for name in self.files():
             entry = self._read(name)
             if entry is None or entry.get("lent"):
+                buried.append(name)
                 continue
-            stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(os.path.getmtime(os.path.join(self.folder, name))))
-            record = Record.from_entry(entry, self.name, stamp)
+            record = Record.from_entry(entry, self.name, self._stamp(name))
             row = grouped.setdefault(record.id, {"files": []})
             row.update(record.meta())
             row["files"].append(name)
@@ -221,14 +265,20 @@ class Scope:
         self._save_document(self.files(), rows)
         return rows
 
+    def unread(self) -> int:
+        """Files the index has not seen yet (written by another kernel while the key was locked)."""
+        return len(set(self.files()) - set(self._document().get("seen") or []))
+
     def rows(self) -> list:
-        """The index rows, each with the files that hold the record. A file no one indexed (another writer) means the
-        index is read again, when this machine can; else the rows stay as they were."""
+        """The index rows, each with the files that hold the record. A file the index has not seen is read on its own
+        only when the key opens with nobody at the keyboard; otherwise, or if that fails, the saved rows stand and the
+        page says how many files wait to be read."""
         document = self._document()
-        stale = bool(set(self.files()) - set(document.get("seen") or []))
-        if (stale or not document) and self.files():
-            if self.sealer.can_open():
+        if (self.unread() or not document) and self.files() and self.sealer.quiet():
+            try:
                 return self.reindex()
+            except CockpitError:
+                document = self._document()
         have = set(self.files())
         rows = []
         for row in document.get("rows") or []:
@@ -241,26 +291,35 @@ class Scope:
         return next((row for row in self.rows() if row.get("id") == record_id), None)
 
     def load(self, row: dict) -> Record:
-        """The record the row names: its last file. Needs the private key."""
+        """The record the row names: its last file. The caller has checked the key may be used."""
         entry = self._read(row["files"][-1])
         if entry is None:
             raise CockpitError("vault is unreadable")
         return Record.from_entry(entry, self.name)
 
-    def write(self, record: Record, row=None) -> list:
-        """Seal the record: into its last file when this machine can open it (older files of the same login go), else
-        into a new file that supersedes the old ones. Returns the index rows."""
+    def bury(self, names) -> None:
+        """A removed record's files become sealed tombstones: the value is gone, the file number stays taken."""
+        for name in names:
+            self.sealer.seal(json.dumps(TOMBSTONE).encode(), os.path.join(self.folder, name))
+
+    def write(self, record: Record, row=None, loaded: bool = False) -> list:
+        """Seal the record. `loaded`: it was built from its stored file, so that file may be rewritten in place; the
+        older files of the same login are folded into its history and buried, when they open. Otherwise the record goes
+        to a new file that supersedes the old ones (nothing is lost while the key is locked). Returns the index rows."""
         rows = self.rows()
         os.makedirs(self.folder, mode=0o700, exist_ok=True)
         old = list((row or {}).get("files") or [])
-        if old and self.sealer.can_open():
-            target, drop = old[-1], old[:-1]
-        else:
-            target, drop = self.next_file(), []
+        target, drop = self.next_file(), []
+        if old and loaded and not self.unread():   # a file the index has not seen may be this login's newer one
+            target = old[-1]
+            try:
+                record.fold([(entry.get("secret") or "", self._stamp(name)) for name in old[:-1] for entry in [self._read(name)] if entry])
+                drop = old[:-1]
+            except CockpitError:
+                drop = []
         self.sealer.seal(json.dumps(record.to_entry()).encode(), os.path.join(self.folder, target))
-        for name in drop:
-            os.remove(os.path.join(self.folder, name))
-        files = [target] if drop else [*old, target] if target not in old else old
+        self.bury(drop)
+        files = [name for name in old if name not in drop and name != target] + [target]
         rows = [r for r in rows if r.get("id") != record.id]
         rows.append({**record.meta(), "files": files})
         self._save_document([*(self._document().get("seen") or []), target], rows)
@@ -277,9 +336,8 @@ class Scope:
         gone = next((r for r in rows if r.get("id") == record_id), None)
         if gone is None:
             raise CockpitError("no such record")
-        for name in gone["files"]:
-            os.remove(os.path.join(self.folder, name))
-        self._save_document(self.files(), [r for r in rows if r.get("id") != record_id])
+        self.bury(gone["files"])
+        self._save_document([*(self._document().get("seen") or []), *gone["files"]], [r for r in rows if r.get("id") != record_id])
 
 
 class SeatSync:
@@ -404,13 +462,49 @@ class VaultBook:
         return found
 
     def state(self) -> dict:
-        """What the page needs besides the vaults: whether this machine can open a value."""
-        sealed = bool(self.sealer.fingerprint())
-        opens = sealed and self.sealer.can_open()
-        reason = "" if opens else ("the vault is not sealed. cockpit vault init --key <fingerprint>" if not sealed
-                                   else "the private key is not on this machine: values stay closed here")
-        return {"sealed": sealed, "locked": not opens, "reason": reason, "reveal_seconds": REVEAL_SECONDS,
+        """What the page needs besides the vaults: the key, and whether a value can be opened now."""
+        from .fence import refuse_outside
+        refuse_outside()
+        key = self.sealer.state()
+        reasons = {"unsealed": "the vault is not sealed. cockpit vault init --key <fingerprint>",
+                   "elsewhere": "the private key is not on this machine: values stay closed here",
+                   "passphrase": "the vault key is locked: unlock it with its passphrase",
+                   "card": "the vault key is on a security key: Show may ask for its PIN (Unlock) and a touch"}
+        opens = key["quiet"] or key["secret"] == "card"
+        ttl = self.sealer.key.ttl() if key["protected"] or key["secret"] == "card" else {}
+        return {"sealed": key["sealed"], "locked": not opens, "reason": reasons.get(key["needs"], ""), "reveal_seconds": REVEAL_SECONDS,
+                "key": {k: key[k] for k in ("secret", "protected", "cached", "quiet", "needs")} | {"ttl": ttl},
+                "legacy": self._legacy_pending(),
                 "kinds": [{"name": k.name, "label": k.label, "secret_label": k.secret_label} for k in KINDS.values()]}
+
+    def unlock(self, secret: str) -> str:
+        """The human's passphrase or PIN, handed to gpg once; gpg-agent caches it under its own times."""
+        from .fence import refuse_outside
+        refuse_outside()
+        result = self.sealer.key.unlock(secret)
+        self.audit.add("unlock", "")
+        return result
+
+    def lock(self) -> str:
+        from .fence import refuse_outside
+        refuse_outside()
+        result = self.sealer.key.lock()
+        self.audit.add("lock", "")
+        return result
+
+    def _legacy_pending(self) -> bool:
+        """Logins still in the older single-file store: the metadata list names them, and no vault has a file yet."""
+        from .vault import _blob_path, _entry_paths, _index_path
+        if _entry_paths() or not os.path.isfile(_blob_path()) or not os.path.isfile(_index_path()):
+            return False
+        try:
+            return bool(json.load(open(_index_path(), encoding="utf-8")))
+        except ValueError:
+            return False
+
+    def _writable(self) -> None:
+        if self._legacy_pending():
+            raise CockpitError("the logins are still in the older single-file store: Re-read the vault first (cockpit vault reindex)")
 
     def create_vault(self, name: str) -> str:
         from .fence import refuse_outside
@@ -445,7 +539,7 @@ class VaultBook:
         from .fence import refuse_outside
         refuse_outside()
         scope = self._custom(name)
-        if scope.files() and not force:
+        if scope.rows() and not force:   # tombstones are not records
             raise CockpitError(f"vault {scope.name} holds records; delete them first")
         shutil.rmtree(scope.root)
         self.audit.add("vault-delete", scope.name)
@@ -469,7 +563,8 @@ class VaultBook:
                 if (not kind or row.get("kind") == kind) and (not tag or tag in (row.get("tags") or []))
                 and (not needle or needle in " ".join([row.get("title") or "", row.get("origin") or "", row.get("email") or "",
                                                        *(row.get("tags") or [])]).casefold())]
-        return {"records": sorted(rows, key=lambda row: (row.get("title") or "").casefold()), "tags": tags}
+        return {"records": sorted(rows, key=lambda row: (row.get("title") or "").casefold()), "tags": tags,
+                "unread": self.scope(vault).unread()}
 
     def record(self, vault: str, record_id: str) -> dict:
         from .fence import refuse_outside
@@ -488,9 +583,10 @@ class VaultBook:
                 seats = []
         return {"record": meta, "seats": seats, "audit": self.audit.tail(10, record_id, scope.name)}
 
-    def put(self, vault: str, record: Record, previous=None, learned=()) -> list:
+    def put(self, vault: str, record: Record, previous=None, learned=(), loaded: bool = False) -> list:
         """The one write: seal the record, keep the root index and the seat copies in step, teach the scrub index.
-        `previous` is the record this one replaces (its identity may have changed). Returns the lanes it was placed on."""
+        `previous` is the record this one replaces (its identity may have changed); `loaded`: the record was built from
+        its stored file, which may then be rewritten in place. Returns the lanes it was placed on."""
         from .fence import refuse_outside
         from .vault import _forget, _remember
         refuse_outside()
@@ -499,7 +595,7 @@ class VaultBook:
         owners = sync.owners(vault, record)
         sync.check(owners, record)
         row = scope.row(record.id)
-        scope.write(record, row)
+        scope.write(record, row, loaded)
         if sync.placeable(vault, record):
             if previous and (previous.origin, previous.email) != (record.origin, record.email):
                 _forget(previous.origin, previous.email)
@@ -515,6 +611,7 @@ class VaultBook:
         from .fence import refuse_outside
         from .vault import normalize_otp
         refuse_outside()
+        self._writable()
         scope = self.scope(vault)
         kind = str(fields.get("kind") or "login")
         if kind not in KINDS:
@@ -522,6 +619,8 @@ class VaultBook:
         row = scope.row(str(fields["id"])) if fields.get("id") else None
         if fields.get("id") and row is None:
             raise CockpitError("no such record")
+        if row:
+            self.sealer.check_human()
         previous = scope.load(row) if row else None
         if previous and previous.kind != kind:
             raise CockpitError("a record keeps its kind")
@@ -557,9 +656,12 @@ class VaultBook:
             record.email, record.lane, record.otp = "", "", ""
         if kind == "note" and not record.secret and not record.notes:
             raise CockpitError("a note needs its text")
-        record.privileged = scope.name == self.builtin()["privileged"]
+        if kind == "login" and any(r.get("id") != record.id and r.get("kind") == "login" and r.get("origin") == record.origin
+                                   and r.get("email") == record.email for r in scope.rows()):
+            raise CockpitError("this vault already holds that login")
+        record.privileged = kind == "login" and scope.name == self.builtin()["privileged"]   # only a login is ever lent
         record.updated = now()
-        self.put(scope.name, record, previous)
+        self.put(scope.name, record, previous, loaded=bool(previous))
         self.audit.add("save" if previous else "create", scope.name, record.id, record.title)
         return {"id": record.id, "out": f"{record.title} saved"}
 
@@ -567,6 +669,7 @@ class VaultBook:
         from .fence import refuse_outside
         from .vault import _forget
         refuse_outside()
+        self._writable()
         scope = self.scope(vault)
         row = scope.row(record_id)
         if row is None:
@@ -590,27 +693,50 @@ class VaultBook:
         raise CockpitError("no such login")
 
     def reindex(self) -> str:
-        """Read every vault again and write its index. Needs the private key."""
+        """Read every vault again and write its index; first move logins still in the older single-file store into the
+        vaults (what every kernel reads once a vault has a file). A human act: a security key may ask for its touch."""
         from .fence import refuse_outside
         refuse_outside()
-        if not self.sealer.can_open():
-            raise CockpitError("the private key is not on this machine: values stay closed here")
+        self.sealer.check_human()
+        moved = self._migrate_blob() if self._legacy_pending() else 0
         total = sum(len(Scope(row["name"], self.sealer).reindex()) for row in self.vaults())
-        return f"vault index: {total} records"
+        self.audit.add("reindex", "")
+        return f"vault index: {total} records" + (f" ({moved} moved from the older single-file store)" if moved else "")
+
+    def _migrate_blob(self) -> int:
+        """Each login of cockpit-vault.json.gpg into its own file, in the vault it belongs to, in the blob's order (the
+        last one still wins). The blob stays as it was: older kernels ignore it as soon as a vault has a file."""
+        from .vault import _blob_path
+        try:
+            items = json.loads(self.sealer.open(_blob_path()).decode("utf-8") or "[]")
+        except json.JSONDecodeError as exc:
+            raise CockpitError("vault is unreadable") from exc
+        built = self.builtin()
+        moved = 0
+        for item in items if isinstance(items, list) else []:
+            if not isinstance(item, dict):
+                continue
+            scope = Scope(built["privileged"] if item.get("privileged") and not item.get("lent") else built["login"], self.sealer)
+            os.makedirs(scope.folder, mode=0o700, exist_ok=True)
+            self.sealer.seal(json.dumps(item).encode(), os.path.join(scope.folder, scope.next_file()))
+            moved += 1
+        return moved
 
     def move(self, vault: str, record_id: str, to: str) -> str:
         from .fence import refuse_outside
         refuse_outside()
+        self._writable()
         source, target = self.scope(vault), self.scope(to)
         if source.name == target.name:
             raise CockpitError("it is already in that vault")
         row = source.row(record_id)
         if row is None:
             raise CockpitError("no such record")
+        self.sealer.check_human()
         record = source.load(row)
         if record.kind == "login" and any(r.get("origin") == record.origin and r.get("email") == record.email for r in target.rows()):
             raise CockpitError("that vault already holds this login")
-        record.privileged = target.name == self.builtin()["privileged"]
+        record.privileged = record.kind == "login" and target.name == self.builtin()["privileged"]
         if record.kind == "login" and target.name != self.builtin()["login"]:
             record.lane = ""
         self.put(target.name, record)
@@ -633,8 +759,7 @@ class VaultBook:
         row = scope.row(record_id)
         if row is None:
             raise CockpitError("no such record")
-        if not self.sealer.can_open():
-            raise CockpitError("the private key is not on this machine: values stay closed here")
+        self.sealer.check_human()
         record = scope.load(row)
         result = {"ok": True, "out": f"{record.title} {field_name} shown", "expires_in": REVEAL_SECONDS}
         if field_name == "history":
