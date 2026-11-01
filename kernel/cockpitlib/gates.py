@@ -166,12 +166,12 @@ def _gate_folder(pack, repo, ticket: str) -> str:
     if source and not os.path.isabs(source) and base:
         source = os.path.join(base, source)
     if source and os.path.isdir(source):
-        prefix = str((pack or {}).get("branch_prefix") or "work") + "/"
+        from .pack import ticket_branch
         try:
             done = subprocess.run(["git", "-C", source, "branch", "--show-current"], capture_output=True, text=True, check=False)
         except OSError:
             done = None
-        if done is not None and (done.stdout or "").strip().startswith(prefix):
+        if done is not None and ticket_branch(pack, (done.stdout or "").strip()):
             return source
     return workspace()
 
