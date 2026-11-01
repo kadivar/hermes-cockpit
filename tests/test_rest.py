@@ -261,3 +261,59 @@ def test_cover_rest(env, monkeypatch, tmp_path):
     except Exception:
         pass
     assert qa()
+
+
+def test_every_seat_gets_cockpit_on_its_own_terminal_path(env):
+    """Hermes puts $HERMES_HOME/bin on a lane's terminal PATH, and a seat's HERMES_HOME is its profile folder: the home's
+    link alone left every lane with `cockpit: command not found` (tester-1, 59 times by 2026-11-01)."""
+    from cockpitlib.pack import plugin_root
+    from cockpitlib.setup import seat_cockpit, seat_drift
+    pack = load_pack(os.environ["COCKPIT_PACK"])
+    setup(pack)
+    target = os.path.join(plugin_root(), "bin", "cockpit")
+    for lane in ("intake", "worker-1"):
+        link = os.path.join(profile_dir(lane), "bin", "cockpit")
+        assert os.path.islink(link) and os.readlink(link) == target and seat_cockpit(lane) == ""
+    link = os.path.join(profile_dir("intake"), "bin", "cockpit")
+    os.remove(link)
+    assert "no bin/cockpit" in seat_cockpit("intake")
+    assert any("intake: no bin/cockpit" in item for item in seat_drift(pack))
+    os.symlink("/old/checkout/bin/cockpit", link)
+    assert "points at /old/checkout" in seat_cockpit("intake")
+    _bin_link(["intake"])
+    assert os.readlink(link) == target, "a link to an old checkout is replaced"
+    os.remove(link)
+    open(link, "w", encoding="utf-8").write("#!/bin/sh\n")
+    _bin_link(["intake"])
+    assert not os.path.islink(link), "a file put there on purpose stays"
+    os.remove(link)
+    _bin_link(["intake"])
+    assert seat_cockpit("intake") == ""
+
+
+def test_on_windows_a_seat_gets_a_cmd_shim(env, monkeypatch):
+    from cockpitlib import setup as setup_module
+    monkeypatch.setattr(setup_module.os, "name", "nt")
+    made = setup_module._place_cockpit(os.path.join(profile_dir("intake"), "bin"))
+    assert made.endswith("cockpit.cmd") and "%*" in open(made, encoding="utf-8").read()
+    sh = os.path.join(profile_dir("intake"), "bin", "cockpit")
+    assert open(sh, encoding="utf-8").read().startswith("#!/bin/sh\nexec ") and '"$@"' in open(sh, encoding="utf-8").read()
+    assert setup_module.seat_cockpit("intake") == ""
+    open(sh, "w", encoding="utf-8").write('#!/bin/sh\nexec py "/old/bin/cockpit" "$@"\n')
+    assert "another checkout" in setup_module.seat_cockpit("intake")
+    os.remove(made)
+    assert "cockpit.cmd" in setup_module.seat_cockpit("intake")
+
+
+def test_a_seat_left_over_after_a_lower_count_is_linked_and_a_seat_it_cannot_reach_does_not_stop_setup(env, monkeypatch):
+    from cockpitlib import setup as setup_module
+    pack = load_pack(os.environ["COCKPIT_PACK"])
+    setup(pack)
+    assert "intake" in setup_module._linked_lanes(pack, [])
+    blocked = os.path.join(profile_dir("intake"), "bin")
+    shutil.rmtree(blocked)
+    open(blocked, "w", encoding="utf-8").write("a file where the bin folder goes")
+    _bin_link(["intake", "worker-1"])
+    assert "no bin/cockpit" in setup_module.seat_cockpit("intake") or setup_module.seat_cockpit("intake")
+    assert setup_module.seat_cockpit("worker-1") == ""
+    os.remove(blocked)
