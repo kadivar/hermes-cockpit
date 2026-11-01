@@ -12241,12 +12241,20 @@ def test_the_live_page_streams_cards_jobs_and_lane_logs(env, pack_file, monkeypa
     shown = client.get(f"/card?id={card}").json()
     assert shown["title"] == f"{ticket}: work" and "<h1>Do it</h1>" in shown["body_html"] and f"<strong>{pack['name']}</strong>" in shown["body_html"]
     assert shown["comments"][0]["html"] == f"<p>progress on <code>{pack['name']}</code></p>"
+    import sqlite3
+    connection = sqlite3.connect(db_path(pack["board"]))
+    for moment in (1793500000, 1793500060, 1793500120):
+        connection.execute("insert into task_events (task_id, kind, payload, created_at) values (?, 'heartbeat', null, ?)", (card, moment))
+    connection.commit()
+    connection.close()
     lane = client.get(f"/lane-stream?card={card}").json()
     assert lane["running"] is False and any(entry["kind"] == "text" and pack["name"] in entry["text"] for entry in lane["entries"])
+    assert not [entry for entry in lane["entries"] if entry["kind"] == "heartbeat"], "liveness is on the board, not in Live"
     assert client.get(f"/lane-stream?card={card}&since={lane['last']}").json()["entries"] == []
     job = client.get(f"/job-stream?ticket={ticket}").json()
     kinds = {entry["kind"] for entry in job["entries"]}
     assert {"written", "comment"} <= kinds and all(entry["ticket"] == ticket for entry in job["entries"])
+    assert "heartbeat" not in kinds
     assert any(entry["kind"] == "comment" and "<code>" in entry["html"] for entry in job["entries"])
     assert client.get("/job-stream?ticket=all").json()["entries"]
     connection = sqlite3.connect(db_path(pack["board"]))
@@ -12390,14 +12398,16 @@ def test_activity_reads_every_recorded_step_and_survives_a_broken_board(env, pac
     writes.comment(card, "worker-1", f"said {pack['name']}")
     writes.flush()
     connection = sqlite3.connect(db_path(pack["board"]))
-    connection.execute("insert into task_events (task_id, kind, payload, created_at) values (?, 'heartbeat', '{bad', 5)", (card,))
+    connection.execute("insert into task_events (task_id, kind, payload, created_at) values (?, 'heartbeat', null, 4)", (card,))
+    connection.execute("insert into task_events (task_id, kind, payload, created_at) values (?, 'probed', '{bad', 5)", (card,))
     connection.execute("insert into task_events (task_id, kind, payload, created_at) values (?, 'sweep', null, 6)", (card,))
     connection.execute("insert into task_events (task_id, kind, payload, created_at) values (?, 'noted', '[1]', 7)", (card,))
     connection.commit()
     connection.close()
     shown = ticket_activity(pack, ticket)
     kinds = [item["kind"] for item in shown]
-    assert {"returned", "drop", "refused", "history", "blocked", "heartbeat", "noted", "comment"} <= set(kinds) and "sweep" not in kinds
+    assert {"returned", "drop", "refused", "history", "blocked", "probed", "noted", "comment"} <= set(kinds)
+    assert "sweep" not in kinds and "heartbeat" not in kinds, "housekeeping and liveness are not steps"
     assert any(item["kind"] == "blocked" and item["text"] == f"waiting {pack['name']}" for item in shown)
     assert [item["ts"] for item in shown] == sorted(item["ts"] for item in shown)
     assert all(item["ts"] > "2026-10-23T02:30:00Z" for item in ticket_activity(pack, ticket, since="2026-10-23T02:30:00Z"))

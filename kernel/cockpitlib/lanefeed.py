@@ -289,8 +289,9 @@ def lane_stream(pack, card_id: str, since: str = "") -> dict:
     shown = card(pack, card_id)
     entries = [{"src": "hermes", "who": item["author"], "kind": "text", "text": item["body"], "html": item["html"], "ts": item["ts"]}
                for item in shown["comments"]]
+    from .activity import counts
     entries += [{"src": "hermes", "who": shown.get("assignee") or "", "kind": str(item["kind"]), "text": str(item["payload"] or ""),
-                 "ts": item["ts"]} for item in shown["events"]]
+                 "ts": item["ts"]} for item in shown["events"] if counts(str(item["kind"]))]
     entries += lane_messages({"id": card_id, "assignee": shown.get("assignee") or ""}, since)
     entries = sorted((entry for entry in entries if entry["ts"] > (since or "")), key=lambda entry: entry["ts"])
     return {"card": card_id, "since": since, "entries": entries, "last": entries[-1]["ts"] if entries else since,
