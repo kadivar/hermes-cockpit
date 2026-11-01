@@ -202,7 +202,7 @@ def setup(pack, rerender=False, seat="") -> list:
     hooked = _cursor_hook(pack)
     if hooked:
         written.append(hooked)
-    _bin_link()
+    _bin_link(_linked_lanes(pack, [lane for _kind, lane in seats]))
     _register_crons(pack)
     _reload_gateway()
     desktop_refresh()
@@ -602,6 +602,9 @@ def seat_drift(pack) -> list:
                 continue
             if os.path.isfile(config_path) and _settings_of(open(config_path, encoding="utf-8").read()) != _settings_of(rendered["config"]):
                 problems.append(f"seat drift {lane} (cockpit setup --rerender --seat {lane})")
+                continue
+            if os.path.isfile(config_path) and seat_cockpit(lane):
+                problems.append(f"seat drift {seat_cockpit(lane)} (cockpit setup)")
                 continue
             env_path = os.path.join(folder, ".env")
             # Only names are compared: a secret's value is not drift.
@@ -1129,14 +1132,70 @@ def _allow_hook_at(home) -> str:
     return path
 
 
-def _bin_link() -> None:
-    dest_dir = os.path.join(hermes_home(), "bin")
+def _bin_link(lanes=()) -> None:
+    """`cockpit` where every shell that runs it looks: the Hermes home's bin (the owner's), and each seat's own profile
+    bin. Hermes puts `$HERMES_HOME/bin` on a lane's terminal PATH, and a seat's HERMES_HOME is its profile folder, so the
+    home's link alone left every lane with `cockpit: command not found` (tester-1: 59 times by 2026-11-01)."""
+    for folder in [hermes_home(), *[profile_dir(lane) for lane in lanes]]:
+        try:
+            _place_cockpit(os.path.join(folder, "bin"))
+        except OSError:
+            continue   # a seat it could not reach shows as drift in doctor; setup itself goes on
+
+
+def _linked_lanes(pack, in_force) -> list:
+    """The seats in force, and every seat of the pack's counts that has a profile: doctor checks the second list, so a
+    seat left over after the owner lowered a count must get its link too, or it drifts for good."""
+    from .lanes import seats_from
+    lanes = list(in_force)
+    try:
+        lanes += [lane for names in seats_from(pack).values() for lane in names
+                  if os.path.isfile(os.path.join(profile_dir(lane), "config.yaml"))]
+    except Exception:
+        pass
+    return list(dict.fromkeys(lanes))
+
+
+def _place_cockpit(dest_dir: str) -> str:
     os.makedirs(dest_dir, exist_ok=True)
     target = os.path.join(plugin_root(), "bin", "cockpit")
+    if os.name == "nt":
+        # no symlinks without developer mode: shims that run the checkout's script with its venv python — a .cmd for
+        # cmd and PowerShell, and an extensionless sh script for the Git Bash Hermes runs lane commands in (no PATHEXT)
+        python = os.path.join(plugin_root(), ".venv", "Scripts", "python.exe")
+        python = python if os.path.isfile(python) else "py"
+        shim = os.path.join(dest_dir, "cockpit.cmd")
+        _write(shim, f'@"{python.replace("%", "%%")}" "{target.replace("%", "%%")}" %*\r\n')
+        _write(os.path.join(dest_dir, "cockpit"), f'#!/bin/sh\nexec "{python.replace(os.sep, "/")}" "{target.replace(os.sep, "/")}" "$@"\n')
+        return shim
     link = os.path.join(dest_dir, "cockpit")
+    if os.path.islink(link) and os.readlink(link) == target:
+        return link
     if os.path.lexists(link):
-        return
+        if not os.path.islink(link):
+            return link   # a file someone put there on purpose stays
+        os.remove(link)   # a link to an old checkout or a dangling one is replaced
     os.symlink(target, link)
+    return link
+
+
+def seat_cockpit(lane: str) -> str:
+    """'' when the seat's shell finds this checkout's `cockpit`, else what is wrong."""
+    target = os.path.join(plugin_root(), "bin", "cockpit")
+    folder = os.path.join(profile_dir(lane), "bin")
+    if os.name == "nt":
+        shims = [os.path.join(folder, name) for name in ("cockpit.cmd", "cockpit")]
+        if not all(os.path.isfile(shim) for shim in shims):
+            return f"{lane}: no bin/cockpit.cmd and bin/cockpit"
+        if any(target.replace(os.sep, "/") not in open(shim, encoding="utf-8").read().replace(os.sep, "/") for shim in shims):
+            return f"{lane}: bin/cockpit shims run another checkout"
+        return ""
+    link = os.path.join(folder, "cockpit")
+    if not os.path.lexists(link):
+        return f"{lane}: no bin/cockpit, its shell cannot run cockpit"
+    if os.path.islink(link) and os.path.realpath(link) != os.path.realpath(target):
+        return f"{lane}: bin/cockpit points at {os.readlink(link)}"
+    return ""
 
 
 def _write(path, text) -> None:
