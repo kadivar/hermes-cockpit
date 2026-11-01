@@ -985,7 +985,7 @@ def _checkout_roots(pack) -> list:
         mounted = ((pack or {}).get("slot_provider") or "none") in ("none", "")
     if not mounted:
         return found
-    prefix = str((pack or {}).get("branch_prefix") or "work") + "/"
+    from .pack import ticket_branch
     root_dir = os.environ.get("COCKPIT_ROOT") or ""
     for repo in ((pack or {}).get("repos") or {}).get("repos") or []:
         source = repo.get("path") or ""
@@ -998,7 +998,7 @@ def _checkout_roots(pack) -> list:
             done = subprocess.run(["git", "-C", source, "branch", "--show-current"], capture_output=True, text=True, check=False)
         except OSError:
             continue
-        if (done.stdout or "").strip().startswith(prefix):
+        if ticket_branch(pack, (done.stdout or "").strip()):
             found.append(os.path.realpath(source))
     return found
 

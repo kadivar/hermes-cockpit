@@ -8090,6 +8090,13 @@ def test_a_worker_edits_only_the_ticket_checkout(env, pack_file, monkeypatch):
     assert os.path.realpath(source) in _checkout_roots(copied)
     fallback = {"slot_provider": "none", "branch_prefix": "work", "repos": copied["repos"]}
     assert os.path.realpath(source) in _checkout_roots(fallback)
+    subprocess.run(["git", "-C", str(source), "checkout", "-B", "agent/sfd-1-unit"], check=True, capture_output=True)
+    assert os.path.realpath(source) not in _checkout_roots(copied), "a branch the pack does not name is not the worker's"
+    unit_branches = {**copied, "worker_branch_prefixes": ["agent", "kadivar"]}
+    assert os.path.realpath(source) in _checkout_roots(unit_branches), "a release unit's branch the pack names is"
+    subprocess.run(["git", "-C", str(source), "checkout", "-B", "agentx/sfd-1"], check=True, capture_output=True)
+    assert os.path.realpath(source) not in _checkout_roots(unit_branches), "a prefix is a whole segment"
+    subprocess.run(["git", "-C", str(source), "checkout", "-B", "work/TASK-996"], check=True, capture_output=True)
     monkeypatch.setattr("cockpitlib.egress.subprocess.run", lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("down")))
     assert os.path.realpath(source) not in _checkout_roots(copied)
 
@@ -14250,3 +14257,18 @@ def test_a_pack_on_the_legacy_name_sees_the_same_runs_in_the_same_order(env, tmp
     pp_shape = {"testflow": {"run_dir": "test_run_{n:03d}"}}
     assert shown_runs(pp_shape, folder) == shown_runs(None, folder) == ["test_run_001", "test_run_002", "test_run_010"]
     assert shown_runs(pp_shape, str(tmp_path / "none")) == []
+
+
+def test_worker_branch_prefixes_are_validated_and_never_a_protected_branch(tmp_path):
+    from cockpitlib.pack import PackError, _worker_branch_prefixes, ticket_branch
+    data = {"worker_branch_prefixes": [" agent ", "kadivar"], "protected_branches": ["release"], "base_branch": "rc"}
+    _worker_branch_prefixes(data)
+    assert data["worker_branch_prefixes"] == ["agent", "kadivar"]
+    assert ticket_branch({**data, "branch_prefix": "feature"}, "agent/sfd-745-x") and ticket_branch({**data, "branch_prefix": "feature"}, "feature/SFD-1")
+    assert not ticket_branch({**data, "branch_prefix": "feature"}, "rc") and not ticket_branch({}, "agent/x") and ticket_branch({}, "work/x")
+    for bad in (["rc"], ["master"], ["release"], ["a/b"], [""], "agent", [3]):
+        with pytest.raises(PackError, match="worker_branch_prefixes"):
+            _worker_branch_prefixes({"worker_branch_prefixes": bad, "protected_branches": ["release"], "base_branch": "rc"})
+    untouched = {}
+    _worker_branch_prefixes(untouched)
+    assert "worker_branch_prefixes" not in untouched
