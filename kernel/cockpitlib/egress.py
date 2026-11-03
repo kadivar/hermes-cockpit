@@ -967,6 +967,10 @@ def check_bound(command: str, shell: bool = True) -> str:
 
 def _checkout_roots(pack) -> list:
     """Ticket checkouts a worker may edit. A mounted runtime counts only while it is on a ticket branch."""
+    return _worktree_roots() + [path for _name, path in _mounted_checkouts(pack)]
+
+
+def _worktree_roots() -> list:
     from .paths import wt
     found = []
     base = wt()
@@ -979,13 +983,19 @@ def _checkout_roots(pack) -> list:
                 path = os.path.join(folder, name)
                 if os.path.isdir(path):
                     found.append(os.path.realpath(path))
+    return found
+
+
+def _mounted_checkouts(pack) -> list:
+    """(repo name, real path) of each mounted repo on a ticket branch; none unless the runtime is mounted."""
     runtime = str((pack or {}).get("runtime") or "")
     mounted = runtime == "mounted"
     if not runtime:
         mounted = ((pack or {}).get("slot_provider") or "none") in ("none", "")
     if not mounted:
-        return found
+        return []
     from .pack import ticket_branch
+    found = []
     root_dir = os.environ.get("COCKPIT_ROOT") or ""
     for repo in ((pack or {}).get("repos") or {}).get("repos") or []:
         source = repo.get("path") or ""
@@ -999,8 +1009,25 @@ def _checkout_roots(pack) -> list:
         except OSError:
             continue
         if ticket_branch(pack, (done.stdout or "").strip()):
-            found.append(os.path.realpath(source))
+            found.append((str(repo.get("name") or ""), os.path.realpath(source)))
     return found
+
+
+def _card_repos(pack) -> list:
+    """Under egress.yaml card_repos_only, the repos cockpit recorded for the lane's running card (HERMES_KANBAN_TASK).
+    Empty when the pack does not opt in, outside a lane's card, or when the card names none: the fence is as before."""
+    if not ((pack or {}).get("egress") or {}).get("card_repos_only"):
+        return []
+    card = os.environ.get("HERMES_KANBAN_TASK") or ""
+    if not os.environ.get("COCKPIT_LANE") or not card:
+        return []
+    board = os.environ.get("HERMES_KANBAN_BOARD") or str((pack or {}).get("board") or "")
+    try:
+        from .kanban import card_entry
+        repos = card_entry(board, card).get("repos") or []
+    except Exception:
+        return []
+    return [str(repo) for repo in repos if str(repo).strip()] if isinstance(repos, list) else []
 
 
 READ_TOOLS = {"read", "read_file", "grep", "search", "search_files", "list", "glob"}
@@ -1235,13 +1262,21 @@ def _worker_write(command: str, pack, targets=None, shell: bool = True) -> str:
     targets = _write_targets(command, shell) if targets is None else targets
     if not targets:
         return ""
-    roots = _checkout_roots(pack) + pack_write_roots(pack, "worker")
+    mounted = _mounted_checkouts(pack)
+    own = _card_repos(pack)
+    # card_repos_only: a mounted checkout of a repo the running card does not name is not this card's to edit
+    foreign = [(name, path) for name, path in mounted if own and name not in own]
+    roots = _worktree_roots() + [path for name, path in mounted if (name, path) not in foreign] + pack_write_roots(pack, "worker")
     for target in targets:
         if target.startswith(UNRESOLVED):
             return _blocked(f"a write whose folder or variable this line changes ({target[len(UNRESOLVED):]}); write to a "
                             "full path in your ticket checkout")
-        if not _inside(target, roots):
-            return _blocked(f"a write outside your ticket checkouts ({target}); records change through cockpit verbs")
+        if _inside(target, roots):
+            continue
+        crossed = next((name for name, path in foreign if _inside(target, [path])), "")
+        if crossed:
+            return _blocked(f"{crossed} is not this card's repo ({', '.join(own)})")
+        return _blocked(f"a write outside your ticket checkouts ({target}); records change through cockpit verbs")
     return ""
 
 
