@@ -7,12 +7,27 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACK = os.path.join(ROOT, "packs", "acme", "pack.yaml")
 
 
+# Every repo a test makes starts on main, the fixtures' base branch, and its commits and tags are not signed, whatever
+# this machine's git says (a global commit.gpgsign/tag.gpgsign would need the owner's key in every test's git).
+GIT_CONFIG = (("init.defaultBranch", "main"), ("commit.gpgsign", "false"), ("tag.gpgsign", "false"))
+
+
+def _plain_git(monkeypatch) -> None:
+    monkeypatch.setenv("GIT_CONFIG_COUNT", str(len(GIT_CONFIG)))
+    for index, (key, value) in enumerate(GIT_CONFIG):
+        monkeypatch.setenv(f"GIT_CONFIG_KEY_{index}", key)
+        monkeypatch.setenv(f"GIT_CONFIG_VALUE_{index}", value)
+
+
+@pytest.fixture(autouse=True)
+def plain_git(monkeypatch):
+    """Every test's git, the env fixture's or not, uses GIT_CONFIG above over the machine's global config."""
+    _plain_git(monkeypatch)
+
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    # Every repo a test makes starts on main, the fixtures' base branch, whatever this machine's git defaults to.
-    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
-    monkeypatch.setenv("GIT_CONFIG_KEY_0", "init.defaultBranch")
-    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "main")
+    _plain_git(monkeypatch)
     workspace = tmp_path / "ws"
     root = tmp_path / "root"
     home = tmp_path / "hermes"

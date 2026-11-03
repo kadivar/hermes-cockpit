@@ -95,9 +95,10 @@ def _bumps_batch(pack, mode, named, body, prompt) -> dict:
 
 def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: str = "", prs=(), chrome: bool = False,
           policy: str = "kickoff", body: str = "", idempotency_key: str = "", model_override: str = "", seats=None,
-          environment: str = "", evidence=(), max_runtime_seconds: int = 0) -> dict:
+          environment: str = "", evidence=(), max_runtime_seconds: int = 0, card_repos=()) -> dict:
     """Start one card for this mode. A refusal raises Conflict with the reason the page shows. max_runtime_seconds goes
-    onto the one card a mode starts (Hermes ends its run past it); the per-repo rework cards a repo list makes carry none."""
+    onto the one card a mode starts (Hermes ends its run past it); the per-repo rework cards a repo list makes carry none.
+    card_repos (api.start_card's repos) are only recorded on that one card: unlike repos they never make a card per repo."""
     from .capacity import compute, refusal_for
     from .halt import describe, halted
     from .kanban import card_title, open_cards, open_twin, place_card
@@ -217,13 +218,20 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
     card_id = place_card(
         pack["board"], title, lane, "blocked" if waiting_for_tester else "ready", body=text, skills=skills,
         reason="waiting for the tester" if waiting_for_tester else "", kind=entry["title_kind"] if mode != "bumps" else ("bumps" if one_repo else ""),
-        key=one_repo, ticket=ticket, pack=pack, repos=named if mode != "bumps" else [repo], idempotency_key=idempotency_key,
+        key=one_repo, ticket=ticket, pack=pack, repos=_recorded(mode, named, repo, card_repos), idempotency_key=idempotency_key,
         model_override=model_override, max_runtime_seconds=max_runtime_seconds, scope="release" if policy == "release" else "",
     )
     if mode == "bumps":
         take_bumps(pack, repo, card_id, list(prs))
     return {"ok": True, "title": title, "card_id": card_id, "lane": lane,
             "display_name": pack["providers"]["coding"].get("display_name") or "Chat"}
+
+
+def _recorded(mode: str, named: list, repo: str, card_repos) -> list:
+    """The repos the one card records: a bumps card its repo; any other the page's repo list, else card_repos."""
+    if mode == "bumps":
+        return [repo]
+    return named or [str(item) for item in card_repos or () if str(item).strip()]
 
 
 def _evidence(paths) -> list:

@@ -8102,6 +8102,198 @@ def test_a_worker_edits_only_the_ticket_checkout(env, pack_file, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_card_writes_only_in_its_own_repos_when_the_pack_says_so(env, pack_file, tmp_path, monkeypatch):
+    """egress.yaml card_repos_only: a lane card that names its repos writes only in their mounted checkouts. Without the
+    key, without recorded repos, outside a card, and on the worktree runtime, the fence is as before."""
+    import shutil
+    import subprocess
+    import yaml
+    from cockpitlib.egress import check_bound, check_tool, explained
+    from cockpitlib.errors import PackError
+    from cockpitlib.kanban import remember_card
+    copied = tmp_path / "packs" / os.path.basename(os.path.dirname(pack_file))
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    raw = yaml.safe_load((copied / "egress.yaml").read_text(encoding="utf-8"))
+    (copied / "egress.yaml").write_text(yaml.safe_dump({**raw, "card_repos_only": True}, sort_keys=False), encoding="utf-8")
+    fenced = load(str(copied / "pack.yaml"))
+    assert fenced["egress"]["card_repos_only"] is True
+    (copied / "egress.yaml").write_text(yaml.safe_dump({**raw, "card_repos_only": "yes"}, sort_keys=False), encoding="utf-8")
+    with pytest.raises(PackError, match="card_repos_only is true or false"):
+        load(str(copied / "pack.yaml"))
+    (copied / "egress.yaml").write_text(yaml.safe_dump({**raw, "card_repos_only": True}, sort_keys=False), encoding="utf-8")
+    ticket = "TASK-1300"
+    own, other = [repo["name"] for repo in fenced["repos"]["repos"]][:2]
+    for name in (own, other):
+        subprocess.run(["git", "-C", str(env["root"] / "repos" / name), "checkout", "-B", f"{fenced['branch_prefix']}/{ticket}"],
+                       check=True, capture_output=True)
+    remember_card(str(fenced["board"]), "t_unit", "worker", ticket, repos=[own])
+    remember_card(str(fenced["board"]), "t_plain", "worker", ticket)
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_unit")
+    monkeypatch.delenv("HERMES_KANBAN_BOARD", raising=False)
+
+    def note(name):
+        return env["root"] / "repos" / name / "note"
+
+    def writes(name):
+        return check_bound(f"echo hi > {note(name)}")
+
+    if fenced["runtime"] == "mounted":
+        monkeypatch.setenv("COCKPIT_PACK", str(copied / "pack.yaml"))
+        assert writes(own) == ""
+        assert writes(other) == "blocked"
+        assert explained("blocked") == f"blocked: {other} is not this card's repo ({own})"
+        assert check_tool("write_file", {"path": str(note(own)), "content": "x"}) == ""
+        assert check_tool("write_file", {"path": str(note(other)), "content": "x"}) == "blocked"
+        assert f"{other} is not this card's repo" in explained("blocked")
+        assert check_tool("patch", {"path": str(note(other)), "old_string": "a", "new_string": "b"}) == "blocked"
+        # what the worker may write besides its checkouts stays as it was
+        assert check_bound("echo hi > /tmp/cockpit-not-a-checkout") == "blocked"
+        assert "outside your ticket checkouts" in explained("blocked")
+        for card in ("t_plain", "t_gone"):   # a card with no repos recorded, a card cockpit did not make
+            monkeypatch.setenv("HERMES_KANBAN_TASK", card)
+            assert writes(own) == "" and writes(other) == ""
+        monkeypatch.delenv("HERMES_KANBAN_TASK")   # no card at all
+        assert writes(own) == "" and writes(other) == ""
+        monkeypatch.setenv("HERMES_KANBAN_TASK", "t_unit")
+        monkeypatch.delenv("COCKPIT_LANE")   # the human's own session
+        assert writes(own) == "" and writes(other) == ""
+        monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+        monkeypatch.setenv("COCKPIT_PACK", pack_file)   # the key off: every ticket checkout, as before
+        assert writes(own) == "" and writes(other) == ""
+        assert check_tool("write_file", {"path": str(note(other)), "content": "x"}) == ""
+    if fenced["runtime"] == "worktree":
+        monkeypatch.setenv("COCKPIT_PACK", str(copied / "pack.yaml"))
+        for name in (own, other):
+            side = env["root"] / "wt" / ticket / name
+            side.mkdir(parents=True)
+            assert check_bound(f"echo hi > {side / 'note'}") == ""
+        assert writes(own) == "blocked" and writes(other) == "blocked"   # the mounted repos were never a worker's here
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_plugin_card_records_its_repos_and_the_card_fence_holds_it_to_them(env, pack_file, tmp_path, monkeypatch):
+    """api.start_card(repos=...) records the repos on the one card it starts: a rework (worker) card does not fan out
+    per repo and keeps its run limit; a short name resolves to its repos.yaml name; without repos nothing changes. Under
+    card_repos_only that card's worker cannot write into another repo's mounted checkout."""
+    import shutil
+    import sqlite3
+    import subprocess
+    import yaml
+    from cockpitlib import api
+    from cockpitlib.api import _resolve_repos
+    from cockpitlib.egress import check_bound, explained
+    from cockpitlib.errors import PackError
+    from cockpitlib.kanban import card_entry, db_path
+    copied = tmp_path / "packs" / os.path.basename(os.path.dirname(pack_file))
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    raw = yaml.safe_load((copied / "egress.yaml").read_text(encoding="utf-8"))
+    (copied / "egress.yaml").write_text(yaml.safe_dump({**raw, "card_repos_only": True}, sort_keys=False), encoding="utf-8")
+    monkeypatch.setenv("COCKPIT_PACK", str(copied / "pack.yaml"))
+    pack = load(str(copied / "pack.yaml"))
+    board = str(pack["board"])
+    own, other = [repo["name"] for repo in pack["repos"]["repos"]][:2]
+
+    def limit_of(card):
+        connection = sqlite3.connect(f"file:{db_path(board)}?mode=ro", uri=True)
+        try:
+            return connection.execute("select max_runtime_seconds from tasks where id = ?", (card,)).fetchone()[0]
+        finally:
+            connection.close()
+
+    for bad in ("api", [1], {own: True}, b"api"):
+        with pytest.raises(CockpitError, match="repos is a list of repo names"):
+            api.start_card("worker", f"{pack['jira_project']}-1400", policy="release", repos=bad)
+    # a name that resolves to no repo is refused, not dropped (the fence would fail open), and starts no card
+    with pytest.raises(CockpitError, match="no-such-repo is not a repo of this pack"):
+        api.start_card("worker", f"{pack['jira_project']}-1403", policy="release", repos=[own, "no-such-repo"])
+    assert api.board_cards(f"{pack['jira_project']}-1403") == []
+    # without repos: one card, no repos recorded, as before
+    plain = api.start_card("worker", f"{pack['jira_project']}-1401", body="unit 0", policy="release")
+    assert "repos" not in card_entry(board, plain["card_id"]) and "cards" not in plain and "repos" not in plain
+    ticket = f"{pack['jira_project']}-1402"
+    started = api.start_card("worker", ticket, body="unit 1", policy="release", max_runtime_seconds=900,
+                             repos=(name for name in [own]))   # a generator is read once, then checked
+    assert "cards" not in started and len(api.board_cards(ticket)) == 1   # one card, not one per repo
+    assert started["repos"] == [own]                                     # the resolved names come back
+    assert card_entry(board, started["card_id"])["repos"] == [own]
+    assert limit_of(started["card_id"]) == 900                           # the run limit stays on it
+    # a short name: a repos.yaml label, else the one name it prefixes with a dot
+    shaped = {"repos": {"repos": [{"name": "core.engines.example.net"}, {"name": "web.apps.example.net", "label": "front"},
+                                  {"name": "ops.a.example.net"}, {"name": "ops.b.example.net"}, {"name": "api"}]}}
+    assert _resolve_repos(["core", "front", "web.apps.example.net", "api", "core", ""], shaped) == [
+        "core.engines.example.net", "web.apps.example.net", "api"]
+    with pytest.raises(CockpitError, match="nope is not a repo of this pack"):
+        _resolve_repos(["core", "nope"], shaped)
+    with pytest.raises(CockpitError, match=r"ops is ambiguous \(ops.a.example.net, ops.b.example.net\)"):
+        _resolve_repos(["ops"], shaped)
+    repos_yaml = yaml.safe_load((copied / "repos.yaml").read_text(encoding="utf-8"))
+    repos_yaml["repos"][0]["label"] = ""
+    (copied / "repos.yaml").write_text(yaml.safe_dump(repos_yaml, sort_keys=False), encoding="utf-8")
+    with pytest.raises(PackError, match="label is the repo's short name"):
+        load(str(copied / "pack.yaml"))
+    repos_yaml["repos"][1]["label"] = "short"   # two repos, one label
+    repos_yaml["repos"][0]["label"] = "short"
+    (copied / "repos.yaml").write_text(yaml.safe_dump(repos_yaml, sort_keys=False), encoding="utf-8")
+    with pytest.raises(PackError, match="label short is on more than one repo"):
+        load(str(copied / "pack.yaml"))
+    repos_yaml["repos"][1].pop("label")
+    repos_yaml["repos"][0]["label"] = other   # a label that is another repo's name
+    (copied / "repos.yaml").write_text(yaml.safe_dump(repos_yaml, sort_keys=False), encoding="utf-8")
+    with pytest.raises(PackError, match=f"label {other} is another repo's name"):
+        load(str(copied / "pack.yaml"))
+    repos_yaml["repos"][0]["label"] = "short"
+    (copied / "repos.yaml").write_text(yaml.safe_dump(repos_yaml, sort_keys=False), encoding="utf-8")
+    assert load(str(copied / "pack.yaml"))["repos"]["repos"][0]["label"] == "short"
+    # the card fence reads those repos: the worker writes in its own repo's checkout, not in the other's
+    for name in (own, other):
+        subprocess.run(["git", "-C", str(env["root"] / "repos" / name), "checkout", "-B", f"{pack['branch_prefix']}/{ticket}"],
+                       check=True, capture_output=True)
+    monkeypatch.setenv("COCKPIT_LANE", "worker-1")
+    monkeypatch.setenv("HERMES_KANBAN_TASK", started["card_id"])
+    monkeypatch.delenv("HERMES_KANBAN_BOARD", raising=False)
+    note = {name: env["root"] / "repos" / name / "note" for name in (own, other)}
+    if pack["runtime"] == "mounted":
+        assert check_bound(f"echo hi > {note[own]}") == ""
+        assert check_bound(f"echo hi > {note[other]}") == "blocked"
+        assert explained("blocked") == f"blocked: {other} is not this card's repo ({own})"
+        monkeypatch.setenv("HERMES_KANBAN_TASK", plain["card_id"])   # the card that named none: every checkout, as before
+        assert check_bound(f"echo hi > {note[other]}") == ""
+    else:   # a worktree runtime never let a worker write in the mounted repos; the card's repos change nothing there
+        assert check_bound(f"echo hi > {note[own]}") == "blocked" and check_bound(f"echo hi > {note[other]}") == "blocked"
+
+
+def test_the_card_index_is_replaced_whole_so_a_reader_never_sees_half_a_file(env, monkeypatch):
+    """cards.json is written to a temp file in its folder and moved over the old one: a write that fails midway leaves
+    the previous index readable (the card fence reads it), and no temp file stays behind."""
+    import json
+    from cockpitlib import kanban
+    from cockpitlib.kanban import card_entry, mark_card, remember_card
+    remember_card("b", "t_1", "worker", "TASK-1", repos=["one"])
+    mark_card("b", "t_1", seen=True)
+    path = kanban._index_path()
+    before = open(path, encoding="utf-8").read()
+    present = sorted(os.listdir(os.path.dirname(path)))
+    assert card_entry("b", "t_1") == {"kind": "worker", "ticket": "TASK-1", "key": "", "repos": ["one"], "seen": True}
+    real = json.dump
+
+    def torn(data, handle, *args, **kwargs):
+        handle.write('{"b": {"t_1": {"kind"')   # half a file, then the writer dies
+        raise OSError("disk full")
+
+    monkeypatch.setattr(kanban.json, "dump", torn)
+    for write in (lambda: remember_card("b", "t_2", "worker", "TASK-2", repos=["two"]), lambda: mark_card("b", "t_1", seen=False)):
+        with pytest.raises(OSError):
+            write()
+        assert open(path, encoding="utf-8").read() == before
+        assert card_entry("b", "t_1")["repos"] == ["one"]
+        assert sorted(os.listdir(os.path.dirname(path))) == present   # the temp file is gone
+    monkeypatch.setattr(kanban.json, "dump", real)
+    remember_card("b", "t_2", "worker", "TASK-2", repos=["two"])
+    assert card_entry("b", "t_2")["repos"] == ["two"] and sorted(os.listdir(os.path.dirname(path))) == present
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_tester_run_without_complete_or_block_is_failed(env, pack_file, monkeypatch):
     import time
     monkeypatch.setenv("COCKPIT_PACK", pack_file)

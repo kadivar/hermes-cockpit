@@ -26,7 +26,7 @@
     "require": "(version: int) -> None",
     "resume_ticket": "(ticket: str) -> str",
     "runs": "(card: str, pack=None) -> list",
-    "start_card": "(mode: str, ticket: str, body: str = '', policy: str = 'kickoff', pack=None, prompt: str = '', idempotency_key: str = '', model_override: str = '', max_runtime_seconds: int = 0) -> dict",
+    "start_card": "(mode: str, ticket: str, body: str = '', policy: str = 'kickoff', pack=None, prompt: str = '', idempotency_key: str = '', model_override: str = '', max_runtime_seconds: int = 0, repos=()) -> dict",
     "ticket_owner": "(ticket: str) -> str",
     "unblock": "(card: str, pack=None) -> None",
     "wake_marker": "(plugin: str) -> str",

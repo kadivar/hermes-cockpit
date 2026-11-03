@@ -90,6 +90,23 @@ def _index() -> dict:
     return loaded if isinstance(loaded, dict) else {}
 
 
+def _write_index(path: str, index: dict) -> None:
+    """Write cards.json whole: a temp file in its folder, then moved over the old one, so a reader (the card fence)
+    sees the old index or the new, never half of one. A failed write leaves the old index and no temp file."""
+    import tempfile
+    handle, temp = tempfile.mkstemp(prefix=".cards.json.", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            json.dump(index, stream)
+        os.replace(temp, path)
+    except BaseException:
+        try:
+            os.unlink(temp)
+        except OSError:
+            pass
+        raise
+
+
 def remember_card(slug: str, card: str, kind: str, ticket: str = "", key: str = "", scope: str = "", repos=(), intent: str = "") -> None:
     """Record what cockpit made this card for, so a reworded title never changes its flow or its twin. A card started
     in a scope (a release) records it: the intents its lane writes are in that scope. Its repos say whose pull
@@ -102,8 +119,7 @@ def remember_card(slug: str, card: str, kind: str, ticket: str = "", key: str = 
     board[card] = {"kind": kind, "ticket": ticket, "key": key, **({"scope": scope} if scope else {}), **({"repos": list(repos)} if repos else {}),
                    **({"intent": intent} if intent else {})}
     index[slug] = board
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(index, handle)
+    _write_index(path, index)
 
 
 def mark_card(slug: str, card: str, **fields) -> None:
@@ -115,8 +131,7 @@ def mark_card(slug: str, card: str, **fields) -> None:
     entry = board.get(card) if isinstance(board.get(card), dict) else {}
     board[card] = {**entry, **fields}
     index[slug] = board
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(index, handle)
+    _write_index(path, index)
 
 
 def card_entry(slug: str, card: str) -> dict:

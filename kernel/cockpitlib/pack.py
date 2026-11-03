@@ -928,6 +928,8 @@ def _egress(egress) -> None:
     if not isinstance(probes, dict) or set(probes) - {"refused", "allowed"} or not all(
             isinstance(value, list) and all(isinstance(item, str) and item for item in value) for value in probes.values()):
         raise PackError("egress.yaml host_probes is {refused: [commands], allowed: [commands]}")
+    if not isinstance(egress.get("card_repos_only", False), bool):
+        raise PackError("egress.yaml card_repos_only is true or false")
     seats = [kind for kind in SEAT_KINDS if kind not in ("_common", "root")]
     for field in ("role_deny", "write_roots"):
         block = egress.get(field) or {}
@@ -1034,6 +1036,8 @@ def _repo_setup(data, repo) -> None:
         raise PackError(f"{label}: hooks_path is a folder")
     if "branch_suffix_when_held" in repo and (not isinstance(repo["branch_suffix_when_held"], str) or not repo["branch_suffix_when_held"]):
         raise PackError(f"{label}: branch_suffix_when_held is a suffix")
+    if "label" in repo and (not isinstance(repo["label"], str) or not repo["label"].strip()):
+        raise PackError(f"{label}: label is the repo's short name (a plugin may name the repo by it)")
     if "shipped" in repo and not isinstance(repo["shipped"], bool):
         raise PackError(f"{label}: shipped is true or false (false: not a product, its advisories are not read)")
     if "watched" in repo and not isinstance(repo["watched"], bool):
@@ -1412,6 +1416,23 @@ def _cards(data) -> None:
             raise PackError(f"skills.yaml cards.titles.{kind} must start with {{ticket}}")
 
 
+def _repo_labels(repos) -> None:
+    """A repo's label names that repo alone: not two repos', and not another repo's name. Checked only when labels are
+    present; a pack without them loads as before."""
+    labelled = [repo for repo in repos if isinstance(repo, dict) and "label" in repo]
+    if not labelled:
+        return
+    names = {str(repo.get("name") or "") for repo in repos if isinstance(repo, dict)}
+    seen = set()
+    for repo in labelled:
+        label = repo["label"]
+        if label in seen:
+            raise PackError(f"repos.yaml: label {label} is on more than one repo")
+        seen.add(label)
+        if label in names and label != repo.get("name"):
+            raise PackError(f"repos.yaml {repo.get('name')}: label {label} is another repo's name")
+
+
 def _skill_names(data) -> list:
     names = []
     for values in ((data["skills"].get("cards") or {}).get("skills") or {}).values():
@@ -1422,6 +1443,7 @@ def _skill_names(data) -> list:
         if listed is not None and (not isinstance(listed, list) or not all(isinstance(item, str) for item in listed)):
             raise PackError(f"repos.yaml {repo.get('name')}: skills must be a list of names")
         names.extend(listed or [])
+    _repo_labels(data["repos"]["repos"])
     skills = data["skills"]
     for group in ("kickoff", "intent"):
         block = skills.get(group)

@@ -31,16 +31,57 @@ def plugin_block(name: str, pack=None) -> dict:
 
 
 def start_card(mode: str, ticket: str, body: str = "", policy: str = "kickoff", pack=None, prompt: str = "",
-               idempotency_key: str = "", model_override: str = "", max_runtime_seconds: int = 0) -> dict:
+               idempotency_key: str = "", model_override: str = "", max_runtime_seconds: int = 0, repos=()) -> dict:
     """Start a card for a kickoff mode with the Kick off page's own checks: halt, twin, capacity, the lane the pack
     picks, a slot, the tester's slot, the browser loan. policy="release" records the go instead of asking for it.
     max_runtime_seconds: Hermes ends and re-queues the card's run past this many seconds (0: no limit, as before); it
-    is carried by the one card a mode starts, not by the per-repo rework cards a repo list makes."""
+    is carried by the one card a mode starts, not by the per-repo rework cards a repo list makes.
+    repos: the repos this one card works in, recorded on it (its own PRs, its repos' skills, and the egress.yaml
+    card_repos_only fence). Each is a repos.yaml name, or a short name that resolves to one (_resolve_repos); one that
+    resolves to none or to several is refused with CockpitError and no card starts. They never fan the card out: a rework
+    still starts one card, with its time limit; a bumps card stays keyed by its repo. Given repos, the result carries the
+    resolved names as `repos`. Empty (the default): the card records no repos and the result is as before."""
     from .kickoff import start
     if isinstance(max_runtime_seconds, bool) or not isinstance(max_runtime_seconds, int) or max_runtime_seconds < 0:
         raise CockpitError(f"max_runtime_seconds is a whole number of seconds, 0 for no limit, not {max_runtime_seconds!r}")
-    return start(_pack(pack), mode, ticket=ticket, prompt=prompt, body=body, policy=policy,
-                 idempotency_key=idempotency_key, model_override=model_override, max_runtime_seconds=max_runtime_seconds)
+    if isinstance(repos, (str, bytes, dict)):
+        raise CockpitError(f"repos is a list of repo names, not {repos!r}")
+    try:
+        given = list(repos or ())   # read once: a generator is spent by its first pass
+    except TypeError:
+        raise CockpitError(f"repos is a list of repo names, not {repos!r}") from None
+    if not all(isinstance(item, str) for item in given):
+        raise CockpitError(f"repos is a list of repo names, not {given!r}")
+    data = _pack(pack)
+    named = _resolve_repos(given, data)
+    started = start(data, mode, ticket=ticket, prompt=prompt, body=body, policy=policy,
+                    idempotency_key=idempotency_key, model_override=model_override, max_runtime_seconds=max_runtime_seconds,
+                    card_repos=named)
+    return {**started, "repos": named} if given else started
+
+
+def _resolve_repos(names: list, pack=None) -> list:
+    """The repos.yaml names these stand for, in order, once each: a repos.yaml name as it is; else the repo whose
+    repos.yaml `label` it is; else the one repo whose name starts with it and a dot (core: core.engines.example.net).
+    A blank name is skipped. A name that matches none, or several, raises CockpitError naming it: a dropped name would
+    leave the card fence open."""
+    repos = [repo for repo in ((_pack(pack).get("repos") or {}).get("repos") or []) if isinstance(repo, dict) and repo.get("name")]
+    found = []
+    for raw in names or ():
+        name = str(raw or "").strip()
+        if not name:
+            continue
+        exact = [str(repo["name"]) for repo in repos if str(repo["name"]) == name]
+        labelled = [str(repo["name"]) for repo in repos if str(repo.get("label") or "") == name]
+        prefixed = [str(repo["name"]) for repo in repos if str(repo["name"]).startswith(name + ".")]
+        match = exact or labelled or prefixed
+        if not match:
+            raise CockpitError(f"{name} is not a repo of this pack")
+        if len(match) > 1:
+            raise CockpitError(f"{name} is ambiguous ({', '.join(match)})")
+        if match[0] not in found:
+            found.append(match[0])
+    return found
 
 
 def archive(card: str, reason: str, plugin: str, pack=None) -> dict:
