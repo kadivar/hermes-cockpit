@@ -896,11 +896,20 @@ def begin_change(pack, ticket: str, text: str, lane: str) -> dict:
     from .halt import refuse
     refuse(ticket)
     from .paths import qa
-    from .slots import data_ready, free_slots, warm_slot
     folder = os.path.join(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
     read = os.path.join(folder, "ticket.md")
     open(read, "w", encoding="utf-8").write((text or ticket).strip() + "\n")
+    claimed = claim_slot(pack, ticket, lane)
+    trace = os.path.join(folder, "trace.md")
+    open(trace, "w", encoding="utf-8").write(f"trace after slot {claimed['slot']}\n")
+    return {"read": read, "slot": claimed["slot"], "warm": claimed["warm"], "trace": trace}
+
+
+def claim_slot(pack, ticket: str, lane: str) -> dict:
+    """Warm the first free slot whose data is ready for the ticket, owned by the lane: intake's claim, and a release
+    worker card's when its ticket holds no slot yet."""
+    from .slots import data_ready, free_slots, warm_slot
     count = int((pack.get("seats") or {}).get("slots") or 0)
     open_slots = free_slots(count)
     if not open_slots:
@@ -909,10 +918,7 @@ def begin_change(pack, ticket: str, text: str, lane: str) -> dict:
     if not free:
         raise CockpitError(data_ready(pack, open_slots[0]))
     slot = free[0]
-    warm = warm_slot(slot, ticket, lane, pack)
-    trace = os.path.join(folder, "trace.md")
-    open(trace, "w", encoding="utf-8").write(f"trace after slot {slot}\n")
-    return {"read": read, "slot": slot, "warm": warm, "trace": trace}
+    return {"slot": slot, "warm": warm_slot(slot, ticket, lane, pack)}
 
 
 def finish_intake(pack, card_id, proposal) -> dict:
