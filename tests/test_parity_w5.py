@@ -736,6 +736,8 @@ def test_a_plugin_starts_a_card_with_a_run_limit_and_archives_its_own_cards(env,
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
+    from cockpitlib.settings import load as load_settings, save as save_settings
+    save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 2}})   # two tickets' worker cards: a slot each
     board = pack["board"]
     ticket = f"{pack['jira_project']}-99"
     assert api.API_VERSION == 1

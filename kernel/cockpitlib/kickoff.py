@@ -55,6 +55,41 @@ def own_idle_slot(pack, ticket: str, count: int, steps) -> int:
     return 1
 
 
+def _release_takes_slot(policy: str, entry: dict, ticket: str, seats: dict, steps) -> bool:
+    """A release starts a ticket's worker cards without an intake, so its first worker card claims the slot intake
+    would have: one slot then runs one ticket's worker cards at a time. A ticket that holds its slot is seated by it
+    (own_idle_slot); a mode with its own slot step, other lanes and human kickoffs are unchanged."""
+    if policy != "release" or not ticket or not seats.get("slots") or "slot" in steps:
+        return False
+    if entry["lane_kind"] != "worker" or entry["capacity_bucket"] != "dev":
+        return False
+    from .slots import slot_of
+    return not slot_of(ticket, seats["slots"])
+
+
+def _claim_for_release(pack, entry: dict, ticket: str, lane: str) -> str:
+    """Claim the free slot for the ticket through intake's claim; no ticket read or trace, those are intake's. The
+    card's seat is then picked again, so a pack with lanes.by_slot seats it on the slot it claimed, which that seat owns."""
+    from .acts import claim_slot
+    from .halt import refuse
+    from .kanban import open_cards
+    from .lanes import free_lane
+    from .slots import write_owner
+    refuse(ticket)
+    claimed = claim_slot(pack, ticket, lane)
+    from .errors import Conflict
+    from .slots import slot_of
+    count = int((pack.get("seats") or {}).get("slots") or 0)
+    if slot_of(ticket, count) != claimed["slot"]:
+        # warm_slot answers "warming" without claiming when another process holds the slot's lock: the card would run
+        # with no slot held and the cap would not hold. Ask again next tick.
+        raise Conflict("no free dev seat")
+    seated = free_lane(entry["lane_kind"], pack, open_cards(pack["board"]), ticket=ticket)
+    if seated != lane:
+        write_owner(claimed["slot"], seated)
+    return seated
+
+
 def batch_key(pack, now=None) -> str:
     """The ticket a batch of dependency bumps is under: the pack's forge.bump_batch template ({project}, {week},
     {month}, {date}), else <project>-BUMPS."""
@@ -185,6 +220,8 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
     if "slot" in steps and seats["slots"]:
         from .acts import begin_change
         begin_change({**pack, "seats": seats}, ticket, prompt, lane)
+    elif _release_takes_slot(policy, entry, ticket, seats, steps):
+        lane = _claim_for_release({**pack, "seats": seats}, entry, ticket, lane)
     if batch:
         return _bumps_batch(pack, mode, named, body, prompt)
     from .acts import kickoff_text, take_bumps
