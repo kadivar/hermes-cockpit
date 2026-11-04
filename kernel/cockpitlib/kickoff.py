@@ -84,6 +84,8 @@ def _claim_for_release(pack, entry: dict, ticket: str, lane: str) -> str:
         # warm_slot answers "warming" without claiming when another process holds the slot's lock: the card would run
         # with no slot held and the cap would not hold. Ask again next tick.
         raise Conflict("no free dev seat")
+    from .slots import mark_release_claim
+    mark_release_claim(claimed["slot"], ticket)
     seated = free_lane(entry["lane_kind"], pack, open_cards(pack["board"]), ticket=ticket)
     if seated != lane:
         write_owner(claimed["slot"], seated)
@@ -179,6 +181,9 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
             raise Conflict("intake is waiting for go")
     seats = seats or load_settings(pack)["seats"]
     from .capacity import caps_for
+    if _release_takes_slot(policy, entry, ticket, seats, steps):
+        from .slots import hand_over_release_slots
+        hand_over_release_slots(pack, seats["slots"], ticket)   # the last release ticket is done with it: no gc wait
     free = len(free_slots(seats["slots"])) + own_idle_slot(pack, ticket, seats["slots"], steps)
     caps = caps_for(pack, seats, free, open_cards(pack["board"]))
     bucket = entry["capacity_bucket"]

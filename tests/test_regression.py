@@ -14625,3 +14625,121 @@ def test_a_release_worker_card_whose_slot_is_still_warming_elsewhere_waits(env, 
     with pytest.raises(Conflict, match="no free dev seat"):
         api.start_card("worker", ticket, body="unit", policy="release")
     assert api.board_cards(ticket) == [] and slots.slot_of(ticket, 1) == 0
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_release_ticket_done_with_its_slot_hands_it_to_the_next_release_ticket_at_once(env, pack_file, monkeypatch):
+    """A release moves ticket to ticket: a slot a release card claimed keeps nothing warm, so once its ticket has no
+    open card (claimed and in_progress count as open) and the slot has sat idle a short grace, the next release ticket
+    takes it (no slot-gc wait, which cost up to ~10 min per ticket). Within the grace the ticket keeps it for its next
+    step. A slot an intake claimed later (the release mark is gone, even if it once was a release slot) and a human's
+    slot are never taken."""
+    import time
+    from cockpitlib import api
+    from cockpitlib.acts import free_ticket_slots
+    from cockpitlib.errors import Conflict
+    from cockpitlib.settings import load as load_settings, save as save_settings
+    from cockpitlib.slots import (RELEASE_GRACE_SECONDS, RELEASE_MARK, free_slots, read_ticket, slot_of, state_dir,
+                                  write_owner, write_ticket)
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 1}})
+    first, second, third, fourth = (f"{pack['jira_project']}-{n}" for n in (1530, 1531, 1532, 1533))
+    mark = os.path.join(state_dir(1), RELEASE_MARK)
+
+    def idle(seconds):
+        stamp = str(time.time() - seconds)
+        for name in ("last_activity", "claim"):
+            open(os.path.join(state_dir(1), name), "w", encoding="utf-8").write(stamp)
+
+    assert 30 < RELEASE_GRACE_SECONDS < 200
+    started = api.start_card("worker", first, body="unit 1", policy="release")
+    assert open(mark, encoding="utf-8").read().strip() == first   # the mark names the claiming ticket
+    idle(200)
+    for status in ("ready", "claimed", "in_progress", "running", "blocked"):   # an open card keeps the slot
+        _card_status(pack, started["card_id"], status)
+        with pytest.raises(Conflict, match="no free dev seat"):
+            api.start_card("worker", second, body="unit 2", policy="release")
+        assert slot_of(first, 1) == 1
+    _card_status(pack, started["card_id"], "done")
+    idle(30)   # done, but used 30 s ago: its next step (the tester card on the next tick) keeps it
+    with pytest.raises(Conflict, match="no free dev seat"):
+        api.start_card("worker", second, body="unit 2", policy="release")
+    assert slot_of(first, 1) == 1
+    idle(200)
+    other = api.start_card("worker", second, body="unit 2", policy="release")   # no gc in between
+    assert slot_of(second, 1) == 1 and slot_of(first, 1) == 0 and other["card_id"]
+    assert open(mark, encoding="utf-8").read().strip() == second
+    # the 'claim' stamp went with the free: an old one would hide the slot from free_slots for ten minutes
+    _card_status(pack, other["card_id"], "done")
+    assert free_ticket_slots(pack, second) == [1] and not os.path.isfile(mark) and free_slots(1) == [1]
+    # an intake claims the slot (a real claim): no release mark, so it is never handed over
+    intake = api.start_card("intake", third, prompt="read it")
+    assert slot_of(third, 1) == 1 and not os.path.isfile(mark)
+    _card_status(pack, intake["card_id"], "done")
+    idle(200)
+    with pytest.raises(Conflict, match="no free dev seat"):
+        api.start_card("worker", fourth, body="unit 4", policy="release")
+    assert slot_of(third, 1) == 1
+    # a stale mark naming another ticket than the slot's is not a release claim of this ticket
+    open(mark, "w", encoding="utf-8").write(first + "\n")
+    with pytest.raises(Conflict, match="no free dev seat"):
+        api.start_card("worker", fourth, body="unit 4", policy="release")
+    assert read_ticket(1) == third
+    # a human's slot is never handed over, even with a matching mark
+    write_owner(1, "human")
+    write_ticket(1, third)
+    open(mark, "w", encoding="utf-8").write(third + "\n")
+    with pytest.raises(Conflict, match="no free dev seat"):
+        api.start_card("worker", fourth, body="unit 4", policy="release")
+    assert read_ticket(1) == third
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_release_slot_handover_skips_a_locked_or_failing_slot_and_frees_only_one(env, pack_file, monkeypatch):
+    """The handover frees under the slot's lock: a slot another process holds is skipped. A slot whose down fails is
+    skipped too and start_card answers no seat rather than raising. With two handable slots only one is freed."""
+    import subprocess
+    import sys
+    import time
+    from cockpitlib import api, slots
+    from cockpitlib.errors import Conflict
+    from cockpitlib.settings import load as load_settings, save as save_settings
+    from cockpitlib.slots import CockpitError, slot_of, state_dir
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 2}})
+    a, b, c, d = (f"{pack['jira_project']}-{n}" for n in (1540, 1541, 1542, 1543))
+    cards = [api.start_card("worker", ticket, body=f"unit {ticket}", policy="release") for ticket in (a, b)]
+    assert slot_of(a, 2) == 1 and slot_of(b, 2) == 2
+    for card in cards:
+        _card_status(pack, card["card_id"], "done")
+    for slot in (1, 2):
+        open(os.path.join(state_dir(slot), "last_activity"), "w", encoding="utf-8").write(str(time.time() - 200))
+    # another live process holds both slots' locks: nothing is freed
+    holder = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        for slot in (1, 2):
+            open(os.path.join(state_dir(slot), "lock"), "w", encoding="utf-8").write(f"{holder.pid}:0")
+        with pytest.raises(Conflict, match="no free dev seat"):
+            api.start_card("worker", c, body="unit c", policy="release")
+        assert slot_of(a, 2) == 1 and slot_of(b, 2) == 2
+    finally:
+        holder.kill()
+        holder.wait()
+    for slot in (1, 2):
+        os.remove(os.path.join(state_dir(slot), "lock"))
+    # the provider's down fails: the slot is skipped, no error escapes start_card
+    def broken(self, slot):
+        raise CockpitError("slot down failed: boom")
+    downs = (slots.NoneProvider.down, slots.CommandProvider.down)
+    slots.NoneProvider.down = slots.CommandProvider.down = broken
+    try:
+        with pytest.raises(Conflict, match="no free dev seat"):
+            api.start_card("worker", c, body="unit c", policy="release")
+    finally:
+        slots.NoneProvider.down, slots.CommandProvider.down = downs
+    assert slot_of(a, 2) == 1 and slot_of(b, 2) == 2
+    # two slots could go: only the first is handed over, the other ticket keeps its slot
+    started = api.start_card("worker", c, body="unit c", policy="release")
+    assert started["card_id"] and slot_of(c, 2) == 1 and slot_of(a, 2) == 0 and slot_of(b, 2) == 2

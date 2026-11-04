@@ -297,6 +297,7 @@ def warm_slot(slot: int, ticket: str, owner: str, pack=None) -> str:
     _acquire(slot)
     write_owner(slot, owner)
     write_ticket(slot, ticket)
+    clear_release_claim(slot)   # a new claim: a release claim marks it again (kickoff._claim_for_release)
     open(os.path.join(folder, "state"), "w", encoding="utf-8").write("warming\n")
     open(os.path.join(folder, "bringup.log"), "w", encoding="utf-8").write("started\n")
     touch(slot)
@@ -559,6 +560,7 @@ def mark_ready(slot: int, state: str) -> None:
         state = "down"
         write_owner(slot, "free")
         write_ticket(slot, "")
+        clear_release_claim(slot)
         os.remove(down)
     open(os.path.join(state_dir(slot), "state"), "w", encoding="utf-8").write(state + "\n")
     lock = os.path.join(state_dir(slot), "lock")
@@ -766,6 +768,75 @@ def exec_refused(pack, argv) -> str:
     return ""
 
 
+# A slot a release card claimed (kickoff._claim_for_release) rather than an intake: it keeps no worktree or data warm
+# for its ticket, so once that ticket has no open card the next release ticket takes it at once instead of waiting
+# for slot gc (one ticket after another, as a release moves). The mark names the claiming ticket; any new claim
+# (warm_slot) and every path that frees the slot removes it (clear_release_claim).
+RELEASE_MARK = "release-claim"
+# How long a release-claimed slot must sit idle (last_active) before it is handed over: the ticket's next step (its
+# tester card, placed on the next supervisor tick) keeps the slot it just used.
+RELEASE_GRACE_SECONDS = 120
+
+
+def mark_release_claim(slot: int, ticket: str) -> None:
+    folder = state_dir(slot)
+    os.makedirs(folder, exist_ok=True)
+    open(os.path.join(folder, RELEASE_MARK), "w", encoding="utf-8").write(ticket + "\n")
+
+
+def clear_release_claim(slot: int) -> None:
+    path = os.path.join(state_dir(slot), RELEASE_MARK)
+    if os.path.isfile(path):
+        os.remove(path)
+
+
+def release_claim_of(slot: int) -> str:
+    """The ticket whose release card claimed the slot, or "" for any other claim."""
+    path = os.path.join(state_dir(slot), RELEASE_MARK)
+    try:
+        return open(path, encoding="utf-8").read().strip()
+    except OSError:
+        return ""
+
+
+def _open_card_tickets(pack) -> set:
+    """Tickets with a card that is not finished, claimed and in_progress included (kanban.OPEN), and scheduled too."""
+    from .kanban import OPEN, OPEN_STATUSES, board_cards
+    board = str((pack or {}).get("board") or "")
+    statuses = set(OPEN) | set(OPEN_STATUSES)
+    return {card["ticket"] for card in board_cards(board) if card.get("status") in statuses} if board else set()
+
+
+def hand_over_release_slots(pack, count: int, ticket: str) -> list:
+    """Free one release-claimed slot whose ticket (not this one) has no open card and that has been idle the grace;
+    a human's or an intake's slot is never taken, and nothing is freed while a slot is already free. The slots freed,
+    for the capacity check that follows.
+
+    This runs inside start_card: a CommandProvider's down is the pack's down command, run synchronously (up to its
+    timeout), so the card's start waits for it. A slot whose free fails, or whose lock another process holds, is
+    skipped; the slot gc takes it later."""
+    count = int(count or 0)
+    if free_slots(count):
+        return []
+    provider = provider_for((pack or {}).get("slot_provider"), pack)
+    open_tickets = _open_card_tickets(pack)
+    for slot in range(1, count + 1):
+        holder = read_ticket(slot)
+        if not holder or holder == ticket or release_claim_of(slot) != holder or read_owner(slot) in ("human", "free"):
+            continue
+        if holder in open_tickets or time.time() - last_active(slot) < RELEASE_GRACE_SECONDS:
+            continue
+        try:
+            with _held(slot):   # no wait: a slot another process holds is skipped
+                if release_claim_of(slot) != holder or read_ticket(slot) != holder:
+                    continue
+                provider.free(slot)
+        except Exception:   # a failing or refused down must never fail the card's start; gc retries the slot
+            continue
+        return [slot]
+    return []
+
+
 class NoneProvider:
     """Worktrees on the host. No runtime to start."""
 
@@ -805,14 +876,21 @@ class NoneProvider:
                 continue
             if time.time() - last_active(slot) < window or read_ticket(slot) in open_tickets:
                 continue
-            stop_slot_runtime(slot)
-            self.down(slot)
-            write_owner(slot, "free")
-            write_ticket(slot, "")
-            if kept:
-                os.remove(os.path.join(state_dir(slot), "stack-kept"))
+            self.free(slot)
             collected.append(slot)
         return collected
+
+    def free(self, slot) -> None:
+        """Give the slot back: its runtime stopped and down, no owner, no ticket, no claim (what gc does to an idle slot)."""
+        stop_slot_runtime(slot)
+        self.down(slot)
+        write_owner(slot, "free")
+        write_ticket(slot, "")
+        clear_release_claim(slot)
+        for name in ("stack-kept", "claim"):
+            path = os.path.join(state_dir(slot), name)
+            if os.path.isfile(path):
+                os.remove(path)
 
     def login(self, ticket, user):
         return {"ticket": ticket, "user": user, "password": "slot-local"}
