@@ -1143,7 +1143,7 @@ def refuse_busy(pack, ticket) -> None:
 
 
 def free_ticket_slots(pack, ticket) -> list:
-    from .slots import stop_slot_runtime, write_owner, write_ticket
+    from .slots import clear_release_claim, stop_slot_runtime, write_owner, write_ticket
     provider = _provider(pack)
     freed = []
     for row in provider.status(count=max(1, pack["seats"]["slots"])):
@@ -1153,6 +1153,7 @@ def free_ticket_slots(pack, ticket) -> list:
         provider.down(row["slot"])
         write_owner(row["slot"], "free")
         write_ticket(row["slot"], "")
+        clear_release_claim(row["slot"])
         freed.append(row["slot"])
     return freed
 
@@ -2535,6 +2536,8 @@ def session_close(pack, slot) -> str:
         keep_stack(number)   # the cleanup takes it down once idle
     write_owner(number, "free")
     write_ticket(number, "")
+    from .slots import clear_release_claim
+    clear_release_claim(number)
     return f"closed {number} was {previous} owner {read_owner(number)} stopped {int(bool(stopped.get('browser'))) + len(stopped.get('servers') or [])}"
 
 
@@ -2543,7 +2546,7 @@ def session_handoff(pack, slot, lane) -> str:
     reviewer card wait on it. A slot that is not the human's is refused."""
     from .halt import refuse
     from .kanban import place_card
-    from .slots import _read_runtime, _stop_pid, read_owner, read_ticket, write_owner
+    from .slots import _read_runtime, _stop_pid, clear_release_claim, read_owner, read_ticket, write_owner
     number = int(slot)
     if read_owner(number) not in ("human", "free"):
         raise CockpitError(f"slot {number} is not the human's to hand off ({read_owner(number)})")
@@ -2564,6 +2567,7 @@ def session_handoff(pack, slot, lane) -> str:
     if record.get("browser"):
         _stop_pid(record["browser"])
     write_owner(number, owner)
+    clear_release_claim(number)   # the human's session re-owned it: no release claim any more
     if ticket:
         from .kanban import open_cards
         from .lanes import free_lane

@@ -19,10 +19,31 @@ def _plain_git(monkeypatch) -> None:
         monkeypatch.setenv(f"GIT_CONFIG_VALUE_{index}", value)
 
 
+_RUN = subprocess.run   # the real one: a test may replace subprocess.run or empty PATH before teardown
+_GPGCONF = __import__("shutil").which("gpgconf") or ""
+
+
+def _stop_agent(home: str) -> None:
+    """Stop the gpg-agent of a test's GPG home; never fails a test."""
+    if not _GPGCONF:
+        return
+    try:
+        _RUN([_GPGCONF, "--homedir", home, "--kill", "gpg-agent"], capture_output=True, check=False, timeout=20)
+    except Exception:   # noqa: BLE001 - housekeeping: a test may have replaced subprocess.Popen itself
+        pass
+
+
 @pytest.fixture(autouse=True)
-def plain_git(monkeypatch):
-    """Every test's git, the env fixture's or not, uses GIT_CONFIG above over the machine's global config."""
+def plain_git(monkeypatch, tmp_path_factory):
+    """Every test's git, the env fixture's or not, uses GIT_CONFIG above over the machine's global config. A test that
+    points GNUPGHOME into its temp folder has its gpg-agent stopped afterwards (they were left running, dozens a run)."""
     _plain_git(monkeypatch)
+    before = os.environ.get("GNUPGHOME", "")
+    yield
+    home = os.environ.get("GNUPGHOME", "")
+    base = str(tmp_path_factory.getbasetemp())
+    if home and home != before and os.path.realpath(home).startswith(os.path.realpath(base)):
+        _stop_agent(home)
 
 
 @pytest.fixture
@@ -88,3 +109,14 @@ def jira(monkeypatch):
         monkeypatch.setenv(name, "token-1")
     yield found
     stop()
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _stop_test_gpg_agents(tmp_path_factory):
+    """Tests that switch GNUPGHOME between several homes start an agent in each: stop every one under this run's
+    temp folder when the run ends, so no gpg-agent outlives the suite."""
+    yield
+    base = str(tmp_path_factory.getbasetemp())
+    for folder, dirs, files in os.walk(base):
+        if "pubring.kbx" in files or "private-keys-v1.d" in dirs or "trustdb.gpg" in files:
+            _stop_agent(folder)
