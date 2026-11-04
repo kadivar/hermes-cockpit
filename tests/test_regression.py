@@ -14743,3 +14743,22 @@ def test_a_release_slot_handover_skips_a_locked_or_failing_slot_and_frees_only_o
     # two slots could go: only the first is handed over, the other ticket keeps its slot
     started = api.start_card("worker", c, body="unit c", policy="release")
     assert started["card_id"] and slot_of(c, 2) == 1 and slot_of(a, 2) == 0 and slot_of(b, 2) == 2
+
+
+@pytest.mark.parametrize("provider, expected", [
+    ("fixture-b", ("fixture-strong", "high")),                          # any Hermes provider: Hermes's own effort field
+    ("cursor", ("fixture-strong@reasoning_effort=high", None)),         # Cursor's SDK names the parameter in the model id
+])
+def test_a_card_model_names_its_effort_whatever_provider_runs_the_lane(env, monkeypatch, provider, expected):
+    """`model@reasoning_effort=high` on a card (a supervisor card model) runs at that effort on any provider: the
+    Serveflow pack moved its seats from Cursor to Anthropic (2026-11-04) and its plan cards kept high effort."""
+    import sqlite3
+    from cockpitlib.kanban import db_path, place_card
+    pack = load(PACKS[0])
+    pack["providers"]["worker"]["hermes_provider"] = provider
+    card = place_card(pack["board"], "SFD-1: plan", "analyst", body="plan", pack=pack,
+                      model_override="fixture-strong@reasoning_effort=high")
+    db = sqlite3.connect(db_path(pack["board"]))
+    assert db.execute("select model_override, reasoning_effort from tasks where id = ?", (card,)).fetchone() == expected
+    plain = place_card(pack["board"], "SFD-2: plan", "analyst-2", body="plan", pack=pack, model_override="fixture-fast")
+    assert db.execute("select model_override, reasoning_effort from tasks where id = ?", (plain,)).fetchone() == ("fixture-fast", None)

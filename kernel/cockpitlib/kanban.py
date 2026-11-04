@@ -593,6 +593,23 @@ class BoardWrites:
         return run_helper("board", {"board": self.slug, "ops": ops})["results"]
 
 
+EFFORT_MARK = "@reasoning_effort="
+
+
+def model_and_effort(pack, lane: str, model: str) -> tuple:
+    """A card model `name@reasoning_effort=<level>`: Cursor's SDK takes it whole as its model id; any other provider
+    runs `name` with Hermes's own reasoning_effort, so a pack keeps one way to name a card's effort whatever provider
+    its lanes run on. ('', '') for no model; the effort is '' when the model names none."""
+    if not model or EFFORT_MARK not in model or not isinstance(pack, dict):
+        return model, ""
+    role = (pack.get("roles") or {}).get(re.sub(r"-\d+$", "", lane or ""))
+    provider = ((pack.get("providers") or {}).get(role) or {}).get("hermes_provider") if role else ""
+    if provider == "cursor":
+        return model, ""
+    name, _, effort = model.partition(EFFORT_MARK)
+    return name, effort
+
+
 def place_card(slug: str, title: str, lane: str, status: str = "ready", body=None, skills=None, parents=(), reason="",
                kind: str = "", ticket: str = "", key: str = "", pack=None, repos=(), idempotency_key: str = "",
                model_override: str = "", max_runtime_seconds: int = 0, scope: str = "", intent: str = "") -> str:
@@ -619,7 +636,9 @@ def place_card(slug: str, title: str, lane: str, status: str = "ready", body=Non
     if parents:
         op["parents"] = list(parents)
     # Hermes returns the live card already made with this key instead of a second one.
-    for field, value in (("idempotency_key", idempotency_key), ("model_override", model_override), ("max_runtime_seconds", max_runtime_seconds)):
+    model_override, reasoning_effort = model_and_effort(pack, lane, model_override)
+    for field, value in (("idempotency_key", idempotency_key), ("model_override", model_override), ("max_runtime_seconds", max_runtime_seconds),
+                         ("reasoning_effort", reasoning_effort)):
         if value:
             op[field] = value
     card = run_helper("board", {"board": slug, "ops": [op]})["results"][0]
