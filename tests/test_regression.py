@@ -14846,3 +14846,10 @@ def test_a_card_model_names_its_effort_whatever_provider_runs_the_lane(env, monk
     assert db.execute("select model_override, reasoning_effort from tasks where id = ?", (card,)).fetchone() == expected
     plain = place_card(pack["board"], "SFD-2: plan", "analyst-2", body="plan", pack=pack, model_override="fixture-fast")
     assert db.execute("select model_override, reasoning_effort from tasks where id = ?", (plain,)).fetchone() == ("fixture-fast", None)
+
+
+def test_a_seat_env_that_is_not_utf8_reads_as_no_key_and_keeps_the_gate_working(tmp_path):
+    from cockpitlib.usage import _env_values
+    bad = tmp_path / ".env"
+    bad.write_bytes(b"ANTHROPIC_API_KEY=\xff\xfe\n")
+    assert _env_values(str(bad)) == {}

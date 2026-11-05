@@ -171,8 +171,9 @@ def _plan_token(value: str) -> bool:
 def _env_values(path: str) -> dict:
     values = {}
     try:
-        lines = open(path, encoding="utf-8").read().splitlines()
-    except OSError:
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except (OSError, ValueError):   # a .env that is not UTF-8 must not break the budget gate
         return values
     for line in lines:
         line = line.strip()
