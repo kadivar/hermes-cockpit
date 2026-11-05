@@ -158,6 +158,83 @@ def providers_in_use(pack) -> set:
     return {label for label, info in _configured(pack).items() if info["used"]}
 
 
+# Subscription tokens Hermes accepts where an API key goes (agent/anthropic_credentials._is_oauth_token): a credential
+# of this shape bills the plan the usage reader measures, not dollars. Console key families are not tokens.
+_KEY_FAMILIES = ("sk-ant-api", "sk-ant-usr", "sk-ant-svc", "sk-ant-admin")
+_TOKEN_PREFIXES = ("sk-ant-", "eyJ", "cc-")
+
+
+def _plan_token(value: str) -> bool:
+    return not value.startswith(_KEY_FAMILIES) and value.startswith(_TOKEN_PREFIXES)
+
+
+def _env_values(path: str) -> dict:
+    values = {}
+    try:
+        lines = open(path, encoding="utf-8").read().splitlines()
+    except OSError:
+        return values
+    for line in lines:
+        line = line.strip()
+        if line.startswith("export "):
+            line = line[len("export "):].strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, value = line.split("=", 1)
+        values[name.strip()] = value.strip().strip("'\"")
+    return values
+
+
+def _pool(home: str, provider: str) -> list:
+    import json
+    try:
+        data = json.load(open(os.path.join(home, "auth.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    pool = (data.get("credential_pool") or {}).get(provider) if isinstance(data, dict) else None
+    return [entry for entry in pool if isinstance(entry, dict)] if isinstance(pool, list) else []
+
+
+def seat_on_key(home: str, provider: str) -> bool:
+    """Whether this seat runs the provider on an API key of its own, billed by the dollar: the provider's key in the
+    seat's .env (`<PROVIDER>_API_KEY`, as Hermes names a provider's key) or a pool holding only API keys. An OAuth or
+    setup token under the key's name, a pool that also holds a login, or no credential at all (Hermes then falls back
+    to the account's login) is the plan, and so is a login token beside the key, which Hermes uses first
+    (`<PROVIDER>_TOKEN`, the coding tool's `CLAUDE_CODE_OAUTH_TOKEN`)."""
+    stem = provider.upper().replace("-", "_")
+    values = _env_values(os.path.join(home, ".env"))
+    if any(values.get(name) for name in (f"{stem}_TOKEN", f"{stem}_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")):
+        return False
+    key = values.get(f"{stem}_API_KEY", "")
+    if key:
+        return not _plan_token(key)
+    pool = _pool(home, provider)
+    return bool(pool) and all(entry.get("auth_type") == "api_key"
+                              and not _plan_token(str(entry.get("access_token") or entry.get("api_key") or ""))
+                              for entry in pool)
+
+
+def providers_on_key(pack) -> set:
+    """The lane providers every seat of which bills an API key of its own. A plan window (the subscription the usage
+    reader measures) says nothing about them: the dollar cap is their budget. A provider with any seat on the plan, or
+    with no seat set up yet, keeps its windows."""
+    from .lanes import profile_dir, seats_from
+    from .settings import load
+    providers = (pack or {}).get("providers") or {}
+    roles = (pack or {}).get("roles") or {}
+    shaped = dict(pack)
+    shaped["seats"] = load(pack)["seats"]
+    homes = {}
+    for kind, lanes in seats_from(shaped).items():
+        entry = providers.get(roles.get(kind))
+        if not isinstance(entry, dict):
+            continue
+        label = str(entry.get("hermes_provider") or roles.get(kind))
+        homes.setdefault(label, []).extend(profile_dir(lane) for lane in lanes)
+    return {label for label, found in homes.items()
+            if found and all(os.path.isdir(home) and seat_on_key(home, label) for home in found)}
+
+
 def spent_this_month(now=None) -> float:
     """Cost of every seat session since the first of this calendar month (local time)."""
     import datetime

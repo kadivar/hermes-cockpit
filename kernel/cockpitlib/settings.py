@@ -219,17 +219,20 @@ def over_budget(spent: float, cap: float, windows: list, max_pct: int, providers
 
 def budget_state(pack, now=None) -> dict:
     """What stops new kickoffs: this month's spend against the cap, and the fullest account plan window against the
-    ceiling. A model-scoped window caps one model family, not the lanes, so it is shown and not counted."""
-    from .usage import plan_windows, providers_in_use, spent_this_month
+    ceiling. A model-scoped window caps one model family, not the lanes, so it is shown and not counted. Nor is the
+    window of a provider whose every seat bills an API key of its own: it measures a subscription those seats do not
+    use (`metered_by_key`), and the dollar cap is their budget."""
+    from .usage import plan_windows, providers_in_use, providers_on_key, spent_this_month
     budget = load(pack)["budget"]
     used = providers_in_use(pack)
+    keyed = providers_on_key(pack) & used
     read = plan_windows(pack, now)
-    counted = [window for window in read["windows"] if window.get("scope") == "account" and window.get("provider") in used]
+    counted = [window for window in read["windows"] if window.get("scope") == "account" and window.get("provider") in used - keyed]
     spent = spent_this_month(now)
-    why = over_budget(spent, budget["monthly_usd"], counted, budget["plan_window_max_pct"], used)
+    why = over_budget(spent, budget["monthly_usd"], counted, budget["plan_window_max_pct"], used - keyed)
     fullest = max(counted, key=lambda window: window.get("used") or 0, default=None)
     return {"month_usd": round(spent, 2), "cap_usd": budget["monthly_usd"], "max_pct": budget["plan_window_max_pct"],
             "window": fullest, "windows": read["windows"], "error": read["error"], "unmetered": read.get("unmetered") or [],
             "over": bool(why), "why": why,
-            "families": sorted(used), "ignored": sorted({str(window.get("provider")) for window in read["windows"]
+            "families": sorted(used), "metered_by_key": sorted(keyed), "ignored": sorted({str(window.get("provider")) for window in read["windows"]
                                                           if window not in counted})}
