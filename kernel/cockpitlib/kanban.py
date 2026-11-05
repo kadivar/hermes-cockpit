@@ -9,7 +9,8 @@ import sqlite3
 
 from .paths import hermes_home
 
-OPEN = ("ready", "todo", "triage", "claimed", "in_progress", "running", "review", "blocked")
+# `scheduled`: Hermes parks a card that waits on time (cockpitlib.quota at a provider's ceiling); it is not finished
+OPEN = ("ready", "todo", "triage", "claimed", "in_progress", "running", "review", "blocked", "scheduled")
 FLOWS = (
     (r":\s*(intake|reopened)\b", "intake"),
     (r":\s*test on (staging|local)\b", "test"),
@@ -549,11 +550,18 @@ class BoardWrites:
     def _add(self, op: str, **fields) -> None:
         self.ops.append({"op": op, **{key: value for key, value in fields.items() if value is not None}})
 
-    def block(self, card: str, reason: str, kind=None) -> None:
-        self._add("block", id=card, reason=reason, kind=kind or block_kind(reason))
+    def block(self, card: str, reason: str, kind=None, guard: bool = False) -> None:
+        """`guard`: block only a ready card no dispatcher has claimed (after an unblock, a claim in between wins)."""
+        self._add("block", id=card, reason=reason, kind=kind or block_kind(reason), require_ready_unclaimed=True if guard else None)
 
     def unblock(self, card: str) -> None:
+        """blocked or scheduled -> ready (todo under an open parent)."""
         self._add("unblock", id=card)
+
+    def schedule(self, card: str, reason: str) -> None:
+        """Hermes's `scheduled`: the card waits on time, not on a human, and the dispatcher never starts it until an
+        unblock. False for a card that is not ready or that a dispatcher has claimed, or on a Hermes without the state."""
+        self._add("schedule", id=card, reason=reason)
 
     def complete(self, card: str, result=None, summary=None) -> None:
         self._add("complete", id=card, result=result, summary=summary)

@@ -221,7 +221,8 @@ def budget_state(pack, now=None) -> dict:
     """What stops new kickoffs: this month's spend against the cap, and the fullest account plan window against the
     ceiling. A model-scoped window caps one model family, not the lanes, so it is shown and not counted. Nor is the
     window of a provider whose every seat bills an API key of its own: it measures a subscription those seats do not
-    use (`metered_by_key`), and the dollar cap is their budget."""
+    use (`metered_by_key`), and the dollar cap is their budget. A window the reader could not read this time counts with
+    its last good reading (`stale`), so an unreadable reader never opens the gate."""
     from .usage import plan_windows, providers_in_use, providers_on_key, spent_this_month
     budget = load(pack)["budget"]
     used = providers_in_use(pack)
@@ -231,8 +232,24 @@ def budget_state(pack, now=None) -> dict:
     spent = spent_this_month(now)
     why = over_budget(spent, budget["monthly_usd"], counted, budget["plan_window_max_pct"], used - keyed)
     fullest = max(counted, key=lambda window: window.get("used") or 0, default=None)
+    # Which providers are at their ceiling: one over its own window, every one over the spend cap (cockpitlib.quota makes
+    # their seats' ready cards wait; a running card finishes its turn).
+    over_providers = {}
+    for provider in sorted(used):
+        reasons = []
+        if budget["monthly_usd"] and spent >= budget["monthly_usd"]:
+            reasons.append(f"spent {spent:.2f} of {budget['monthly_usd']:.2f}")
+        mine = over_budget(0, 0, [window for window in counted if window.get("provider") == provider], budget["plan_window_max_pct"],
+                           used - keyed)
+        if mine:
+            reasons.append(mine)
+        if reasons:
+            over_providers[provider] = "; ".join(reasons)
+    from .quota import holds
     return {"month_usd": round(spent, 2), "cap_usd": budget["monthly_usd"], "max_pct": budget["plan_window_max_pct"],
             "window": fullest, "windows": read["windows"], "error": read["error"], "unmetered": read.get("unmetered") or [],
-            "over": bool(why), "why": why,
+            "over": bool(why), "why": why, "over_providers": over_providers,
+            "holds": [{"provider": provider, "until": hold.get("until"), "said": hold.get("said") or ""}
+                      for provider, hold in sorted(holds(now).items())],
             "families": sorted(used), "metered_by_key": sorted(keyed), "ignored": sorted({str(window.get("provider")) for window in read["windows"]
                                                           if window not in counted})}

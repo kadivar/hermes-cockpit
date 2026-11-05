@@ -859,6 +859,8 @@ STEPS = (
     ("unfinished-runs", return_unfinished),
     ("own-session", clear_own_session),
     ("unstrand", unstrand),
+    # provider quotas: last good plan readings, provider-limit holds, ready cards wait at the ceiling (cockpitlib.quota)
+    ("quota", lambda pack: __import__("cockpitlib.quota", fromlist=["step"]).step(pack)),
     ("unguard", unguard),
     ("awake", awake),
     ("return-lends", return_lends),

@@ -20,6 +20,7 @@
     "complete_task": {"source": "hermes_cli/kanban_db.py:2660", "from": ["running", "ready", "blocked", "review"], "writes_result": true, "events": ["completed"]},
     "reclaim_task": {"source": "hermes_cli/kanban_db.py:2495", "from": ["running"], "returns_false_when_not_running": true, "events": ["reclaimed"]},
     "add_comment": {"source": "hermes_cli/kanban_db.py:1698", "requires": ["author", "body"], "returns": "comment id", "events": ["commented"]},
-    "link_tasks": {"source": "hermes_cli/kanban_db.py:1561", "events": ["linked"]}
+    "link_tasks": {"source": "hermes_cli/kanban_db.py:1561", "events": ["linked"]},
+    "schedule_task": {"source": "hermes_cli/kanban_db.py:3868 (hermes-agent bf0203a794)", "from": ["todo", "ready", "running", "blocked"], "to": "scheduled: not dispatchable until unblock_task", "events": ["scheduled"]}
   }
 }

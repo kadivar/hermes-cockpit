@@ -167,6 +167,10 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
     twin = open_twin(pack["board"], entry["title_kind"], ticket, one_repo, title=title)
     if twin:
         raise Conflict(f"already open: card {twin}")
+    from .quota import held_refusal
+    held = held_refusal(pack, entry["lane_kind"])   # its seats' provider hit its limit: nothing new until it resets
+    if held:
+        raise Conflict(held)
     if "bumps" in steps:
         from .acts import bump_card
         existing = bump_card(repo, list(prs))
