@@ -12486,6 +12486,90 @@ def test_over_budget_refuses_kickoff_and_names_the_window_or_the_spend(env, pack
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_a_plan_window_gates_only_the_seats_that_bill_on_the_plan_not_seats_on_an_api_key(env, pack_file, monkeypatch):
+    # The usage reader measures a provider's subscription (the root home's OAuth login). A seat whose own credential is
+    # an API key is billed by the dollar: that window says nothing about it, so the spend cap is its only budget.
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    assert pack["budget"] != _other(pack)["budget"]
+    from cockpitlib.lanes import profile_dir, seats_from
+    from cockpitlib.paths import watch_dir
+    from cockpitlib.settings import budget_state
+    from cockpitlib.settings import load as load_settings
+    ceiling = pack["budget"]["plan_window_max_pct"]
+    judged = pack["providers"][pack["roles"]["reviewer"]]["hermes_provider"]
+    worked = pack["providers"][pack["roles"]["worker"]]["hermes_provider"]
+    assert judged != worked
+    json.dump({judged: {"windows": [{"label": f"session {pack['name']}", "used_percent": 100}]},
+               worked: {"windows": [{"label": f"week {pack['name']}", "used_percent": ceiling}]}},
+              open(os.path.join(os.environ["COCKPIT_ROOT"], "fake-usage.json"), "w", encoding="utf-8"))
+    shaped = dict(pack)
+    shaped["seats"] = load_settings(pack)["seats"]
+    lanes = {provider: [lane for kind, names in seats_from(shaped).items() if kind in pack["roles"]
+                        and pack["providers"][pack["roles"][kind]]["hermes_provider"] == provider for lane in names]
+             for provider in (judged, worked)}
+    assert lanes[judged] and lanes[worked]
+
+    def env_key(provider):
+        return provider.upper().replace("-", "_") + "_API_KEY"
+
+    def seat(lane, env="", pool=None):
+        folder = profile_dir(lane)
+        os.makedirs(folder, exist_ok=True)
+        open(os.path.join(folder, ".env"), "w", encoding="utf-8").write(f"COCKPIT_LANE={lane}\n{env}")
+        if pool is not None:
+            json.dump({"version": 1, "credential_pool": pool}, open(os.path.join(folder, "auth.json"), "w", encoding="utf-8"))
+
+    def state():
+        cached = os.path.join(watch_dir(), "plan-windows.json")
+        if os.path.exists(cached):
+            os.remove(cached)
+        return budget_state(pack)
+
+    # No seat names its credential (as in the fixtures and PP's packs): every window counts, exactly as before.
+    before = state()
+    assert before["over"] is True
+    assert before["why"] == f"window session {pack['name']} is 100%; window week {pack['name']} is {ceiling}%"
+    assert before["metered_by_key"] == []
+    # Every seat of the worker's provider carries that provider's API key (in its .env, or as the only credentials in
+    # its pool): that provider's plan window no longer stops a card. The other provider's still does.
+    for index, lane in enumerate(lanes[worked]):
+        if index % 2:
+            seat(lane, pool={worked: [{"auth_type": "api_key", "source": "manual", "access_token": "sk-live-1"}]})
+        else:
+            seat(lane, env=f"export {env_key(worked)}=\"sk-live-{pack['name']}\"\n")
+    keyed = state()
+    assert keyed["over"] is True and keyed["why"] == f"window session {pack['name']} is 100%"
+    assert keyed["window"]["name"] == f"session {pack['name']}"
+    assert keyed["metered_by_key"] == [worked] and worked in keyed["ignored"]
+    assert {window["name"] for window in keyed["windows"]} == {f"session {pack['name']}", f"week {pack['name']}"}   # still shown
+    # One seat still on the plan keeps the window: an OAuth token under the key's name, a pool that also holds the
+    # OAuth login, another provider's key, a login token beside the key, or no credential at all (it falls back to the account's login).
+    plan_seats = (
+        dict(env=f"{env_key(judged)}=sk-ant-oat01-{pack['name']}\n"),
+        dict(pool={judged: [{"auth_type": "api_key", "access_token": "sk-live-2"}, {"auth_type": "oauth", "source": "claude_code"}]}),
+        dict(env="ANTHROPIC_API_KEY=sk-ant-api03-elsewhere\n"),
+        dict(env=f"{env_key(judged)}=sk-live-{pack['name']}\n{judged.upper().replace('-', '_')}_TOKEN=sk-ant-oat01-login\n"),
+        dict(),
+    )
+    for shape in plan_seats:
+        for lane in lanes[judged]:
+            seat(lane, env=f"{env_key(judged)}=sk-live-{pack['name']}\n")
+        seat(lanes[judged][0], **shape)
+        if os.path.exists(os.path.join(profile_dir(lanes[judged][0]), "auth.json")) and "pool" not in shape:
+            os.remove(os.path.join(profile_dir(lanes[judged][0]), "auth.json"))
+        assert state()["why"] == f"window session {pack['name']} is 100%", shape
+    # Every seat on an API key: no plan window gates a card; the dollar cap still does.
+    seat(lanes[judged][0], env=f"{env_key(judged)}=sk-live-{pack['name']}\n")
+    free = state()
+    assert free["over"] is False and free["why"] == "" and free["window"] is None
+    assert free["metered_by_key"] == sorted({judged, worked}) and free["families"] == sorted({judged, worked})
+    client = _client()
+    caps = client.get("/capacity").json()
+    assert caps["dev"] > 0 and caps["review"] > 0 and "window" not in (caps.get("why") or "")
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_go_with_changes_keeps_every_section_and_append_stamps_one_heading(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -14762,3 +14846,10 @@ def test_a_card_model_names_its_effort_whatever_provider_runs_the_lane(env, monk
     assert db.execute("select model_override, reasoning_effort from tasks where id = ?", (card,)).fetchone() == expected
     plain = place_card(pack["board"], "SFD-2: plan", "analyst-2", body="plan", pack=pack, model_override="fixture-fast")
     assert db.execute("select model_override, reasoning_effort from tasks where id = ?", (plain,)).fetchone() == ("fixture-fast", None)
+
+
+def test_a_seat_env_that_is_not_utf8_reads_as_no_key_and_keeps_the_gate_working(tmp_path):
+    from cockpitlib.usage import _env_values
+    bad = tmp_path / ".env"
+    bad.write_bytes(b"ANTHROPIC_API_KEY=\xff\xfe\n")
+    assert _env_values(str(bad)) == {}
