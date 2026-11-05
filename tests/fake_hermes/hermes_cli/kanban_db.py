@@ -135,6 +135,16 @@ def unblock_task(conn, task_id):
     return True
 
 
+def schedule_task(conn, task_id, *, reason=None, expected_run_id=None):
+    """Hermes's rules: ready/todo/running/blocked -> scheduled (waiting on time; never dispatched) until unblock_task."""
+    if _status(conn, task_id) not in ("todo", "ready", "running", "blocked"):
+        return False
+    _set(conn, task_id, status="scheduled", claim_lock=None, worker_pid=None)
+    _event(conn, task_id, "scheduled", {"reason": reason})
+    conn.commit()
+    return True
+
+
 def complete_task(conn, task_id, *, result=None, summary=None, metadata=None, created_cards=None, expected_run_id=None,
                   fire_lifecycle_hook=True, force=False):
     if _status(conn, task_id) not in ("running", "ready", "blocked", "review") and not force:

@@ -33,6 +33,15 @@ def _unblock(conn, op):
     return kanban_db.unblock_task(conn, op["id"])
 
 
+def _schedule(conn, op):
+    """Park a card in `scheduled` (waiting on time; the dispatcher does not start it) until an unblock. A Hermes without
+    that state answers False and the card stays as it was."""
+    schedule = getattr(kanban_db, "schedule_task", None)
+    if schedule is None:
+        return False
+    return bool(schedule(conn, op["id"], reason=op.get("reason")))
+
+
 def _complete(conn, op):
     return kanban_db.complete_task(conn, op["id"], result=op.get("result"), summary=op.get("summary"), force=bool(op.get("force")))
 
@@ -84,6 +93,7 @@ OPS = {
     "create": _create,
     "block": _block,
     "unblock": _unblock,
+    "schedule": _schedule,
     "complete": _complete,
     "reclaim": _reclaim,
     "comment": _comment,

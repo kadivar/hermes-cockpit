@@ -9,7 +9,8 @@ import sqlite3
 
 from .paths import hermes_home
 
-OPEN = ("ready", "todo", "triage", "claimed", "in_progress", "running", "review", "blocked")
+# `scheduled`: Hermes parks a card that waits on time (cockpitlib.quota at a provider's ceiling); it is not finished
+OPEN = ("ready", "todo", "triage", "claimed", "in_progress", "running", "review", "blocked", "scheduled")
 FLOWS = (
     (r":\s*(intake|reopened)\b", "intake"),
     (r":\s*test on (staging|local)\b", "test"),
@@ -553,7 +554,13 @@ class BoardWrites:
         self._add("block", id=card, reason=reason, kind=kind or block_kind(reason))
 
     def unblock(self, card: str) -> None:
+        """blocked or scheduled -> ready (todo under an open parent)."""
         self._add("unblock", id=card)
+
+    def schedule(self, card: str, reason: str) -> None:
+        """Hermes's `scheduled`: the card waits on time, not on a human, and the dispatcher never starts it until an
+        unblock. False for a card that is not ready/todo/blocked/running, or on a Hermes without the state."""
+        self._add("schedule", id=card, reason=reason)
 
     def complete(self, card: str, result=None, summary=None) -> None:
         self._add("complete", id=card, result=result, summary=summary)

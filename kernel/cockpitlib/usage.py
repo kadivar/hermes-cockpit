@@ -262,8 +262,9 @@ def _resets_in(stamp, moment: float) -> str:
 
 def plan_windows(pack, now=None) -> dict:
     """{windows: [{provider, name, used, resets_at, resets_in, scope}], error, unmetered}: each provider's plan windows from
-    Hermes's read-only usage readers, kept for five minutes. A reader that cannot answer is an error, not a zero; a
-    provider Hermes has no reader for is unmetered, which is a fact about it, not a failure."""
+    Hermes's read-only usage readers, kept for five minutes. A reader that cannot answer is an error, not a zero: its
+    provider's last good windows come back marked `stale` (with `read_at` and `age`) and gate as before; a provider
+    Hermes has no reader for is unmetered, which is a fact about it, not a failure."""
     import json
     from .errors import CockpitError
     from .paths import watch_dir
@@ -275,24 +276,33 @@ def plan_windows(pack, now=None) -> dict:
     except (OSError, ValueError):
         kept = {}
     if isinstance(kept, dict) and kept.get("providers") == wanted and 0 <= moment - float(kept.get("at") or 0) < WINDOWS_FRESH:
-        return {"windows": kept.get("windows") or [], "error": kept.get("error") or "", "unmetered": kept.get("unmetered") or []}
-    windows, errors, unmetered = [], [], []
+        from .quota import aged
+        return {"windows": aged(kept.get("windows") or [], moment), "error": kept.get("error") or "", "unmetered": kept.get("unmetered") or []}
+    errors, unmetered = [], []
+    reads = {}   # provider -> what this read answered for it: its windows, or why it could not
     if wanted:
         from .hermesrt import run_helper
         try:
             results = run_helper("usage", {"providers": wanted}).get("results") or []
         except CockpitError as exc:
             results, errors = [], [str(exc)]
+            reads = {provider: {"windows": [], "error": str(exc)} for provider in wanted}
         for result in results:
             if result.get("unavailable") == NO_READER and not result.get("windows"):
                 unmetered.append(str(result.get("provider")))
                 continue
             if result.get("unavailable") and not result.get("windows"):
                 errors.append(f"{result.get('provider')}: {result['unavailable']}")
+            if result.get("provider") is None:
+                continue
+            read = reads.setdefault(str(result.get("provider")), {"windows": [], "error": str(result.get("unavailable") or "")})
             for window in result.get("windows") or []:
-                windows.append({"provider": result.get("provider"), "name": window.get("label"), "used": round(float(window["used_percent"])),
-                                "resets_at": window.get("resets_at"), "resets_in": _resets_in(window.get("resets_at"), moment),
-                                "scope": window.get("scope") or "account"})
+                read["windows"].append({"provider": result.get("provider"), "name": window.get("label"), "used": round(float(window["used_percent"])),
+                                        "resets_at": window.get("resets_at"), "resets_in": _resets_in(window.get("resets_at"), moment),
+                                        "scope": window.get("scope") or "account"})
+    # A read that failed is not a zero: each provider it could not answer keeps its last good reading (cockpitlib.quota)
+    from .quota import with_last_good
+    windows = with_last_good(reads, moment)
     record = {"at": moment, "providers": wanted, "windows": windows, "error": "; ".join(errors), "unmetered": unmetered}
     os.makedirs(os.path.dirname(path), exist_ok=True)
     json.dump(record, open(path, "w", encoding="utf-8"))
