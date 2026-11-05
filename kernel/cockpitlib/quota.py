@@ -509,7 +509,8 @@ def step(pack, now=None) -> str:
                 entry.pop("pending", None)
             for card, provider in scheduled.items():
                 # cockpit parked it and lost the record (a helper or a save that died part-way): it is cockpit's again
-                if card not in waiting and provider and reasons is not None and _ours(reasons.get(card)):
+                # (a lane that lost its provider adopts with none: no ceiling cockpit knows holds it, so it is released)
+                if card not in waiting and reasons is not None and _ours(reasons.get(card)):
                     waiting[card] = {"provider": provider, "at": int(moment), "adopted": True}
             for card, entry in list(waiting.items()):
                 if entry.get("provider") not in gate:

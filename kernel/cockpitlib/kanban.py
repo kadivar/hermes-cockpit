@@ -550,8 +550,9 @@ class BoardWrites:
     def _add(self, op: str, **fields) -> None:
         self.ops.append({"op": op, **{key: value for key, value in fields.items() if value is not None}})
 
-    def block(self, card: str, reason: str, kind=None) -> None:
-        self._add("block", id=card, reason=reason, kind=kind or block_kind(reason))
+    def block(self, card: str, reason: str, kind=None, guard: bool = False) -> None:
+        """`guard`: block only a ready card no dispatcher has claimed (after an unblock, a claim in between wins)."""
+        self._add("block", id=card, reason=reason, kind=kind or block_kind(reason), require_ready_unclaimed=True if guard else None)
 
     def unblock(self, card: str) -> None:
         """blocked or scheduled -> ready (todo under an open parent)."""

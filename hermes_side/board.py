@@ -26,6 +26,9 @@ def _create(conn, op):
 
 
 def _block(conn, op):
+    # a guarded block (a parked card just unblocked to fail it) never ends a run a dispatcher claimed in between
+    if op.get("require_ready_unclaimed") and not _unclaimed_ready(conn, op["id"]):
+        return False
     return kanban_db.block_task(conn, op["id"], reason=op.get("reason"), kind=op.get("kind"))
 
 

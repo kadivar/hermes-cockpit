@@ -604,3 +604,56 @@ def test_a_wall_on_an_unknown_provider_counts_only_from_the_last_day_and_a_known
     connection.close()
     step(pack, now=later)
     assert set(holds(now=later)) == {worked} and holds(now=later)[worked]["cards"] == [known]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_failing_a_waiting_test_card_never_blocks_one_a_worker_claimed_in_between(env, pack_file, monkeypatch):
+    """finish_open_runs unblocks a parked test card and then blocks it: a dispatcher claim between the two must win
+    (the worker runs on, its pid kept), and the card is not reported failed."""
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib import kanban
+    from cockpitlib.acts import finish_open_runs
+    from tests.boards import put_card, raw
+    card = put_card(pack["board"], "TASK-29: test", "tester-1", "ready")
+    writes = kanban.BoardWrites(pack["board"])
+    writes.schedule(card, "provider x limit reached; held until later")
+    assert writes.flush() == [True]
+    real = kanban.BoardWrites.flush
+
+    def claimed_between(self):
+        if [op["op"] for op in self.ops] == ["unblock", "block"]:
+            unblock, block = self.ops
+            self.ops = [unblock]
+            done = real(self)
+            connection = raw(pack["board"])
+            connection.execute("update tasks set status = 'running', claim_lock = 'host:9', worker_pid = 777 where id = ?", (card,))
+            connection.commit()
+            connection.close()
+            self.ops = [block]
+            return done + real(self)
+        return real(self)
+
+    monkeypatch.setattr(kanban.BoardWrites, "flush", claimed_between)
+    assert finish_open_runs(pack, "TASK-29") == []
+    connection = raw(pack["board"])
+    assert connection.execute("select status, worker_pid from tasks where id = ?", (card,)).fetchone() == ("running", 777)
+    connection.close()
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_card_cockpit_parked_whose_lane_lost_its_provider_is_still_released(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.kanban import BoardWrites
+    from cockpitlib.quota import MARK, step
+    from tests.boards import put_card
+    judged, worked = _providers(pack)
+    card = put_card(pack["board"], "TASK-30: gone", "no-such-lane", "ready")
+    writes = BoardWrites(pack["board"])
+    writes.schedule(card, f"{MARK}provider x limit reached; held until later")
+    assert writes.flush() == [True]
+    _forget_waiting()
+    _over(pack, worked, judged)
+    step(pack, now=time.time())
+    assert _status(pack, card) == "ready", "an unknown provider is under no ceiling cockpit knows: released"
