@@ -353,3 +353,254 @@ def test_the_quota_step_runs_in_housekeeping(env, pack_file, monkeypatch):
     from cockpitlib.housekeeping import STEPS
     assert "quota" in dict(STEPS)
     assert dict(STEPS)["quota"](pack).startswith("0 held")
+
+
+# ---------- review round: races, stranded cards, scheduled test cards, replayed walls ----------
+
+def _over(pack, worked, judged, over=True) -> None:
+    ceiling = pack["budget"]["plan_window_max_pct"]
+    later = "2099-01-01T00:00:00+00:00"
+    _usage({worked: {"windows": [{"label": "week", "used_percent": ceiling + 1 if over else ceiling - 1, "resets_at": later}]},
+            judged: {"windows": [{"label": "week", "used_percent": 1, "resets_at": later}]}})
+    _forget_cache()
+
+
+def _waiting() -> dict:
+    from cockpitlib.quota import HOLDS_FILE, _load
+    return _load(HOLDS_FILE).get("waiting") or {}
+
+
+def _forget_waiting() -> None:
+    from cockpitlib.quota import HOLDS_FILE, _load, _save
+    state = _load(HOLDS_FILE)
+    state["waiting"] = {}
+    _save(HOLDS_FILE, state)
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_schedule_refuses_a_card_that_was_claimed_or_started_since_it_was_read(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.kanban import BoardWrites
+    from tests.boards import put_card, raw
+    claimed = put_card(pack["board"], "TASK-20: worker", "worker-1", "ready")
+    running = put_card(pack["board"], "TASK-21: worker", "worker-1", "running")
+    connection = raw(pack["board"])
+    connection.execute("update tasks set claim_lock = 'host:1' where id = ?", (claimed,))
+    connection.execute("update tasks set worker_pid = 4242, claim_lock = 'host:2' where id = ?", (running,))
+    connection.commit()
+    connection.close()
+    writes = BoardWrites(pack["board"])
+    writes.schedule(claimed, "provider x limit reached; held until later")
+    writes.schedule(running, "provider x limit reached; held until later")
+    assert writes.flush() == [False, False]
+    connection = raw(pack["board"])
+    rows = dict((card, (status, lock, pid)) for card, status, lock, pid in
+                connection.execute("select id, status, claim_lock, worker_pid from tasks where id in (?, ?)", (claimed, running)))
+    connection.close()
+    assert rows[claimed] == ("ready", "host:1", None)
+    assert rows[running] == ("running", "host:2", 4242)      # its worker keeps running and is still known
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_card_claimed_between_the_read_and_the_write_keeps_running_and_is_not_cockpits(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib import kanban
+    from cockpitlib.quota import step
+    from tests.boards import put_card, raw
+    judged, worked = _providers(pack)
+    card = put_card(pack["board"], "TASK-22: worker", "worker-1", "ready")
+    _over(pack, worked, judged)
+    real = kanban.BoardWrites.flush
+
+    def claimed_meanwhile(self):
+        # the dispatcher claims the card after housekeeping read the board and before the helper writes
+        connection = raw(pack["board"])
+        connection.execute("update tasks set status = 'running', claim_lock = 'host:9', worker_pid = 777 where id = ?", (card,))
+        connection.commit()
+        connection.close()
+        return real(self)
+
+    monkeypatch.setattr(kanban.BoardWrites, "flush", claimed_meanwhile)
+    step(pack, now=time.time())
+    monkeypatch.setattr(kanban.BoardWrites, "flush", real)
+    connection = raw(pack["board"])
+    assert connection.execute("select status, worker_pid from tasks where id = ?", (card,)).fetchone() == ("running", 777)
+    connection.close()
+    assert card not in _waiting()
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_helper_that_dies_mid_flush_leaves_no_parked_card_behind(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib import hermesrt
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.quota import step
+    from tests.boards import put_card
+    judged, worked = _providers(pack)
+    card = put_card(pack["board"], "TASK-23: worker", "worker-1", "ready")
+    _over(pack, worked, judged)
+    real = hermesrt.run_helper
+
+    def dies_after_writing(name, payload, *args, **kwargs):
+        answer = real(name, payload, *args, **kwargs)
+        if name == "board":
+            raise CockpitError("helper board: killed")
+        return answer
+
+    monkeypatch.setattr(hermesrt, "run_helper", dies_after_writing)
+    now = time.time()
+    with pytest.raises(CockpitError):
+        step(pack, now=now)
+    monkeypatch.setattr(hermesrt, "run_helper", real)
+    assert _status(pack, card) == "scheduled"
+    assert card in _waiting()                      # the intent was recorded before the write
+    _over(pack, worked, judged, over=False)
+    step(pack, now=now + 60)
+    assert _status(pack, card) == "ready" and card not in _waiting()
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_card_cockpit_parked_without_a_record_is_adopted_and_released_but_never_someone_elses(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.kanban import BoardWrites
+    from cockpitlib.quota import step
+    from tests.boards import put_card
+    judged, worked = _providers(pack)
+    mine = put_card(pack["board"], "TASK-24: worker", "worker-1", "ready")
+    taken = put_card(pack["board"], "TASK-25: tester", "tester-1", "ready")
+    theirs = put_card(pack["board"], "TASK-26: analyst", "analyst", "ready")
+    writes = BoardWrites(pack["board"])
+    writes.schedule(theirs, "the lane's own wait")
+    writes.flush()
+    _over(pack, worked, judged)
+    now = time.time()
+    step(pack, now=now)
+    assert _status(pack, mine) == "scheduled" and _status(pack, taken) == "scheduled"
+    # someone else takes over one of cockpit's cards: released, then parked again for their own reason
+    writes.unblock(taken)
+    writes.schedule(taken, "a human's wait until Monday")
+    writes.flush()
+    _forget_waiting()                              # the record of what cockpit parked is lost (a crash before it was saved)
+    _over(pack, worked, judged, over=False)
+    step(pack, now=now + 60)
+    assert _status(pack, mine) == "ready"          # adopted from its own reason on the board, and released
+    assert _status(pack, taken) == "scheduled" and _status(pack, theirs) == "scheduled"
+    assert _waiting() == {}
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_run_ending_fails_a_waiting_test_card_too(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.acts import finish_open_runs
+    from cockpitlib.kanban import BoardWrites, block_reason
+    from tests.boards import put_card, raw
+    card = put_card(pack["board"], "TASK-27: test", "tester-1", "ready")
+    writes = BoardWrites(pack["board"])
+    writes.schedule(card, "provider x limit reached; held until later")
+    assert writes.flush() == [True]
+    assert finish_open_runs(pack, "TASK-27") == [card]
+    assert _status(pack, card) == "blocked"
+    reader = raw(pack["board"])
+    assert block_reason(reader, card) == f"failed {pack['name']}"
+    reader.close()
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_waiting_intake_card_still_holds_the_work_behind_it(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.acts import intake_waiting
+    from cockpitlib.kanban import BoardWrites, place_card
+    card = place_card(pack["board"], "TASK-28: intake", "intake", "ready", ticket="TASK-28", pack=pack)
+    writes = BoardWrites(pack["board"])
+    writes.schedule(card, "provider x limit reached; held until later")
+    assert writes.flush() == [True]
+    assert intake_waiting(pack, "TASK-28") == card
+
+
+def _run_with(pack, card, lane, outcome, ended, error="", metadata=None) -> None:
+    from cockpitlib.kanban import db_path
+    connection = sqlite3.connect(db_path(pack["board"]))
+    connection.execute("insert into task_runs (task_id, profile, status, started_at, ended_at, outcome, error, metadata) "
+                       "values (?, ?, ?, ?, ?, ?, ?, ?)",
+                       (card, lane, outcome, ended - 60, ended, outcome, error, json.dumps(metadata) if metadata else None))
+    connection.commit()
+    connection.close()
+
+
+def _seat_config(lane, provider, at) -> None:
+    from cockpitlib.lanes import profile_dir
+    os.makedirs(profile_dir(lane), exist_ok=True)
+    path = os.path.join(profile_dir(lane), "config.yaml")
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(f"model:\n  default: some-model\n  provider: {provider}\n")
+    os.utime(path, (at, at))
+
+
+WALL = "pid 1 exited with code 1 Provider said: HTTP 502: Weekly usage limit reached. It resets in 5 days."
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_cursor_wall_from_days_ago_does_not_hold_the_provider_the_seat_runs_now(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.kanban import place_card
+    from cockpitlib.quota import holds, step
+    _judged, worked = _providers(pack)          # stands for the Direct SDK provider the worker seat runs now
+    now = int(time.time())
+    # the seat's config (not set up again since) says it ran Cursor when it hit the wall three days ago
+    _seat_config("worker-1", "cursor-agent", now - 4 * 86400)
+    card = place_card(pack["board"], "TASK-30: worker", "worker-1", "ready")
+    _run_with(pack, card, "worker-1", "crashed", now - 3 * 86400, error=WALL)
+    step(pack, now=now)
+    assert holds(now=now) == {} and _status(pack, card) == "ready"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_wall_whose_run_names_another_provider_holds_nothing(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.kanban import place_card
+    from cockpitlib.quota import holds, step
+    now = int(time.time())
+    card = place_card(pack["board"], "TASK-31: worker", "worker-1", "ready")
+    _run_with(pack, card, "worker-1", "crashed", now - 600, error=WALL, metadata={"provider": "cursor-agent"})
+    step(pack, now=now)
+    assert holds(now=now) == {}
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_wall_on_an_unknown_provider_counts_only_from_the_last_day_and_a_known_match_from_the_week(env, pack_file, monkeypatch):
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    from cockpitlib.kanban import place_card
+    from cockpitlib.quota import holds, step
+    _judged, worked = _providers(pack)
+    now = int(time.time())
+    old = place_card(pack["board"], "TASK-32: worker", "worker-1", "ready")
+    _run_with(pack, old, "worker-1", "crashed", now - 2 * 86400, error=WALL)       # no config, no metadata: unknown
+    step(pack, now=now)
+    assert holds(now=now) == {}
+    recent = place_card(pack["board"], "TASK-33: worker", "worker-1", "ready")
+    _run_with(pack, recent, "worker-1", "crashed", now - 3600, error=WALL)
+    step(pack, now=now + 1)
+    assert set(holds(now=now + 1)) == {worked}
+    # a seat whose config says it ran this very provider then: its wall from days ago still holds
+    from cockpitlib.quota import HOLDS_FILE, _save
+    _save(HOLDS_FILE, {})
+    _seat_config("analyst", worked, now - 4 * 86400)
+    known = place_card(pack["board"], "TASK-34: analyst", "analyst", "ready")
+    _run_with(pack, known, "analyst", "crashed", now - 2 * 86400, error=WALL)
+    later = now + 2
+    from cockpitlib.kanban import db_path
+    connection = sqlite3.connect(db_path(pack["board"]))
+    connection.execute("delete from task_runs where task_id = ?", (recent,))
+    connection.commit()
+    connection.close()
+    step(pack, now=later)
+    assert set(holds(now=later)) == {worked} and holds(now=later)[worked]["cards"] == [known]

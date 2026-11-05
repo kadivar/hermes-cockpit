@@ -559,7 +559,7 @@ class BoardWrites:
 
     def schedule(self, card: str, reason: str) -> None:
         """Hermes's `scheduled`: the card waits on time, not on a human, and the dispatcher never starts it until an
-        unblock. False for a card that is not ready/todo/blocked/running, or on a Hermes without the state."""
+        unblock. False for a card that is not ready or that a dispatcher has claimed, or on a Hermes without the state."""
         self._add("schedule", id=card, reason=reason)
 
     def complete(self, card: str, result=None, summary=None) -> None:

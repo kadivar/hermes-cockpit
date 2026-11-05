@@ -13,7 +13,13 @@ Three guarantees, all on by default (no pack key):
 3. At the ceiling (a held provider, or a plan window or the spend cap over the budget) a running card finishes its
    turn; ready cards of the seats on that provider (the retry Hermes would start, a follow-up card) wait in Hermes's
    `scheduled` state, which the dispatcher never starts, and return to ready once the provider is under the ceiling.
-   A card cockpit did not schedule is never released by it.
+   A card cockpit did not schedule is never released by it: cockpit's own reason starts with MARK, its intent is
+   recorded before the write, and a scheduled card whose latest scheduled reason is cockpit's is adopted on the next
+   pass (a helper that died part-way leaves nothing parked for good).
+
+A wall replayed from the last week counts only for the provider the run was on: the provider its run recorded, the one
+its message names, or its seat's config when not set up again since. A run whose provider is unknown counts only from
+the last day.
 """
 import datetime
 import json
@@ -25,6 +31,8 @@ import time
 DEFAULT_HOLD = 30 * 60
 CAP = 7 * 86400
 UNREADABLE_AFTER = 15 * 60
+UNKNOWN_LOOKBACK = 86400   # a wall whose run's provider is unknown counts only this far back
+MARK = "cockpit quota: "   # the start of every reason cockpit parks a card with; only such cards are cockpit's to release
 ROW_PLUGIN = "cockpit"
 GOOD_FILE = "plan-windows-good.json"
 HOLDS_FILE = "provider-holds.json"
@@ -277,9 +285,56 @@ def _said(pack, card: str, error: str) -> str:
     return said
 
 
+_REPORTED = re.compile(r"(?:^|\s)([\w.-]+) reported that your", re.M)
+
+
+def _known_providers(pack) -> set:
+    return {str(entry.get("hermes_provider") or name) for name, entry in ((pack or {}).get("providers") or {}).items()
+            if isinstance(entry, dict)}
+
+
+def _seat_provider(lane: str, cache: dict) -> tuple:
+    """(when the seat's config was last written, the provider it names): '' when it has none to read."""
+    if lane not in cache:
+        from .lanes import profile_dir
+        path = os.path.join(profile_dir(lane), "config.yaml")
+        try:
+            import yaml
+            written = os.path.getmtime(path)
+            model = (yaml.safe_load(open(path, encoding="utf-8")) or {}).get("model")
+            cache[lane] = (written, str(model.get("provider") or "") if isinstance(model, dict) else "")
+        except Exception:   # noqa: BLE001 - an unreadable config says nothing about the run
+            cache[lane] = (0.0, "")
+    return cache[lane]
+
+
+def _ran_on(metadata, texts, lane: str, ended: float, known: set, seats: dict) -> str:
+    """The provider a run was on, from what was recorded about it; '' when nothing says. In order: its run's metadata,
+    the provider its limit message names ("<provider> reported that your ..."), its seat's config when not written
+    since the run (the config then in force)."""
+    try:
+        meta = json.loads(metadata) if metadata else {}
+    except (TypeError, ValueError):
+        meta = {}
+    if isinstance(meta, dict):
+        for key in ("provider", "hermes_provider"):
+            if meta.get(key):
+                return str(meta[key])
+    for text in texts:
+        for match in _REPORTED.finditer(text or ""):
+            if match.group(1) in known:
+                return match.group(1)
+    written, provider = _seat_provider(lane, seats)
+    if provider and written <= ended:
+        return provider
+    return ""
+
+
 def _walls(pack, connection, state: dict, lanes: dict, moment: float) -> None:
     """Read the runs that ended since the last pass: a limit run holds (or extends the hold on) its provider; a run that
-    finished on a held provider after its last wall ends the hold."""
+    finished on a held provider after its last wall ends the hold. A run counts only for the provider it was on: one
+    whose recorded provider differs is someone else's wall, and one whose provider is unknown counts only from the last
+    day (the seat may have switched providers since without being set up again)."""
     tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
     if "task_runs" not in tables:
         return
@@ -288,12 +343,14 @@ def _walls(pack, connection, state: dict, lanes: dict, moment: float) -> None:
     if "provider_override" in columns:
         overrides = {str(card): str(value) for card, value in
                      connection.execute("select id, provider_override from tasks where coalesce(provider_override, '') != ''")}
+    metadata = "metadata" if "metadata" in {row[1] for row in connection.execute("pragma table_info(task_runs)")} else "null"
     since = max(float(state.get("seen_end") or 0), moment - CAP)
-    rows = connection.execute("select id, task_id, profile, outcome, error, started_at, ended_at from task_runs "
+    rows = connection.execute(f"select id, task_id, profile, outcome, error, started_at, ended_at, {metadata} from task_runs "
                               "where ended_at is not null and ended_at >= ? order by ended_at, id", (int(since),)).fetchall()
     held = state.setdefault("holds", {})
     cleared = state.setdefault("cleared", {})
-    for _run, card, lane, outcome, error, started, ended in rows:
+    known, seats = _known_providers(pack), {}
+    for _run, card, lane, outcome, error, started, ended, recorded in rows:
         provider = overrides.get(str(card)) or lanes.get(str(lane or ""))
         state["seen_end"] = max(float(state.get("seen_end") or 0), float(ended))
         if not provider:
@@ -302,10 +359,15 @@ def _walls(pack, connection, state: dict, lanes: dict, moment: float) -> None:
             continue   # the seat was set up again after this run (a provider switch): which provider it ran is unknown
         outcome = str(outcome or "")
         wall = outcome == "rate_limited" or (outcome in FAILED and LIMIT_STRONG.search(str(error or "")))
+        said = (_said(pack, str(card), str(error or "")) or str(error or "")[:400]) if wall else ""
+        ran = overrides.get(str(card)) or _ran_on(recorded, (said, str(error or "")), str(lane or ""), float(ended), known, seats)
+        if ran and ran != provider:
+            continue   # the run was on another provider: its wall or its success says nothing about this one
         if wall:
             if float(ended) <= float(cleared.get(provider) or 0):
                 continue
-            said = _said(pack, str(card), str(error or "")) or str(error or "")[:400]
+            if not ran and float(ended) < moment - UNKNOWN_LOOKBACK:
+                continue
             until = reset_after(said, float(ended))
             if until <= moment:
                 continue
@@ -357,6 +419,36 @@ def _ceiling(pack, moment: float) -> tuple:
     return gate, budget
 
 
+def _ours(reason) -> bool:
+    return str(reason or "").startswith(MARK)
+
+
+def _scheduled_reasons(connection, cards: list):
+    """{card: the reason of its latest move to scheduled} (Hermes's `scheduled` event, else the run that move ended);
+    None when the board keeps neither, so nothing can be told about who parked a card."""
+    tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
+    events, runs = "task_events" in tables, "task_runs" in tables
+    if not events and not runs:
+        return None
+    found = {}
+    for card in cards:
+        reason = None
+        if events:
+            row = connection.execute("select payload from task_events where task_id = ? and kind = 'scheduled' "
+                                     "order by id desc limit 1", (card,)).fetchone()
+            try:
+                payload = json.loads(row[0]) if row and row[0] else {}
+            except (TypeError, ValueError):
+                payload = {}
+            reason = payload.get("reason") if isinstance(payload, dict) else None
+        if reason is None and runs:
+            row = connection.execute("select summary from task_runs where task_id = ? and outcome = 'scheduled' "
+                                     "order by id desc limit 1", (card,)).fetchone()
+            reason = row[0] if row else None
+        found[card] = reason
+    return found
+
+
 def _put_once(row: dict) -> None:
     """Write the row only when it says something new, so its time is when it started, not the last minute."""
     from .inbox import _folder, put_row, row_id
@@ -406,24 +498,38 @@ def step(pack, now=None) -> str:
             claim = " and claim_lock is null" if "claim_lock" in columns else ""
             override = "provider_override" if "provider_override" in columns else "null"
             status = {str(card): str(value) for card, value in connection.execute("select id, status from tasks")}
+            scheduled = {str(card): str(chosen or "") or lanes.get(str(lane or "")) or "" for card, lane, chosen in
+                         connection.execute(f"select id, assignee, {override} from tasks where status = 'scheduled'")}
+            reasons = _scheduled_reasons(connection, sorted(scheduled))
             for card, entry in list(waiting.items()):
-                if status.get(card) != "scheduled":
+                reason = (reasons or {}).get(card)
+                if status.get(card) != "scheduled" or (reason is not None and not _ours(reason)):
                     waiting.pop(card)       # done, archived, or moved on by someone else: no longer cockpit's to release
                     continue
+                entry.pop("pending", None)
+            for card, provider in scheduled.items():
+                # cockpit parked it and lost the record (a helper or a save that died part-way): it is cockpit's again
+                if card not in waiting and provider and reasons is not None and _ours(reasons.get(card)):
+                    waiting[card] = {"provider": provider, "at": int(moment), "adopted": True}
+            for card, entry in list(waiting.items()):
                 if entry.get("provider") not in gate:
                     writes.unblock(card)
                     released.append(card)
             for card, lane, chosen in connection.execute(f"select id, assignee, {override} from tasks where status = 'ready'{claim}"):
                 provider = str(chosen or "") or lanes.get(str(lane or ""))
                 if provider in gate:
-                    writes.schedule(str(card), gate[provider])
+                    writes.schedule(str(card), MARK + gate[provider])
                     parked.append((str(card), provider))
+                    waiting[str(card)] = {"provider": provider, "at": int(moment), "pending": True}
+        _save(HOLDS_FILE, state)    # the intent first: a helper that dies part-way leaves its cards recorded
         answers = writes.flush()
         for card in released:
             waiting.pop(card, None)
         for (card, provider), done in zip(parked, answers[len(released):]):
-            if done:   # an older Hermes without the scheduled state, or a card claimed meanwhile, does not wait
-                waiting[card] = {"provider": provider, "at": int(moment)}
+            if done:
+                waiting[card].pop("pending", None)
+            else:      # an older Hermes without the scheduled state, or a card claimed meanwhile, does not wait
+                waiting.pop(card, None)
         _save(HOLDS_FILE, state)
     finally:
         if connection is not None:

@@ -33,11 +33,23 @@ def _unblock(conn, op):
     return kanban_db.unblock_task(conn, op["id"])
 
 
+def _unclaimed_ready(conn, task_id) -> bool:
+    """The card is ready and no dispatcher holds its claim, read on the connection that writes next."""
+    columns = {row[1] for row in conn.execute("pragma table_info(tasks)")}
+    lock = "claim_lock" if "claim_lock" in columns else "null"
+    row = conn.execute(f"select status, {lock} from tasks where id = ?", (task_id,)).fetchone()
+    return row is not None and row[0] == "ready" and row[1] is None
+
+
 def _schedule(conn, op):
-    """Park a card in `scheduled` (waiting on time; the dispatcher does not start it) until an unblock. A Hermes without
+    """Park a ready, unclaimed card in `scheduled` (waiting on time; the dispatcher does not start it) until an unblock.
+
+    Hermes's schedule_task also takes a running card (it ends the run and forgets the worker's pid while the worker goes
+    on), and the card was read a moment ago: one the dispatcher claimed since is refused here, on the same connection,
+    just before the write (schedule_task opens its own write transaction and refuses to nest in ours). A Hermes without
     that state answers False and the card stays as it was."""
     schedule = getattr(kanban_db, "schedule_task", None)
-    if schedule is None:
+    if schedule is None or not _unclaimed_ready(conn, op["id"]):
         return False
     return bool(schedule(conn, op["id"], reason=op.get("reason")))
 

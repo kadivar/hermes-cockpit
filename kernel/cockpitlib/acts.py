@@ -109,6 +109,9 @@ def _status(connection, card_id, status, result=""):
             if result:
                 writes.comment(card_id, "cockpit", result)
             return
+        if current == "scheduled":
+            # Hermes blocks only a ready or running card: a card waiting on a quota goes back to ready first
+            writes.unblock(card_id)
         writes.block(card_id, result or status)
         return
     if status == "done":
@@ -2232,7 +2235,7 @@ def intake_waiting(pack, ticket: str) -> str:
             continue
         if card.get("status") == "blocked":
             return card["id"]
-        if card.get("status") in ("ready", "running", "todo", "triage") and not _went(pack, card["id"]):
+        if card.get("status") in ("ready", "running", "todo", "triage", "scheduled") and not _went(pack, card["id"]):
             return card["id"]
     return ""
 
@@ -2490,7 +2493,7 @@ def finish_open_runs(pack, ticket: str) -> list:
             title = str(card.get("title") or "")
             if not assignee.startswith("tester") and ": test" not in title:
                 continue
-            if card.get("status") not in ("ready", "running", "in_progress", "claimed"):
+            if card.get("status") not in ("ready", "running", "in_progress", "claimed", "scheduled"):   # scheduled: waits on a quota
                 continue
             _status(connection, card["id"], "failed", f"failed {pack.get('name') or ''}")
             failed.append(card["id"])
