@@ -14829,6 +14829,101 @@ def test_a_release_slot_handover_skips_a_locked_or_failing_slot_and_frees_only_o
     assert started["card_id"] and slot_of(c, 2) == 1 and slot_of(a, 2) == 0 and slot_of(b, 2) == 2
 
 
+def _release_worker_modes(monkeypatch):
+    """The supervisor's worker-lane kinds as it registers them (binding.py): dev and publish, lane worker, bucket dev."""
+    from cockpitlib import api, registry
+    monkeypatch.setattr(registry, "_kinds", {})
+    monkeypatch.setattr(registry, "_modes", {})
+    for kind in ("dev", "publish"):
+        api.register_card_kind(kind, "{ticket}: " + kind, role="worker", owner="supervisor")
+        api.register_kickoff_mode(kind, "worker", capacity_bucket="dev", title_kind=kind, owner="supervisor")
+
+
+@pytest.mark.parametrize("slots", [1, 2])
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_release_worker_card_waits_while_another_worker_card_of_its_ticket_works_the_slot(env, pack_file, slots,
+                                                                                           monkeypatch):
+    """One slot runs one worker card at a time (owner rule). A ticket spanning several units gets a dev, a publish
+    and a ci-check card from the supervisor: while one is ready, claimed or running on the ticket's slot, the next is
+    refused 'no free dev seat' (the supervisor retries next tick), even with another slot free; once it ends, the next
+    starts. A blocked card of the ticket does no work and does not hold it back (as before)."""
+    from cockpitlib import api
+    from cockpitlib.errors import Conflict
+    from cockpitlib.settings import load as load_settings, save as save_settings
+    from cockpitlib.slots import slot_of
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": slots}})
+    _release_worker_modes(monkeypatch)
+    ticket = f"{pack['jira_project']}-1560"
+    first = api.start_card("dev", ticket, body="unit A", policy="release")
+    held = slot_of(ticket, slots)
+    assert held
+    for status in ("ready", "claimed", "in_progress", "running", "scheduled"):
+        _card_status(pack, first["card_id"], status)
+        with pytest.raises(Conflict, match="no free dev seat"):
+            api.start_card("publish", ticket, body="unit B", policy="release")
+        assert [card["id"] for card in api.board_cards(ticket)] == [first["card_id"]]
+        assert slot_of(ticket, slots) == held
+    _card_status(pack, first["card_id"], "blocked")   # waiting on an answer: no work on the slot
+    blocked_next = api.start_card("publish", ticket, body="unit B", policy="release")
+    assert blocked_next["card_id"] and slot_of(ticket, slots) == held
+    _card_status(pack, blocked_next["card_id"], "done")
+    _card_status(pack, first["card_id"], "done")
+    second = api.start_card("publish", ticket, body="unit C", policy="release")
+    assert second["card_id"] and slot_of(ticket, slots) == held
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_release_worker_cards_of_different_tickets_each_take_their_own_slot_as_before(env, pack_file, monkeypatch):
+    """Two tickets on two slots run side by side, one worker card each; a third ticket waits for a slot; the second
+    card of a ticket waits for its own first card, not for the other ticket's."""
+    from cockpitlib import api
+    from cockpitlib.errors import Conflict
+    from cockpitlib.settings import load as load_settings, save as save_settings
+    from cockpitlib.slots import slot_of
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 2}})
+    _release_worker_modes(monkeypatch)
+    a, b, c = (f"{pack['jira_project']}-{n}" for n in (1570, 1571, 1572))
+    first = api.start_card("dev", a, body="a", policy="release")
+    other = api.start_card("dev", b, body="b", policy="release")
+    assert {slot_of(a, 2), slot_of(b, 2)} == {1, 2}
+    for card in (first, other):
+        _card_status(pack, card["card_id"], "running")
+    with pytest.raises(Conflict, match="no free dev seat"):
+        api.start_card("dev", c, body="c", policy="release")
+    with pytest.raises(Conflict, match="no free dev seat"):
+        api.start_card("publish", a, body="a2", policy="release")
+    _card_status(pack, other["card_id"], "done")
+    with pytest.raises(Conflict, match="no free dev seat"):   # b is done; a's own card still works a's slot
+        api.start_card("publish", a, body="a2", policy="release")
+    _card_status(pack, first["card_id"], "done")
+    assert api.start_card("publish", a, body="a2", policy="release")["card_id"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_kickoff_policy_worker_card_is_not_held_by_the_release_worker_rule(env, pack_file, monkeypatch):
+    """PP's kickoff (policy kickoff) keeps its capacity rules: a rework the human kicks off while the ticket's other
+    worker card runs and a slot is free starts as it did."""
+    from cockpitlib import api
+    from cockpitlib.plan import init
+    from cockpitlib.settings import load as load_settings, save as save_settings
+    from cockpitlib.slots import write_owner, write_ticket
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    save_settings(pack, {"seats": {**load_settings(pack)["seats"], "slots": 2}})
+    _release_worker_modes(monkeypatch)
+    ticket = f"{pack['jira_project']}-1580"
+    write_owner(1, "lane:worker-1")
+    write_ticket(1, ticket)
+    init(ticket, "# Plan", "go")
+    running = api.start_card("dev", ticket, body="unit", policy="release")
+    _card_status(pack, running["card_id"], "running")
+    assert api.start_card("rework", ticket, prompt="human rework")["card_id"]
+
+
 @pytest.mark.parametrize("provider, expected", [
     ("fixture-b", ("fixture-strong", "high")),                          # any Hermes provider: Hermes's own effort field
     ("cursor", ("fixture-strong@reasoning_effort=high", None)),         # Cursor's SDK names the parameter in the model id

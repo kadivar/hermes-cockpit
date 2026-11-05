@@ -67,6 +67,39 @@ def _release_takes_slot(policy: str, entry: dict, ticket: str, seats: dict, step
     return not slot_of(ticket, seats["slots"])
 
 
+# A worker card in these states works the slot now, or will as soon as Hermes dispatches it (ready, or parked by the
+# quota guard until its provider resets). A blocked card waits on an answer and does no work, as before.
+SLOT_WORK = ("ready", "claimed", "in_progress", "running", "scheduled")
+
+
+def _slot_worked(pack, ticket: str, count: int, steps, policy: str, entry: dict) -> bool:
+    """One slot runs one worker card at a time (the owner's rule): a release worker card of a ticket that holds a slot
+    waits while another worker card works that slot, whatever its ticket. The ticket holding its slot (the release
+    claim) let every worker card of a ticket with several units start together; this is the per-card half of the cap.
+    Kickoff policy, other lanes and modes with their own slot step are unchanged."""
+    if policy != "release" or not ticket or not count or "slot" in steps:
+        return False
+    if entry["lane_kind"] != "worker" or entry["capacity_bucket"] != "dev":
+        return False
+    import re
+    from .kanban import board_cards
+    from .slots import slot_of
+    held = slot_of(ticket, count)
+    if not held:
+        return False   # it claims a free slot of its own, which no card works yet
+    by_slot = bool(((pack or {}).get("lanes") or {}).get("by_slot"))
+    slots = {}
+    for card in board_cards(pack["board"]):
+        lane = str(card.get("assignee") or "")
+        if card.get("status") not in SLOT_WORK or not re.fullmatch(r"worker(-\d+)?", lane):
+            continue
+        if card["ticket"] not in slots:
+            slots[card["ticket"]] = slot_of(card["ticket"], count)
+        if slots[card["ticket"]] == held or (by_slot and lane == f"worker-{held}"):
+            return True
+    return False
+
+
 def _claim_for_release(pack, entry: dict, ticket: str, lane: str) -> str:
     """Claim the free slot for the ticket through intake's claim; no ticket read or trace, those are intake's. The
     card's seat is then picked again, so a pack with lanes.by_slot seats it on the slot it claimed, which that seat owns."""
@@ -184,6 +217,8 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
         if intake_waiting(pack, ticket):
             raise Conflict("intake is waiting for go")
     seats = seats or load_settings(pack)["seats"]
+    if _slot_worked(pack, ticket, seats["slots"], steps, policy, entry):
+        raise Conflict("no free dev seat")   # the refusal the supervisor retries next tick
     from .capacity import caps_for
     if _release_takes_slot(policy, entry, ticket, seats, steps):
         from .slots import hand_over_release_slots
