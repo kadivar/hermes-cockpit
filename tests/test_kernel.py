@@ -804,7 +804,9 @@ def test_doctor_names_a_hermes_this_plugin_was_not_checked_against(env, monkeypa
     from cockpitlib.doctor import hermes_version_problem
     assert hermes_version_problem() == ""
     monkeypatch.setenv("COCKPIT_STUB_VERSION", "0.23.0")
-    assert hermes_version_problem() == "hermes 0.23.0 is not a version this plugin was checked against (0.22)"
+    assert hermes_version_problem() == ""
+    monkeypatch.setenv("COCKPIT_STUB_VERSION", "0.24.0")
+    assert hermes_version_problem() == "hermes 0.24.0 is not a version this plugin was checked against (0.22, 0.23)"
     monkeypatch.setenv("COCKPIT_STUB_VERSION", "nope")
     assert hermes_version_problem() == "hermes version unreadable"
     import cockpitlib.doctor as doctor

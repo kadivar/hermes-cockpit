@@ -1074,7 +1074,8 @@ def _note_review_read(name, tool_input) -> None:
     note_read(ticket, f"{path}:{line}")
 
 
-# Hermes 0.22.2 tool inputs (tests/contract/hermes-tools.json). What runs is checked like a shell line; what is
+# Hermes 0.22/0.23 tool inputs (tests/contract/hermes-tools.json; browser_console and the other 0.22 browser_* tools
+# left core in 0.23 and live on in the camofox plugin, so their inputs stay checked). What runs is checked like a shell line; what is
 # fetched is checked for refused hosts; any other tool's string leaves are checked for refused hosts too.
 EXEC_INPUTS = {
     "terminal": ("command",), "execute_code": ("code",), "browser_exec": ("code",), "browser_console": ("expression",),
@@ -1151,6 +1152,15 @@ def _browser_session(name: str, tool_input, pack) -> str:
             f"lane; pass session \"{lane}-{current_ticket() or '<ticket>'}\" on every call of this card")
 
 
+def _external_browser_tool(name: str, pack) -> str:
+    """A Chrome DevTools MCP tool drives the external browser: only a test kickoff card the human started with it may
+    call one (cockpitlib.browsercard). Every other card, a supervisor card above all, runs on the built-in browser."""
+    from .browsercard import chrome_mcp, external_refusal
+    if not chrome_mcp(name):
+        return ""
+    return external_refusal(pack)
+
+
 # What a seat may still do while its bound pack cannot be read: look at local files and report on its own card.
 PACK_DOWN_TOOLS = {"read_file", "search_files", "skill_view", "skills_list", "todo", "clarify"}
 
@@ -1211,10 +1221,11 @@ def check_tool(name: str, tool_input) -> str:
     if os.environ.get("COCKPIT_LANE") and name in ((pack.get("egress") or {}).get("deny_tools") or []):
         return _blocked(f"a tool the pack refuses on lanes ({name})")
     _touch_slot(pack)
-    reason = _staging_write(runs, pack) or _shared_browser_leaves(name, tool_input, pack) or _browser_session(name, tool_input, pack)
+    reason = _staging_write(runs, pack) or _shared_browser_leaves(name, tool_input, pack) or _browser_session(name, tool_input, pack) \
+        or _external_browser_tool(name, pack)
     if reason:
         return reason
-    reason = _mcp_write(name, pack) or _advisor_report(name, tool_input, pack)
+    reason = _mcp_write(name, pack) or _advisor_report(name, tool_input, pack) or _failure_videos(name, pack)
     if reason:
         return reason
     if name not in EXEC_INPUTS and not isinstance(tool_input, str):
@@ -1252,6 +1263,14 @@ def _advisor_report(name: str, tool_input, pack) -> str:
     from .advise import report_refusal
     fields = tool_input if isinstance(tool_input, dict) else {}
     return report_refusal(pack, "\n".join(str(fields.get(key) or "") for key in ("summary", "result")))
+
+
+def _failure_videos(name: str, pack) -> str:
+    """A test kickoff's run card closes as done only with a failure video for every Fail row (testflow.video_refusal)."""
+    if name != "kanban_complete" or not os.environ.get("COCKPIT_LANE"):
+        return ""
+    from .testflow import video_refusal
+    return video_refusal(pack)
 
 
 def _worker_write(command: str, pack, targets=None, shell: bool = True) -> str:
@@ -1385,7 +1404,13 @@ def _shared_browser(command: str, pack) -> str:
         return "the browser is lent to another ticket"
     if _loan_expired(record, pack):
         return _blocked("the loan of the human's Chrome has expired")
-    if not _card_says_lent(pack, str(record.get("ticket") or "")):
+    from .skilllog import current_card
+    if current_card()[1]:
+        # a card's run: only the test kickoff card the human started with the external browser drives it
+        from .browsercard import current
+        if not current(pack).get("external"):
+            return _blocked("the external browser is a test kickoff's option: this card runs on the built-in browser")
+    elif not _card_says_lent(pack, str(record.get("ticket") or "")):
         return _blocked("the card does not say `chrome: shared`")
     tabs = [str(item) for item in (record.get("tabs") or [])]
     if any(tab not in tabs for tab in closing):

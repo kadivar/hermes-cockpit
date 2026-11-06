@@ -11,7 +11,7 @@ from .setup import CRON_JOBS, calls_tools, cron_home, cron_plan, gateway_status,
 
 # The Hermes minor versions whose hook, board, delegation, and config shapes this plugin was checked against
 # (recorded under tests/contract). A newer Hermes may change them, so doctor asks for a check before trusting it.
-HERMES_VERIFIED = ("0.22",)
+HERMES_VERIFIED = ("0.22", "0.23")
 
 
 VERSION_TIMEOUT = 180   # a fresh Hermes home prepares its runtime on the first call

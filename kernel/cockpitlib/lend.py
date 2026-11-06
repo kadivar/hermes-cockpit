@@ -215,7 +215,7 @@ def approve(card: str, lane: str, slot: int = 1, pack=None) -> str:
         from .acts import answer_card
         try:
             answer_card(pack, card, f"approved: the privileged login is lent to you for this card and this step only: {step or 'the step you asked'}. "
-                                    f"It shows in browser_vault_list; it is taken back when the card blocks again or ends, or after {LEND_MINUTES} minutes.")
+                                    f"It shows in browser_vault (action list); it is taken back when the card blocks again or ends, or after {LEND_MINUTES} minutes.")
         except (CockpitError, Conflict):
             pass
     return "lent"

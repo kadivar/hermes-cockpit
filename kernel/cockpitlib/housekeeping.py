@@ -154,8 +154,12 @@ def _send_back_testers(pack) -> int:
         if not card.get("not_ready") or time.time() - float(card.get("blocked_at") or 0) < float(wait) or _hand_over(owned, card["id"]):
             continue
         rows = ", ".join(str(item).replace("·", " ") for item in card["not_ready"])
+        video = ""
+        if any(str(item).endswith("·video") for item in card["not_ready"]):
+            from .testflow import video_refusal
+            video = " " + video_refusal(pack, card["id"], str(card.get("assignee") or ""))
         writes.comment(card["id"], "cockpit", f"Not ready for the human's review: {rows}. Finish those rows (rerun them once unblocked, make a row only a "
-                                              "person can run a 👤 row, or ask about those rows only), then ask for the review again.")
+                                              "person can run a 👤 row, or ask about those rows only), then ask for the review again." + video)
         writes.unblock(card["id"])
         cards.append(card["id"])
     writes.flush()

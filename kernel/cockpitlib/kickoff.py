@@ -182,6 +182,10 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
     mode = MODE_ALIASES.get(mode, mode)
     if mode not in modes:
         raise Conflict(f"unknown kickoff mode {mode}")
+    if chrome and policy == "release":
+        raise Conflict("the external browser is never a supervisor card's: its cards run on the built-in browser")
+    if chrome and mode != "test":
+        raise Conflict("the external browser is a test kickoff's option only: every other flow runs on the built-in browser")
     entry = modes[mode]
     steps = list(entry["preflight"])
     if mode == "bumps" and not ticket and not [str(item).strip() for item in repos or () if str(item).strip()]:
@@ -286,6 +290,8 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
         from .settings import lend_chrome
         loan = lend_chrome(pack, ticket)
         text += f"browser lent for {loan['hours']}h\n"
+        text += ("browser: external (the test kickoff's option: Chrome MCP drives the external browser on this card only; "
+                 "failure videos come from it)\n")
     folder = os.path.join(qa(), ticket, "human") if ticket else os.path.join(platform_dir(), "human")
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, f"{mode}.md"), "w", encoding="utf-8") as handle:
@@ -304,6 +310,10 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
     )
     if mode == "bumps":
         take_bumps(pack, repo, card_id, list(prs))
+    if chrome:
+        from .browsercard import EXTERNAL
+        from .kanban import mark_card
+        mark_card(pack["board"], card_id, browser=EXTERNAL)   # the fence and `cockpit record` read the choice here
     return {"ok": True, "title": title, "card_id": card_id, "lane": lane,
             "display_name": pack["providers"]["coding"].get("display_name") or "Chat"}
 

@@ -138,10 +138,15 @@ def test_a_tester_asking_for_review_of_an_unfinished_run_gets_send_back_not_go(e
     card = put_card(pack["board"], f"{ticket}: test", "tester-1", "ready")
     _block(pack["board"], card, asks)
     row = next(item for item in open_card_rows(pack["board"], pack) if item["id"] == card)
-    assert row["not_ready"] == ["2·screenshot", "3·open"] and row["parked"] is False and row["pack_ask"] == {}
+    # a test kickoff's run card: the Fail row also needs its failure video
+    assert row["not_ready"] == ["2·screenshot", "3·open", "2·video"] and row["parked"] is False and row["pack_ask"] == {}
     with pytest.raises(Conflict, match="not ready for your go"):
         answer_card(pack, card, "go")
     _results(ticket, ["| 1 | login | ✅ | [s](evidences/1-login.png) |", "| 2 | report | ❌ | [n](evidences/2.md) |"], pack)
+    with pytest.raises(Conflict, match="2·video"):                    # waiving the screenshots does not waive the video
+        answer_card(pack, card, "go without screenshots")
+    _results(ticket, ["| 1 | login | ✅ | [s](evidences/1-login.png) |",
+                      "| 2 | report | ❌ video: not possible — no browser target | [n](evidences/2.md) |"], pack)
     assert answer_card(pack, card, "go without screenshots")["out"] == "unblocked"
     custom = {**pack, "testflow": {**(pack.get("testflow") or {}), "review_mark": "please review"}}
     assert run_not_ready(custom, ticket, asks) == [] and run_not_ready(custom, ticket, "Please review run 001") == ["2·screenshot"]

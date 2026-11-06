@@ -50,6 +50,9 @@ EXAMPLES = {
     "flow": "cockpit flow decompose TASK-100 breakdown.json | flow reopen TASK-100 'what changed'",
     "test": "cockpit test plan TASK-100 plan.md | test fail TASK-100 3 'what broke' | test run-dir TASK-100",
     "pace": "cockpit pace --json [--days 0,1,2,3,4] [--start HH:MM] [--end HH:MM] [--peak] [--fresh]",
+    "record": ("cockpit record start --session tester-1-TASK-100 --out hermes/qa/TASK-100/test_run_001/evidences/videos/"
+               "s3-save-button-repro.mp4 --record-id 'survey 4711' --on-screen 'the saved survey, editor open' "
+               "[--max-seconds 180] [--url-contains /editor] | record stop --session tester-1-TASK-100 | record status"),
 }
 FLAGS = {
     "publish": {"--dry-run", "--approve", "--id", "--all"},
@@ -69,7 +72,7 @@ FLAGS = {
     "pace": {"--json", "--days", "--start", "--end", "--peak", "--fresh"},
 }
 # Commands that check their own flags (their payload flags come from the intent schema).
-SELF_PARSED = {"outbox", "ci", "test", "advise", "flow"}
+SELF_PARSED = {"outbox", "ci", "test", "advise", "flow", "record"}
 ZERO_ARGS = {
     "doctor", "up", "down", "status", "apply",
     "watch-pr", "watch-ci", "watch-base", "workspace-watch",
@@ -95,7 +98,7 @@ def _unknown_flag(name, argv) -> str:
 
 
 def _print_help() -> None:
-    print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper|reply|ci|test|flow|pace>")
+    print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper|reply|ci|test|flow|pace|record>")
     print("A wrong argument prints the reason, the usage, and an example, and does not run. This help is the longer explanation.")
     for example in EXAMPLES.values():
         print(f"  {example}")
@@ -1497,6 +1500,56 @@ def cmd_advise(argv) -> int:
     return 0 if result["ok"] else 1
 
 
+RECORD_VALUES = {
+    "start": {"--session", "--out", "--record-id", "--on-screen", "--max-seconds", "--url-contains"},
+    "stop": {"--session"},
+    "status": {"--session"},
+}
+RECORD_NEEDS = {"start": {"--session", "--out"}, "stop": {"--session"}, "status": set()}   # --record-id, --on-screen: recommended
+
+
+def cmd_record(argv) -> int:
+    """cockpit record start|stop|status: one reproduction video of a failed scenario on a test kickoff card
+    (cockpitlib.record). Every value is a flag; a wrong shape prints the usage and does not run (exit 2); a refusal
+    or a video that does not play exits 1 with the reason; success prints JSON."""
+    usage = EXAMPLES["record"]
+    if argv and argv[0].startswith("-"):
+        _header(f"unknown option {argv[0]}", usage)
+        return 2
+    if not argv or argv[0] not in RECORD_VALUES:
+        _header("record takes start, stop or status", usage)
+        return 2
+    verb, values, at = argv[0], {}, 1
+    while at < len(argv):
+        token = argv[at]
+        if token not in RECORD_VALUES[verb]:
+            _header(f"unknown option {token}" if token.startswith("-") else f"stray argument {token}", usage)
+            return 2
+        if at + 1 >= len(argv) or argv[at + 1].startswith("--"):
+            _header(f"{token} takes a value", usage)
+            return 2
+        values[token] = argv[at + 1]
+        at += 2
+    missing = sorted(RECORD_NEEDS[verb] - set(values))
+    if missing:
+        _header(f"record {verb} needs {', '.join(missing)}", usage)
+        return 2
+    if "--max-seconds" in values and not values["--max-seconds"].isdigit():
+        _header("--max-seconds takes whole seconds", usage)
+        return 2
+    from . import record
+    if verb == "status":
+        print(json.dumps(record.status(values.get("--session") or "")))
+        return 0
+    pack = _pack()
+    if verb == "stop":
+        print(json.dumps(record.stop(pack, values["--session"])))
+        return 0
+    print(json.dumps(record.start(pack, values["--session"], values["--out"], values.get("--record-id") or "", values.get("--on-screen") or "",
+                                  int(values.get("--max-seconds") or record.MAX_SECONDS), values.get("--url-contains") or "")))
+    return 0
+
+
 def cmd_pace(argv) -> int:
     """`cockpit pace --json`: the plan pace for the supervisor (cockpitlib.pace). Exits 0 with a wrong flag value or an
     unreadable plan in `error`; an unknown flag is refused before it runs (exit 2), as for every command. Without --json the same answer as one line per window."""
@@ -1578,4 +1631,5 @@ COMMANDS = {
     "test": cmd_test,
     "flow": cmd_flow,
     "pace": cmd_pace,
+    "record": cmd_record,
 }

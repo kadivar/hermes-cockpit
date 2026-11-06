@@ -2079,7 +2079,7 @@ function Settings() {
       w ? bar(w.used, form.budget.plan_window_max_pct) : null,
       (b.ignored || []).length ? h("div", { style: sub }, `not counted: ${b.ignored.join(", ")} \u2014 no Hermes lane runs that model (the lanes run ${(b.families || []).join(", ") || "\u2026"})`) : null
     ),
-    box("Your Chrome", row("Lend it for, hours", 'how long a ticket keeps your Chrome when you tick "use my Chrome" on a kickoff; screen recordings stay yours (/test run record outside Hermes)', field("shared_chrome_hours", form.shared_chrome_hours, { min: 0.25, max: 24, step: 0.5 }))),
+    box("External browser", row("Lend it for, hours", "how long a test kickoff keeps the external browser (your Chrome) when you tick it on the kickoff; only that test uses it, and its failure videos come from cockpit record", field("shared_chrome_hours", form.shared_chrome_hours, { min: 0.25, max: 24, step: 0.5 }))),
     box(
       "Worktrees (a daily pass removes the ticket folders under wt/ nothing touched for a while; off by default)",
       row(
@@ -2453,7 +2453,7 @@ function BlockedCard({ c, refresh }) {
         h(
           "div",
           { className: "flex flex-wrap items-center gap-2" },
-          primary(onlyShots(c) ? "Send back: take the screenshots" : "Send back: finish those rows", () => send(onlyShots(c) ? `take the screenshots of rows ${rowsOf(c).join(", ")} first (browser_vision in your own browser, copied to evidences/), then ask for the review again` : `finish rows ${rowsOf(c).join(", ")} first: a run with blocked or not-run rows is not finished, so it is not ready for review`), { bg: "var(--ui-danger, #d33)" }),
+          primary(onlyShots(c) ? "Send back: take the screenshots" : "Send back: finish those rows", () => send(onlyShots(c) ? `take the screenshots of rows ${rowsOf(c).join(", ")} first (a screenshot from your browser_exec session, copied to evidences/), then ask for the review again` : `finish rows ${rowsOf(c).join(", ")} first: a run with blocked or not-run rows is not finished, so it is not ready for review`), { bg: "var(--ui-danger, #d33)" }),
           onlyShots(c) ? primary("go without screenshots", () => send("go without screenshots: the text evidence is accepted for this run"), { title: "accept this run as it is: the text evidence stands for these rows, the results post may follow", bg: "var(--ui-success, #2a9d5c)" }) : null
         )
       ) : null,
@@ -5248,7 +5248,7 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
     if (!ok || busy) return;
     setBusy(true);
     try {
-      const r = await post("/kickoff", mode === "bumps" ? { mode, repos, prompt } : { ticket: key, prompt, mode, evidence: files.map((f) => f.path), ...mode === "test" ? { env } : {}, ...chrome && ["intake", "test", "analyst"].includes(mode) ? { chrome: true } : {} });
+      const r = await post("/kickoff", mode === "bumps" ? { mode, repos, prompt } : { ticket: key, prompt, mode, evidence: files.map((f) => f.path), ...mode === "test" ? { env } : {}, ...mode === "test" && chrome ? { chrome: true } : {} });
       host.notify({ kind: "success", title: `${mode === "bumps" ? repos.join(", ") : key} \u2192 ${mode}${mode === "test" ? " on " + env : ""}`, message: r.out });
       qc.invalidateQueries({ queryKey: ["cockpit"] });
       onDone();
@@ -5270,11 +5270,11 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
       mode === "bumps" ? h("div", { className: "flex flex-wrap items-center gap-2 text-xs" }, ...REPOS.map((r) => h("label", { key: r, className: "flex items-center gap-1" }, h("input", { type: "checkbox", checked: repos.includes(r), onChange: (e) => setRepos(e.target.checked ? [...repos, r] : repos.filter((x) => x !== r)) }), r))) : h("input", { value: ticket, onChange: (e) => setTicket(e.target.value), placeholder: "TASK-13200", autoFocus: true, className: "w-32 rounded border bg-transparent px-1.5 py-0.5", style: { ...mono, borderColor: ok || !ticket ? stroke : "var(--ui-danger, #d33)" } }),
       h(ClearableTextarea, { value: prompt, onChange: (e) => setPrompt(e.target.value), rows: 2, placeholder: mode === "intake" ? "optional: what you already know, constraints, where to look, what not to touch" : mode === "test" ? "optional: scope, ACs to cover, test data to use, what not to touch" : mode === "review" ? 'optional note for the reviewer (e.g. focus on the PDF path; "findings only" to skip the intents)' : "your question", onPaste: ok ? onPasteImages(key, setFiles) : void 0, className: "min-w-0 flex-1 rounded border bg-transparent px-1.5 py-0.5", style: { borderColor: stroke } })
     ),
-    ["intake", "test", "analyst"].includes(mode) ? h(
+    mode === "test" ? h(
       "label",
-      { className: "flex items-center gap-1.5", title: "the lanes of this ticket may drive your own Chrome (your logged-in sessions) for a few hours (Settings); everything else stays in their own headless browser" },
+      { className: "flex items-center gap-1.5", title: "this test kickoff drives the external browser (Chrome on its DevTools port, through Chrome MCP) for a few hours (Settings) instead of the built-in one; every other flow, and every supervisor card, runs on the built-in browser" },
       h("input", { type: "checkbox", checked: chrome, disabled: Boolean(lent && lent.ticket !== key), onChange: (e) => setChrome(e.target.checked) }),
-      "use my Chrome (shared with this ticket)",
+      "use the external browser (my Chrome) for this test",
       lent ? h("span", { style: sub }, ` \xB7 lent to ${lent.ticket} until ${new Date(lent.until * 1e3).toTimeString().slice(0, 5)} `, h("a", { href: "#", onClick: async (e) => {
         e.preventDefault();
         try {

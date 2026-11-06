@@ -5399,9 +5399,15 @@ def test_the_page_loan_duration_is_the_browser_timer(env, pack_file, hours, seat
         assert caps["test"] == 2
     if seat_key == "reviewer":
         assert caps["review"] == 2
-    kicked = client.post("/kickoff", json={"ticket": "TASK-100", "mode": "analyst", "prompt": "why", "chrome": True})
-    assert kicked.status_code == 200
-    note = open(os.path.join(qa(), "TASK-100", "human", "analyst.md"), encoding="utf-8").read()
+    refused = client.post("/kickoff", json={"ticket": "TASK-100", "mode": "analyst", "prompt": "why", "chrome": True})
+    assert refused.status_code == 409 and "test kickoff's option only" in refused.text   # the external browser is a test's
+    from cockpitlib.environments import environments
+    from cockpitlib.plan import init
+    init("TASK-100", "plan", "go")
+    remote = next(item["name"] for item in environments(pack) if not item["slot"])
+    kicked = client.post("/kickoff", json={"ticket": "TASK-100", "mode": "test", "prompt": "why", "chrome": True, "env": remote})
+    assert kicked.status_code == 200, kicked.text
+    note = open(os.path.join(qa(), "TASK-100", "human", "test.md"), encoding="utf-8").read()
     assert f"browser lent for {hours}" in note
     record = json.load(open(os.path.join(watch_dir(), "shared-chrome.json"), encoding="utf-8"))
     assert record["ticket"] == "TASK-100"
@@ -6097,16 +6103,22 @@ def test_staging_writes_the_lent_browser_and_local_references(env, pack_file, mo
     monkeypatch.delenv("COCKPIT_LANE")
     assert shell(f"curl -X DELETE https://{own['origin']}/api/items/7") == ""
 
-    # The lent browser answers only the ticket it was lent to, by its port, a DevTools call, or a URL.
+    # The lent browser answers only the ticket it was lent to, by its port, a DevTools call, or a URL, and of that
+    # ticket only the test kickoff card started with it: a worker card of the same ticket runs on the built-in browser.
     port = str(pack["human_browser_port"])
     assert port != str(other_pack["human_browser_port"])
     lent = f"{pack['jira_project']}-91"
-    card = place_card(pack["board"], f"{lent}: work", "worker-1", "ready")
+    worker = place_card(pack["board"], f"{lent}: work", "worker-1", "ready")
+    set_body(pack["board"], worker, "browser lent for the step\n")
+    card = place_card(pack["board"], f"{lent}: test", "tester-1", "ready", kind="test", ticket=lent, pack=pack)
     set_body(pack["board"], card, "browser lent for the step\n")
     os.makedirs(watch_dir(), exist_ok=True)
     open(os.path.join(watch_dir(), "shared-chrome.json"), "w", encoding="utf-8").write(json.dumps({"ticket": lent, "until": 9_999_999_999, "tabs": []}))
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     monkeypatch.delenv("COCKPIT_TICKET")
+    monkeypatch.setenv("HERMES_KANBAN_TASK", worker)
+    assert shell(f"curl http://127.0.0.1:{port}/json/version") == "blocked"
+    monkeypatch.setenv("COCKPIT_LANE", "tester-1")
     monkeypatch.setenv("HERMES_KANBAN_TASK", card)
     assert shell(f"curl http://127.0.0.1:{port}/json/version") == ""
     assert check_tool("browser_navigate", {"url": f"http://127.0.0.1:{port}/json"}) == ""

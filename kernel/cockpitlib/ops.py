@@ -545,5 +545,10 @@ def slot_gc(pack):
     provider = provider_for(pack.get("slot_provider"), pack)
     idle = ((pack.get("slots") or {}).get("idle_minutes"))
     collected = provider.gc(60 if idle is None else idle, max(1, pack["seats"]["slots"]))
+    from . import record
+    try:
+        record.sweep(pack)   # recorders of ended cards, frames older than a day
+    except OSError:
+        pass
     _health("slot-gc", f"{len(collected)} collected")
     return f"slot-gc {len(collected)}"
