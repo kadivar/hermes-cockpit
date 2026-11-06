@@ -375,11 +375,12 @@ def _test_cards(pack, ticket: str, tester_only: bool = False) -> list:
     return [row for row in rows if (row[1] or "") in titles or (row[1] or "").startswith(f"{ticket}: test kickoff")]
 
 
-def human_go_after_review(pack, ticket: str) -> bool:
-    """The human answered "go" after the newest block of a tester card that asked for the review of a run."""
+def human_go_after_review(pack, ticket: str, mark: str = "") -> bool:
+    """The human answered "go" after the newest block of a tester card that asked for the review of a run (or, with
+    mark, the newest block that says it)."""
     import sqlite3
     from .kanban import db_path
-    mark = str(((pack or {}).get("testflow") or {}).get("review_mark") or REVIEW_MARK).lower()
+    mark = str(mark or ((pack or {}).get("testflow") or {}).get("review_mark") or REVIEW_MARK).lower()
     ids = [row[0] for row in _test_cards(pack, ticket, tester_only=True)]
     if not ids:
         return False
@@ -435,9 +436,10 @@ REVIEW_MARK = "ready for your review"
 HUMAN_GO = re.compile(r"^\s*(?:human:\s*)?go(?:\s+without\s+screenshots\b[^\n]*|\s*[.!]?\s*)$", re.I)
 
 
-def run_not_ready(pack, ticket: str, question: str) -> list:
+def run_not_ready(pack, ticket: str, question: str, card: str = "") -> list:
     """What keeps a tester's run from the human's review, when its block asks for that review: each open row ("n·open"),
-    each row without its screenshot ("n·screenshot"), or "(no results table)". Any other question has nothing to say."""
+    each row without its screenshot ("n·screenshot"), or "(no results table)". Any other question has nothing to say.
+    On a test kickoff's run card (card), each Fail row without a failure video that plays ("n·video") too."""
     mark = str(((pack or {}).get("testflow") or {}).get("review_mark") or REVIEW_MARK).lower()
     if not ticket or mark not in (question or "").lower():
         return []
@@ -449,6 +451,97 @@ def run_not_ready(pack, ticket: str, question: str) -> list:
     rows = parse_results(runs[-1])["rows"] if runs else []   # the newest run's results, else the ticket's own file
     if not rows:
         return ["(no results table)"]
-    return unfinished([{"n": row["n"], "result": row.get("result") or "", "scenario": row.get("scenario") or "", "note": row.get("note") or "",
+    left = unfinished([{"n": row["n"], "result": row.get("result") or "", "scenario": row.get("scenario") or "", "note": row.get("note") or "",
                         "evidence": " ".join(link.get("rel") or "" for link in row.get("evidence") or [])} for row in rows])
+    if run_card(pack, card):
+        left += [f"{number}·video" for number, _why in failure_videos(pack, ticket)["missing"]]
+    return left
+
+
+# ---------- the failure video a test kickoff's run card closes with ----------
+
+VIDEO_EXT = (".mp4", ".mov")   # what `cockpit record` writes, and the legacy recordings
+NO_VIDEO = re.compile(r"video:\s*not possible\s*(?:—|–|--?|:)\s*([^|]+)", re.I)
+NO_VIDEO_MARK = "no failure video"
+
+
+def _newest_results(pack, ticket: str) -> str:
+    """The test-results.md of the ticket's newest run that has one, else the ticket's own, else ""."""
+    from .paths import qa
+    folder = os.path.join(qa(), ticket)
+    runs = [os.path.join(folder, run, "test-results.md") for run in run_folders(pack, folder)]
+    runs = [path for path in runs if os.path.isfile(path)] or [path for path in (os.path.join(folder, "test-results.md"),) if os.path.isfile(path)]
+    return runs[-1] if runs else ""
+
+
+def run_card(pack, card: str) -> bool:
+    """A test kickoff's run card (browsercard kind `test`, the card the human started): not its plan card, not a tester
+    phase inside a dev or another flow, never a supervisor card (policy release)."""
+    if not card:
+        return False
+    from .browsercard import facts
+    try:
+        here = facts(pack, card)
+    except Exception:   # noqa: BLE001 - no board, no index: not a card this gate knows
+        return False
+    return bool(here.get("test_kickoff")) and here.get("kind") != "test-kickoff"
+
+
+def failure_videos(pack, ticket: str) -> dict:
+    """{run, missing: [(row, why)], waived: [(row, reason)]} of the newest run's Fail rows. A row has its video when a
+    file in <run>/evidences/videos/ named for its scenario (<n>- or s<n>-, .mp4 or a legacy .mov) plays; a row whose
+    note says `video: not possible — <reason>` is waived (the human decides it)."""
+    from .paths import workspace
+    from .qaview import parse_results
+    from .record import accepted
+    path = _newest_results(pack, ticket)
+    out = {"run": "", "missing": [], "waived": []}
+    if not path:
+        return out
+    base = os.path.dirname(path)
+    out["run"] = os.path.relpath(base, workspace())
+    folder = os.path.join(base, "evidences", "videos")
+    names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+    for row in parse_results(path)["rows"]:
+        if row_state(row.get("result") or "") != "fail":
+            continue
+        number = str(row.get("n") or "")
+        prefix = re.compile(rf"^s?0*{re.escape(number.lower().lstrip('0') or '0')}-")
+        tried = [(name, accepted(os.path.join(folder, name))) for name in names
+                 if name.lower().endswith(VIDEO_EXT) and prefix.match(name.lower())]
+        if any(not why for _name, why in tried):
+            continue
+        waiver = NO_VIDEO.search(f"{row.get('result') or ''} {row.get('note') or ''}")
+        if waiver:
+            out["waived"].append((number, waiver.group(1).strip().rstrip(".")))
+            continue
+        out["missing"].append((number, f"{tried[-1][0]} does not play ({tried[-1][1]})" if tried else "no video"))
+    return out
+
+
+def video_refusal(pack, card: str = "", lane: str = "") -> str:
+    """Why a test kickoff's run card may not close as done yet ("" when it may): a Fail row without a failure video that
+    plays, or a `video: not possible` row the human has not said go to. card: the card named, else this process's; lane:
+    the lane whose browser session records, else this process's."""
+    from .browsercard import current, facts
+    here = facts(pack, card) if card else current(pack)
+    if not here or not run_card(pack, here.get("card") or ""):
+        return ""
+    ticket = here.get("ticket") or ""
+    state = failure_videos(pack, ticket)
+    if state["missing"]:
+        session = f"{lane or os.environ.get('COCKPIT_LANE') or '<lane>'}-{ticket}"
+        rows = "; ".join(f"row {number}: {why}" for number, why in state["missing"])
+        first = state["missing"][0][0]
+        return (f"this test kickoff's run card closes as done only when every Fail row of {state['run']} has a failure video that "
+                f"plays ({rows}). For each row: cockpit record start --session \"{session}\" --out {state['run']}/evidences/videos/"
+                f"s{first}-<slug>-repro.mp4 --record-id \"<a new test record>\" --on-screen \"<what is on screen now>\"; drive the "
+                f"failing steps until the wrong result is on screen; cockpit record stop --session \"{session}\"; link the video "
+                f"from the row. If cockpit record refuses (the loan expired, no browser target), write `video: not possible — "
+                f"<its reason>` in that row's note instead: the human then decides.")
+    if state["waived"] and not human_go_after_review(pack, ticket, NO_VIDEO_MARK):
+        rows = "; ".join(f"row {number} ({why})" for number, why in state["waived"])
+        return (f"{NO_VIDEO_MARK} for {rows}: the human decides that, not the lane. Block the card with \"{NO_VIDEO_MARK} for "
+                f"{rows}: go to close the run without it\" and close after the human's go.")
+    return ""
 

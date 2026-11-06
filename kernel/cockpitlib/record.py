@@ -622,6 +622,52 @@ def playable(path: str) -> str:
     return ""
 
 
+def _legacy_playable(path: str) -> str:
+    """A legacy .mov (recorded before `cockpit record`): any video stream with a duration that decodes whole."""
+    if not os.path.isfile(path) or os.path.getsize(path) == 0:
+        return "empty file"
+    probe = _probe(path)
+    if not probe["codec"] or probe["duration"] <= 0:
+        return f"ffprobe: {probe}"
+    decoded = subprocess.run([_tool("ffmpeg"), "-v", "error", "-i", path, "-f", "null", "-"], capture_output=True,
+                             text=True, timeout=300, check=False)
+    if decoded.returncode != 0 or decoded.stderr.strip():
+        return f"decode: {(decoded.stderr or '').strip()[-200:]}"
+    return ""
+
+
+def accepted(path: str) -> str:
+    """playable() for a failure video the close gate reads (a legacy .mov by _legacy_playable), cached by the file's
+    mtime and size in watch/record-playable.json (beside watch/record/, whose .json files are recordings) so a gate that runs on every complete stays cheap."""
+    from .paths import watch_dir
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return "empty file"
+    key = os.path.realpath(path)
+    mark = [stat.st_mtime_ns, stat.st_size]
+    cache_path = os.path.join(watch_dir(), "record-playable.json")
+    try:
+        cache = json.load(open(cache_path, encoding="utf-8"))
+    except (OSError, ValueError):
+        cache = {}
+    cache = cache if isinstance(cache, dict) else {}
+    hit = cache.get(key)
+    if isinstance(hit, list) and hit[:2] == mark:
+        return str(hit[2])
+    try:
+        verdict = _legacy_playable(path) if path.lower().endswith(".mov") else playable(path)
+    except (CockpitError, subprocess.TimeoutExpired) as exc:
+        return str(exc) or "the check timed out"   # not cached: a missing ffprobe is not the file's fault
+    cache[key] = mark + [verdict]
+    try:
+        os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+        _write_json(cache_path, cache)
+    except OSError:
+        pass
+    return verdict
+
+
 def _readme(state: dict, video: str, probe: dict, frames: int) -> str:
     """One section per clip in evidences/videos/README.md, appended."""
     path = os.path.join(os.path.dirname(video), "README.md")

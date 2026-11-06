@@ -387,7 +387,7 @@ def open_card_rows(slug: str, pack=None) -> list:
                 card["not_ready"] = []
                 if str(card["assignee"] or "").startswith("tester") and card["ticket"]:
                     from .testflow import run_not_ready
-                    card["not_ready"] = run_not_ready(pack, card["ticket"], card["question"])
+                    card["not_ready"] = run_not_ready(pack, card["ticket"], card["question"], card=row["id"])
                 if "task_events" in tables:
                     at = connection.execute("select max(created_at) from task_events where task_id = ? and kind in "
                                             "('blocked', 'block_loop_detected')", (row["id"],)).fetchone()

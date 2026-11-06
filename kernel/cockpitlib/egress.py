@@ -1225,7 +1225,7 @@ def check_tool(name: str, tool_input) -> str:
         or _external_browser_tool(name, pack)
     if reason:
         return reason
-    reason = _mcp_write(name, pack) or _advisor_report(name, tool_input, pack)
+    reason = _mcp_write(name, pack) or _advisor_report(name, tool_input, pack) or _failure_videos(name, pack)
     if reason:
         return reason
     if name not in EXEC_INPUTS and not isinstance(tool_input, str):
@@ -1263,6 +1263,14 @@ def _advisor_report(name: str, tool_input, pack) -> str:
     from .advise import report_refusal
     fields = tool_input if isinstance(tool_input, dict) else {}
     return report_refusal(pack, "\n".join(str(fields.get(key) or "") for key in ("summary", "result")))
+
+
+def _failure_videos(name: str, pack) -> str:
+    """A test kickoff's run card closes as done only with a failure video for every Fail row (testflow.video_refusal)."""
+    if name != "kanban_complete" or not os.environ.get("COCKPIT_LANE"):
+        return ""
+    from .testflow import video_refusal
+    return video_refusal(pack)
 
 
 def _worker_write(command: str, pack, targets=None, shell: bool = True) -> str:

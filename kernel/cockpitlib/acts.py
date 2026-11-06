@@ -289,7 +289,7 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
             # a plain go accepts a run: only a finished one ("go without screenshots" waives only the missing screenshots)
             from .kanban import block_reason, ticket_of
             from .testflow import run_not_ready
-            still = run_not_ready(pack, ticket_of(row["title"] if "title" in row.keys() else ""), block_reason(connection, card_id))
+            still = run_not_ready(pack, ticket_of(row["title"] if "title" in row.keys() else ""), block_reason(connection, card_id), card=card_id)
             if waived:
                 still = [item for item in still if not item.endswith("·screenshot")]
             if still:
