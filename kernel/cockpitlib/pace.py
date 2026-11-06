@@ -356,8 +356,12 @@ def pace(pack, days=None, start=None, end=None, peak=False, fresh=False, now=Non
     `detail` adds what the Usage page shows beyond the contract (inputs, scope, one sentence per window)."""
     from .settings import load
     moment = time.time() if now is None else now
-    target = int(load(pack)["budget"]["plan_window_max_pct"])
     out = blank(pack, "", moment)
+    try:
+        target = int(load(pack)["budget"]["plan_window_max_pct"])
+    except Exception as exc:   # noqa: BLE001 - an unreadable quota limit is an error in the answer, not a crash
+        out["error"] = f"quota limit unreadable: {exc}"[:200]
+        return out
     try:
         schedule = parse_schedule(days, start, end)
     except ValueError as exc:
