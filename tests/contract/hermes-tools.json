@@ -1,6 +1,6 @@
 {
- "hermes": "0.22.2",
- "recorded_from": "tools.registry.get_schema for every model_tools.get_all_tool_names() entry",
+ "hermes": "0.23.0",
+ "recorded_from": "tools.registry.get_schema for every model_tools.get_all_tool_names() entry (hermes-agent 2bd378ed1b, v0.23.0)",
  "tools": {
   "terminal": [
    "background",
@@ -21,10 +21,6 @@
    "session",
    "timeout_s"
   ],
-  "browser_console": [
-   "clear",
-   "expression"
-  ],
   "browser_cdp": [
    "frame_id",
    "method",
@@ -39,9 +35,6 @@
    "offset",
    "session_id",
    "timeout"
-  ],
-  "browser_navigate": [
-   "url"
   ],
   "web_extract": [
    "char_limit",
@@ -112,6 +105,7 @@
   "cronjob_manage": [
    "action",
    "attach_to_session",
+   "catch_up",
    "context_from",
    "continuity",
    "deliver",
@@ -129,6 +123,7 @@
    "schedule",
    "script",
    "skills",
+   "timezone",
    "workdir"
   ],
   "delegate_task": [
@@ -165,13 +160,33 @@
    "workspace_path"
   ],
   "memory": [
-   "action",
-   "content",
-   "new_text",
-   "old_text",
    "operations",
    "target"
   ]
+ },
+ "left_core_in_0_23": {
+  "names": [
+   "browser_back",
+   "browser_click",
+   "browser_console",
+   "browser_get_images",
+   "browser_navigate",
+   "browser_press",
+   "browser_scroll",
+   "browser_snapshot",
+   "browser_type",
+   "browser_vision"
+  ],
+  "now": "the camofox plugin's toolset (hermes_cli/left_core_migration.py); core's browser toolset is browser_exec + browser_vault + browser_cdp + browser_dialog",
+  "inputs_0_22": {
+   "browser_console": [
+    "clear",
+    "expression"
+   ],
+   "browser_navigate": [
+    "url"
+   ]
+  }
  },
  "all_names": [
   "a2a_call",
@@ -180,20 +195,10 @@
   "a2a_list",
   "a2a_orchestrate",
   "annotate_preview",
-  "browser_back",
   "browser_cdp",
-  "browser_click",
-  "browser_console",
   "browser_dialog",
   "browser_exec",
-  "browser_get_images",
-  "browser_navigate",
-  "browser_press",
-  "browser_scroll",
-  "browser_snapshot",
-  "browser_type",
   "browser_vault",
-  "browser_vision",
   "clarify",
   "close_terminal",
   "computer_use",
