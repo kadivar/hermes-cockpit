@@ -1505,7 +1505,7 @@ RECORD_VALUES = {
     "stop": {"--session"},
     "status": {"--session"},
 }
-RECORD_NEEDS = {"start": {"--session", "--out", "--record-id", "--on-screen"}, "stop": {"--session"}, "status": set()}
+RECORD_NEEDS = {"start": {"--session", "--out"}, "stop": {"--session"}, "status": set()}   # --record-id, --on-screen: recommended
 
 
 def cmd_record(argv) -> int:
@@ -1545,7 +1545,7 @@ def cmd_record(argv) -> int:
     if verb == "stop":
         print(json.dumps(record.stop(pack, values["--session"])))
         return 0
-    print(json.dumps(record.start(pack, values["--session"], values["--out"], values["--record-id"], values["--on-screen"],
+    print(json.dumps(record.start(pack, values["--session"], values["--out"], values.get("--record-id") or "", values.get("--on-screen") or "",
                                   int(values.get("--max-seconds") or record.MAX_SECONDS), values.get("--url-contains") or "")))
     return 0
 

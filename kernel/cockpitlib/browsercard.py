@@ -7,8 +7,8 @@ that test's own cards may then use it. A tester card inside a dev or another flo
 (policy release), always runs on the built-in browser.
 
 What cockpit knows about a card comes from what it recorded when it made the card (watch/cards.json: kind, ticket,
-scope, browser) and from the card's body and comments ("browser lent", "chrome: shared" for cards made before the index
-recorded the choice).
+scope, browser, run_card) and from the body the kickoff wrote ("browser lent for", "browser: external"). A comment never
+counts: a lane can write one.
 """
 import os
 import re
@@ -25,26 +25,10 @@ def chrome_mcp(name: str) -> bool:
 
 
 def _lend_phrase(text: str) -> bool:
+    """What the kickoff writes on the card it makes (cockpitlib.kickoff): "browser lent for <n>h" and "browser: external".
+    A comment never counts: a lane can write one."""
     lowered = (text or "").lower()
-    return "browser lent" in lowered or "chrome: shared" in lowered
-
-
-def _comments(slug: str, card: str) -> list:
-    from .kanban import db_path
-    path = db_path(slug)
-    if not card or not os.path.isfile(path):
-        return []
-    import sqlite3
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-    try:
-        columns = {row[1] for row in connection.execute("pragma table_info(task_comments)")}
-        if "body" not in columns or "task_id" not in columns:
-            return []
-        return [row[0] or "" for row in connection.execute("select body from task_comments where task_id = ?", (card,))]
-    except sqlite3.Error:
-        return []
-    finally:
-        connection.close()
+    return "browser lent for" in lowered or "browser: external" in lowered
 
 
 def _test_kinds(pack) -> tuple:
@@ -58,7 +42,8 @@ def _test_kinds(pack) -> tuple:
 
 def facts(pack, card: str) -> dict:
     """{card, ticket, kind, release, test_kickoff, external} of one card. external: the human chose the external browser
-    on this test kickoff (recorded on the card, or said in its body or a comment)."""
+    on this test kickoff (recorded in watch/cards.json, or written by the kickoff into the card's body). The plan card a
+    test kickoff posts is external only while the run card it was posted from (run_card) is open and external."""
     from .kanban import _index, board_cards
     slug = str((pack or {}).get("board") or "")
     entry = ((_index().get(slug) or {}).get(card) or {}) if slug and card else {}
@@ -71,16 +56,32 @@ def facts(pack, card: str) -> dict:
         kind = "test-kickoff" if ": test kickoff" in title else "test" if re.search(r":\s*test\s*$", title) else ""
     release = entry.get("scope") == "release" or "policy: release" in body
     test_kickoff = bool(card) and kind in _test_kinds(pack) and not release
-    said = entry.get("browser") == EXTERNAL or _lend_phrase(body) or any(_lend_phrase(text) for text in _comments(slug, card))
+    said = entry.get("browser") == EXTERNAL or _lend_phrase(body)
     ticket = str(entry.get("ticket") or row.get("ticket") or "")
-    if test_kickoff and not said and kind == "test-kickoff" and ticket:
-        # the plan card a test kickoff posts follows the choice the human made on that kickoff's run card
-        index = _index().get(slug) or {}
-        said = any(isinstance(other, dict) and other.get("ticket") == ticket and other.get("browser") == EXTERNAL
-                   and other.get("kind") in _test_kinds(pack) and other.get("scope") != "release"
-                   for key, other in index.items() if key != card)
+    if test_kickoff and not said and kind == "test-kickoff" and entry.get("run_card"):
+        said = _run_card_external(pack, slug, str(entry["run_card"]), ticket, card)
     return {"card": card, "ticket": ticket, "kind": kind, "release": release, "test_kickoff": test_kickoff,
             "external": test_kickoff and said}
+
+
+def _run_card_external(pack, slug: str, run_card: str, ticket: str, card: str) -> bool:
+    """The plan card's own run card (the kickoff's card it was posted from): same ticket, still open, external."""
+    if not run_card or run_card == card:
+        return False
+    from .kanban import OPEN, board_cards
+    row = next((item for item in board_cards(slug) if item["id"] == run_card), {})
+    if not row or str(row.get("status") or "") not in OPEN:
+        return False
+    other = facts(pack, run_card)
+    return other["ticket"] == ticket and other["kind"] != "test-kickoff" and other["external"]
+
+
+def run_card_for_plan(pack, ticket: str) -> str:
+    """The run card a plan card is posted from: the card this process runs, when it is a test card of that ticket."""
+    here = current(pack)
+    if here.get("ticket") == ticket and here.get("test_kickoff") and here.get("kind") != "test-kickoff":
+        return here["card"]
+    return ""
 
 
 def current(pack) -> dict:

@@ -51,15 +51,25 @@ def _allowed(pack) -> dict:
     if not here.get("test_kickoff"):
         raise CockpitError("cockpit record runs only on a test kickoff card (`<ticket>: test`): a test phase inside a dev "
                            "or another flow records no video, its screenshots are the evidence")
-    return {"lane": lane, "ticket": here.get("ticket") or "", "external": bool(here.get("external"))}
+    ticket = here.get("ticket") or ""
+    external = bool(here.get("external"))
+    if external:
+        # the external browser only while the kickoff's loan for this ticket still runs (as the fence's external_refusal)
+        from .browsercard import loan_refusal
+        loan = loan_refusal(pack, ticket)
+        if loan:
+            raise CockpitError(f"cockpit record on the external browser: {loan}")
+    return {"lane": lane, "ticket": ticket, "external": external, "card": here.get("card") or "",
+            "board": str((pack or {}).get("board") or "")}
 
 
-def _session_name(session: str, lane: str) -> str:
+def _session_name(session: str, lane: str, ticket: str = "") -> str:
+    """A lane's session is exactly "<lane>-<ticket>" of its card (tester-1-TASK-1 is not tester's); the human names any."""
     session = str(session or "").strip()
     if not SESSION.match(session):
         raise CockpitError("--session takes the card's browser session name (letters, digits, - and _, up to 64)")
-    if lane and not session.startswith(f"{lane}-"):
-        raise CockpitError(f"--session is this card's own browser session (\"{lane}-<ticket>\"), not {session}")
+    if lane and (not ticket or session != f"{lane}-{ticket}"):
+        raise CockpitError(f"--session is this card's own browser session (\"{lane}-{ticket or '<ticket>'}\"), not {session}")
     return session
 
 
@@ -268,13 +278,13 @@ def start(pack, session: str, out: str, record_id: str, on_screen: str, max_seco
           url_contains: str = "") -> dict:
     who = _allowed(pack)
     lane = who["lane"]
-    session = _session_name(session, lane)
+    session = _session_name(session, lane, who["ticket"])
     _no_secret(out, record_id, on_screen, url_contains)
     record_id, on_screen = str(record_id or "").strip(), " ".join(str(on_screen or "").split())
-    if not record_id or len(record_id) > 120:
-        raise CockpitError("--record-id names the test record this clip ran on (the new one made for this clip)")
-    if not on_screen or len(on_screen) > 300:
-        raise CockpitError("--on-screen says in one line what was on screen when the recording started")
+    if len(record_id) > 120:
+        raise CockpitError("--record-id names the test record this clip ran on (the new one made for this clip), up to 120")
+    if len(on_screen) > 300:
+        raise CockpitError("--on-screen says in one line what was on screen when the recording started, up to 300")
     seconds = int(max_seconds or MAX_SECONDS)
     if seconds < 5 or seconds > MAX_SECONDS_CAP:
         raise CockpitError(f"--max-seconds is 5 to {MAX_SECONDS_CAP}")
@@ -296,7 +306,8 @@ def start(pack, session: str, out: str, record_id: str, on_screen: str, max_seco
     state = {"session": session, "lane": lane, "ticket": target["ticket"], "run": target["run"], "out": target["path"],
              "scenario": target["scenario"], "slug": target["slug"], "record_id": record_id, "on_screen": on_screen,
              "max_seconds": seconds, "port": port, "ws": page["ws"], "url": page["url"], "title": page["title"],
-             "external": who["external"], "frames": frames, "started": time.time(), "pid": 0}
+             "external": who["external"], "frames": frames, "started": time.time(), "pid": 0,
+             "card": who["card"], "board": who["board"]}
     _write_json(state_path, state)
     log = open(os.path.join(_state_dir(), f"{session}.log"), "w", encoding="utf-8")
     code = f"import sys; sys.path.insert(0, {KERNEL!r}); from cockpitlib.record import run_recorder; run_recorder({state_path!r})"
@@ -361,13 +372,12 @@ def status(session: str = "") -> dict:
 
 def stop(pack, session: str) -> dict:
     lane = os.environ.get("COCKPIT_LANE") or ""
-    session = _session_name(session, lane)
+    ticket = _allowed(pack)["ticket"] if lane else ""
+    session = _session_name(session, lane, ticket)
     path = _state_file(session)
     if not os.path.isfile(path):
         raise CockpitError(f"no recording of session {session} (cockpit record start first)")
     state = json.load(open(path, encoding="utf-8"))
-    if lane:
-        _allowed(pack)
     frames = state["frames"]
     open(os.path.join(frames, "stop"), "w").close()
     deadline = time.monotonic() + STOP_WAIT
@@ -384,6 +394,62 @@ def stop(pack, session: str) -> dict:
     finally:
         _discard(state)
     return result
+
+
+FRAMES_MAX_AGE = 86400
+
+
+def _card_open(state: dict) -> bool:
+    """A recording made on a card lives while that card is open; the human's (no card) while its recorder runs."""
+    card, board = str(state.get("card") or ""), str(state.get("board") or "")
+    if not card or not board:
+        return _alive(state.get("pid"))
+    from .kanban import OPEN, board_cards
+    row = next((item for item in board_cards(board) if item["id"] == card), None)
+    return bool(row) and str(row.get("status") or "") in OPEN
+
+
+def _kill(pid) -> None:
+    if not _alive(pid):
+        return
+    try:
+        os.killpg(int(pid), signal.SIGTERM)
+    except (OSError, TypeError, ValueError):
+        pass
+
+
+def sweep(pack=None, now=None) -> dict:
+    """Leftovers of recordings (run by the hourly slot-gc): a recorder whose card ended is stopped and its frames,
+    state and log removed; a frames folder no recording names, or older than a day, goes too. No video is written."""
+    folder = _state_dir()
+    if not os.path.isdir(folder):
+        return {"stopped": [], "removed": []}
+    now = time.time() if now is None else now
+    stopped, removed, named = [], [], set()
+    for state in _states():
+        session = str(state.get("session") or "")
+        frames = str(state.get("frames") or "")
+        old = float(state.get("started") or now) < now - FRAMES_MAX_AGE
+        if _card_open(state) and not old:
+            named.add(os.path.realpath(frames))
+            continue
+        _kill(state.get("pid"))
+        _discard(state)
+        stopped.append(session)
+    for name in sorted(os.listdir(folder)):
+        path = os.path.join(folder, name)
+        if not name.endswith(".frames") or os.path.realpath(path) in named or os.path.islink(path):
+            continue
+        state_path = _state_file(name[:-len(".frames")])
+        try:
+            age = now - os.path.getmtime(path)
+        except OSError:
+            continue
+        if os.path.isfile(state_path) and age < FRAMES_MAX_AGE:
+            continue
+        shutil.rmtree(path, ignore_errors=True)
+        removed.append(name)
+    return {"stopped": stopped, "removed": removed}
 
 
 # ---------- the detached recorder ----------
@@ -497,14 +563,25 @@ def encode(state: dict) -> dict:
     if problem:
         _remove(temp)
         raise CockpitError(f"the video does not play ({problem}); it was not kept")
-    final = free_name(out) if os.path.exists(out) else out
-    os.link(temp, final)        # never over a file: a link onto a taken name fails
+    final = _place(temp, out)
     _remove(temp)
     probe = _probe(final)
     readme = _readme(state, final, probe, len(shots))
     workspace = _workspace()
     return {"ok": True, "video": os.path.relpath(final, workspace), "readme": os.path.relpath(readme, workspace),
             "duration": probe["duration"], "fps": FPS, "frames_captured": len(shots), "ended_by": listed.get("why") or "stopped"}
+
+
+def _place(temp: str, out: str) -> str:
+    """Link temp onto out, never over a file: a link onto a taken name fails, and the next free -takeN is tried."""
+    final = out
+    for _attempt in range(1000):
+        try:
+            os.link(temp, final)
+            return final
+        except FileExistsError:
+            final = free_name(final)
+    raise CockpitError(f"no free name for the video next to {out}")
 
 
 def _remove(path: str) -> None:
@@ -557,8 +634,8 @@ def _readme(state: dict, video: str, probe: dict, frames: int) -> str:
                   "One reproduction video per failed scenario, recorded with `cockpit record`.", ""]
     lines += [f"## {os.path.basename(video)}", "",
               f"- Scenario: #{state['scenario']} ({state['slug'].replace('-', ' ')})",
-              f"- Test record: {state['record_id']}",
-              f"- On screen at start: {state['on_screen']}",
+              f"- Test record: {state.get('record_id') or '(not given)'}",
+              f"- On screen at start: {state.get('on_screen') or '(not given)'}",
               f"- Tab at start: {state.get('url') or '?'}",
               f"- Duration: {probe['duration']} s at {FPS} fps ({frames} frames captured), {browser}",
               f"- Recorded: {when}" + (f" by {state['lane']}" if state.get("lane") else ""), ""]

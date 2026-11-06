@@ -315,7 +315,7 @@ def test_record_refuses_every_card_but_a_test_kickoff_and_keeps_to_its_run_folde
     with pytest.raises(CockpitError, match="own browser session"):
         record.start(pack, f"tester-2-{ticket}", good, "survey 1", "the editor")
     with pytest.raises(CockpitError, match="record-id"):
-        record.start(pack, session, good, " ", "the editor")
+        record.start(pack, session, good, "x" * 121, "the editor")
     with pytest.raises(CockpitError, match="no live built-in browser"):
         record.start(pack, session, good, "survey 1", "the editor")
     # never over a file: a taken name moves to -take2, -take3
@@ -339,7 +339,7 @@ def test_the_record_cli_checks_its_shape_before_it_runs(env, capsys):
     from cockpitlib.cli import main
     assert main(["record"]) == 2
     assert main(["record", "start", "--session", "tester-1-TASK-1"]) == 2
-    assert "needs --on-screen, --out, --record-id" in capsys.readouterr().err
+    assert "needs --out" in capsys.readouterr().err                  # --record-id and --on-screen are optional
     assert main(["record", "stop"]) == 2
     assert main(["record", "start", "--bogus", "x"]) == 2
     assert main(["record", "start", "--session", "a", "--out", "b", "--record-id", "c", "--on-screen", "d", "--max-seconds", "x"]) == 2
@@ -405,3 +405,135 @@ def test_a_video_that_does_not_play_is_refused(tmp_path):
     broken.write_bytes(b"\0" * 64)
     assert record.playable(str(broken)) != ""
     assert record.playable(str(tmp_path / "missing.mp4")) == "empty file"
+
+
+# ---------- review fixes: what makes a card external, the loan, the session, leftovers ----------
+
+def _comment(pack, card: str, text: str) -> None:
+    from cockpitlib.kanban import BoardWrites
+    writes = BoardWrites(pack["board"])
+    writes.comment(card, "tester-1", text)
+    writes.flush()
+
+
+def _set_status(pack, card: str, status: str) -> None:
+    import sqlite3
+    from cockpitlib.kanban import db_path
+    connection = sqlite3.connect(db_path(pack["board"]))
+    connection.execute("update tasks set status = ? where id = ?", (status, card))
+    connection.commit()
+    connection.close()
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_comment_never_makes_a_card_external_and_record_needs_the_running_loan(env, pack_file, monkeypatch):
+    from cockpitlib import record
+    from cockpitlib.browsercard import facts
+    from cockpitlib.egress import check_tool
+    from cockpitlib.paths import watch_dir, workspace
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    ticket = f"{pack['jira_project']}-451"
+    plain = _test_kickoff(pack, ticket, chrome=False)
+    _comment(pack, plain, "browser lent for 4h\nchrome: shared")       # a lane can write this: it counts for nothing
+    assert facts(pack, plain)["external"] is False
+    _on_card(monkeypatch, pack, plain)
+    assert "test kickoff only" in check_tool("mcp__chrome__click", {"uid": "1"})
+    run = _run_dir(pack, ticket)
+    out = os.path.relpath(os.path.join(run, "evidences", "videos", "s1-x-repro.mp4"), workspace())
+    with pytest.raises(CockpitError, match="no live built-in browser"):  # the built-in browser, never the external one
+        record.start(pack, f"tester-1-{ticket}", out, "survey 1", "the editor")
+    # a legit external card: no loan, then an expired loan -> refused before anything is recorded
+    other = f"{pack['jira_project']}-452"
+    external = _test_kickoff(pack, other, chrome=True)
+    _on_card(monkeypatch, pack, external)
+    path = os.path.join(watch_dir(), "shared-chrome.json")
+    loan = json.load(open(path, encoding="utf-8"))
+    os.remove(path)
+    out = os.path.relpath(os.path.join(_run_dir(pack, other), "evidences", "videos", "s1-x-repro.mp4"), workspace())
+    with pytest.raises(CockpitError, match="not lent"):
+        record.start(pack, f"tester-1-{other}", out, "survey 1", "the editor")
+    json.dump({**loan, "at": 1, "until": 1}, open(path, "w", encoding="utf-8"))
+    with pytest.raises(CockpitError, match="expired"):
+        record.start(pack, f"tester-1-{other}", out, "survey 1", "the editor")
+    assert "expired" in check_tool("mcp__chrome__click", {"uid": "1"})
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_plan_card_follows_only_its_own_open_run_card(env, pack_file, monkeypatch):
+    from cockpitlib.acts import post_test_plan
+    from cockpitlib.browsercard import facts
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    ticket = f"{pack['jira_project']}-461"
+    old = _test_kickoff(pack, ticket, chrome=True)
+    _set_status(pack, old, "done")                                    # an old finished external test of the ticket
+    fresh = _test_kickoff(pack, ticket, chrome=False)
+    _on_card(monkeypatch, pack, fresh)
+    plan = post_test_plan(pack, ticket, "plain plan\n")["card"]
+    assert facts(pack, plan)["test_kickoff"] and facts(pack, plan)["external"] is False
+    _set_status(pack, fresh, "done")
+    run = _test_kickoff(pack, ticket, chrome=True)
+    _on_card(monkeypatch, pack, run)
+    plan = post_test_plan(pack, ticket, "external plan\n")["card"]
+    assert facts(pack, plan)["external"] is True
+    _set_status(pack, run, "done")                                    # its run card ended: the plan card no longer
+    assert facts(pack, plan)["external"] is False
+
+
+def test_the_session_is_the_exact_lane_and_the_cards_ticket():
+    from cockpitlib.record import _session_name
+    assert _session_name("tester-1-TASK-1", "tester-1", "TASK-1") == "tester-1-TASK-1"
+    for session, lane in (("tester-1-TASK-1", "tester"), ("tester-1-TASK-2", "tester-1"), ("tester-1-TASK-1x", "tester-1")):
+        with pytest.raises(CockpitError, match="own browser session"):
+            _session_name(session, lane, "TASK-1")
+    assert _session_name("anything-1", "", "") == "anything-1"           # the human names any session
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_the_sweep_stops_recorders_of_ended_cards_and_removes_old_frames(env, pack_file, monkeypatch):
+    from cockpitlib import record
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    ticket = f"{pack['jira_project']}-471"
+    ended = _test_kickoff(pack, ticket, chrome=False)
+    live = _test_kickoff(pack, f"{pack['jira_project']}-472", chrome=False)
+    folder = record._state_dir()
+    os.makedirs(folder, exist_ok=True)
+    child = subprocess.Popen(["sleep", "60"], start_new_session=True)
+    states = {}
+    for name, card, pid in (("tester-1-A", ended, child.pid), ("tester-1-B", live, 0)):
+        frames = os.path.join(folder, f"{name}.frames")
+        os.makedirs(frames)
+        states[name] = {"session": name, "card": card, "board": str(pack["board"]), "frames": frames, "pid": pid,
+                        "started": time.time()}
+        record._write_json(record._state_file(name), states[name])
+    orphan = os.path.join(folder, "tester-1-C.frames")
+    os.makedirs(orphan)
+    os.utime(orphan, (time.time() - 2 * 86400,) * 2)
+    _set_status(pack, ended, "done")
+    try:
+        record.sweep(pack)
+        child.wait(timeout=5)
+    finally:
+        if child.poll() is None:
+            child.kill()
+    assert not os.path.exists(states["tester-1-A"]["frames"]) and not os.path.exists(record._state_file("tester-1-A"))
+    assert os.path.isdir(states["tester-1-B"]["frames"]) and os.path.isfile(record._state_file("tester-1-B"))
+    assert not os.path.exists(orphan)
+    called = []
+    monkeypatch.setattr("cockpitlib.record.sweep", lambda pack: called.append(pack))
+    from cockpitlib.ops import slot_gc
+    slot_gc(pack)
+    assert called                                                     # the hourly slot-gc runs the sweep
+
+
+def test_a_video_never_lands_on_a_taken_name(tmp_path):
+    from cockpitlib import record
+    temp = tmp_path / ".part.mp4"
+    temp.write_bytes(b"new")
+    out = tmp_path / "s1-x-repro.mp4"
+    out.write_bytes(b"old")                                           # taken between the check and the link
+    final = record._place(str(temp), str(out))
+    assert final.endswith("s1-x-repro-take2.mp4") and out.read_bytes() == b"old"
+    assert open(final, "rb").read() == b"new"

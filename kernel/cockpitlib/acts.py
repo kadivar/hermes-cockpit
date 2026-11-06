@@ -634,6 +634,11 @@ def post_test_plan(pack, ticket: str, body: str) -> dict:
     lane = free_lane("tester", pack, open_cards(pack["board"]), ticket=ticket)
     card = place_card(pack["board"], card_title("test-kickoff", ticket, pack=pack), lane, "blocked", body=body or None,
                       reason="waiting for go on the test plan", kind="test-kickoff", ticket=ticket, pack=pack)
+    from .browsercard import run_card_for_plan
+    run_card = run_card_for_plan(pack, ticket)
+    if run_card:
+        from .kanban import mark_card
+        mark_card(pack["board"], card, run_card=run_card)   # the browser choice follows this run card only
     intent = create(pack, ticket, "jira-comment", card, "tracker", {"body": "test kickoff started"})
     return {"card": card, "intent": intent["id"], "blocked": True}
 
