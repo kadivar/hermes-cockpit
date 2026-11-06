@@ -1572,6 +1572,19 @@ def mount(router):
         budget = {**load(pack)["budget"], **budget_state(pack)}
         return {**gathered, "windows": budget["windows"], "budget": budget}
 
+    @router.get("/pace")
+    def plan_pace(days: str = "", start: str = "", end: str = "", peak: str = "", fresh: str = ""):
+        """The Usage page's Pace panel (insight only): `cockpit pace --json` plus its inputs and one sentence per
+        window. `fresh=1` is Recalculate: it skips the five-minute cache of the plan windows."""
+        pack = _guard()
+        from cockpitlib.pace import pace, parse_schedule
+        try:
+            parse_schedule(days, start, end)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        on = lambda value: str(value).lower() in ("1", "true", "yes", "on")   # noqa: E731
+        return pace(pack, days=days, start=start, end=end, peak=on(peak), fresh=on(fresh), detail=True)
+
     @router.post("/chat-open")
     def chat_open(body: dict):
         _guard()

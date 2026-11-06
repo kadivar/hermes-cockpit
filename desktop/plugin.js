@@ -3879,6 +3879,70 @@ var fmtN = (n) => n >= 1e9 ? (n / 1e9).toFixed(2) + "B" : n >= 1e6 ? (n / 1e6).t
 var fmt$ = (c) => c ? "$" + c.toFixed(2) : "\u2013";
 var USAGE_COLS = "1fr 4rem 5rem 5rem 5rem 5.5rem 5rem 5.5rem 4.5rem";
 var PERIOD_LABEL = { today: "today", week: "last 7 days", month: "last 30 days", all: "all time" };
+var VERDICT_COLOR = { ahead: "var(--ui-warning, #c98a00)", on: "var(--ui-success, #2a9d5c)", behind: "var(--ui-accent)" };
+var pctOf = (x) => x == null ? "\u2013" : Math.round(x * 100) + "%";
+function PaceBar({ w, target }) {
+  const clamp = (x) => Math.max(0, Math.min(100, x || 0));
+  return h(
+    "div",
+    { className: "flex flex-col gap-1 text-xs" },
+    h(
+      "div",
+      { className: "grid items-center gap-3", style: { gridTemplateColumns: "9rem 1fr 11rem" } },
+      h("div", { className: "truncate", style: sub }, w.name),
+      h(
+        "div",
+        { className: "relative h-2.5 rounded", style: { background: "rgba(127,127,127,.18)" }, title: `used ${w.used}% \xB7 ideal by now ${w.ideal}% \xB7 target ${target}%` },
+        h("div", { className: "h-2.5 rounded", style: { width: clamp(w.used) + "%", background: VERDICT_COLOR[w.verdict] || "var(--ui-accent)" } }),
+        h("div", { className: "cockpit-pace-ideal absolute", title: `ideal by now: ${w.ideal}%`, style: { left: clamp(w.ideal) + "%", top: "-3px", bottom: "-3px", width: "2px", background: "var(--ui-text-primary, #222)" } }),
+        h("div", { className: "cockpit-pace-target absolute", title: `target: ${target}%`, style: { left: clamp(target) + "%", top: "-4px", bottom: "-4px", borderLeft: "2px dashed var(--ui-danger, #d33)" } })
+      ),
+      h("div", { className: "text-right whitespace-nowrap", style: { fontVariantNumeric: "tabular-nums" } }, h("span", { className: "font-medium" }, `${w.used}%`), h("span", { style: sub }, ` \xB7 ideal ${w.ideal}% \xB7 ${w.verdict}`))
+    ),
+    h("div", { style: sub }, w.sentence || "")
+  );
+}
+function PacePanel() {
+  const [round, setRound] = useState15(0);
+  const q2 = useQuery({ queryKey: ["cockpit", "pace", round], queryFn: () => CTX.rest(round ? "/pace?fresh=1" : "/pace"), refetchInterval: 3e5, retry: 1 });
+  const p = q2.data;
+  if (!p || !p.target_pct) return null;
+  const inp = p.inputs || {};
+  const e = p.efficiency || {};
+  const fact = (label, value) => h("div", { className: "flex gap-1" }, h("span", { style: sub }, label + ":"), h("span", { style: { fontVariantNumeric: "tabular-nums" } }, value));
+  return h(
+    "div",
+    { className: "flex flex-col gap-2 rounded border px-3 py-2", style: { borderColor: stroke } },
+    h(
+      "div",
+      { className: "flex items-center gap-3" },
+      h("div", { className: "cockpit-head" }, `plan pace${p.provider ? " \xB7 " + p.provider : ""}`),
+      h("span", { className: "text-xs", style: sub }, "insight only: nothing here holds or starts a card"),
+      h("span", { className: "ml-auto" }, btn("Recalculate", () => setRound((r) => r + 1), { title: "read the plan again now, skipping the five-minute cache" }))
+    ),
+    p.error ? h("div", { className: "text-xs", style: { color: "var(--ui-warning, #c98a00)" } }, `${p.stale ? "last good reading shown; " : ""}${p.error}`) : null,
+    ...(p.windows || []).map((w) => h(PaceBar, { key: w.name, w, target: p.target_pct })),
+    p.binding ? h("div", { className: "text-xs font-medium" }, `${p.binding} binds: ${p.verdict === "ahead" ? "ahead of pace" : p.verdict === "behind" ? "behind pace (unused capacity)" : "on pace"}`) : null,
+    h(
+      "div",
+      { className: "flex flex-wrap gap-x-4 gap-y-1 text-xs" },
+      fact("target (quota ceiling)", `${p.target_pct}%`),
+      fact("active hours", inp.schedule || "all hours"),
+      fact("peak hours", inp.peak_hours || "not counted"),
+      fact("on-pace band", `\xB1${inp.band || 3} points`),
+      fact("read at", (p.read_at || "").slice(0, 16).replace("T", " ") + (p.stale ? " (stale)" : ""))
+    ),
+    h(
+      "div",
+      { className: "flex flex-wrap gap-x-4 gap-y-1 text-xs" },
+      fact("tokens this week", fmtN(e.tokens || 0)),
+      fact("tokens per card run", e.tokens_per_run == null ? "\u2013" : fmtN(e.tokens_per_run)),
+      fact("card runs that failed or were retried", pctOf(e.wasted_share)),
+      fact("Opus share of tokens", pctOf(e.opus_share)),
+      fact("cache reads in input", pctOf(e.cache_read_share))
+    )
+  );
+}
 function Usage() {
   const [period, setPeriod] = useState15("week");
   const [by, setBy] = useState15("who");
@@ -3935,6 +3999,7 @@ function Usage() {
       h("span", { style: sub }, stackOnly ? "the numbers below count the lanes, the concierge and the lanes' coding tool runs; your own coding tool sessions are left out" : "the numbers below count everything, your own coding tool sessions included")
     ),
     (d.windows || []).length ? h("div", { className: "flex flex-col gap-1 rounded border px-3 py-2", style: { borderColor: stroke } }, h("div", { className: "cockpit-head" }, "provider plan windows"), ...(d.windows || []).map((w) => bar(w))) : null,
+    h(PacePanel, {}),
     h("div", { className: "flex flex-col gap-1 rounded border px-3 py-2", style: { borderColor: stroke } }, h("div", { className: "cockpit-head" }, "providers"), ...(d.providers || []).map((p) => h(
       "div",
       { key: p.provider, className: "flex items-center gap-3 text-xs" },

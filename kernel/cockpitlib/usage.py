@@ -153,6 +153,24 @@ WINDOWS_FRESH = 300
 NO_READER = "no usage reader"
 
 
+# Providers that run on the coding tool's subscription (the owner's own login): when Hermes's reader cannot answer for one,
+# cockpit reads the plan's windows itself (cockpitlib.claude_oauth). The API-key provider `anthropic` is not one.
+SUBSCRIPTION_PREFIXES = ("claude-subscription", "claude-code", "claude-max")
+
+
+def subscription_provider(provider: str) -> bool:
+    return str(provider or "").startswith(SUBSCRIPTION_PREFIXES)
+
+
+def _direct(provider: str, hermes_error: str) -> dict:
+    """The subscription's windows read directly, in the shape of Hermes's answer; both errors when neither answered."""
+    from . import claude_oauth
+    read = claude_oauth.read()
+    if read.get("windows"):
+        return {"provider": provider, "windows": read["windows"], "unavailable": ""}
+    return {"provider": provider, "windows": [], "unavailable": f"{hermes_error}; direct read: {read.get('error') or 'no answer'}"}
+
+
 def providers_in_use(pack) -> set:
     """The Hermes providers the lanes run on."""
     return {label for label, info in _configured(pack).items() if info["used"]}
@@ -260,11 +278,14 @@ def _resets_in(stamp, moment: float) -> str:
     return f"{int(left // 86400)}d"
 
 
-def plan_windows(pack, now=None) -> dict:
+def plan_windows(pack, now=None, fresh=False) -> dict:
     """{windows: [{provider, name, used, resets_at, resets_in, scope}], error, unmetered}: each provider's plan windows from
     Hermes's read-only usage readers, kept for five minutes. A reader that cannot answer is an error, not a zero: its
     provider's last good windows come back marked `stale` (with `read_at` and `age`) and gate as before; a provider
-    Hermes has no reader for is unmetered, which is a fact about it, not a failure."""
+    Hermes has no reader for is unmetered, which is a fact about it, not a failure. A subscription provider
+    Hermes's reader cannot answer for (the coding tool skips its usage fetch with telemetry off) is read directly from the
+    plan (cockpitlib.claude_oauth); Hermes's reader stays first, so a provider it answers for is read as before.
+    `fresh` skips the five-minute cache (the Usage page's Recalculate)."""
     import json
     from .errors import CockpitError
     from .paths import watch_dir
@@ -275,7 +296,7 @@ def plan_windows(pack, now=None) -> dict:
         kept = json.load(open(path, encoding="utf-8"))
     except (OSError, ValueError):
         kept = {}
-    if isinstance(kept, dict) and kept.get("providers") == wanted and 0 <= moment - float(kept.get("at") or 0) < WINDOWS_FRESH:
+    if not fresh and isinstance(kept, dict) and kept.get("providers") == wanted and 0 <= moment - float(kept.get("at") or 0) < WINDOWS_FRESH:
         from .quota import aged
         return {"windows": aged(kept.get("windows") or [], moment), "error": kept.get("error") or "", "unmetered": kept.get("unmetered") or []}
     errors, unmetered = [], []
@@ -285,8 +306,13 @@ def plan_windows(pack, now=None) -> dict:
         try:
             results = run_helper("usage", {"providers": wanted}).get("results") or []
         except CockpitError as exc:
-            results, errors = [], [str(exc)]
-            reads = {provider: {"windows": [], "error": str(exc)} for provider in wanted}
+            results = [{"provider": provider, "windows": [], "unavailable": str(exc)} for provider in wanted]
+            if not any(subscription_provider(provider) for provider in wanted):
+                results, errors = [], [str(exc)]
+                reads = {provider: {"windows": [], "error": str(exc)} for provider in wanted}
+        results = [_direct(str(result["provider"]), str(result["unavailable"]))
+                   if subscription_provider(result.get("provider")) and result.get("unavailable") and result.get("unavailable") != NO_READER
+                   and not result.get("windows") else result for result in results]
         for result in results:
             if result.get("unavailable") == NO_READER and not result.get("windows"):
                 unmetered.append(str(result.get("provider")))

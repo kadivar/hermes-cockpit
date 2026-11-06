@@ -49,6 +49,7 @@ EXAMPLES = {
     "ci": "cockpit ci flaky TASK-100 <sha> --run-id 18234567890",
     "flow": "cockpit flow decompose TASK-100 breakdown.json | flow reopen TASK-100 'what changed'",
     "test": "cockpit test plan TASK-100 plan.md | test fail TASK-100 3 'what broke' | test run-dir TASK-100",
+    "pace": "cockpit pace --json [--days 0,1,2,3,4] [--start HH:MM] [--end HH:MM] [--peak] [--fresh]",
 }
 FLAGS = {
     "publish": {"--dry-run", "--approve", "--id", "--all"},
@@ -65,6 +66,7 @@ FLAGS = {
     "watch-base": {"--file"},
     "gate": {"--repo", "--wait", "--run-id", "--baseline", "--background"},
     "helper": {"--choice", "--run-id", "--background", "--group", "--json"},
+    "pace": {"--json", "--days", "--start", "--end", "--peak", "--fresh"},
 }
 # Commands that check their own flags (their payload flags come from the intent schema).
 SELF_PARSED = {"outbox", "ci", "test", "advise", "flow"}
@@ -93,7 +95,7 @@ def _unknown_flag(name, argv) -> str:
 
 
 def _print_help() -> None:
-    print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper|reply|ci|test|flow>")
+    print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper|reply|ci|test|flow|pace>")
     print("A wrong argument prints the reason, the usage, and an example, and does not run. This help is the longer explanation.")
     for example in EXAMPLES.values():
         print(f"  {example}")
@@ -1495,6 +1497,47 @@ def cmd_advise(argv) -> int:
     return 0 if result["ok"] else 1
 
 
+def cmd_pace(argv) -> int:
+    """`cockpit pace --json`: the plan pace for the supervisor (cockpitlib.pace). Exits 0 with a wrong flag value or an
+    unreadable plan in `error`; an unknown flag is refused before it runs (exit 2), as for every command. Without --json the same answer as one line per window."""
+    values, flags, problem = {}, set(), ""
+    at = 0
+    while at < len(argv):
+        token = argv[at]
+        if token in ("--days", "--start", "--end"):
+            if at + 1 >= len(argv) or argv[at + 1].startswith("--"):
+                problem = problem or f"{token} takes a value"
+                at += 1
+                continue
+            values[token] = argv[at + 1]
+            at += 2
+            continue
+        if token in ("--json", "--peak", "--fresh"):
+            flags.add(token)
+        else:
+            problem = problem or f"stray argument {token}"
+        at += 1
+    from .pace import blank, pace
+    try:
+        pack = _pack()
+    except Exception as exc:   # noqa: BLE001 - the contract: exit 0, the reason in error
+        pack, problem = None, problem or f"pack: {exc}"
+    if problem:
+        result = blank(pack, problem)
+    else:
+        result = pace(pack, days=values.get("--days"), start=values.get("--start"), end=values.get("--end"),
+                      peak="--peak" in flags, fresh="--fresh" in flags)
+    if "--json" in flags:
+        print(json.dumps(result))
+        return 0
+    if result["error"]:
+        print(f"pace: {result['error']}")
+    for window in result["windows"]:
+        print(f"{window['name']}: {window['used']}% used, ideal {window['ideal']}%, {window['verdict']}, "
+              f"{window['projected']}% at reset, {window['budget_per_hour']}%/h for {window['active_hours_left']} h")
+    return 0
+
+
 COMMANDS = {
     "pack": cmd_pack,
     "setup": cmd_setup,
@@ -1534,4 +1577,5 @@ COMMANDS = {
     "ci": cmd_ci,
     "test": cmd_test,
     "flow": cmd_flow,
+    "pace": cmd_pace,
 }
