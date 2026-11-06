@@ -42,7 +42,7 @@ const entry = [
   `export { DiffView } from ${JSON.stringify(src('lib/diff.js'))}`,
   `export { Board, splitDone, stackByTicket, RECENT_HOURS } from ${JSON.stringify(src('views/board.js'))}`,
   `export { DemoSection, SessionCard } from ${JSON.stringify(src('views/demo.js'))}`,
-  `export { Usage } from ${JSON.stringify(src('views/usage.js'))}`,
+  `export { Usage, PacePanel } from ${JSON.stringify(src('views/usage.js'))}`,
   `export { Settings } from ${JSON.stringify(src('views/settings.js'))}`,
   `export { Tickets } from ${JSON.stringify(src('views/tickets.js'))}`,
   `export { Vault, RecordDetail, Danger, KeyBar } from ${JSON.stringify(src('views/vault.js'))}`,
@@ -79,7 +79,7 @@ const ctx = {
   registerMany(items) { this.registered.push(...items) },
 }
 const mod = await import(pathToFileURL(outfile).href)
-const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, Settings, Tickets, Vault, RecordDetail, Danger, KeyBar, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel, CSS, perLane } = mod
+const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, PacePanel, Settings, Tickets, Vault, RecordDetail, Danger, KeyBar, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel, CSS, perLane } = mod
 mod.plugin.register(ctx)
 const chip = ctx.registered.find((x) => x.id === 'chip')
 
@@ -978,6 +978,25 @@ test('tickets and usage: a duration column — the ticket\'s span since its firs
   const named = render(createElement(Usage, {}))
   assert.ok(!named.includes('provider plan windows') && named.includes('window 5h') && named.includes('fixture-a') && named.includes('fixture-b'), named)
   assert.equal(named.split('window ').length - 1, 1)
+})
+
+test('usage: the Pace panel shows one bar per window (used, the ideal marker, the target line), one sentence, the inputs and the efficiency in plain words, and a Recalculate button', () => {
+  const pace = { provider: 'claude-subscription-x', target_pct: 90, read_at: '2026-11-06T10:00:00+00:00', stale: false, error: '', binding: 'Current week', verdict: 'ahead',
+    windows: [{ name: 'Current session', used: 21, ideal: 30.5, verdict: 'behind', projected: 40, budget_per_hour: 23.1, active_hours_left: 3, scope: 'account', sentence: 'Current session: 21% used, behind the 30% ideal by now; 23.1% per active hour is left to spend before the reset.' },
+      { name: 'Current week', used: 60, ideal: 45, verdict: 'ahead', projected: 120, budget_per_hour: 0.4, active_hours_left: 84, scope: 'account', sentence: 'Current week: 60% used, ahead of the 45% ideal by now; at this pace 120% by the reset against a 90% target.' }],
+    inputs: { target_pct: 90, schedule: 'Mon,Tue,Wed,Thu,Fri 09:00-19:00', peak: true, peak_hours: 'weekdays 05:00-11:00 America/Los_Angeles, left out of the spendable hours', band: 3 },
+    efficiency: { tokens: 2400000, tokens_per_run: 120000, wasted_share: 0.25, opus_share: 0.7, cache_read_share: 0.615 } }
+  setFx({ pace }); const html = render(createElement(PacePanel, {}))
+  assert.ok(html.includes('plan pace · claude-subscription-x') && html.includes('insight only'), html)
+  assert.equal((html.match(/cockpit-pace-ideal/g) || []).length, 2, 'one ideal marker per window'); assert.equal((html.match(/cockpit-pace-target/g) || []).length, 2, 'one target line per window')
+  assert.ok(html.includes('left:30.5%') && html.includes('left:90%') && html.includes('width:60%'), 'the marker at the ideal, the line at the target, the bar at the used %')
+  assert.ok(html.includes('ahead of the 45% ideal by now') && html.includes('Current week binds: ahead of pace'))
+  for (const s of ['target (quota ceiling)', '90%', 'Mon,Tue,Wed,Thu,Fri 09:00-19:00', 'left out of the spendable hours', '±3 points', 'tokens per card run', '120.0k', 'card runs that failed or were retried', '25%', 'Opus share of tokens', '70%', 'cache reads in input', '62%']) assert.ok(html.includes(s), s)
+  assert.equal(buttons(html, 'Recalculate').length, 1)
+  const u = render(createElement(Usage, {})); assert.ok(u.includes('plan pace · claude-subscription-x'), 'the Usage page carries the panel')
+  setFx({ pace: { ...pace, windows: [], binding: '', error: 'no plan window read', stale: true } }); const blind = render(createElement(PacePanel, {}))
+  assert.ok(blind.includes('last good reading shown; no plan window read') && !blind.includes('binds'), blind)
+  setFx(); assert.ok(!render(createElement(Usage, {})).includes('plan pace'), 'no pace answer, no panel')
 })
 
 test('board: a test card\'s pill is its environment only — local or stg — and other cards keep their flow', () => {
