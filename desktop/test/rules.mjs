@@ -1093,10 +1093,10 @@ test('vault: delete asks inline and names what goes; the reveal route may repeat
   const html = render(createElement(Danger, { label: 'Delete', what: 'Staging admin', explain: 'x', run() {} }))
   assert.equal(buttons(html, 'Delete').length, 1)
 })
-test('kick off: "use my Chrome" for intake, test and question, never for a review; a loan to another ticket shows and greys it', () => {
-  setFx(); const f = render(createElement(KickoffForm, { onDone() {}, initialMode: 'intake' })); assert.ok(f.includes('use my Chrome (shared with this ticket)'))
-  assert.ok(!render(createElement(KickoffForm, { onDone() {}, initialMode: 'review' })).includes('use my Chrome'))
-  setFx({ 'shared-chrome': { ticket: 'TASK-9', since: 1, until: 1792200000 } }); const lent = render(createElement(KickoffForm, { onDone() {}, initialMode: 'analyst' }))
+test('kick off: the external browser is a test kickoff option only; a loan to another ticket shows and greys it', () => {
+  setFx(); const f = render(createElement(KickoffForm, { onDone() {}, initialMode: 'test' })); assert.ok(f.includes('use the external browser (my Chrome) for this test'))
+  for (const mode of ['intake', 'analyst', 'review', 'rework']) assert.ok(!render(createElement(KickoffForm, { onDone() {}, initialMode: mode })).includes('external browser'), mode)
+  setFx({ 'shared-chrome': { ticket: 'TASK-9', since: 1, until: 1792200000 } }); const lent = render(createElement(KickoffForm, { onDone() {}, initialMode: 'test' }))
   assert.ok(lent.includes('lent to TASK-9 until') && lent.includes('>release<') && /type="checkbox" disabled=""/.test(lent), 'a loan to another ticket')
 })
 

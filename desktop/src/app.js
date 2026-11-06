@@ -47,7 +47,7 @@ function KickoffForm({ onDone, initialMode = 'intake' }) {
   const info = useRepoInfo(); const REPOS = info.repos || []; const PROJECT = info.project
   const [ticket, setTicket] = useState(''); const [prompt, setPrompt] = useState(''); const [files, setFiles] = useState([]); const [busy, setBusy] = useState(false); const [mode, setMode] = useState(initialMode)
   const [pickedEnv, setEnv] = useState('')   // Test only: where it runs, from the pack's environments (GET /capacity)
-  const [chrome, setChrome] = useState(false)   // lend the human's own Chrome to this ticket (cockpitlib.sharedchrome)
+  const [chrome, setChrome] = useState(false)   // Test only: the external browser (the human's or the agents' own-CDP Chrome) for this test kickoff (cockpitlib.browsercard)
   const scq = useQuery({ queryKey: ['cockpit', 'shared-chrome'], queryFn: () => CTX.rest('/shared-chrome'), refetchInterval: POLL_MS * 2, retry: 0 }); const lent = (scq.data && scq.data.ticket) ? scq.data : null
   const [repos, setRepos] = useState([])      // Bumps only: one card per repo, under the week's batch key
   const qc = useQueryClient(); const key = ticket.trim().toUpperCase()
@@ -60,7 +60,7 @@ function KickoffForm({ onDone, initialMode = 'intake' }) {
   const ok = (mode === 'bumps' ? repos.length > 0 : /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)+$/.test(key)) && !full
   const go = async () => {
     if (!ok || busy) return; setBusy(true)
-    try { const r = await post('/kickoff', mode === 'bumps' ? { mode, repos, prompt } : { ticket: key, prompt, mode, evidence: files.map((f) => f.path), ...(mode === 'test' ? { env } : {}), ...(chrome && ['intake', 'test', 'analyst'].includes(mode) ? { chrome: true } : {}) }); host.notify({ kind: 'success', title: `${mode === 'bumps' ? repos.join(', ') : key} → ${mode}${mode === 'test' ? ' on ' + env : ''}`, message: r.out }); qc.invalidateQueries({ queryKey: ['cockpit'] }); onDone() }
+    try { const r = await post('/kickoff', mode === 'bumps' ? { mode, repos, prompt } : { ticket: key, prompt, mode, evidence: files.map((f) => f.path), ...(mode === 'test' ? { env } : {}), ...(mode === 'test' && chrome ? { chrome: true } : {}) }); host.notify({ kind: 'success', title: `${mode === 'bumps' ? repos.join(', ') : key} → ${mode}${mode === 'test' ? ' on ' + env : ''}`, message: r.out }); qc.invalidateQueries({ queryKey: ['cockpit'] }); onDone() }
     catch (e) { host.notifyError(e, 'kickoff failed') } finally { setBusy(false) }
   }
   return h('div', { className: 'flex flex-col gap-2 border-b px-3 py-2 text-xs', style: { borderColor: 'var(--ui-accent)' } },
@@ -78,8 +78,8 @@ function KickoffForm({ onDone, initialMode = 'intake' }) {
       mode === 'bumps' ? h('div', { className: 'flex flex-wrap items-center gap-2 text-xs' }, ...REPOS.map((r) => h('label', { key: r, className: 'flex items-center gap-1' }, h('input', { type: 'checkbox', checked: repos.includes(r), onChange: (e) => setRepos(e.target.checked ? [...repos, r] : repos.filter((x) => x !== r)) }), r))) :
       h('input', { value: ticket, onChange: (e) => setTicket(e.target.value), placeholder: 'TASK-13200', autoFocus: true, className: 'w-32 rounded border bg-transparent px-1.5 py-0.5', style: { ...mono, borderColor: ok || !ticket ? stroke : 'var(--ui-danger, #d33)' } }),
       h(ClearableTextarea, { value: prompt, onChange: (e) => setPrompt(e.target.value), rows: 2, placeholder: mode === 'intake' ? 'optional: what you already know, constraints, where to look, what not to touch' : mode === 'test' ? 'optional: scope, ACs to cover, test data to use, what not to touch' : mode === 'review' ? 'optional note for the reviewer (e.g. focus on the PDF path; "findings only" to skip the intents)' : 'your question', onPaste: ok ? onPasteImages(key, setFiles) : undefined, className: 'min-w-0 flex-1 rounded border bg-transparent px-1.5 py-0.5', style: { borderColor: stroke } })),
-    ['intake', 'test', 'analyst'].includes(mode) ? h('label', { className: 'flex items-center gap-1.5', title: 'the lanes of this ticket may drive your own Chrome (your logged-in sessions) for a few hours (Settings); everything else stays in their own headless browser' },
-      h('input', { type: 'checkbox', checked: chrome, disabled: Boolean(lent && lent.ticket !== key), onChange: (e) => setChrome(e.target.checked) }), 'use my Chrome (shared with this ticket)',
+    mode === 'test' ? h('label', { className: 'flex items-center gap-1.5', title: 'this test kickoff drives the external browser (Chrome on its DevTools port, through Chrome MCP) for a few hours (Settings) instead of the built-in one; every other flow, and every supervisor card, runs on the built-in browser' },
+      h('input', { type: 'checkbox', checked: chrome, disabled: Boolean(lent && lent.ticket !== key), onChange: (e) => setChrome(e.target.checked) }), 'use the external browser (my Chrome) for this test',
       lent ? h('span', { style: sub }, ` · lent to ${lent.ticket} until ${new Date(lent.until * 1000).toTimeString().slice(0, 5)} `, h('a', { href: '#', onClick: async (e) => { e.preventDefault(); try { await post('/shared-chrome-release', {}); scq.refetch && scq.refetch() } catch (err) { host.notifyError(err, 'release failed') } } }, 'release')) : null) : null,
     ok && mode !== 'bumps' ? h(Attach, { ticket: key, files, setFiles }) : null,
     full ? h('div', { className: 'rounded border px-2 py-1 text-xs', style: { borderColor: 'var(--ui-danger, #d33)', color: 'var(--ui-danger, #d33)' }, title: full.why }, `No capacity for ${full.label} right now: ${full.why}`) : null,

@@ -164,6 +164,28 @@ On that mounted runtime a worker may edit every mounted repo that is on a ticket
 
 This plugin runs `git`, the forge CLI, and the pack's slot provider. It reads and writes the bound workspace's `outbox/` and `qa/`. It does not phone home. Tracker credentials stay in Hermes's secret scope. Forge writes happen only when the human publishes.
 
+## The browser model
+
+Every lane drives Hermes's built-in browser (Hermes 0.23's core `browser` toolset: `browser_exec` with its helpers `new_tab`, `goto_url`, `fill_input`, `js`, `capture_screenshot`; `browser_vault`; `browser_cdp`; `browser_dialog`). The 0.22 tools (`browser_navigate`, `browser_snapshot`, `browser_click`, `browser_type`, `browser_vision`, `browser_console`) left core in 0.23 and no soul names them; the fence still reads their inputs, for a seat on 0.22 or on the camofox plugin. Under `lanes.browser_session` a lane's `browser_exec` must pass `session: "<lane>-<ticket>"`. Sign-in is `new_tab` to the login page, the email typed with `fill_input`, `browser_vault fill` with the handle, then the signed-in identity confirmed in the page.
+
+The external browser (a Chrome on its DevTools port: the human's own, `human_browser_port`, or the agents' own-CDP Chrome, driven through a Chrome DevTools MCP server) is one option of a **test kickoff**, and only of it: the Kick off page shows the checkbox on the Test flow, `POST /kickoff` and `kickoff.start` refuse `chrome` on every other mode and on `policy="release"`. A test kickoff started with it lends the browser for `shared_chrome_hours`, says `browser lent for <n>h` and `browser: external` on its card, and records `browser: external` in `watch/cards.json`. The fence then refuses every `mcp__chrome*__` tool (whatever the pack named the server: `chrome`, `chrome-devtools`) and every reach of the human browser port on a lane card that is not that card: a tester card inside a dev or another flow, any card of another flow, and every supervisor card (scope `release`, or `policy: release` in its body) run on the built-in browser. The human's own sessions are not fenced. A pack with no Chrome MCP server and no `human_browser_port` sees no change.
+
+What cockpit knows about a card (`cockpitlib.browsercard.facts`): the kind it recorded (`test`, `test-kickoff`, `tester`, a plugin's kind), the ticket, the scope (`release` for a supervisor card), and the browser choice; for a card made before the choice was recorded, `browser lent` / `chrome: shared` in its body or a comment.
+
+## Failure videos: `cockpit record`
+
+On a test kickoff card a failed scenario gets one reproduction video:
+
+```sh
+cockpit record start --session tester-1-TASK-100 \
+  --out hermes/qa/TASK-100/test_run_001/evidences/videos/s3-save-button-repro.mp4 \
+  --record-id "survey 4711" --on-screen "the saved survey, editor open" [--max-seconds 180] [--url-contains /editor]
+cockpit record stop --session tester-1-TASK-100      # encodes, checks it plays, appends README.md; JSON out
+cockpit record status [--session tester-1-TASK-100]
+```
+
+`start` finds the session's browser: the local Chromium Hermes 0.23 launched for that `browser_exec` session (its `DevToolsActivePort` under the seat's `cache/browser/chromium/`), else the seat's `browser.cdp_url`; on an external-option card, the external browser's port. It picks the page (`--url-contains`, else the most recent real tab), and a detached recorder keeps `Page.startScreencast` frames (a screenshot when the tab paints nothing for a second) under `watch/record/` until `stop` or the time cap (5–600 s). `stop` encodes them with ffmpeg to H.264 `.mp4` (yuv420p, `+faststart`, a constant 8 fps by holding each frame until the next), keeps the file only when ffprobe reads h264/yuv420p/8 fps with a duration and a full decode has no error, and appends a section to `evidences/videos/README.md` (scenario, test record, what was on screen at start, tab, duration). The file is `qa/<ticket>/<run>/evidences/videos/<scenario>-<slug>-repro.mp4` in a run folder of the card's own ticket; a taken name becomes `-take2`, `-take3`, never overwritten. A lane records only on a test kickoff card (`<ticket>: test` or its plan card) and only its own session (`<lane>-…`); a tester card inside another flow and every supervisor card are refused. Arguments holding a stored secret are refused. The standard (one clip per Fail, a new test record per clip named `QA <TICKET> run NNN · #<scenario> · clip`) is in `souls/tester.md`.
+
 ## Stale worktrees
 
 Every ticket keeps its checkouts under `wt/<ticket>/<repo>` until something removes them, and a finished sprint leaves tens of gigabytes behind. `cockpit worktree gc [--days 14] [--dry-run]` is one pass over them: a ticket folder goes only when every gate passes, and each gate names itself as the reason the folder stays — nothing under it was touched for the period (node_modules, vendor and .git aside), no commit that recent, no slot holds the ticket, no open card names it, no process runs inside it, every checkout is clean and its commits are on a remote. Branches stay. The Settings page has the same pass as a switch, **Remove stale worktrees** (`worktree_gc: {enabled, days}`, off by default; a pack may set the start state): on, housekeeping runs it once a day and the page shows the last pass. Preview and Run now on that page, and the command, run it by hand whatever the switch says.

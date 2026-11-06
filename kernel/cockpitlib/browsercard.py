@@ -1,0 +1,130 @@
+"""Which browser a card may drive.
+
+Hermes's built-in browser (browser_exec on the card's own session, browser_vault, browser_cdp, browser_dialog) is every
+lane's browser. The external browser (the human's own Chrome, or the agents' own-CDP Chrome on its DevTools port, which
+a Chrome DevTools MCP server drives) is one option of a test kickoff: the human ticks it when he starts the test, and only
+that test's own cards may then use it. A tester card inside a dev or another flow, and every card the supervisor starts
+(policy release), always runs on the built-in browser.
+
+What cockpit knows about a card comes from what it recorded when it made the card (watch/cards.json: kind, ticket,
+scope, browser) and from the card's body and comments ("browser lent", "chrome: shared" for cards made before the index
+recorded the choice).
+"""
+import os
+import re
+
+# A Chrome DevTools MCP server's tools, whatever the pack named the server (chrome, chrome-devtools, chrome_mcp):
+# Hermes names an MCP tool mcp__<server>__<tool> with every character outside [A-Za-z0-9_] turned into "_".
+CHROME_MCP = re.compile(r"^mcp__chrome(?:_[A-Za-z0-9]+)*__")
+TEST_KINDS = ("test", "test-kickoff")     # a test kickoff's own cards: the run, and the plan card it posts
+EXTERNAL = "external"
+
+
+def chrome_mcp(name: str) -> bool:
+    return bool(CHROME_MCP.match(str(name or "")))
+
+
+def _lend_phrase(text: str) -> bool:
+    lowered = (text or "").lower()
+    return "browser lent" in lowered or "chrome: shared" in lowered
+
+
+def _comments(slug: str, card: str) -> list:
+    from .kanban import db_path
+    path = db_path(slug)
+    if not card or not os.path.isfile(path):
+        return []
+    import sqlite3
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        columns = {row[1] for row in connection.execute("pragma table_info(task_comments)")}
+        if "body" not in columns or "task_id" not in columns:
+            return []
+        return [row[0] or "" for row in connection.execute("select body from task_comments where task_id = ?", (card,))]
+    except sqlite3.Error:
+        return []
+    finally:
+        connection.close()
+
+
+def _test_kinds(pack) -> tuple:
+    try:
+        from .registry import kickoff_modes
+        kind = str((kickoff_modes(pack).get("test") or {}).get("title_kind") or "test")
+    except Exception:
+        kind = "test"
+    return tuple(dict.fromkeys(TEST_KINDS + (kind,)))
+
+
+def facts(pack, card: str) -> dict:
+    """{card, ticket, kind, release, test_kickoff, external} of one card. external: the human chose the external browser
+    on this test kickoff (recorded on the card, or said in its body or a comment)."""
+    from .kanban import _index, board_cards
+    slug = str((pack or {}).get("board") or "")
+    entry = ((_index().get(slug) or {}).get(card) or {}) if slug and card else {}
+    entry = entry if isinstance(entry, dict) else {}
+    row = next((item for item in board_cards(slug) if item["id"] == card), {}) if slug and card else {}
+    body = str(row.get("body") or "")
+    kind = str(entry.get("kind") or "")
+    if not kind and row:
+        title = str(row.get("title") or "")
+        kind = "test-kickoff" if ": test kickoff" in title else "test" if re.search(r":\s*test\s*$", title) else ""
+    release = entry.get("scope") == "release" or "policy: release" in body
+    test_kickoff = bool(card) and kind in _test_kinds(pack) and not release
+    said = entry.get("browser") == EXTERNAL or _lend_phrase(body) or any(_lend_phrase(text) for text in _comments(slug, card))
+    ticket = str(entry.get("ticket") or row.get("ticket") or "")
+    if test_kickoff and not said and kind == "test-kickoff" and ticket:
+        # the plan card a test kickoff posts follows the choice the human made on that kickoff's run card
+        index = _index().get(slug) or {}
+        said = any(isinstance(other, dict) and other.get("ticket") == ticket and other.get("browser") == EXTERNAL
+                   and other.get("kind") in _test_kinds(pack) and other.get("scope") != "release"
+                   for key, other in index.items() if key != card)
+    return {"card": card, "ticket": ticket, "kind": kind, "release": release, "test_kickoff": test_kickoff,
+            "external": test_kickoff and said}
+
+
+def current(pack) -> dict:
+    """facts() of the card this process runs, or {} outside a card."""
+    from .skilllog import current_card
+    try:
+        _board, card = current_card()
+    except Exception:
+        return {}
+    return facts(pack, card) if card else {}
+
+
+def external_refusal(pack, what: str = "Chrome MCP") -> str:
+    """Why a lane may not drive the external browser now, or "" when it may (a test kickoff card started with it, the
+    loan still current for its ticket). The human's own calls (no lane) are never refused here."""
+    lane = os.environ.get("COCKPIT_LANE") or ""
+    if not lane:
+        return ""
+    here = current(pack)
+    ticket = here.get("ticket") or ""
+    if here.get("release"):
+        return (f"{what} is the external browser and a supervisor card never uses it: use the built-in browser "
+                f"(browser_exec with session \"{lane}-{ticket or '<ticket>'}\")")
+    if not here.get("external"):
+        return (f"{what} is the external browser, an option of a test kickoff only (the human ticks it when he starts "
+                f"the test); this card runs on the built-in browser: browser_exec with session \"{lane}-{ticket or '<ticket>'}\"")
+    loan = loan_refusal(pack, ticket)
+    return f"{what}: {loan}" if loan else ""
+
+
+def loan_refusal(pack, ticket: str) -> str:
+    """The loan record the kickoff wrote (watch/shared-chrome.json) must name this ticket and still run."""
+    import json
+    from .paths import watch_dir
+    path = os.path.join(watch_dir(), "shared-chrome.json")
+    try:
+        record = json.load(open(path, encoding="utf-8"))
+    except (OSError, ValueError):
+        record = {}
+    if not isinstance(record, dict) or not record.get("ticket"):
+        return "the external browser is not lent to a ticket"
+    if record.get("ticket") != ticket:
+        return "the external browser is lent to another ticket"
+    from .egress import _loan_expired
+    if _loan_expired(record, pack):
+        return "the loan of the external browser has expired"
+    return ""
