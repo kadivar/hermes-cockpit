@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# The full suite on several workers (TEST_WORKERS, default 6, or 0 for one process). Arguments go to pytest; a -n of
+# yours wins. Without pytest-xdist (pip install -e '.[test]') it runs in one process rather than failing.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+python=.venv/bin/python
+[ -x "$python" ] || python=python3
+workers=(-n "${TEST_WORKERS:-6}" --dist worksteal)
+for arg in "$@"; do
+  case "$arg" in -n|-n*|--numprocesses*) workers=() ;; esac
+done
+"$python" -c 'import xdist' 2>/dev/null || workers=()
+exec "$python" -m pytest ${workers[@]+"${workers[@]}"} "$@"

@@ -12,6 +12,9 @@ dependencies = [
   "httpx>=0.27,<1",
 ]
 
+[project.optional-dependencies]
+test = ["pytest", "pytest-cov", "pytest-xdist"]
+
 [tool.setuptools.packages.find]
 where = ["kernel", "."]
 include = ["cockpitlib*", "dashboard*"]
