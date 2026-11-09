@@ -25,6 +25,8 @@ EXAMPLES = {
     "plan": "cockpit plan show TASK-100",
     "migrate": "cockpit migrate discover",
     "slot": "cockpit slot status",
+    "live": "cockpit live SFD-123 --no-tools",
+    "board": "cockpit board --watch",
     "advise": "cockpit advise C0 note",
     "ticket": "cockpit ticket list",
     "watch-pr": "cockpit watch-pr",
@@ -63,6 +65,8 @@ FLAGS = {
     "setup": {"--rerender", "--seat"},
     "update": {"--no-restart"},
     "slot": {"--json"},
+    "live": {"--lane", "--minutes", "--no-tools", "--once", "--json"},
+    "board": {"--status", "--lane", "--all", "--watch", "--json"},
     "worktree": {"--from", "--days", "--dry-run"},
     "ide": {"--file"},
     "plan": {"--file", "--decision"},
@@ -98,7 +102,7 @@ def _unknown_flag(name, argv) -> str:
 
 
 def _print_help() -> None:
-    print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper|reply|ci|test|flow|pace|record>")
+    print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|live|board|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper|reply|ci|test|flow|pace|record>")
     print("A wrong argument prints the reason, the usage, and an example, and does not run. This help is the longer explanation.")
     for example in EXAMPLES.values():
         print(f"  {example}")
@@ -745,6 +749,24 @@ def cmd_migrate(argv) -> int:
 
 SLOT_USAGE = ("cockpit slot status [--json] | free | gc | up N TICKET | down N | reset N | ready N | exec N -- ARGS | "
               "run VERB N [-- ARGS] | toggle NAME on|off|status N")
+
+
+def _watching(run, example, argv) -> int:
+    try:
+        return run(_pack(), argv)
+    except ValueError as exc:
+        _header(str(exc), example)
+        return 2
+
+
+def cmd_live(argv) -> int:
+    from .livecli import run_live
+    return _watching(run_live, EXAMPLES["live"], argv)
+
+
+def cmd_board(argv) -> int:
+    from .livecli import run_board
+    return _watching(run_board, EXAMPLES["board"], argv)
 
 
 def cmd_slot(argv) -> int:
@@ -1606,6 +1628,8 @@ COMMANDS = {
     "plan": cmd_plan,
     "migrate": cmd_migrate,
     "slot": cmd_slot,
+    "live": cmd_live,
+    "board": cmd_board,
     "advise": cmd_advise,
     "ticket": cmd_ticket,
     "watch-pr": cmd_watch_pr,
