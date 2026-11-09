@@ -90,6 +90,45 @@ def test_a_read_only_seat_cannot_write_outside_its_roots_by_any_shell_form(env, 
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
+def test_code_redirects_count_only_when_they_name_a_path(env, pack_file, monkeypatch):
+    from cockpitlib import egress
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.setenv("COCKPIT_LANE", "tester-1")
+    pack = load(pack_file)
+    cleared = [
+        'js("(() => { x })()")', "rows.map(r => r.id)", "rows.map(r => /a/.test(r))", "ptr -> x", "if a > 0:", "ul > li",
+        "<div> text</div>", "y > rect.top)", "a > b.size)", "x > $(el)", "Promise<void> {", "a > ...)", "a >> b", "x >> 2", 'print("a => { b")', "(a) =>> /x",
+    ]
+    for code in cleared:
+        assert egress._readonly_write(code, pack, shell=False) == "", code
+        assert egress.check_bound(code, shell=False) == "", code
+    assert egress.check_tool("browser_console", {"expression": 'js("(() => { x })()")'}) == ""
+    # a real redirect in code names a path, and every other write form reads as it did
+    refused = [
+        'os.system("echo x > /etc/p")', 'os.system("echo x >> /a/b")', 'os.system("cmd 2> /a")', 'run("echo x > ~/p")',
+        'run("echo x > ../p")', 'run("echo x > ./p")', 'run("echo x > $HOME/p")', 'run("echo x > ${HOME}/p")', 'run("cd /repo && echo x > app/Foo.php")', 'run("echo x > Foo.php")', 'run("echo x >> .env")', 'run(f"echo x > {path}")', 'run("echo x > $OUT")', 'run("cat > /etc/p<<EOF")', 'run("cat > app/F.php<<EOF")', 'run("sort > /etc/p</etc/q")', 'run("echo x > app.module.ts")', 'run("echo x > foo.test.ts")', 'run("cd /repo && echo x > Makefile")', "run('echo x > \"$OUT\"')", "run(\"echo x > '/etc/p'\")", 'run("echo x > \\"/etc/p\\"")',
+        "tee /etc/x", "cp a /etc/x", "mv a /etc/x", "install a /etc/x", "rsync a /etc/x", "ln -s a /etc/x",
+        "sed -i s/a/b/ /etc/x", "perl -pi -e s/a/b/ /etc/x", "dd if=/dev/zero of=/etc/x", "truncate -s 0 /etc/x",
+    ]
+    for code in refused:
+        assert egress._readonly_write(code, pack, shell=False) == "blocked", code
+        assert egress.explained("blocked").startswith("blocked: a write"), code
+    assert egress._write_targets('os.system("echo x > /etc/p")', shell=False)[0].startswith("/etc/p")
+    # what code never read before stays unread: a file API is the file tools' fence, not this one
+    assert egress._readonly_write("open('/etc/x', 'w').write('y')", pack, shell=False) == ""
+    # a shell line, and a shell line too broken to read, keep the reader they had
+    assert egress._legacy_targets("rows.map(r => { x })") == ["{"]
+    assert egress._legacy_targets("a > 0") == ["0"]
+    assert egress._legacy_targets("rows.map(r => { x })", code=True) == []
+    assert egress._write_targets("a => { x") == ["{"]
+    assert egress._write_targets("a > 0") == ["0"]
+    assert egress._write_targets("echo 'a => { x") == ["{"]
+    assert egress._readonly_write("a => { x", pack) == "blocked"
+    assert egress._readonly_write("echo 'a => { x", pack) == "blocked"
+    assert egress._readonly_write("echo x > /etc/p", pack) == "blocked"
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
 def test_a_quoted_operator_is_data_and_an_inner_shell_line_is_read(env, pack_file, monkeypatch):
     from cockpitlib import egress
     from cockpitlib.paths import qa
@@ -558,6 +597,8 @@ def test_a_git_move_is_refused_by_verb_in_every_shell_form(env, tmp_path, monkey
     assert egress.check_bound("subprocess.run(['git', '-C', 'd', 'commit'])", shell=False) == ""
     monkeypatch.setenv("COCKPIT_LANE", "tester-1")
     assert egress.check_bound("git tag v1") == "" and egress.check_bound("git -C d commit -m x") == "blocked"
+    assert egress.check_bound('js("(() => { x })()")', shell=False) == ""
+    assert egress.check_bound('os.system("echo x > /etc/p")', shell=False) == "blocked"
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
     assert egress.check_bound("git -C d commit -m x") == ""
     # bounded cost: options are read once each, nesting stops at the depth the write walker uses

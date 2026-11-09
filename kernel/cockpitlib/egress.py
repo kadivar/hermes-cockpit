@@ -360,9 +360,16 @@ _HARMLESS = re.compile(r"/dev/(?:null|stdout|stderr|fd/\d+)")   # a write there 
 _DEPTH = 8   # inner shell lines read inside one another before the line is refused as unreadable
 
 
-def _legacy_targets(command: str) -> list:
+# In code most `>` are arrows, comparisons and markup. A target counts unless it reads as code: a number or bare name
+# (`> 0`, `ul > li`). `>` in the lookbehind keeps `=>>` from matching at its second `>`.
+CODE_REDIRECT = re.compile(r"""(?<![=>-])>>?\s+((?!\S*</?\w+[^<\s]*>)(?=\\*['"~/]|\$(?!\()|\{\w|\.\w|\S*/|[\w-]+(?:\.[\w-]+)*\.[A-Za-z0-9]{1,5}(?:[\s;&|'"]|$))\S+)""")
+
+
+def _legacy_targets(command: str, code: bool = False) -> list:
     """Every path a line writes, as the kernel read it before the shell reader (whitespace after `>`, tee first in a
     segment, a cd followed along the line). Code (execute_code, a browser script) is read this way: it is no shell line."""
+    # a line that changes folder can write any bare name relative to it, so it keeps the strict reading
+    redirect = CODE_REDIRECT if code and not re.search(r"\bcd\s", command) else r">>?\s+(\S+)"
     found = []
     cwd = ""
     for segment in re.split(r"&&|\|\||;|\|", str(command or "")):
@@ -373,7 +380,7 @@ def _legacy_targets(command: str) -> list:
         if tool == "cd" and len(words) > 1:
             cwd = _from(cwd, words[1])
             continue
-        targets = [match.group(1) for match in re.finditer(r">>?\s+(\S+)", segment)]
+        targets = [match.group(1) for match in re.finditer(redirect, segment)]
         edited = _editor_target(words)
         if edited:
             targets.append(edited)
@@ -695,10 +702,10 @@ def _write_targets(command: str, shell: bool = True, depth: int = 0) -> list:
     here-documents are data, a comment ends the line. A relative target is read from the folder an earlier cd moved to: a cd
     that runs unconditionally into a folder that exists (or that the line made with mkdir) holds for every later command, a
     cd before `&&` holds along that chain, and any other directory change makes the folder unknown, so a relative target
-    after it is UNRESOLVED and refused. Code is read as before."""
+    after it is UNRESOLVED and refused. Code is read by the older reader, a redirect only when it names a path."""
     text = str(command or "")
     if not shell:
-        return _legacy_targets(text)
+        return _legacy_targets(text, code=True)
     if depth > _DEPTH:
         return [UNRESOLVED + "shell lines nested too deep to read"]
     try:
