@@ -612,7 +612,8 @@ def model_and_effort(pack, lane: str, model: str) -> tuple:
         return model, ""
     role = (pack.get("roles") or {}).get(re.sub(r"-\d+$", "", lane or ""))
     provider = ((pack.get("providers") or {}).get(role) or {}).get("hermes_provider") if role else ""
-    if provider == "cursor":
+    # Both Cursor SDKs take the whole id. Splitting leaves `high,fast=false`, which Hermes rejects.
+    if provider in ("cursor", "cursor-subscription-directsdk"):
         return model, ""
     name, _, effort = model.partition(EFFORT_MARK)
     return name, effort
