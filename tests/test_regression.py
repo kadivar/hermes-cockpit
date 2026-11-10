@@ -14939,6 +14939,7 @@ def test_a_kickoff_policy_worker_card_is_not_held_by_the_release_worker_rule(env
 @pytest.mark.parametrize("provider, expected", [
     ("fixture-b", ("fixture-strong", "high")),                          # any Hermes provider: Hermes's own effort field
     ("cursor", ("fixture-strong@reasoning_effort=high", None)),         # Cursor's SDK names the parameter in the model id
+    ("cursor-subscription-directsdk", ("fixture-strong@reasoning_effort=high", None)),
 ])
 def test_a_card_model_names_its_effort_whatever_provider_runs_the_lane(env, monkeypatch, provider, expected):
     """`model@reasoning_effort=high` on a card (a supervisor card model) runs at that effort on any provider: the
