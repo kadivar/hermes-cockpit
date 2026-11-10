@@ -13,8 +13,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: pip install -e . pytest pytest-cov
-      - run: pytest --cov=cockpitlib --cov=dashboard.cockpit --cov-fail-under=99
+      - run: pip install -e '.[test]'
+      - run: scripts/test --cov=cockpitlib --cov=dashboard.cockpit --cov-fail-under=99
       - run: python tests/grep_tokens.py
       - run: node tests/dashboard.mjs
       - run: cd desktop && npm install && npm test && npm run build
