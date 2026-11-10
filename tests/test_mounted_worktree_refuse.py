@@ -145,3 +145,19 @@ def test_a_mounted_workspace_checkout_is_not_switched(env, pack_file, monkeypatc
         assert os.path.realpath(made[0]) == os.path.realpath(side)
         assert os.path.realpath(side) != os.path.realpath(folder)
         assert _head(side) == f"{pack['branch_prefix']}/{ticket}"
+
+
+def test_an_unreadable_branch_and_an_unset_workspace_do_not_hold_the_checkout(tmp_path, monkeypatch):
+    """No git HEAD, and the workspace path is not configured: the checkout may still move."""
+    from cockpitlib.errors import NeedMigrate
+    from cockpitlib import paths
+    from cockpitlib.ops import _abbrev, _leave_in_place
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert _abbrev(str(empty)) == ""
+
+    def unset():
+        raise NeedMigrate()
+
+    monkeypatch.setattr(paths, "workspace", unset)
+    assert _leave_in_place(str(empty)) == ""
