@@ -37,7 +37,7 @@ def checkout(pack, ticket: str, name: str) -> str:
     """The ticket's checkout of the repo, else the repo's main checkout."""
     from .worktree import _checkout
     try:
-        return _checkout(ticket, name)
+        return _checkout(ticket, name, pack)
     except CockpitError:
         return source(pack, name)
 
@@ -113,7 +113,7 @@ def _worktree_facts(pack, ticket: str, repo: str, branch: str):
     `verify`/`push` would refuse later, so no new intent is rejected."""
     from .worktree import _checkout
     try:
-        wt = _checkout(ticket, repo)
+        wt = _checkout(ticket, repo, pack)
     except CockpitError:
         return branch, ""
     head = _git(wt, "rev-parse", "--verify", "-q", "HEAD^{commit}", check=False)

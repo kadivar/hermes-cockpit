@@ -582,7 +582,7 @@ def verify(iid=None, head_sha=None, remote_tip=None, intent=None, pack=None) -> 
     payload = intent.get("payload") or {}
     if head_sha is None and payload.get("sha") and payload.get("repo"):
         from .worktree import head_of
-        head_sha = head_of(intent.get("ticket") or "", payload.get("repo") or "")
+        head_sha = head_of(intent.get("ticket") or "", payload.get("repo") or "", pack)
     if head_sha and payload.get("sha") and payload["sha"] != head_sha and intent.get("type") in PUSHES:
         problems.append("sha does not match worktree HEAD")
     if remote_tip is not None and payload.get("remote_sha") and payload["remote_sha"] != remote_tip:

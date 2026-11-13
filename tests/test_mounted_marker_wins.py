@@ -17,6 +17,7 @@ def wt_root(tmp_path, monkeypatch):
 def test_a_mounted_ticket_uses_the_shared_checkout_even_beside_a_side_folder(wt_root, tmp_path):
     shared = tmp_path / "shared-repo"
     shared.mkdir()
+    (shared / ".git").mkdir()   # with no pack at hand a marker counts only when it names a checkout
     (wt_root / "T-1").mkdir()
     (wt_root / "T-1" / "repo").mkdir()
     (wt_root / "T-1" / "repo.mounted").write_text(str(shared) + "\n", encoding="utf-8")

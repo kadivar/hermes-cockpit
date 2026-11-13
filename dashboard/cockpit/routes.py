@@ -686,9 +686,9 @@ def mount(router):
 
     @router.get("/worktrees")
     def worktrees(ticket: str = ""):
-        _guard()
-        from cockpitlib.worktree import list_worktrees
-        return {"worktrees": list_worktrees(ticket)}
+        pack = _guard()
+        from cockpitlib.worktree import list_worktrees, ticket_checkouts
+        return {"worktrees": ticket_checkouts(ticket, pack) if ticket else list_worktrees()}
 
     @router.post("/open-ide")
     def open_ide(body: dict):
@@ -703,8 +703,8 @@ def mount(router):
             except (FileNotFoundError, ValueError) as exc:
                 raise HTTPException(404, f"no intent {body['id']}") from exc
         from cockpitlib.ops import ide_open
-        from cockpitlib.worktree import list_worktrees
-        trees = list_worktrees(ticket) if ticket else []
+        from cockpitlib.worktree import ticket_checkouts
+        trees = ticket_checkouts(ticket, pack) if ticket else []
         if ticket and not trees and not body.get("file"):
             return {"ok": True, "out": f"{ticket} has no worktree yet: the IDE opens on it once a lane makes one", "path": "", "worktrees": []}
         file = str(body["file"]) if body.get("file") else ""

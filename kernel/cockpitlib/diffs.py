@@ -32,11 +32,11 @@ def ref_ok(value: str) -> bool:
     return bool(value) and ".." not in value and bool(REF.match(value))
 
 
-def checkout_of(ticket: str, repo: str) -> str:
+def checkout_of(ticket: str, repo: str, pack=None) -> str:
     from .worktree import _checkout
     if not re.match(r"^[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+$", ticket or "") or not re.match(r"^[a-z0-9._-]+$", repo or ""):
         raise CockpitError("bad ticket or repo")
-    return _checkout(ticket, repo)
+    return _checkout(ticket, repo, pack)
 
 
 def last_fetch(repo_dir: str):
