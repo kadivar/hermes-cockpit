@@ -107,8 +107,8 @@ class WorktreeMismatch(CockpitError):
 
 
 def _worktree_facts(pack, ticket: str, repo: str, branch: str):
-    """(branch, sha) from the ticket's own worktree when it has one and no --sha was given, else (branch, ""): the
-    caller then falls back to the repo's primary ref exactly as before. `verify` compares an intent's sha with the
+    """(branch, sha) from the ticket's own worktree when it has one, is on the intent's branch (or none was given)
+    and no --sha was given, else (branch, ""): the caller then falls back to the repo's primary ref exactly as before. `verify` compares an intent's sha with the
     worktree HEAD, so an intent filed from the primary ref could never pass it. The checks here refuse early what
     `verify`/`push` would refuse later, so no new intent is rejected."""
     from .worktree import _checkout
@@ -120,15 +120,12 @@ def _worktree_facts(pack, ticket: str, repo: str, branch: str):
     if not re.fullmatch(r"[0-9a-f]{40}", head or ""):
         return branch, ""
     on = _git(wt, "symbolic-ref", "--short", "-q", "HEAD", check=False)
-    if branch and on and branch != on:
-        raise WorktreeMismatch(f"--branch {branch} is not the branch of this ticket's worktree {wt} ({on}): "
-                           f"use --branch {on}, or give --sha")
-    branch = branch or on
-    if not branch:
-        return branch, ""
+    if not on or (branch and branch != on):
+        return branch, ""  # a different or absent worktree branch: exactly the old path
+    branch = on
     tip = _git(source(pack, repo), "rev-parse", "--verify", f"refs/heads/{branch}", check=False)
     if not tip:
-        raise WorktreeMismatch(f"no branch {branch} in {source(pack, repo)}")
+        return branch, ""
     if tip != head:
         raise WorktreeMismatch(f"branch {branch} is at {tip[:10]}, not the worktree HEAD {head[:10]}: amend the intent")
     return branch, head

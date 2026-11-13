@@ -2,7 +2,7 @@
 
 It used to take the sha from the repo's primary ref, so a worktree whose HEAD differed filed an intent that
 `verify` ("sha does not match worktree HEAD") and `push` rejected. Now the sha is the worktree HEAD, the branch
-defaults to the worktree's, a different --branch is refused at once, and the primary ref must be at that head.
+defaults to the worktree's, a different --branch keeps the old path (no new refusal), and the primary ref must be at that head.
 With --sha, or with no ticket worktree, nothing changed. Both fixture packs run cockpit alone (no supervisor
 plugin), which is how a cockpit-only install runs, so every case here is also that install's scenario.
 """
@@ -83,11 +83,13 @@ def test_a_worktree_ahead_of_the_primary_ref_is_refused_at_new(env, pack_file, m
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_branch_that_is_not_the_worktrees_is_refused_at_new(env, pack_file, monkeypatch):
+def test_a_branch_that_is_not_the_worktrees_keeps_the_old_path(env, pack_file, monkeypatch):
     pack, name, ticket, source, wt, branch = _setup(env, pack_file, monkeypatch, 2004)
     _git(source, "branch", "other-work")
-    with pytest.raises(CockpitError, match=f"--branch other-work is not the branch of this ticket's worktree .*\\({branch}\\)"):
-        create(pack, ticket, "push-branch", "c", "ship", {"repo": name, "branch": "other-work"})
+    other = _git(source, "rev-parse", "refs/heads/other-work")
+    row = create(pack, ticket, "push-branch", "c", "ship", {"repo": name, "branch": "other-work"})
+    assert row["payload"]["branch"] == "other-work"
+    assert row["payload"]["sha"] == other  # the primary's ref, as before: not refused
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
