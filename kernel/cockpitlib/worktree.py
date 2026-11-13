@@ -96,14 +96,17 @@ def _remember(ticket: str, repo: str, source: str) -> None:
 
 
 def _checkout(ticket: str, repo: str) -> str:
+    """The ticket's checkout of the repo. A mounted ticket works in the shared checkout its marker records, even when
+    a pack's own tooling keeps a side folder of the same name (a test slot's runtime copy): work committed there
+    would never reach the branch."""
     side = dest(ticket, repo)
-    if os.path.isdir(side):
-        return side
     marker = _marker(ticket, repo)
     if os.path.isfile(marker):
         recorded = open(marker, encoding="utf-8").read().strip()
         if recorded and os.path.isdir(recorded):
             return recorded
+    if os.path.isdir(side):
+        return side
     raise CockpitError(f"no worktree {side}")
 
 
