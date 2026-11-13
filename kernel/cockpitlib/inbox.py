@@ -117,12 +117,13 @@ def acts_dir(plugin: str) -> str:
     return os.path.join(_root(), "acts", row_id(plugin))
 
 
-def queue_act(plugin: str, ident: str, index: int) -> dict:
+def queue_act(plugin: str, ident: str, index: int, client: dict = None) -> dict:
     """Queue one of a row's own declared actions for the plugin that wrote the row.
 
     The page names the row and which of its actions; the payload comes off that row's file, so the
     only requests that can reach a plugin are the ones it offered on its own row. Cockpit neither
-    runs nor interprets it — the plugin drains the file and decides what it means.
+    runs nor interprets it — the plugin drains the file and decides what it means. The entry also carries `via`
+    ("pane"), `at` and, when known, `client`, to say where a press came from; a plugin that does not know them ignores them.
     """
     from .errors import CockpitError
     name = row_id(plugin)
@@ -146,7 +147,9 @@ def queue_act(plugin: str, ident: str, index: int) -> dict:
     folder = acts_dir(name)
     os.makedirs(folder, exist_ok=True)
     ident_act = f"{row_id(ident)}-{index}-{int(time.time())}"
-    entry = {"id": ident_act, "at": int(time.time()), "row": row_id(ident), "act": act}
+    entry = {"id": ident_act, "at": int(time.time()), "row": row_id(ident), "act": act, "via": "pane"}
+    if client:   # who pressed it, when the call knows: advisory, nothing reads it as required
+        entry["client"] = {key: str(value)[:200] for key, value in client.items() if value}
     try:
         with open(os.path.join(folder, f"{row_id(ident)}-{index}.json"), "x", encoding="utf-8") as handle:
             json.dump(entry, handle)

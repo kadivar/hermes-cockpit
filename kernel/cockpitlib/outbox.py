@@ -205,11 +205,13 @@ def _probe(pack, ticket: str, kind: str, payload: dict) -> list:
     """A push intent's facts from git; the reasons it waits for the human, if any."""
     if kind not in PUSHES or not pack or not payload.get("repo"):
         return []
-    from .gitpush import checkout, probe, rebase_proof
+    from .gitpush import WorktreeMismatch, checkout, probe, rebase_proof
     lease = payload.get("remote_sha") if payload.get("after") else None
     payload.pop("probe_error", None)
     try:
         probe(pack, ticket, payload)
+    except WorktreeMismatch:   # not the worktree's branch or head: verify and push would refuse it, so refuse it now
+        raise
     except CockpitError as exc:   # git unreadable now: verify names it, and the gatekeeper does not endorse
         payload["probe_error"] = str(exc)
     if lease is not None:

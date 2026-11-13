@@ -101,12 +101,50 @@ def _range(folder, base, sha) -> list:
     return rows
 
 
+class WorktreeMismatch(CockpitError):
+    """The intent's branch or sha is not what the ticket's worktree holds: `outbox new` refuses it, because `verify`
+    and `push` would. A different thing from git being unreadable, which the intent records as `probe_error`."""
+
+
+def _worktree_facts(pack, ticket: str, repo: str, branch: str):
+    """(branch, sha) from the ticket's own worktree when it has one and no --sha was given, else (branch, ""): the
+    caller then falls back to the repo's primary ref exactly as before. `verify` compares an intent's sha with the
+    worktree HEAD, so an intent filed from the primary ref could never pass it. The checks here refuse early what
+    `verify`/`push` would refuse later, so no new intent is rejected."""
+    from .worktree import _checkout
+    try:
+        wt = _checkout(ticket, repo)
+    except CockpitError:
+        return branch, ""
+    head = _git(wt, "rev-parse", "--verify", "-q", "HEAD^{commit}", check=False)
+    if not re.fullmatch(r"[0-9a-f]{40}", head or ""):
+        return branch, ""
+    on = _git(wt, "symbolic-ref", "--short", "-q", "HEAD", check=False)
+    if branch and on and branch != on:
+        raise WorktreeMismatch(f"--branch {branch} is not the branch of this ticket's worktree {wt} ({on}): "
+                           f"use --branch {on}, or give --sha")
+    branch = branch or on
+    if not branch:
+        return branch, ""
+    tip = _git(source(pack, repo), "rev-parse", "--verify", f"refs/heads/{branch}", check=False)
+    if not tip:
+        raise WorktreeMismatch(f"no branch {branch} in {source(pack, repo)}")
+    if tip != head:
+        raise WorktreeMismatch(f"branch {branch} is at {tip[:10]}, not the worktree HEAD {head[:10]}: amend the intent")
+    return branch, head
+
+
 def probe(pack, ticket: str, payload: dict) -> dict:
     """Fill a push intent's facts: the full sha, the base, the commits and files it sends, and the remote tip now (the
     lease). Commits by someone other than this checkout's author are named in `foreign`."""
     repo = payload["repo"]
     folder = checkout(pack, ticket, repo)
     branch = payload.get("branch") or ""
+    if not payload.get("sha"):
+        branch, wt_sha = _worktree_facts(pack, ticket, repo, branch)
+        if wt_sha:
+            payload["branch"] = branch
+            payload["sha"] = wt_sha
     sha = payload.get("sha") or _git(source(pack, repo), "rev-parse", "--verify", f"refs/heads/{branch}", check=False) \
         or _git(folder, "rev-parse", "HEAD")
     full = _git(folder, "rev-parse", "--verify", "-q", f"{sha}^{{commit}}", check=False)
