@@ -28,7 +28,7 @@ def main() -> int:
             return 2
         return 0
     from cockpitlib.egress import check_tool, explained
-    reason = check_tool(name, tool_input)
+    reason = check_tool(name, tool_input, payload=payload)   # the payload names the running card
     if reason:
         message = explained(reason)
         print(json.dumps({"action": "block", "message": message, "reason": message}))
