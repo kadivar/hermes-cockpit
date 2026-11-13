@@ -109,6 +109,7 @@ def test_a_worktree_pack_ignores_a_marker_that_is_not_the_repos_source(env, monk
     with pytest.raises(CockpitError, match="no worktree"):
         worktree._checkout("TASK-6", name, pack)
     assert worktree.head_of("TASK-6", name, pack) == ""
+    assert worktree.worktree_status("TASK-6", pack) == [] and worktree.ticket_checkouts("TASK-6", pack) == []
     unknown = {**pack, "repos": {"repos": []}}   # a repo the pack does not list has no source to compare with
     with pytest.raises(CockpitError, match="no worktree"):
         worktree._checkout("TASK-6", name, unknown)

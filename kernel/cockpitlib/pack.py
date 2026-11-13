@@ -1113,9 +1113,15 @@ def _outbox_policy(data) -> None:
     if raw is None:
         return
     from .intents import TYPES
-    if not isinstance(raw, dict) or set(raw) - {"auto", "amend_on_treat", "ci_rework_chain", "comment_card", "missing_skill", "ci_override", "supersede_reviews"} \
+    if not isinstance(raw, dict) or set(raw) - {"auto", "amend_on_treat", "ci_rework_chain", "comment_card", "missing_skill", "ci_override", "supersede_reviews",
+                                               "sweep_passes"} \
             or not isinstance(raw.get("auto", []), list):
-        raise PackError("outbox takes auto: [{scope, types}], amend_on_treat, ci_rework_chain, comment_card, missing_skill, ci_override and supersede_reviews")
+        raise PackError("outbox takes auto: [{scope, types}], amend_on_treat, ci_rework_chain, comment_card, missing_skill, ci_override, "
+                        "supersede_reviews and sweep_passes")
+    passes = raw.get("sweep_passes")
+    if passes is not None and (not isinstance(passes, int) or isinstance(passes, bool) or not 1 <= passes <= 10):
+        raise PackError("outbox.sweep_passes is a whole number from 1 to 10 (default 2): the gatekeeper sweeps that may end without "
+                        "deciding an intent before it becomes an Inbox row")
     for key, meaning in (("ci_rework_chain", "false: a CI rework card is not followed by a tester and a reviewer card"),
                          ("comment_card", "true: a hold or a send back comments the card that wrote the intent"),
                          ("supersede_reviews", "true: a lane's new review of a PR drops its older review of that PR that is not on the forge yet"),

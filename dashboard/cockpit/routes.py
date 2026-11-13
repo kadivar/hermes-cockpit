@@ -1264,11 +1264,21 @@ def mount(router):
         The page names the row and which of its actions; the payload comes off the row file the
         plugin wrote. Cockpit queues it and nothing more — the plugin drains it on its next pass.
         """
-        _guard()
-        from cockpitlib.inbox import queue_act
+        pack = _guard()
+        from cockpitlib.inbox import queue_act, row_id
+        from cockpitlib.ownrows import PLUGIN, drain
         seen = getattr(request, "client", None)
         client = {"host": getattr(seen, "host", ""), "ua": (getattr(request, "headers", None) or {}).get("user-agent", "")}
-        return {"ok": True, **_act(lambda: queue_act(str(body.get("plugin") or ""), str(body.get("id") or ""), body.get("index"), client))}
+        own = row_id(body.get("plugin")) == PLUGIN
+        if own:   # a row cockpit wrote itself: the press is the human's, it is applied now, and the answer says what came of it
+            from cockpitlib.outbox import human_gate
+            _act(lambda: human_gate("the buttons of an Inbox row"))
+        queued = _act(lambda: queue_act(str(body.get("plugin") or ""), str(body.get("id") or ""), body.get("index"), client))
+        if not own:
+            return {"ok": True, **queued}
+        mine = [item for item in drain(pack) if item["row"] == row_id(body.get("id"))]
+        out = mine[-1]["out"] if mine else "already applied"
+        return {"ok": not mine or mine[-1]["ok"], **queued, "applied": True, "out": out}
 
     @router.get("/update")
     def update_status():

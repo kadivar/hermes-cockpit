@@ -56,11 +56,13 @@ def sweep(pack) -> str:
     if open_twin(pack["board"], SWEEP_KIND, ticket, title=card_title(SWEEP_KIND, ticket, pack=pack)):
         return "running"
     if os.path.exists(serving):
-        card = open(serving, encoding="utf-8").read().split("\n", 1)[0].strip()
+        card, *listed = [line.strip() for line in open(serving, encoding="utf-8").read().splitlines() if line.strip()] or [""]
         if _card_status(pack, card) != "done":   # not finished (archived by hand, failed): the request is still open
             os.replace(serving, requested)
         else:
             os.remove(serving)
+            _left_pending(pack, listed)
+    _stranded_rows(pack)
     if not os.path.exists(requested):
         return "0"
     pending = [row for row in all_intents() if row.get("status") == "pending" and row.get("type") != "ticket-done"]
@@ -75,10 +77,113 @@ def sweep(pack) -> str:
     except CockpitError:
         os.replace(serving, requested)
         raise
-    with open(serving, "w", encoding="utf-8") as handle:
-        handle.write(card + "\n")
+    with open(serving, "w", encoding="utf-8") as handle:   # the card, then the intents it was asked to decide
+        handle.write("".join(line + "\n" for line in (card, *(row["id"] for row in pending))))
     log(f"SWEEP {card} for {len(pending)} pending")
     return "1"
+
+
+STRANDED_ROW = "stranded-"
+SWEEP_PASSES = 2
+
+
+def sweep_passes(pack) -> int:
+    """How many sweeps may end without deciding an intent before it becomes the human's row (outbox.sweep_passes)."""
+    return int(((pack or {}).get("outbox") or {}).get("sweep_passes") or SWEEP_PASSES)
+
+
+def _passes() -> dict:
+    try:
+        data = json.load(open(_outbox_file("_sweep.passes.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_passes(state: dict) -> None:
+    path = _outbox_file("_sweep.passes.json")
+    if not state:
+        if os.path.exists(path):
+            os.remove(path)
+        return
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(state, handle)
+
+
+def _stamp(intent) -> str:
+    """What the gatekeeper was asked about: an amend makes it a new question."""
+    return f"{intent.get('created_at') or ''} {intent.get('amended_at') or ''}"
+
+
+def _left_pending(pack, listed) -> None:
+    """A sweep card finished and an intent it listed is still pending: nobody endorsed or held it, and nothing asks for
+    another sweep, so it would stay pending for good (and keep its ticket from being done). Ask again; the count of such
+    sweeps per intent decides when the human gets the row instead."""
+    state = _passes()
+    again = False
+    for intent in all_intents():
+        if intent.get("id") not in listed or intent.get("status") != "pending" or intent.get("type") == "ticket-done":
+            continue
+        kept = state.get(intent["id"]) if isinstance(state.get(intent["id"]), dict) else {}
+        count = (int(kept.get("n") or 0) if kept.get("stamp") == _stamp(intent) else 0) + 1
+        state[intent["id"]] = {"n": count, "stamp": _stamp(intent)}
+        again = again or count < sweep_passes(pack)
+    _save_passes(state)
+    if again:
+        request_sweep()
+
+
+def _stranded_rows(pack) -> None:
+    """One Inbox row per intent that sweeps keep leaving pending: Sweep now, Send back or Drop. A ticket a plugin runs
+    and a halted ticket are left alone; the row leaves once the intent is decided."""
+    from . import ownrows
+    from .halt import halted
+    from .inbox import row_id
+    from .owners import owner_of
+    state = _passes()
+    if not state and not ownrows.ids(STRANDED_ROW):
+        return
+    keep = set()
+    for iid in sorted(state):
+        try:
+            intent = load(iid)
+        except (FileNotFoundError, ValueError):
+            intent = {}
+        if intent.get("status") != "pending" or state[iid].get("stamp") != _stamp(intent):
+            state.pop(iid)
+            continue
+        count = int(state[iid].get("n") or 0)
+        ticket = intent.get("ticket") or ""
+        if count < sweep_passes(pack) or owner_of(ticket) or halted(ticket):
+            continue
+        ident = STRANDED_ROW + row_id(iid)
+        keep.add(ident)
+        why = f"{count} gatekeeper sweep(s) ended without endorsing or holding it"
+        ownrows.raise_row({
+            "id": ident, "icon": "⏳", "tone": "warn", "ticket": ticket, "action_label": "decide",
+            "what": f"{iid} ({intent.get('type')}) is still pending: {why}. Nothing asks for another sweep, and it keeps {ticket} from being done",
+            "detail": {"title": f"Pending with no decision: {iid}", "status": {"text": "pending · no decision", "color": "warn"},
+                       "fields": [{"label": "intent", "text": iid}, {"label": "what", "text": str(intent.get("agent_summary") or "")},
+                                  {"label": "written by", "text": str(intent.get("created_by") or "")},
+                                  {"label": "why it is here", "text": why}],
+                       "actions": [{"label": "Sweep now", "hint": "one more gatekeeper sweep for it", "act": {"do": "sweep", "intent": iid}},
+                                   {"label": "Send back", "hint": "a rework card for the lane that wrote it",
+                                    "act": {"do": "send-back", "intent": iid,
+                                            "instruction": "The gatekeeper did not decide on this intent. Check it against the ticket and amend it."}},
+                                   {"label": "Drop", "danger": True, "hint": "nothing leaves",
+                                    "act": {"do": "drop", "intent": iid, "note": "dropped: no sweep decided it"}}]}})
+    _save_passes(state)
+    ownrows.keep_only(STRANDED_ROW, keep)
+
+
+def sweep_again(iid: str) -> str:
+    """The human's Sweep now on a stranded intent: its count starts over and a sweep is asked for."""
+    load(iid)
+    state = _passes()
+    state.pop(iid, None)
+    _save_passes(state)
+    request_sweep(iid.split("/", 1)[0])
+    return f"a sweep is queued for {iid}"
 
 
 def _since(stamp: str) -> float:
