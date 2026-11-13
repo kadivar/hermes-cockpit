@@ -425,6 +425,8 @@ def hold(iid, reason, waits="human", rework="", ask="", options=None, chain=Fals
     --ask: nothing to decide, so the intent goes straight back to its lane. --ask: one question only the human answers.
     "redo with skill X loaded": back to the lane with that skill on its card."""
     intent = load(iid)
+    if intent["status"] not in ("pending", "endorsed", "held"):   # a returned intent is its lane's; one that left is not held
+        raise CockpitError(f"{iid} is {intent['status']}; only a pending, endorsed or held intent is held")
     if waits == "lane" and not ask and pack is not None:
         from .gate import _ticket_cards
         from .kanban import OPEN
@@ -552,7 +554,13 @@ def relink(iid: str, waits_for: str, pack=None) -> dict:
 
 
 def drop(iid, note="") -> dict:
+    """The human drops an open intent: nothing leaves. One that already left, or was dropped, is not open; a pending
+    review on the forge is discarded there first."""
     intent = load(iid)
+    if intent["status"] == "posted":
+        raise CockpitError(f"{iid} is a pending review on the forge: discard it first")
+    if intent["status"] not in ("pending", "endorsed", "held", "returned"):
+        raise CockpitError(f"{iid} is {intent['status']}; only an open intent is dropped")
     advance(intent, "dropped", "human")
     intent["human"] = {"decision": "drop", "note": note, "time": iso()}
     save(intent)

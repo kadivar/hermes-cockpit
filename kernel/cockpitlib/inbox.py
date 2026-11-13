@@ -119,13 +119,14 @@ def pending_presses(plugin: str, ident: str) -> list:
     pane reads them, so a press shows as queued however often the pane is drawn again, not only in the pane that
     was pressed."""
     folder = acts_dir(plugin)
-    prefix = f"{row_id(ident)}-"
+    # <row>-<index>.json (or the older <row>-<index>-<time>.json), and nothing else: a prefix match read the press of
+    # row `a-1` as action 1 of row `a`
+    shape = re.compile(rf"^{re.escape(row_id(ident))}-(\d+)(?:-\d{{9,}})?\.json$")
     found = set()
     for name in os.listdir(folder) if os.path.isdir(folder) else []:
-        if name.startswith(prefix) and name.endswith(".json"):
-            index = name[len(prefix):-len(".json")].split("-", 1)[0]
-            if index.isdigit():
-                found.add(int(index))
+        match = shape.match(name)
+        if match:
+            found.add(int(match.group(1)))
     return sorted(found)
 
 
