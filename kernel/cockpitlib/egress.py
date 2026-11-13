@@ -993,14 +993,53 @@ def _worktree_roots() -> list:
     return found
 
 
+def _card_mounts(pack) -> list:
+    """(repo name, real path) of the primary checkouts the running card's own ticket is mounted in, under a runtime that
+    is not mounted: a release unit that commits on a shared branch checked out in the repo's source, beside a runtime
+    copy of the same name. Only while the ticket's marker wins (worktree._marker_wins), names exactly the repo's source,
+    and that checkout is on a worker branch that is no base or protected branch. No card, no marker: nothing."""
+    card = os.environ.get("HERMES_KANBAN_TASK") or ""
+    if not os.environ.get("COCKPIT_LANE") or not card:
+        return []
+    board = os.environ.get("HERMES_KANBAN_BOARD") or str((pack or {}).get("board") or "")
+    try:
+        from .kanban import card_entry
+        ticket = str(card_entry(board, card).get("ticket") or "")
+    except Exception:   # noqa: BLE001 - an unreadable board opens nothing
+        return []
+    if not ticket:
+        return []
+    from . import worktree
+    from .gitpush import protected as protected_branches
+    from .pack import ticket_branch
+    found = []
+    for repo in ((pack or {}).get("repos") or {}).get("repos") or []:
+        name = str(repo.get("name") or "")
+        recorded = worktree._recorded(ticket, name) if name else ""
+        source = worktree._source_of(pack, name) if recorded else ""
+        if not source or os.path.realpath(recorded) != source:
+            continue
+        try:
+            if not worktree._marker_wins(ticket, name, recorded, worktree.dest(ticket, name), pack):
+                continue
+            done = subprocess.run(["git", "-C", source, "branch", "--show-current"], capture_output=True, text=True, check=False)
+        except OSError:   # git cannot be asked: nothing is opened
+            continue
+        branch = (done.stdout or "").strip()
+        if ticket_branch(pack, branch) and branch not in protected_branches(pack, name):
+            found.append((name, source))
+    return found
+
+
 def _mounted_checkouts(pack) -> list:
-    """(repo name, real path) of each mounted repo on a ticket branch; none unless the runtime is mounted."""
+    """(repo name, real path) of each mounted repo on a ticket branch. Under a runtime that is not mounted: only the
+    primary checkouts the running card's own ticket is mounted in (_card_mounts)."""
     runtime = str((pack or {}).get("runtime") or "")
     mounted = runtime == "mounted"
     if not runtime:
         mounted = ((pack or {}).get("slot_provider") or "none") in ("none", "")
     if not mounted:
-        return []
+        return _card_mounts(pack)
     from .pack import ticket_branch
     found = []
     root_dir = os.environ.get("COCKPIT_ROOT") or ""

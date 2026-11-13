@@ -96,6 +96,7 @@ def test_the_cli_re_probes_and_a_closed_intent_is_refused(env, pack_file, monkey
 def test_a_hold_over_a_probe_error_is_tried_again_by_the_re_check(env, pack_file, monkeypatch):
     pack, name, ticket, iid = _unreadable(monkeypatch, pack_file, 3404)
     hold(iid, "git could not be read: index.lock exists", waits="human", pack=pack)
+    assert gate._now() > 1_700_000_000   # the real clock, before the test takes it over
     clock = [1_800_000_000.0]
     monkeypatch.setattr(gate, "_now", lambda: clock[0])
     with monkeypatch.context() as patched:
