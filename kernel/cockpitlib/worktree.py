@@ -167,6 +167,8 @@ def checkout_in_place(ticket: str, prefix: str, source: str, base: str = "", bra
     if exists.returncode == 0:
         _run(["git", "-C", source, "checkout", branch])
         _lane_push(source)
+        if branch_from:
+            _refresh(source, branch_from)
         return source
     # the fetched origin/<base> (a stale or missing local base never becomes the start silently); --from wins
     start = _start_point(source, base, branch_from) if (base or branch_from) else "HEAD"
@@ -200,16 +202,43 @@ def _start_point(source: str, base: str, branch_from: str) -> str:
     return "HEAD"
 
 
+def _refresh(target: str, branch_from: str) -> None:
+    """--from on a checkout that is already there: fetch, then move it to the ref when it is clean and holds no commit of
+    its own (its branch keeps its name; a checkout on no branch stays on none). A checkout with changes or unpushed
+    commits is left as it is and the caller is told where it stands: never a silent answer at the old head."""
+    _git(target, "fetch", "--quiet", "origin")
+    want = _git(target, "rev-parse", "--verify", "--quiet", f"{branch_from}^{{commit}}").stdout.strip()
+    if not want:
+        raise CockpitError(f"no ref {branch_from} in {target}")
+    head = _git(target, "rev-parse", "HEAD").stdout.strip()
+    if head == want:
+        return
+    branch = _git(target, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    changed = len([line for line in _git(target, "status", "--porcelain", "--untracked-files=no").stdout.splitlines() if line.strip()])
+    ahead = _git(target, "rev-list", "--count", "HEAD", "--not", "--remotes").stdout.strip()
+    held = [text for text in (f"{changed} changed file(s)" if changed else "", f"{ahead} unpushed commit(s)" if ahead not in ("", "0") else "") if text]
+    if held:
+        raise CockpitError(f"{target} is at {head[:10]} ({branch or 'no branch'}) with {' and '.join(held)}: --from {branch_from} "
+                           f"was not applied (it is at {want[:10]}). Commit and push, or set the work aside, then run it again")
+    if branch in ("", "HEAD"):
+        _run(["git", "-C", target, "checkout", "--quiet", "--detach", want])
+        return
+    _run(["git", "-C", target, "checkout", "--quiet", "-B", branch, want])
+
+
 def add(ticket: str, repo: str, prefix: str, source: str, branch_from: str = "", in_place: bool = False, base: str = "",
         setup=None) -> str:
     """One checkout for this ticket and repo, on its own branch. A branch the human's checkout holds is used under
-    the repo's branch_suffix_when_held name; then the repo's copy, hooks_path, worktree_files, and after_add apply."""
+    the repo's branch_suffix_when_held name; then the repo's copy, hooks_path, worktree_files, and after_add apply.
+    --from on a checkout that is already there moves it to that ref, or refuses and says why (_refresh)."""
     if in_place:
         checked = checkout_in_place(ticket, prefix, source, base=base, branch_from=branch_from)
         _remember(ticket, repo, checked)
         return checked
     target = dest(ticket, repo)
     if os.path.isdir(target):
+        if branch_from:
+            _refresh(target, branch_from)
         return target
     if not os.path.isdir(os.path.join(source, ".git")) and not os.path.isfile(os.path.join(source, ".git")):
         raise CockpitError(f"no repo at {source}")
