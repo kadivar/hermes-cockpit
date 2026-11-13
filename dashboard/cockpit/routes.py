@@ -3,7 +3,7 @@ import json
 import os
 import time
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 
 from cockpitlib.errors import CockpitError, NeedMigrate
 from cockpitlib.paths import chat_dir, outbox, pack_path, platform_dir, qa, watch_dir
@@ -1258,7 +1258,7 @@ def mount(router):
         return {"ok": record["ok"], "watcher": record, "out": out}
 
     @router.post("/plugin-act")
-    def plugin_act(body: dict):
+    def plugin_act(body: dict, request: Request = None):
         """A button on a plugin row's pane, answered back to that plugin.
 
         The page names the row and which of its actions; the payload comes off the row file the
@@ -1266,7 +1266,9 @@ def mount(router):
         """
         _guard()
         from cockpitlib.inbox import queue_act
-        return {"ok": True, **_act(lambda: queue_act(str(body.get("plugin") or ""), str(body.get("id") or ""), body.get("index")))}
+        seen = getattr(request, "client", None)
+        client = {"host": getattr(seen, "host", ""), "ua": (getattr(request, "headers", None) or {}).get("user-agent", "")}
+        return {"ok": True, **_act(lambda: queue_act(str(body.get("plugin") or ""), str(body.get("id") or ""), body.get("index"), client))}
 
     @router.get("/update")
     def update_status():
