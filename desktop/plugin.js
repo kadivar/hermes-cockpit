@@ -3056,7 +3056,7 @@ function Inbox({ rows, refresh, openAll }) {
   const groupRows = { flight, advisories: advs, published: shown, dropped };
   const counts = { flight: flight.length, advisories: advs.length, published: needle ? `${shown.length} of ${published.length}` : `${shown.length} today \xB7 ${published.length} in all`, dropped: dropped.length };
   const openIntent = (id) => setSel(sel && sel.intent === id ? null : { key: "o" + id, intent: id });
-  for (const p of q2.data && q2.data.plugins || []) items.push({ key: "pl" + p.plugin + p.id, icon: p.icon || "\u2022", ticket: p.plugin, what: p.what, action: p.action_label || (p.detail ? "read" : "open"), ts: p.at ? new Date(p.at * 1e3).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || "", detail: p.detail || null, plugin: p.plugin, id: p.id, pticket: p.ticket || "" });
+  for (const p of q2.data && q2.data.plugins || []) items.push({ key: "pl" + p.plugin + p.id, icon: p.icon || "\u2022", ticket: p.plugin, what: p.what, action: p.action_label || (p.detail ? "read" : "open"), ts: p.at ? new Date(p.at * 1e3).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || "", detail: p.detail || null, plugin: p.plugin, id: p.id, pticket: p.ticket || "", orphan: Boolean(p.orphan) });
   for (const p of privileged) {
     const c = cards.find((x) => x.id === p.card) || null;
     items.push({
@@ -3095,6 +3095,7 @@ function Inbox({ rows, refresh, openAll }) {
   const pick = (it) => {
     if (it.href !== void 0 && !it.card && !it.detail) {
       if (it.href) host.navigate(it.href);
+      else if (it.plugin) setSel(sel && sel.key === it.key ? null : it);
       return;
     }
     if (it.card || it.detail || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged || it.advisory || it.answer || it.note || it.merge) setSel(sel && sel.key === it.key ? null : it);
@@ -3191,7 +3192,11 @@ function Inbox({ rows, refresh, openAll }) {
       } }) : sel && sel.card ? h("div", { className: "flex h-full min-h-0 flex-col gap-2 p-3" }, detailHead(sel.card.title, { text: "blocked \xB7 needs your answer", color: "var(--ui-warning, #c98a00)" }, sel.card.id), h(BlockedCard, { c: sel.card, refresh: () => {
         refresh();
         setSel(null);
-      } })) : sel && sel.detail ? h(PluginPanel, { row: sel }) : sel && sel.intent ? h(Detail, { id: sel.intent }) : null
+      } })) : sel && (sel.detail || sel.plugin) ? h(PluginPanel, { row: sel, onDone: () => {
+        q2.refetch && q2.refetch();
+        refresh();
+        setSel(null);
+      } }) : sel && sel.intent ? h(Detail, { id: sel.intent }) : null
     })
   );
 }
@@ -3212,7 +3217,7 @@ function MergePanel({ m }) {
     h("div", { style: sub }, "Merge it on the forge when you are ready. The row leaves once the watch sees it merged; each of its tickets then gets its ticket-done row for your ack.")
   );
 }
-function PluginPanel({ row, initialDone = {} }) {
+function PluginPanel({ row, initialDone = {}, onDone = null }) {
   const d = row.detail || {};
   const fields = (d.fields || []).filter((f) => f && f.label);
   const [done, setDone] = useState12(initialDone);
@@ -3226,11 +3231,26 @@ function PluginPanel({ row, initialDone = {} }) {
     try {
       const r = await post("/plugin-act", { plugin: row.plugin, id: row.id, index: i });
       setDone((was) => ({ ...was, [row.id]: [...was[row.id] || [], i] }));
+      if (r.applied) {
+        if (r.ok === false) host.notifyError(new Error(r.out || "refused"), a.label);
+        else host.notify({ kind: "success", title: a.label, message: r.out || "done" });
+        if (onDone) onDone();
+        return;
+      }
       host.notify({ kind: "info", title: a.label, message: r.already ? `already queued for ${row.plugin}` : `queued for ${row.plugin} \u2014 it applies on the next pass` });
     } catch (e) {
       host.notifyError(e, `${a.label}: not queued`);
     } finally {
       setBusy(null);
+    }
+  };
+  const dismiss = async () => {
+    try {
+      await post("/plugin-row-dismiss", { plugin: row.plugin, id: row.id });
+      host.notify({ kind: "success", message: "row dismissed" });
+      if (onDone) onDone();
+    } catch (e) {
+      host.notifyError(e, "Dismiss: not done");
     }
   };
   return h(
@@ -3273,7 +3293,14 @@ function PluginPanel({ row, initialDone = {} }) {
         )
       ))
     ) : null,
-    d.footer ? h("div", { style: sub }, d.footer) : null
+    d.footer ? h("div", { style: sub }, d.footer) : null,
+    !row.detail && !row.orphan ? h("div", { "data-row-plain": "1", style: sub }, `${row.plugin || "The plugin"} gave this row no page and no detail: it takes the row away when the matter is settled.`) : null,
+    row.orphan ? h(
+      "div",
+      { "data-row-orphan": "1", className: "flex flex-wrap items-center gap-2" },
+      h("span", { style: sub }, `${row.plugin || "The plugin"} is not installed any more, so nothing will take this row away.`),
+      btn("Dismiss", dismiss, { danger: true, title: "remove this row from the Inbox" })
+    ) : null
   );
 }
 function UpdatePanel({ w }) {

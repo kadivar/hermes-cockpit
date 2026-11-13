@@ -1292,6 +1292,18 @@ def mount(router):
         out = mine[-1]["out"] if mine else "already applied"
         return {"ok": not mine or mine[-1]["ok"], **queued, "applied": True, "out": out}
 
+    @router.post("/plugin-row-dismiss")
+    def plugin_row_dismiss(body: dict):
+        """Dismiss a row whose plugin is not installed any more: nothing else would ever take it away."""
+        pack = _guard()
+        from cockpitlib.inbox import dismiss_row
+        from cockpitlib.outbox import human_gate
+
+        def dismiss():
+            human_gate("dismissing an Inbox row")
+            return dismiss_row(str(body.get("plugin") or ""), str(body.get("id") or ""), pack)
+        return {"ok": _act(dismiss), "out": "row dismissed"}
+
     @router.get("/update")
     def update_status():
         """The plugin against its repository: installed commit, local edits, the last check, the Desktop copy."""

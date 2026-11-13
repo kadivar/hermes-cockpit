@@ -479,7 +479,7 @@ function Inbox({ rows, refresh, openAll }) {
   const advs = (aq.data && aq.data.advisories) || []
   const groupRows = { flight, advisories: advs, published: shown, dropped }; const counts = { flight: flight.length, advisories: advs.length, published: needle ? `${shown.length} of ${published.length}` : `${shown.length} today · ${published.length} in all`, dropped: dropped.length }
   const openIntent = (id) => setSel(sel && sel.intent === id ? null : { key: 'o' + id, intent: id })   // the detail opens; no group opens for it
-  for (const p of (q.data && q.data.plugins) || []) items.push({ key: 'pl' + p.plugin + p.id, icon: p.icon || '•', ticket: p.plugin, what: p.what, action: p.action_label || (p.detail ? 'read' : 'open'), ts: p.at ? new Date(p.at * 1000).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || '', detail: p.detail || null, plugin: p.plugin, id: p.id, pticket: p.ticket || '' })
+  for (const p of (q.data && q.data.plugins) || []) items.push({ key: 'pl' + p.plugin + p.id, icon: p.icon || '•', ticket: p.plugin, what: p.what, action: p.action_label || (p.detail ? 'read' : 'open'), ts: p.at ? new Date(p.at * 1000).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || '', detail: p.detail || null, plugin: p.plugin, id: p.id, pticket: p.ticket || '', orphan: Boolean(p.orphan) })
   for (const p of privileged) {
     const c = cards.find((x) => x.id === p.card) || null
     items.push({ key: 'priv' + (p.card || p.reason), icon: '🔑', ticket: (c && c.ticket) || p.card || 'login', what: `${c ? c.assignee + ' asks: ' : ''}${(p.reason || 'privileged login').replace(/\s+/g, ' ').slice(0, 140)}`, action: 'approve or deny',
@@ -508,7 +508,9 @@ function Inbox({ rows, refresh, openAll }) {
     window.addEventListener('hashchange', follow)
     return () => window.removeEventListener('hashchange', follow)
   }, [items.length])
-  const pick = (it) => { if (it.href !== undefined && !it.card && !it.detail) { if (it.href) host.navigate(it.href); return } // every row that carries its own pane opens it; only an intent's row opens the intent (a merge row has none, and opening
+  // a plugin row with a page of its own navigates there; one with neither a page nor a detail still opens a pane (what it
+  // says, and Dismiss when its plugin is gone), so no row is a dead end
+  const pick = (it) => { if (it.href !== undefined && !it.card && !it.detail) { if (it.href) host.navigate(it.href); else if (it.plugin) setSel(sel && sel.key === it.key ? null : it); return } // every row that carries its own pane opens it; only an intent's row opens the intent (a merge row has none, and opening
   // "the intent" for it showed an empty pane)
   if (it.card || it.detail || it.watcher || it.rereview || it.decide || it.group || it.bumps || it.standup || it.refusal || it.privileged || it.advisory || it.answer || it.note || it.merge) setSel(sel && sel.key === it.key ? null : it); else if (it.intent) openIntent(it.intent) }
   const header = (k, title, hint) => h('div', { key: 'h' + k, onClick: () => setOpen(k, !open[k]), className: 'cockpit-group flex items-center gap-2 px-3 py-1 border-b text-xs cursor-pointer select-none', style: { borderColor: stroke, background: 'rgba(127,127,127,.06)' } },
@@ -545,7 +547,7 @@ function Inbox({ rows, refresh, openAll }) {
         : sel && sel.answer ? h(AnswerPanel, { a: sel.answer, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
         : sel && sel.note ? h(TrackerNotePanel, { n: sel.note, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
         : sel && sel.card ? h('div', { className: 'flex h-full min-h-0 flex-col gap-2 p-3' }, detailHead(sel.card.title, { text: 'blocked · needs your answer', color: 'var(--ui-warning, #c98a00)' }, sel.card.id), h(BlockedCard, { c: sel.card, refresh: () => { refresh(); setSel(null) } }))
-        : sel && sel.detail ? h(PluginPanel, { row: sel })
+        : sel && (sel.detail || sel.plugin) ? h(PluginPanel, { row: sel, onDone: () => { q.refetch && q.refetch(); refresh(); setSel(null) } })
         : sel && sel.intent ? h(Detail, { id: sel.intent }) : null }))
 }
 
@@ -569,7 +571,7 @@ function MergePanel({ m }) {
 // vocabulary. The payload of an act is read off the row file, never taken from this page. Chat and
 // Open IDE are cockpit's own doors on the row's ticket, the same ones every other pane gets.
 // A row with no detail never reaches this panel.
-function PluginPanel({ row, initialDone = {} }) {   // initialDone: tests only
+function PluginPanel({ row, initialDone = {}, onDone = null }) {   // initialDone: tests only
   const d = row.detail || {}
   const fields = (d.fields || []).filter((f) => f && f.label)
   // Which buttons have been pressed, per row: React reuses this component when the selection moves
@@ -589,8 +591,14 @@ function PluginPanel({ row, initialDone = {} }) {   // initialDone: tests only
     try {
       const r = await post('/plugin-act', { plugin: row.plugin, id: row.id, index: i })
       setDone((was) => ({ ...was, [row.id]: [...(was[row.id] || []), i] }))
+      // a row cockpit wrote itself is applied at once, and the answer says what came of it (`applied`, `out`)
+      if (r.applied) { if (r.ok === false) host.notifyError(new Error(r.out || 'refused'), a.label); else host.notify({ kind: 'success', title: a.label, message: r.out || 'done' }); if (onDone) onDone(); return }
       host.notify({ kind: 'info', title: a.label, message: r.already ? `already queued for ${row.plugin}` : `queued for ${row.plugin} — it applies on the next pass` })
     } catch (e) { host.notifyError(e, `${a.label}: not queued`) } finally { setBusy(null) }
+  }
+  // a row whose plugin is not installed any more: nothing else takes it away
+  const dismiss = async () => {
+    try { await post('/plugin-row-dismiss', { plugin: row.plugin, id: row.id }); host.notify({ kind: 'success', message: 'row dismissed' }); if (onDone) onDone() } catch (e) { host.notifyError(e, 'Dismiss: not done') }
   }
   return h('div', { className: 'flex h-full min-h-0 flex-col gap-2 overflow-auto p-3 text-xs', 'data-plugin-detail': row.plugin || '' },
     detailHead(d.title || row.what || row.plugin, d.status && d.status.text ? { text: d.status.text, color: d.status.color || row.color } : null, row.plugin || ''),
@@ -610,7 +618,11 @@ function PluginPanel({ row, initialDone = {} }) {   // initialDone: tests only
           : busy === `${row.id}:${i}` ? h('span', { style: sub }, `${a.label} · sending`)
             : btn(a.label, () => { if (a.act) act(a, i); else if (a.href) host.navigate(a.href) },
               { accent: i === 0, danger: Boolean(a.danger) })))) : null,
-    d.footer ? h('div', { style: sub }, d.footer) : null)
+    d.footer ? h('div', { style: sub }, d.footer) : null,
+    !row.detail && !row.orphan ? h('div', { 'data-row-plain': '1', style: sub }, `${row.plugin || 'The plugin'} gave this row no page and no detail: it takes the row away when the matter is settled.`) : null,
+    row.orphan ? h('div', { 'data-row-orphan': '1', className: 'flex flex-wrap items-center gap-2' },
+      h('span', { style: sub }, `${row.plugin || 'The plugin'} is not installed any more, so nothing will take this row away.`),
+      btn('Dismiss', dismiss, { danger: true, title: 'remove this row from the Inbox' })) : null)
 }
 
 function UpdatePanel({ w }) {

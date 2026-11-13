@@ -177,7 +177,24 @@ def _row_unreadable(provider, failing_since, good_at, error, left) -> dict:
         fields.append({"label": "windows the gate keeps", "items": [f"{window.get('name')} {window.get('used')}%" for window in left]})
     return {"id": f"plan-usage-{provider}", "icon": "📉", "what": what, "tone": "warn",
             "detail": {"title": f"Plan usage unreadable: {provider}", "status": {"text": "unreadable", "color": "warn"},
-                       "fields": fields}}
+                       "fields": fields,
+                       "actions": [{"label": "Retry reading", "hint": "read the plan usage again now, without waiting for the next read",
+                                    "act": {"do": "retry-read", "provider": provider}}]}}
+
+
+def retry_read(pack, provider: str, now=None) -> str:
+    """The human's Retry reading on an unreadable provider's row: read the plan windows again now. A reader that still
+    does not answer is said, and the row stays."""
+    from .errors import CockpitError
+    from .inbox import drop_row
+    from .usage import plan_windows
+    moment = time.time() if now is None else now
+    plan_windows(pack, moment, fresh=True)
+    entry = _load(GOOD_FILE).get(provider)
+    if isinstance(entry, dict) and entry.get("failing_since"):
+        raise CockpitError(f"plan usage for {provider} is still unreadable: {entry.get('error') or 'the reader did not answer'}")
+    drop_row(ROW_PLUGIN, f"plan-usage-{provider}")
+    return f"plan usage for {provider} was read"
 
 
 # ---------- 2. provider holds ----------
@@ -402,7 +419,61 @@ def _row_hold(provider: str, hold: dict, seats: list) -> dict:
                                   {"label": "seats waiting", "items": seats}, {"label": "cards that hit the limit", "items": hold.get("cards") or []},
                                   {"label": "the provider said", "text": said},
                                   {"label": "ends", "text": "at that time (the next card may then try), or as soon as a run on "
-                                                            "this provider finishes"}]}}
+                                                            "this provider finishes"}],
+                       "actions": [{"label": "End hold now", "hint": "the limit is over (credits bought, a plan changed): the seats' cards "
+                                                                     "start again on the next pass", "act": {"do": "end-hold", "provider": provider}}]}}
+
+
+def clear_hold(provider: str, now=None) -> str:
+    """The human's End hold now: the provider's hold ends at once, and no run that ended before now holds it again. Its
+    waiting cards are released by the next pass, as at a reset."""
+    from .errors import CockpitError
+    from .inbox import drop_row
+    moment = time.time() if now is None else now
+    state = _load(HOLDS_FILE)
+    hold = (state.get("holds") or {}).pop(provider, None)
+    if not isinstance(hold, dict):
+        raise CockpitError(f"provider {provider or '?'} is not held")
+    state.setdefault("cleared", {})[provider] = moment
+    _save(HOLDS_FILE, state)
+    drop_row(ROW_PLUGIN, f"provider-hold-{provider}")
+    return f"the hold on {provider} is ended: its seats' cards start again on the next pass"
+
+
+def _row_budget(provider: str, why: str, cards: list) -> dict:
+    count = len(cards)
+    what = f"{count} card(s) of seats on {provider} wait at the budget ceiling ({why}): they start again once it is under"
+    return {"id": f"budget-wait-{provider}", "icon": "⏸", "what": what, "tone": "warn",
+            "detail": {"title": f"Waiting at the budget ceiling: {provider}", "status": {"text": "waiting", "color": "warn"},
+                       "fields": [{"label": "provider", "text": provider}, {"label": "the ceiling", "text": why},
+                                  {"label": "cards waiting", "items": cards},
+                                  {"label": "ends", "text": "when the provider is under the ceiling again (its window resets, or the "
+                                                            "budget in Settings is raised)"}],
+                       "actions": [{"label": "Run them anyway", "hint": "these cards start now; cards made later still wait",
+                                    "act": {"do": "release", "provider": provider}}]}}
+
+
+def release_parked(pack, provider: str, now=None) -> str:
+    """The human's Run them anyway: the cards cockpit made wait for this provider's budget ceiling start now and are
+    not parked for it again. Cards made later still wait, and a provider's own limit still holds them."""
+    from .errors import CockpitError
+    from .inbox import drop_row
+    from .kanban import BoardWrites
+    moment = time.time() if now is None else now
+    state = _load(HOLDS_FILE)
+    waiting = state.setdefault("waiting", {})
+    cards = sorted(card for card, entry in waiting.items() if isinstance(entry, dict) and entry.get("provider") == provider)
+    if not cards:
+        raise CockpitError(f"no card of {provider or '?'} waits at the budget ceiling")
+    writes = BoardWrites(pack["board"])
+    for card in cards:
+        state.setdefault("exempt", {})[card] = int(moment)
+        waiting.pop(card)
+        writes.unblock(card)
+    _save(HOLDS_FILE, state)
+    writes.flush()
+    drop_row(ROW_PLUGIN, f"budget-wait-{provider}")
+    return f"{len(cards)} card(s) of {provider} start now"
 
 
 # ---------- 3. the wait: ready cards of a provider at its ceiling ----------
@@ -490,7 +561,10 @@ def step(pack, now=None) -> str:
                 cleared[provider] = max(float(cleared.get(provider) or 0), float((hold or {}).get("last") or 0))
         _save(HOLDS_FILE, state)
         gate, _budget = _ceiling(pack, moment)
+        held_now = holds(moment)
         waiting = state.setdefault("waiting", {})
+        exempt = state.setdefault("exempt", {})   # cards the human let run at the budget ceiling (release_parked)
+        titles = {}
         writes = BoardWrites(pack["board"])
         parked, released = [], []
         if connection is not None:
@@ -498,6 +572,9 @@ def step(pack, now=None) -> str:
             claim = " and claim_lock is null" if "claim_lock" in columns else ""
             override = "provider_override" if "provider_override" in columns else "null"
             status = {str(card): str(value) for card, value in connection.execute("select id, status from tasks")}
+            titles = {str(card): str(title or "") for card, title in connection.execute("select id, title from tasks")}
+            for card in [card for card in exempt if status.get(card) in (None, "done", "archived")]:
+                exempt.pop(card)
             scheduled = {str(card): str(chosen or "") or lanes.get(str(lane or "")) or "" for card, lane, chosen in
                          connection.execute(f"select id, assignee, {override} from tasks where status = 'scheduled'")}
             reasons = _scheduled_reasons(connection, sorted(scheduled))
@@ -518,7 +595,7 @@ def step(pack, now=None) -> str:
                     released.append(card)
             for card, lane, chosen in connection.execute(f"select id, assignee, {override} from tasks where status = 'ready'{claim}"):
                 provider = str(chosen or "") or lanes.get(str(lane or ""))
-                if provider in gate:
+                if provider in gate and not (str(card) in exempt and provider not in held_now):
                     writes.schedule(str(card), MARK + gate[provider])
                     parked.append((str(card), provider))
                     waiting[str(card)] = {"provider": provider, "at": int(moment), "pending": True}
@@ -539,6 +616,14 @@ def step(pack, now=None) -> str:
     for provider, hold in active.items():
         _put_once(_row_hold(provider, hold, sorted(lane for lane, runs in lanes.items() if runs == provider)))
     _drop_rows("provider-hold-", {f"provider-hold-{provider}" for provider in active})
+    # cards waiting at a budget ceiling (no provider wall): one row per provider, with the cards and a way to let them run
+    parked = {}
+    for card, entry in sorted(waiting.items()):
+        if entry.get("provider") in gate and entry.get("provider") not in active:
+            parked.setdefault(entry["provider"], []).append(f"{card} {titles.get(card) or ''}".strip())
+    for provider, cards in parked.items():
+        _put_once(_row_budget(provider, gate[provider].removeprefix("budget ceiling: ").removesuffix("; waits until under the ceiling"), cards))
+    _drop_rows("budget-wait-", {f"budget-wait-{provider}" for provider in parked})
     blind = unreadable(pack, moment)
     for provider, (since, good_at, error, left) in blind.items():
         _put_once(_row_unreadable(provider, since, good_at, error, left))
