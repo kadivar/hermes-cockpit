@@ -25,7 +25,7 @@ def register(ctx):
             if reason:
                 return {"action": "block", "message": reason}
             return None
-        reason = check_tool(tool_name or "", args)
+        reason = check_tool(tool_name or "", args, payload=_kwargs)   # the keywords may name the running card
         if reason:
             return {"action": "block", "message": explained(reason)}
         return None

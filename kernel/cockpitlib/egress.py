@@ -1,4 +1,6 @@
 """Fail-closed command check. Pack denies are appended. Kernel denies cannot be removed."""
+import contextlib
+import contextvars
 import json
 import os
 import re
@@ -993,13 +995,92 @@ def _worktree_roots() -> list:
     return found
 
 
+# What the hook that fired gave for this one tool call: the command hook's stdin payload, or the plugin hook's keyword
+# arguments. Per call and per thread of execution; nothing is kept between calls.
+_HOOK_INPUT = contextvars.ContextVar("cockpit_hook_input", default=None)
+_SEEN_SOURCES = set()
+CARD_KEYS = ("kanban_task_id", "kanban_task")   # Hermes names the card `extra.kanban_task_id` in a command hook's payload
+
+
+@contextlib.contextmanager
+def hook_input(payload):
+    token = _HOOK_INPUT.set(payload if isinstance(payload, dict) else None)
+    try:
+        yield
+    finally:
+        _HOOK_INPUT.reset(token)
+
+
+def _card_from_hook(given: dict, board: str) -> tuple:
+    extra = given.get("extra") if isinstance(given.get("extra"), dict) else {}
+    for where, holder in (("extra.", extra), ("", given)):
+        for key in CARD_KEYS:
+            if str(holder.get(key) or "").strip():
+                return str(holder[key]).strip(), f"hook {where}{key}"
+    # Hermes's own `task_id` is the session's task, not the card: it counts only when it is a card cockpit made here
+    for where, holder in (("", given), ("extra.", extra)):
+        value = str(holder.get("task_id") or "").strip()
+        if value and _known_card(board, value):
+            return value, f"hook {where}task_id"
+    return "", ""
+
+
+def _known_card(board: str, card: str) -> bool:
+    try:
+        from .kanban import card_entry
+        return bool(card_entry(board, card))
+    except Exception:   # noqa: BLE001 - an unreadable index knows no card
+        return False
+
+
+def _card_from_hermes() -> str:
+    """Inside Hermes (the plugin hook): the card this execution owns, as Hermes itself answers. Never imported here:
+    a command hook is its own process and has no Hermes loaded."""
+    import sys
+    module = sys.modules.get("agent.delegation_context")
+    owned = getattr(module, "owned_kanban_task", None)
+    if not callable(owned):
+        return ""
+    try:
+        return str(owned() or "").strip()
+    except Exception:   # noqa: BLE001 - Hermes's answer is a help, never a reason to fail a call
+        return ""
+
+
+def running_card(pack=None) -> tuple:
+    """(card, where it was learned) of the kanban card the lane's tool call belongs to, or ("", "").
+
+    Hermes removes HERMES_KANBAN_TASK from the environment of every process a worker starts, and the command hook is
+    one: there the card is only in the hook's payload (`extra.kanban_task_id`). So: the hook's input first, then
+    Hermes's own answer when this runs inside Hermes, then the environment (a lane's own shell, older Hermes)."""
+    if not os.environ.get("COCKPIT_LANE"):
+        return "", ""
+    board = os.environ.get("HERMES_KANBAN_BOARD") or str((pack or {}).get("board") or "")
+    given = _HOOK_INPUT.get()
+    card, source = _card_from_hook(given, board) if isinstance(given, dict) else ("", "")
+    if not card:
+        card, source = _card_from_hermes(), "hermes owned_kanban_task"
+    if not card:
+        card, source = (os.environ.get("HERMES_KANBAN_TASK") or "").strip(), "env HERMES_KANBAN_TASK"
+    if not card:
+        return "", ""
+    if source not in _SEEN_SOURCES:   # once per process: an install can be checked from its log
+        _SEEN_SOURCES.add(source)
+        try:
+            from .store import log
+            log(f"FENCE the running card comes from {source}")
+        except Exception:   # noqa: BLE001 - a log line never refuses a call
+            pass
+    return card, source
+
+
 def _card_mounts(pack) -> list:
     """(repo name, real path) of the primary checkouts the running card's own ticket is mounted in, under a runtime that
     is not mounted: a release unit that commits on a shared branch checked out in the repo's source, beside a runtime
     copy of the same name. Only while the ticket's marker wins (worktree._marker_wins), names exactly the repo's source,
     and that checkout is on a worker branch that is no base or protected branch. No card, no marker: nothing."""
-    card = os.environ.get("HERMES_KANBAN_TASK") or ""
-    if not os.environ.get("COCKPIT_LANE") or not card:
+    card = running_card(pack)[0]
+    if not card:
         return []
     board = os.environ.get("HERMES_KANBAN_BOARD") or str((pack or {}).get("board") or "")
     try:
@@ -1064,8 +1145,8 @@ def _card_repos(pack) -> list:
     Empty when the pack does not opt in, outside a lane's card, or when the card names none: the fence is as before."""
     if not ((pack or {}).get("egress") or {}).get("card_repos_only"):
         return []
-    card = os.environ.get("HERMES_KANBAN_TASK") or ""
-    if not os.environ.get("COCKPIT_LANE") or not card:
+    card = running_card(pack)[0]
+    if not card:
         return []
     board = os.environ.get("HERMES_KANBAN_BOARD") or str((pack or {}).get("board") or "")
     try:
@@ -1231,9 +1312,16 @@ def pack_down(name: str) -> str:
     return ""
 
 
-def check_tool(name: str, tool_input) -> str:
+def check_tool(name: str, tool_input, payload=None) -> str:
     """Every tool's input. A shell line, code, and browser scripts get every check; a URL or any other argument is
-    checked for refused hosts; file paths are fenced. A worker edit outside a ticket checkout is refused."""
+    checked for refused hosts; file paths are fenced. A worker edit outside a ticket checkout is refused. `payload` is
+    what the hook that fired was given (the command hook's stdin payload, the plugin hook's keywords): the running
+    card is read from it (running_card)."""
+    with hook_input(payload):
+        return _check_tool(name, tool_input)
+
+
+def _check_tool(name: str, tool_input) -> str:
     name = str(name or "")
     _WHY.text = ""
     down = pack_down(name)
@@ -1302,7 +1390,7 @@ def _advisor_report(name: str, tool_input, pack) -> str:
     kinds = advisor.get("report_on")
     if kinds is not None:   # only the card kinds the pack names (a packaging-only rework runs no advisor)
         from .kanban import _index
-        entry = (_index().get(str(pack.get("board") or "")) or {}).get(os.environ.get("HERMES_KANBAN_TASK") or "") or {}
+        entry = (_index().get(str(pack.get("board") or "")) or {}).get(running_card(pack)[0]) or {}
         kind = entry.get("kind") if isinstance(entry, dict) else ""
         if kind and kind not in kinds:
             return ""
@@ -1510,3 +1598,67 @@ def check_delegate(request, kind: str = "") -> str:
         if not isinstance(task, dict) or not str(task.get("goal") or "").strip():
             return "a delegate needs a goal"
     return ""
+
+
+def fence_explain(pack, card: str, path: str, lane: str = "worker-1") -> dict:
+    """The worker write fence's decision for one path as the given card's lane would get it, and why: where the card
+    resolved, and for each repo of its ticket the marker, the source, the rule and the branch. Reads only; the lane
+    named here is in force only for the check."""
+    from . import worktree
+    from .gitpush import protected as protected_branches
+    from .kanban import card_entry
+    from .pack import ticket_branch
+    board = str((pack or {}).get("board") or "")
+    entry = card_entry(board, card)
+    ticket = str(entry.get("ticket") or "")
+    before = {key: os.environ.get(key) for key in ("COCKPIT_LANE", "HERMES_KANBAN_BOARD")}
+    os.environ["COCKPIT_LANE"] = lane
+    os.environ["HERMES_KANBAN_BOARD"] = board
+    lines = []
+    try:
+        with hook_input({"extra": {"kanban_task_id": card}}):
+            resolved, source = running_card(pack)
+            _WHY.text = ""
+            verdict = _worker_write("", pack, targets=[path])
+            why = getattr(_WHY, "text", "")
+            own = _card_repos(pack)
+            opened = dict(_mounted_checkouts(pack))
+        lines.append(f"card {card}: ticket {ticket}, repos {', '.join(entry.get('repos') or []) or 'none named'}; lane {lane}; resolved from {source}"
+                     if entry else f"card {card}: not a card cockpit made on this board ({board}); lane {lane}")
+        if lane.split("-")[0] != "worker":
+            lines.append("the worker write fence applies to worker lanes only: other lanes are fenced by their own rules")
+        lines.append(f"runtime {(pack or {}).get('runtime') or 'unset'}; card_repos_only {'on: ' + (', '.join(own) or 'the card names none, so nothing is narrowed') if ((pack or {}).get('egress') or {}).get('card_repos_only') else 'off'}")
+        for repo in ((pack or {}).get("repos") or {}).get("repos") or [] if ticket else []:
+            name = str(repo.get("name") or "")
+            recorded = worktree._recorded(ticket, name)
+            origin = worktree._source_of(pack, name)
+            if not recorded:
+                if _inside(path, [origin]) if origin else False:
+                    lines.append(f"{name}: no marker ({worktree._marker(ticket, name)}): its primary checkout is not opened")
+                continue
+            same = bool(origin) and os.path.realpath(recorded) == origin
+            wins = worktree._marker_wins(ticket, name, recorded, worktree.dest(ticket, name), pack)
+            branch = _git_branch(recorded)
+            if not ticket_branch(pack, branch):
+                said = f"branch {branch or '(none)'}: not a worker branch"
+            elif branch in protected_branches(pack, name):
+                said = f"branch {branch}: protected or a base branch"
+            else:
+                said = f"branch {branch}: a worker branch, not protected"
+            lines.append(f"{name}: marker -> {recorded}; names the repo's source: {'yes' if same else 'no'}; marker wins: {'yes' if wins else 'no'}; "
+                         f"{said}; opened: {'yes' if name in opened else 'no'}")
+    finally:
+        for key, value in before.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+    return {"allowed": not verdict, "why": why, "lines": lines}
+
+
+def _git_branch(folder: str) -> str:
+    try:
+        done = subprocess.run(["git", "-C", folder, "branch", "--show-current"], capture_output=True, text=True, check=False)
+    except OSError:
+        return ""
+    return (done.stdout or "").strip()

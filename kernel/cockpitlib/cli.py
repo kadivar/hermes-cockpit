@@ -76,7 +76,7 @@ FLAGS = {
     "pace": {"--json", "--days", "--start", "--end", "--peak", "--fresh"},
 }
 # Commands that check their own flags (their payload flags come from the intent schema).
-SELF_PARSED = {"outbox", "ci", "test", "advise", "flow", "record"}
+SELF_PARSED = {"outbox", "ci", "test", "advise", "flow", "record", "fence-check"}
 ZERO_ARGS = {
     "doctor", "up", "down", "status", "apply",
     "watch-pr", "watch-ci", "watch-base", "workspace-watch",
@@ -1620,7 +1620,30 @@ def cmd_pace(argv) -> int:
     return 0
 
 
+def cmd_fence_check(argv) -> int:
+    """The worker write fence's decision for one path as a card's lane would get it, and why. Reads only."""
+    usage = "cockpit fence-check --card <card id> --path <path> [--lane <lane>]"
+    found = {}
+    words = list(argv)
+    while words:
+        flag = words.pop(0)
+        if flag not in ("--card", "--path", "--lane") or not words:
+            _header("missing argument" if flag in ("--card", "--path", "--lane") else f"unknown option {flag}", usage)
+            return 2
+        found[flag] = words.pop(0)
+    if not found.get("--card") or not found.get("--path"):
+        _header("missing argument", usage)
+        return 2
+    from .egress import fence_explain
+    path = os.path.abspath(found["--path"])
+    result = fence_explain(_pack(), found["--card"], path, found.get("--lane") or "worker-1")
+    print(f"{'ALLOWED' if result['allowed'] else 'BLOCKED'}  {path}" + (f"  ({result['why']})" if result["why"] else ""))
+    print("\n".join(result["lines"]))
+    return 0 if result["allowed"] else 1
+
+
 COMMANDS = {
+    "fence-check": cmd_fence_check,
     "pack": cmd_pack,
     "setup": cmd_setup,
     "update": cmd_update,
