@@ -127,7 +127,8 @@ def _worktree_facts(pack, ticket: str, repo: str, branch: str):
     if not tip:
         return branch, ""
     if tip != head:
-        raise WorktreeMismatch(f"branch {branch} is at {tip[:10]}, not the worktree HEAD {head[:10]}: amend the intent")
+        raise WorktreeMismatch(f"branch {branch} is at {tip[:10]} but the ticket worktree is at {head[:10]}: check the worktree out at "
+                               f"{tip[:10]}, or move {branch} to {head[:10]}, then file again")
     return branch, head
 
 

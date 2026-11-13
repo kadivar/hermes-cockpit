@@ -78,7 +78,7 @@ def test_a_worktree_ahead_of_the_primary_ref_is_refused_at_new(env, pack_file, m
     clone = _own_clone(env, source, ticket, name, branch)
     ahead = _commit(clone, "ahead.txt")
     assert head_of(ticket, name) == ahead != _git(source, "rev-parse", f"refs/heads/{branch}")
-    with pytest.raises(CockpitError, match=f"branch {branch} is at .*not the worktree HEAD {ahead[:10]}: amend the intent"):
+    with pytest.raises(CockpitError, match=f"branch {branch} is at .* but the ticket worktree is at {ahead[:10]}: check the worktree out at .*, or move {branch} to {ahead[:10]}, then file again"):
         create(pack, ticket, "push-branch", "c", "ship", {"repo": name, "branch": branch})
 
 
@@ -135,7 +135,7 @@ def test_a_cockpit_only_install_refuses_early_only_what_verify_would_refuse_late
     clone = _own_clone(env, source, ticket, name, branch)
     primary = _git(source, "rev-parse", f"refs/heads/{branch}")
     _commit(clone, "ahead.txt")
-    with pytest.raises(CockpitError, match="amend the intent"):
+    with pytest.raises(CockpitError, match="then file again"):
         create(pack, ticket, "push-branch", "c", "again", {"repo": name, "branch": branch})
     old = create(pack, ticket, "push-branch", "c", "old way", {"repo": name, "branch": branch, "sha": primary})
     assert any("sha does not match worktree HEAD" in item for item in verify(old["id"], pack=pack))
