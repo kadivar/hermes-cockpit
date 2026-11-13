@@ -449,7 +449,61 @@ def closeout_returned(pack) -> str:
         if (pack.get("outbox") or {}).get("comment_card") and intent.get("card_id"):
             from .acts import note_card
             note_card(pack, intent["card_id"], "cockpit", f"{intent['id']} is still returned: its cards ended without an amend; close-out card {card}")
+    _return_rows(pack)
     return str(made)
+
+
+RETURN_ROW = "returned-"
+
+
+def _return_rows(pack) -> None:
+    """A returned intent nothing can move any more is one Inbox row, written once, with Send back again and Drop: its
+    close-out card ended without an amend, the file that kept its instruction is gone (no rework card can be made), or
+    its close-out card cannot be placed. A ticket a plugin runs and a halted ticket are left alone; the row leaves
+    when the intent is amended, sent back again or dropped."""
+    from . import ownrows
+    from .halt import halted
+    from .inbox import row_id
+    from .kanban import OPEN_STATUSES as OPEN_CARDS, board_cards, open_holder
+    from .owners import owner_of
+    from .paths import workspace
+    keep = set()
+    cards = {card["id"]: card for card in board_cards(pack["board"])}   # read now: this pass's close-out cards are on it
+    for intent in all_intents():
+        returned = intent.get("returned") or {}
+        if intent.get("status") != "returned" or returned.get("resolved"):
+            continue
+        ticket = intent["ticket"]
+        closeout = (returned.get("closeout") or {}).get("card") or ""
+        if not returned.get("card"):
+            if os.path.isfile(os.path.join(workspace(), returned.get("body_file") or "-")):
+                continue   # recard makes its card on this pass or the next
+            why = "the file that kept its instruction is gone, so no rework card can be made for it"
+        elif closeout and (cards.get(closeout) or {}).get("status") not in OPEN_CARDS:
+            why = f"its rework card {returned['card']} and its close-out card {closeout} ended without `cockpit outbox amend`"
+        elif returned.get("closeout_error"):
+            why = f"its rework card {returned['card']} ended without an amend and no close-out card could be placed: {returned['closeout_error']}"
+        else:
+            continue
+        iid = intent["id"]
+        if owner_of(ticket) or halted(ticket) or open_holder(pack["board"], iid):
+            continue
+        ident = RETURN_ROW + row_id(iid)
+        keep.add(ident)
+        instruction = str(returned.get("instruction") or "")
+        ownrows.raise_row({
+            "id": ident, "icon": "↩", "tone": "warn", "ticket": ticket, "action_label": "decide",
+            "what": f"{iid} ({intent.get('type')}) was sent back and nobody owns it: {why}",
+            "detail": {"title": f"Sent back, never amended: {iid}", "status": {"text": "returned · no owner", "color": "warn"},
+                       "fields": [{"label": "intent", "text": iid}, {"label": "sent back to", "text": str(returned.get("lane") or "")},
+                                  {"label": "the instruction", "text": instruction or "(not kept)"},
+                                  {"label": "why it is here", "text": why}],
+                       "actions": [{"label": "Send back again", "hint": "a new rework card with the same instruction",
+                                    "act": {"do": "send-back", "intent": iid,
+                                            "instruction": instruction or "Redo this intent and amend it."}},
+                                   {"label": "Drop", "danger": True, "hint": "nothing leaves",
+                                    "act": {"do": "drop", "intent": iid, "note": "dropped: sent back and never amended"}}]}})
+    ownrows.keep_only(RETURN_ROW, keep)
 
 
 # ---- the digest the human answers by number ----
