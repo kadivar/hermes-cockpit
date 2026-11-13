@@ -630,11 +630,11 @@ def mount(router):
 
     @router.post("/verify")
     def verify(body: dict):
-        _guard()
+        pack = _guard()
         from cockpitlib.outbox import verify as do_verify
         try:
-            problems = do_verify(body.get("id"))
-        except FileNotFoundError as exc:
+            problems = do_verify(body.get("id"), pack=pack)   # with the pack, as endorse verifies: the push checks run
+        except (CockpitError, FileNotFoundError) as exc:
             raise HTTPException(400, str(exc)) from exc
         return {"ok": not problems, "problems": problems, "out": "verify ok" if not problems else "verify: " + " · ".join(problems)}
 
