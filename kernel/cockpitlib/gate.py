@@ -56,11 +56,13 @@ def sweep(pack) -> str:
     if open_twin(pack["board"], SWEEP_KIND, ticket, title=card_title(SWEEP_KIND, ticket, pack=pack)):
         return "running"
     if os.path.exists(serving):
-        card = open(serving, encoding="utf-8").read().split("\n", 1)[0].strip()
+        card, *listed = [line.strip() for line in open(serving, encoding="utf-8").read().splitlines() if line.strip()] or [""]
         if _card_status(pack, card) != "done":   # not finished (archived by hand, failed): the request is still open
             os.replace(serving, requested)
         else:
             os.remove(serving)
+            _left_pending(pack, listed)
+    _stranded_rows(pack)
     if not os.path.exists(requested):
         return "0"
     pending = [row for row in all_intents() if row.get("status") == "pending" and row.get("type") != "ticket-done"]
@@ -75,10 +77,113 @@ def sweep(pack) -> str:
     except CockpitError:
         os.replace(serving, requested)
         raise
-    with open(serving, "w", encoding="utf-8") as handle:
-        handle.write(card + "\n")
+    with open(serving, "w", encoding="utf-8") as handle:   # the card, then the intents it was asked to decide
+        handle.write("".join(line + "\n" for line in (card, *(row["id"] for row in pending))))
     log(f"SWEEP {card} for {len(pending)} pending")
     return "1"
+
+
+STRANDED_ROW = "stranded-"
+SWEEP_PASSES = 2
+
+
+def sweep_passes(pack) -> int:
+    """How many sweeps may end without deciding an intent before it becomes the human's row (outbox.sweep_passes)."""
+    return int(((pack or {}).get("outbox") or {}).get("sweep_passes") or SWEEP_PASSES)
+
+
+def _passes() -> dict:
+    try:
+        data = json.load(open(_outbox_file("_sweep.passes.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _save_passes(state: dict) -> None:
+    path = _outbox_file("_sweep.passes.json")
+    if not state:
+        if os.path.exists(path):
+            os.remove(path)
+        return
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(state, handle)
+
+
+def _stamp(intent) -> str:
+    """What the gatekeeper was asked about: an amend makes it a new question."""
+    return f"{intent.get('created_at') or ''} {intent.get('amended_at') or ''}"
+
+
+def _left_pending(pack, listed) -> None:
+    """A sweep card finished and an intent it listed is still pending: nobody endorsed or held it, and nothing asks for
+    another sweep, so it would stay pending for good (and keep its ticket from being done). Ask again; the count of such
+    sweeps per intent decides when the human gets the row instead."""
+    state = _passes()
+    again = False
+    for intent in all_intents():
+        if intent.get("id") not in listed or intent.get("status") != "pending" or intent.get("type") == "ticket-done":
+            continue
+        kept = state.get(intent["id"]) if isinstance(state.get(intent["id"]), dict) else {}
+        count = (int(kept.get("n") or 0) if kept.get("stamp") == _stamp(intent) else 0) + 1
+        state[intent["id"]] = {"n": count, "stamp": _stamp(intent)}
+        again = again or count < sweep_passes(pack)
+    _save_passes(state)
+    if again:
+        request_sweep()
+
+
+def _stranded_rows(pack) -> None:
+    """One Inbox row per intent that sweeps keep leaving pending: Sweep now, Send back or Drop. A ticket a plugin runs
+    and a halted ticket are left alone; the row leaves once the intent is decided."""
+    from . import ownrows
+    from .halt import halted
+    from .inbox import row_id
+    from .owners import owner_of
+    state = _passes()
+    if not state and not ownrows.ids(STRANDED_ROW):
+        return
+    keep = set()
+    for iid in sorted(state):
+        try:
+            intent = load(iid)
+        except (FileNotFoundError, ValueError):
+            intent = {}
+        if intent.get("status") != "pending" or state[iid].get("stamp") != _stamp(intent):
+            state.pop(iid)
+            continue
+        count = int(state[iid].get("n") or 0)
+        ticket = intent.get("ticket") or ""
+        if count < sweep_passes(pack) or owner_of(ticket) or halted(ticket):
+            continue
+        ident = STRANDED_ROW + row_id(iid)
+        keep.add(ident)
+        why = f"{count} gatekeeper sweep(s) ended without endorsing or holding it"
+        ownrows.raise_row({
+            "id": ident, "icon": "⏳", "tone": "warn", "ticket": ticket, "action_label": "decide",
+            "what": f"{iid} ({intent.get('type')}) is still pending: {why}. Nothing asks for another sweep, and it keeps {ticket} from being done",
+            "detail": {"title": f"Pending with no decision: {iid}", "status": {"text": "pending · no decision", "color": "warn"},
+                       "fields": [{"label": "intent", "text": iid}, {"label": "what", "text": str(intent.get("agent_summary") or "")},
+                                  {"label": "written by", "text": str(intent.get("created_by") or "")},
+                                  {"label": "why it is here", "text": why}],
+                       "actions": [{"label": "Sweep now", "hint": "one more gatekeeper sweep for it", "act": {"do": "sweep", "intent": iid}},
+                                   {"label": "Send back", "hint": "a rework card for the lane that wrote it",
+                                    "act": {"do": "send-back", "intent": iid,
+                                            "instruction": "The gatekeeper did not decide on this intent. Check it against the ticket and amend it."}},
+                                   {"label": "Drop", "danger": True, "hint": "nothing leaves",
+                                    "act": {"do": "drop", "intent": iid, "note": "dropped: no sweep decided it"}}]}})
+    _save_passes(state)
+    ownrows.keep_only(STRANDED_ROW, keep)
+
+
+def sweep_again(iid: str) -> str:
+    """The human's Sweep now on a stranded intent: its count starts over and a sweep is asked for."""
+    load(iid)
+    state = _passes()
+    state.pop(iid, None)
+    _save_passes(state)
+    request_sweep(iid.split("/", 1)[0])
+    return f"a sweep is queued for {iid}"
 
 
 def _since(stamp: str) -> float:
@@ -106,13 +211,42 @@ def _ticket_cards(pack, ticket: str) -> list:
     return [(card, status, float(done or 0)) for card, title, status, done in rows if ticket_of(title or "") == ticket]
 
 
+PROBE_RETRY_S = 600   # a hold over a probe error: git is read again this far apart,
+PROBE_RETRIES = 6     # this many times; after that the human's Re-probe is what is left
+
+
+def _now() -> float:
+    import time
+    return time.time()
+
+
+def _retry_probe(pack, intent) -> bool:
+    """A held push whose git could not be read when it was written: read it again. True when it went back to pending."""
+    from .outbox import reprobe
+    tried = (intent.get("hold") or {}).get("probe_retry") or {}
+    if int(tried.get("n") or 0) >= PROBE_RETRIES or _now() - float(tried.get("at") or 0) < PROBE_RETRY_S:
+        return False
+    try:
+        reprobe(intent["id"], pack=pack, actor="resweep")
+    except CockpitError:
+        kept = load(intent["id"])
+        kept.setdefault("hold", {})["probe_retry"] = {"n": int(tried.get("n") or 0) + 1, "at": int(_now())}
+        save(kept)
+        return False
+    return True
+
+
 def resweep_held(pack) -> str:
     """A hold that waits on the lanes goes back to pending once a card of its ticket completes after it; with no card
-    left to deliver it becomes the human's."""
+    left to deliver it becomes the human's. A hold over a probe error has its git read again (_retry_probe)."""
     from .kanban import OPEN
     moved = []
     for intent in all_intents():
         hold = intent.get("hold") or {}
+        if intent.get("status") == "held" and (intent.get("payload") or {}).get("probe_error"):
+            if _retry_probe(pack, intent):
+                moved.append(intent["id"])
+            continue
         if intent.get("status") != "held" or hold.get("waits") != "lane":
             continue
         since = _since(hold.get("time"))
@@ -344,7 +478,61 @@ def closeout_returned(pack) -> str:
         if (pack.get("outbox") or {}).get("comment_card") and intent.get("card_id"):
             from .acts import note_card
             note_card(pack, intent["card_id"], "cockpit", f"{intent['id']} is still returned: its cards ended without an amend; close-out card {card}")
+    _return_rows(pack)
     return str(made)
+
+
+RETURN_ROW = "returned-"
+
+
+def _return_rows(pack) -> None:
+    """A returned intent nothing can move any more is one Inbox row, written once, with Send back again and Drop: its
+    close-out card ended without an amend, the file that kept its instruction is gone (no rework card can be made), or
+    its close-out card cannot be placed. A ticket a plugin runs and a halted ticket are left alone; the row leaves
+    when the intent is amended, sent back again or dropped."""
+    from . import ownrows
+    from .halt import halted
+    from .inbox import row_id
+    from .kanban import OPEN_STATUSES as OPEN_CARDS, board_cards, open_holder
+    from .owners import owner_of
+    from .paths import workspace
+    keep = set()
+    cards = {card["id"]: card for card in board_cards(pack["board"])}   # read now: this pass's close-out cards are on it
+    for intent in all_intents():
+        returned = intent.get("returned") or {}
+        if intent.get("status") != "returned" or returned.get("resolved"):
+            continue
+        ticket = intent["ticket"]
+        closeout = (returned.get("closeout") or {}).get("card") or ""
+        if not returned.get("card"):
+            if os.path.isfile(os.path.join(workspace(), returned.get("body_file") or "-")):
+                continue   # recard makes its card on this pass or the next
+            why = "the file that kept its instruction is gone, so no rework card can be made for it"
+        elif closeout and (cards.get(closeout) or {}).get("status") not in OPEN_CARDS:
+            why = f"its rework card {returned['card']} and its close-out card {closeout} ended without `cockpit outbox amend`"
+        elif returned.get("closeout_error"):
+            why = f"its rework card {returned['card']} ended without an amend and no close-out card could be placed: {returned['closeout_error']}"
+        else:
+            continue
+        iid = intent["id"]
+        if owner_of(ticket) or halted(ticket) or open_holder(pack["board"], iid):
+            continue
+        ident = RETURN_ROW + row_id(iid)
+        keep.add(ident)
+        instruction = str(returned.get("instruction") or "")
+        ownrows.raise_row({
+            "id": ident, "icon": "↩", "tone": "warn", "ticket": ticket, "action_label": "decide",
+            "what": f"{iid} ({intent.get('type')}) was sent back and nobody owns it: {why}",
+            "detail": {"title": f"Sent back, never amended: {iid}", "status": {"text": "returned · no owner", "color": "warn"},
+                       "fields": [{"label": "intent", "text": iid}, {"label": "sent back to", "text": str(returned.get("lane") or "")},
+                                  {"label": "the instruction", "text": instruction or "(not kept)"},
+                                  {"label": "why it is here", "text": why}],
+                       "actions": [{"label": "Send back again", "hint": "a new rework card with the same instruction",
+                                    "act": {"do": "send-back", "intent": iid,
+                                            "instruction": instruction or "Redo this intent and amend it."}},
+                                   {"label": "Drop", "danger": True, "hint": "nothing leaves",
+                                    "act": {"do": "drop", "intent": iid, "note": "dropped: sent back and never amended"}}]}})
+    ownrows.keep_only(RETURN_ROW, keep)
 
 
 # ---- the digest the human answers by number ----

@@ -62,8 +62,23 @@ def drop_row(plugin: str, ident: str) -> bool:
     return True
 
 
-def rows() -> list:
-    """Every plugin's rows, as the Inbox shows them. A file that is not a row is skipped."""
+def gone(plugin: str, pack=None) -> bool:
+    """The plugin that wrote these rows is not installed any more: nothing will take its rows away, so the human may."""
+    from .pack import plugin_dir
+    return plugin != "cockpit" and not plugin_dir(pack, plugin)
+
+
+def dismiss_row(plugin: str, ident: str, pack=None) -> bool:
+    """The human's Dismiss on a row whose plugin is gone. A row of a plugin that is installed is that plugin's to end."""
+    from .errors import CockpitError
+    if not gone(row_id(plugin), pack):
+        raise CockpitError(f"{plugin} is installed: its rows end when it says so")
+    return drop_row(plugin, ident)
+
+
+def rows(pack=None) -> list:
+    """Every plugin's rows, as the Inbox shows them. A file that is not a row is skipped. A row whose plugin is not
+    installed any more says so (`orphan`): the Inbox offers Dismiss on it."""
     base = os.path.join(_root(), "inbox")
     found = []
     if not os.path.isdir(base):
@@ -72,6 +87,7 @@ def rows() -> list:
         folder = os.path.join(base, plugin)
         if not os.path.isdir(folder):
             continue
+        orphan = gone(plugin, pack)
         for name in sorted(os.listdir(folder)):
             if not name.endswith(".json"):
                 continue
@@ -81,7 +97,7 @@ def rows() -> list:
                 continue
             if isinstance(row, dict) and row.get("id") and row.get("what"):
                 found.append({**{field: row.get(field) for field in FIELDS}, "plugin": plugin, "tone": row.get("tone") or "info",
-                              "at": row.get("at"), "queued": pending_presses(plugin, row["id"])})
+                              "at": row.get("at"), "queued": pending_presses(plugin, row["id"]), "orphan": orphan})
                 found[-1]["detail"] = _rendered_detail(found[-1].get("detail"))
     return found
 
@@ -103,13 +119,14 @@ def pending_presses(plugin: str, ident: str) -> list:
     pane reads them, so a press shows as queued however often the pane is drawn again, not only in the pane that
     was pressed."""
     folder = acts_dir(plugin)
-    prefix = f"{row_id(ident)}-"
+    # <row>-<index>.json (or the older <row>-<index>-<time>.json), and nothing else: a prefix match read the press of
+    # row `a-1` as action 1 of row `a`
+    shape = re.compile(rf"^{re.escape(row_id(ident))}-(\d+)(?:-\d{{9,}})?\.json$")
     found = set()
     for name in os.listdir(folder) if os.path.isdir(folder) else []:
-        if name.startswith(prefix) and name.endswith(".json"):
-            index = name[len(prefix):-len(".json")].split("-", 1)[0]
-            if index.isdigit():
-                found.add(int(index))
+        match = shape.match(name)
+        if match:
+            found.add(int(match.group(1)))
     return sorted(found)
 
 

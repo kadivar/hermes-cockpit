@@ -1442,6 +1442,34 @@ test('desktop overrides: a named override is written and the window reloads once
   assert.equal(applyOverrides(['opaque-window'], fakeStore({}, true)), false, 'storage refused: nothing to reload for')
 })
 
+test('outbox: an intent whose git could not be read offers Re-probe; one whose git was read, or that left, does not', () => {
+  const unread = (over = {}) => detail(full({ type: 'push-branch', status: 'held', hold: { waits: 'human', reason: 'git could not be read', ask: '' },
+    payload: { repo: 'lab-app', branch: 'work/TASK-500', probe_error: 'index.lock exists' }, ...over }))
+  const held = unread()
+  assert.equal(buttons(held, 'Re-probe').length, 1)
+  assert.ok(held.includes('index.lock exists'), 'the button says what git answered')
+  assert.equal(buttons(unread({ status: 'pending', hold: null }), 'Re-probe').length, 1, 'a pending one too: the gatekeeper cannot endorse it')
+  assert.equal(buttons(unread({ status: 'dropped', hold: null }), 'Re-probe').length, 0, 'an intent that left has nothing to probe')
+  assert.equal(buttons(unread({ status: 'returned', hold: null }), 'Re-probe').length, 0, 'a returned one is its lane\'s to amend')
+  assert.equal(buttons(detail(full({ status: 'held', hold: { waits: 'human', reason: 'x', ask: '' } })), 'Re-probe').length, 0, 'git was read: no button')
+})
+
+test('inbox: a plugin row with neither a page nor a detail still opens a pane; a row whose plugin is gone offers Dismiss', () => {
+  const bare = { key: 'plledger-viewr9', plugin: 'ledger-view', id: 'r9', what: 'ledger closed for the week', href: '', detail: null, color: WARN }
+  const pane = render(createElement(PluginPanel, { row: bare }))
+  assert.ok(pane.includes('data-plugin-detail="ledger-view"') && pane.includes('ledger closed for the week'), 'the pane says what the row says')
+  assert.ok(pane.includes('data-row-plain'), 'and that the row has nothing more to open')
+  assert.equal(buttons(pane, 'Dismiss').length, 0, 'an installed plugin ends its own rows')
+  const orphan = render(createElement(PluginPanel, { row: { ...bare, orphan: true } }))
+  assert.equal(buttons(orphan, 'Dismiss').length, 1, 'nothing else would ever take the row away')
+  assert.ok(orphan.includes('data-row-orphan'), 'the pane says the plugin is not installed')
+  // a row with a detail keeps its pane as it was, and gets Dismiss only when its plugin is gone
+  const rich = { ...bare, detail: { title: 'stuck', fields: [{ label: 'why', text: 'x' }], actions: [{ label: 'Retry', act: { do: 'retry' } }] } }
+  const kept = render(createElement(PluginPanel, { row: rich }))
+  assert.equal(buttons(kept, 'Retry').length, 1); assert.equal(buttons(kept, 'Dismiss').length, 0); assert.equal(kept.includes('data-row-plain'), false)
+  assert.equal(buttons(render(createElement(PluginPanel, { row: { ...rich, orphan: true } })), 'Dismiss').length, 1)
+})
+
 // ---------- report ----------
 for (const [mark, name, msg] of results) console.log(`${mark} ${name}${msg ? '\n       ' + msg.split('\n').join('\n       ') : ''}`)
 const n = (m) => results.filter((r) => r[0].trim() === m).length

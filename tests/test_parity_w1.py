@@ -422,9 +422,9 @@ def test_the_page_uploads_bytes_and_verify_says_what_it_found(env, pack_file, mo
     assert _client().post("/upload", json={"ticket": ticket, "name": "s.txt", "b64": base64.b64encode(b"a secret").decode()}).status_code == 400
     monkeypatch.setattr("dashboard.cockpit.routes.MAX_BYTES", 3)
     assert _client().post("/upload", json={"ticket": ticket, "name": "big.bin", "b64": base64.b64encode(b"\xff" * 9).decode()}).status_code == 400
-    monkeypatch.setattr("cockpitlib.outbox.verify", lambda iid: ["head moved"])
+    monkeypatch.setattr("cockpitlib.outbox.verify", lambda iid, pack=None: ["head moved"])
     assert "head moved" in _client().post("/verify", json={"id": "T-1/001-push-branch"}).json()["out"]
-    monkeypatch.setattr("cockpitlib.outbox.verify", lambda iid: [])
+    monkeypatch.setattr("cockpitlib.outbox.verify", lambda iid, pack=None: [])
     assert _client().post("/verify", json={"id": "T-1/001-push-branch"}).json()["out"] == "verify ok"
 
 

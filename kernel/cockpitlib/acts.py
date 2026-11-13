@@ -2074,7 +2074,7 @@ def checkout_diff(pack, ticket: str, repo: str) -> str:
     """The diff the forge would show for this checkout. Empty only when there is no checkout."""
     from .worktree import _checkout
     try:
-        folder = _checkout(ticket, repo)
+        folder = _checkout(ticket, repo, pack)
     except CockpitError:
         return ""
     from .gitpush import repo_branch

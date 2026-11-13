@@ -529,7 +529,7 @@ def needs_you():
     # answers: a finished question card's summary and files, a row until used or dismissed (cockpitlib.answers)
     # tracker_notes: a tracker comment new or edited while the ticket's done row waits (cockpitlib.trackerwatch)
     return {"rows": rows, "cards": open_card_rows(pack["board"], pack), "watchers": rows, "privileged": inbox_rows(pack),
-            "plugins": plugin_rows(), "merge_ready": merge_ready(), "answers": answer_rows(pack), "tracker_notes": tracker_notes()}
+            "plugins": plugin_rows(pack), "merge_ready": merge_ready(), "answers": answer_rows(pack), "tracker_notes": tracker_notes()}
 
 
 from dashboard.cockpit.routes import mount

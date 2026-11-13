@@ -630,13 +630,25 @@ def mount(router):
 
     @router.post("/verify")
     def verify(body: dict):
-        _guard()
+        pack = _guard()
         from cockpitlib.outbox import verify as do_verify
         try:
-            problems = do_verify(body.get("id"))
-        except FileNotFoundError as exc:
+            problems = do_verify(body.get("id"), pack=pack)   # with the pack, as endorse verifies: the push checks run
+        except (CockpitError, FileNotFoundError) as exc:
             raise HTTPException(400, str(exc)) from exc
         return {"ok": not problems, "problems": problems, "out": "verify ok" if not problems else "verify: " + " · ".join(problems)}
+
+    @router.post("/reprobe")
+    def reprobe(body: dict):
+        """Read git again for a push intent whose probe failed when it was written; it goes back to the gatekeeper."""
+        pack = _guard()
+        from cockpitlib.outbox import human_gate, reprobe as do_reprobe
+        try:
+            human_gate("re-probe")
+            row = do_reprobe(str(body.get("id") or ""), pack=pack)
+        except (CockpitError, FileNotFoundError, ValueError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True, "id": row["id"], "status": row["status"], "out": f"{row['id']} probed again: {row['status']}"}
 
     @router.post("/digest")
     def digest():
@@ -686,9 +698,9 @@ def mount(router):
 
     @router.get("/worktrees")
     def worktrees(ticket: str = ""):
-        _guard()
-        from cockpitlib.worktree import list_worktrees
-        return {"worktrees": list_worktrees(ticket)}
+        pack = _guard()
+        from cockpitlib.worktree import list_worktrees, ticket_checkouts
+        return {"worktrees": ticket_checkouts(ticket, pack) if ticket else list_worktrees()}
 
     @router.post("/open-ide")
     def open_ide(body: dict):
@@ -703,8 +715,8 @@ def mount(router):
             except (FileNotFoundError, ValueError) as exc:
                 raise HTTPException(404, f"no intent {body['id']}") from exc
         from cockpitlib.ops import ide_open
-        from cockpitlib.worktree import list_worktrees
-        trees = list_worktrees(ticket) if ticket else []
+        from cockpitlib.worktree import ticket_checkouts
+        trees = ticket_checkouts(ticket, pack) if ticket else []
         if ticket and not trees and not body.get("file"):
             return {"ok": True, "out": f"{ticket} has no worktree yet: the IDE opens on it once a lane makes one", "path": "", "worktrees": []}
         file = str(body["file"]) if body.get("file") else ""
@@ -1264,11 +1276,33 @@ def mount(router):
         The page names the row and which of its actions; the payload comes off the row file the
         plugin wrote. Cockpit queues it and nothing more — the plugin drains it on its next pass.
         """
-        _guard()
-        from cockpitlib.inbox import queue_act
+        pack = _guard()
+        from cockpitlib.inbox import queue_act, row_id
+        from cockpitlib.ownrows import PLUGIN, drain
         seen = getattr(request, "client", None)
         client = {"host": getattr(seen, "host", ""), "ua": (getattr(request, "headers", None) or {}).get("user-agent", "")}
-        return {"ok": True, **_act(lambda: queue_act(str(body.get("plugin") or ""), str(body.get("id") or ""), body.get("index"), client))}
+        own = row_id(body.get("plugin")) == PLUGIN
+        if own:   # a row cockpit wrote itself: the press is the human's, it is applied now, and the answer says what came of it
+            from cockpitlib.outbox import human_gate
+            _act(lambda: human_gate("the buttons of an Inbox row"))
+        queued = _act(lambda: queue_act(str(body.get("plugin") or ""), str(body.get("id") or ""), body.get("index"), client))
+        if not own:
+            return {"ok": True, **queued}
+        mine = [item for item in drain(pack) if item["row"] == row_id(body.get("id"))]
+        out = mine[-1]["out"] if mine else "already applied"
+        return {"ok": not mine or mine[-1]["ok"], **queued, "applied": True, "out": out}
+
+    @router.post("/plugin-row-dismiss")
+    def plugin_row_dismiss(body: dict):
+        """Dismiss a row whose plugin is not installed any more: nothing else would ever take it away."""
+        pack = _guard()
+        from cockpitlib.inbox import dismiss_row
+        from cockpitlib.outbox import human_gate
+
+        def dismiss():
+            human_gate("dismissing an Inbox row")
+            return dismiss_row(str(body.get("plugin") or ""), str(body.get("id") or ""), pack)
+        return {"ok": _act(dismiss), "out": "row dismissed"}
 
     @router.get("/update")
     def update_status():

@@ -425,6 +425,8 @@ def hold(iid, reason, waits="human", rework="", ask="", options=None, chain=Fals
     --ask: nothing to decide, so the intent goes straight back to its lane. --ask: one question only the human answers.
     "redo with skill X loaded": back to the lane with that skill on its card."""
     intent = load(iid)
+    if intent["status"] not in ("pending", "endorsed", "held"):   # a returned intent is its lane's; one that left is not held
+        raise CockpitError(f"{iid} is {intent['status']}; only a pending, endorsed or held intent is held")
     if waits == "lane" and not ask and pack is not None:
         from .gate import _ticket_cards
         from .kanban import OPEN
@@ -500,6 +502,29 @@ def amend(iid, summary="", payload=None, created_by="lane", pack=None, top_level
     return intent
 
 
+def reprobe(iid: str, pack=None, actor: str = "human") -> dict:
+    """Read git again for a push intent whose probe failed when it was written (`probe_error`): only that error made it
+    unverifiable, and Send back or Drop were the only ways out. The payload is not changed; the facts git gives are
+    filled in through the amend path, so the intent goes back to pending for the gatekeeper. Git still unreadable is
+    said, and the intent stays as it is."""
+    intent = load(iid)
+    if intent["status"] not in ("pending", "held", "endorsed"):
+        raise CockpitError(f"{iid} is {intent['status']}; only a pending, held or endorsed intent is probed again")
+    if not (intent.get("payload") or {}).get("probe_error"):
+        raise CockpitError(f"{iid} has no probe error: its git was read when it was written")
+    trial = dict(intent["payload"])
+    trial.pop("sha", None)
+    _probe(pack, intent["ticket"], intent["type"], trial)
+    if trial.get("probe_error"):
+        raise CockpitError(f"git still cannot be read: {trial['probe_error']}")
+    amend(iid, created_by=intent.get("created_by") or "lane", pack=pack)
+    intent = load(iid)
+    intent.setdefault("history", []).append({"time": iso(), "event": "git read again (re-probe)", "by": actor})
+    save(intent)
+    log(f"REPROBE {iid} by {actor}")
+    return intent
+
+
 def relink(iid: str, waits_for: str, pack=None) -> dict:
     """Put an open intent into its sequence after the fact: it waits for `waits_for` and is no longer paired (--after).
     Only the order changes, never what goes out, so an endorsement stays. The human's act, or the gatekeeper's; a lane
@@ -529,7 +554,13 @@ def relink(iid: str, waits_for: str, pack=None) -> dict:
 
 
 def drop(iid, note="") -> dict:
+    """The human drops an open intent: nothing leaves. One that already left, or was dropped, is not open; a pending
+    review on the forge is discarded there first."""
     intent = load(iid)
+    if intent["status"] == "posted":
+        raise CockpitError(f"{iid} is a pending review on the forge: discard it first")
+    if intent["status"] not in ("pending", "endorsed", "held", "returned"):
+        raise CockpitError(f"{iid} is {intent['status']}; only an open intent is dropped")
     advance(intent, "dropped", "human")
     intent["human"] = {"decision": "drop", "note": note, "time": iso()}
     save(intent)
@@ -582,7 +613,7 @@ def verify(iid=None, head_sha=None, remote_tip=None, intent=None, pack=None) -> 
     payload = intent.get("payload") or {}
     if head_sha is None and payload.get("sha") and payload.get("repo"):
         from .worktree import head_of
-        head_sha = head_of(intent.get("ticket") or "", payload.get("repo") or "")
+        head_sha = head_of(intent.get("ticket") or "", payload.get("repo") or "", pack)
     if head_sha and payload.get("sha") and payload["sha"] != head_sha and intent.get("type") in PUSHES:
         problems.append("sha does not match worktree HEAD")
     if remote_tip is not None and payload.get("remote_sha") and payload["remote_sha"] != remote_tip:
@@ -684,7 +715,7 @@ def _push_problems(pack, intent) -> list:
     lease = payload.get("remote_sha") or ""
     if tip != lease and not (payload.get("after") and tip == ((_load_or_refuse(payload["after"]).get("payload") or {}).get("remote_sha") or "")):
         problems.append(f"the remote moved since the intent was written ({lease[:10] or 'absent'} → {tip[:10] or 'absent'}): amend it")
-    if repo.get("verify"):
+    if repo.get("verify") and payload.get("sha"):   # no sha: git was not read when it was written, which verify names
         problems.extend(_run_verify(pack, repo, payload, folder))
     return problems
 

@@ -52,7 +52,7 @@ def push_shape(row: dict, pack=None) -> tuple:
         return commits, files, stat
     try:
         from .diffs import checkout_of, git, ref_ok
-        folder = checkout_of(row.get("ticket") or "", repo)
+        folder = checkout_of(row.get("ticket") or "", repo, pack)
         from .gitpush import repo_branch
         base = payload.get("base") if ref_ok(str(payload.get("base") or "")) else "origin/" + repo_branch(pack, repo)
         try:
