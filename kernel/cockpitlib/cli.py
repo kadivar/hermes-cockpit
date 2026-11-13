@@ -259,7 +259,8 @@ def cmd_status(_argv) -> int:
 OUTBOX_USAGE = ("cockpit outbox new <ticket> <type> --card <id> --summary <text> [payload flags] | amend <id> [--summary <text>] "
                 "[--top-level] [payload flags] | list [<ticket>] | show <id> | endorse <id> <risk> [notes] | hold <id> --reason <text> "
                 "[--waits lane] [--rework <text> [--chain]] [--ask <question> --option <answer>...] | return <id> --instruction <text> "
-                "[--assignee <lane>] [--evidence <path>]... [--no-chain] | drop <id> [--note <text>] | verify <id> | ack <id> | digest | "
+                "[--assignee <lane>] [--evidence <path>]... [--no-chain] | drop <id> [--note <text>] | verify <id> | reprobe <id> | ack <id> | "
+                "digest | "
                 "reconcile [<ticket>] | sweep | rework <ticket> --instruction <text> [--repo <repo>] [--evidence <path>]... | "
                 "chain <ticket> <after-card> --instruction <text> [--repo <repo>] | relink <id> --waits-for <id>")
 OUTBOX_VALUES = {"--card", "--summary", "--risk", "--evidence", "--reason", "--waits", "--rework", "--ask", "--option",
@@ -330,7 +331,7 @@ def cmd_outbox(argv) -> int:
         _header(str(exc), OUTBOX_USAGE)
         return 2
     bounds = {"new": (2, 2), "amend": (1, 1), "list": (0, 1), "show": (1, 1), "endorse": (2, 3), "hold": (1, 2),
-              "drop": (1, 2), "verify": (1, 1), "ack": (1, 1), "return": (1, 1), "digest": (0, 0), "reconcile": (0, 1),
+              "drop": (1, 2), "verify": (1, 1), "reprobe": (1, 1), "ack": (1, 1), "return": (1, 1), "digest": (0, 0), "reconcile": (0, 1),
               "sweep": (0, 0), "rework": (1, 1), "chain": (2, 2), "relink": (1, 1), "ci-override": (1, 1)}
     if action not in bounds:
         _header("invalid value", OUTBOX_USAGE)
@@ -471,6 +472,12 @@ def cmd_outbox(argv) -> int:
         problems = verify(words[0], pack=data)
         print("\n".join(problems) if problems else "ok")
         return 1 if problems else 0
+    if action == "reprobe":
+        from .outbox import human_gate, reprobe
+        human_gate("re-probe")
+        row = reprobe(words[0], pack=data)
+        print(f"{row['id']} probed again: {row['status']}")
+        return 0
     from .outbox import human_gate
     human_gate("ack")
     ack(words[0])

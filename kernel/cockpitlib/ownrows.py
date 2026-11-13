@@ -72,12 +72,6 @@ def _drop(pack, act) -> str:
     return f"{drop(act.get('intent') or '', act.get('note') or 'dropped from its Inbox row')['id']} dropped"
 
 
-def _reprobe(pack, act) -> str:
-    from .outbox import reprobe
-    row = reprobe(act.get("intent") or "", pack=pack)
-    return f"{row['id']} probed again: {row['status']}"
-
-
 def _end_hold(pack, act) -> str:
     from .quota import clear_hold
     return clear_hold(act.get("provider") or "")
@@ -93,7 +87,7 @@ def _release(pack, act) -> str:
     return release_parked(pack, act.get("provider") or "")
 
 
-HANDLERS = {"sweep": _sweep, "send-back": _send_back, "drop": _drop, "reprobe": _reprobe, "end-hold": _end_hold,
+HANDLERS = {"sweep": _sweep, "send-back": _send_back, "drop": _drop, "end-hold": _end_hold,
             "retry-read": _retry_read, "release": _release}
 
 

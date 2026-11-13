@@ -1723,6 +1723,8 @@ function Detail({ id }) {
           setBusy(false);
         }
       }, { title: "cockpit outbox verify: intent sha vs the worktree HEAD" }) : null,
+      // git could not be read when the intent was written: read it again, with what goes out left as it is
+      canAct && r.payload && r.payload.probe_error && ["pending", "held", "endorsed"].includes(r.status) ? btn("Re-probe", () => act("/reprobe", { id: r.id }, "Git read again for " + r.id + " \u2014 it is back with the gatekeeper"), { accent: true, title: `git could not be read when this intent was written (${r.payload.probe_error}): read it again; what goes out is not changed` }) : null,
       canAct && r.status !== "returned" ? btn("Send back", () => {
         setAsk("return");
         if (r.hold && r.hold.rework) setReason((r.hold.ask ? `Decision: 

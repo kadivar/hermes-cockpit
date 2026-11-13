@@ -211,13 +211,42 @@ def _ticket_cards(pack, ticket: str) -> list:
     return [(card, status, float(done or 0)) for card, title, status, done in rows if ticket_of(title or "") == ticket]
 
 
+PROBE_RETRY_S = 600   # a hold over a probe error: git is read again this far apart,
+PROBE_RETRIES = 6     # this many times; after that the human's Re-probe is what is left
+
+
+def _now() -> float:
+    import time
+    return time.time()
+
+
+def _retry_probe(pack, intent) -> bool:
+    """A held push whose git could not be read when it was written: read it again. True when it went back to pending."""
+    from .outbox import reprobe
+    tried = (intent.get("hold") or {}).get("probe_retry") or {}
+    if int(tried.get("n") or 0) >= PROBE_RETRIES or _now() - float(tried.get("at") or 0) < PROBE_RETRY_S:
+        return False
+    try:
+        reprobe(intent["id"], pack=pack, actor="resweep")
+    except CockpitError:
+        kept = load(intent["id"])
+        kept.setdefault("hold", {})["probe_retry"] = {"n": int(tried.get("n") or 0) + 1, "at": int(_now())}
+        save(kept)
+        return False
+    return True
+
+
 def resweep_held(pack) -> str:
     """A hold that waits on the lanes goes back to pending once a card of its ticket completes after it; with no card
-    left to deliver it becomes the human's."""
+    left to deliver it becomes the human's. A hold over a probe error has its git read again (_retry_probe)."""
     from .kanban import OPEN
     moved = []
     for intent in all_intents():
         hold = intent.get("hold") or {}
+        if intent.get("status") == "held" and (intent.get("payload") or {}).get("probe_error"):
+            if _retry_probe(pack, intent):
+                moved.append(intent["id"])
+            continue
         if intent.get("status") != "held" or hold.get("waits") != "lane":
             continue
         since = _since(hold.get("time"))

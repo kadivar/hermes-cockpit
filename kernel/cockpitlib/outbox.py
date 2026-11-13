@@ -500,6 +500,29 @@ def amend(iid, summary="", payload=None, created_by="lane", pack=None, top_level
     return intent
 
 
+def reprobe(iid: str, pack=None, actor: str = "human") -> dict:
+    """Read git again for a push intent whose probe failed when it was written (`probe_error`): only that error made it
+    unverifiable, and Send back or Drop were the only ways out. The payload is not changed; the facts git gives are
+    filled in through the amend path, so the intent goes back to pending for the gatekeeper. Git still unreadable is
+    said, and the intent stays as it is."""
+    intent = load(iid)
+    if intent["status"] not in ("pending", "held", "endorsed"):
+        raise CockpitError(f"{iid} is {intent['status']}; only a pending, held or endorsed intent is probed again")
+    if not (intent.get("payload") or {}).get("probe_error"):
+        raise CockpitError(f"{iid} has no probe error: its git was read when it was written")
+    trial = dict(intent["payload"])
+    trial.pop("sha", None)
+    _probe(pack, intent["ticket"], intent["type"], trial)
+    if trial.get("probe_error"):
+        raise CockpitError(f"git still cannot be read: {trial['probe_error']}")
+    amend(iid, created_by=intent.get("created_by") or "lane", pack=pack)
+    intent = load(iid)
+    intent.setdefault("history", []).append({"time": iso(), "event": "git read again (re-probe)", "by": actor})
+    save(intent)
+    log(f"REPROBE {iid} by {actor}")
+    return intent
+
+
 def relink(iid: str, waits_for: str, pack=None) -> dict:
     """Put an open intent into its sequence after the fact: it waits for `waits_for` and is no longer paired (--after).
     Only the order changes, never what goes out, so an endorsement stays. The human's act, or the gatekeeper's; a lane
@@ -684,7 +707,7 @@ def _push_problems(pack, intent) -> list:
     lease = payload.get("remote_sha") or ""
     if tip != lease and not (payload.get("after") and tip == ((_load_or_refuse(payload["after"]).get("payload") or {}).get("remote_sha") or "")):
         problems.append(f"the remote moved since the intent was written ({lease[:10] or 'absent'} → {tip[:10] or 'absent'}): amend it")
-    if repo.get("verify"):
+    if repo.get("verify") and payload.get("sha"):   # no sha: git was not read when it was written, which verify names
         problems.extend(_run_verify(pack, repo, payload, folder))
     return problems
 

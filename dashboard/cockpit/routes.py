@@ -638,6 +638,18 @@ def mount(router):
             raise HTTPException(400, str(exc)) from exc
         return {"ok": not problems, "problems": problems, "out": "verify ok" if not problems else "verify: " + " · ".join(problems)}
 
+    @router.post("/reprobe")
+    def reprobe(body: dict):
+        """Read git again for a push intent whose probe failed when it was written; it goes back to the gatekeeper."""
+        pack = _guard()
+        from cockpitlib.outbox import human_gate, reprobe as do_reprobe
+        try:
+            human_gate("re-probe")
+            row = do_reprobe(str(body.get("id") or ""), pack=pack)
+        except (CockpitError, FileNotFoundError, ValueError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True, "id": row["id"], "status": row["status"], "out": f"{row['id']} probed again: {row['status']}"}
+
     @router.post("/digest")
     def digest():
         """Number the open intents for the human's reply."""
