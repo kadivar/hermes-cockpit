@@ -1733,12 +1733,8 @@ def test_a_worker_edit_stays_in_the_ticket_checkout(env, pack_file, monkeypatch)
     assert repo != other["repos"]["repos"][0]["name"]
     from cockpitlib.egress import check_tool
     ticket = "TASK-8900"
-    if pack.get("runtime") == "worktree":
-        checkout = os.path.join(os.environ["COCKPIT_WT"], ticket, repo)
-        os.makedirs(checkout, exist_ok=True)
-    else:
-        checkout = os.path.join(os.environ["COCKPIT_ROOT"], "repos", repo)
-        subprocess.run(["git", "-C", checkout, "checkout", "-B", f"work/{ticket}"], check=True, capture_output=True)
+    checkout = os.path.join(os.environ["COCKPIT_WT"], ticket, repo)
+    os.makedirs(checkout, exist_ok=True)
     inside = os.path.join(checkout, "note.txt")
     assert check_tool("write", {"path": inside, "contents": pack["name"]}) == ""
     assert check_tool("write_file", {"file_path": "/tmp/outside.txt", "contents": "x"}) == "blocked"
@@ -2297,11 +2293,8 @@ def test_one_checkout_per_repo_stays_on_the_ticket_branch(env, pack_file, monkey
     folder = first[0]
     current = subprocess.run(["git", "-C", folder, "rev-parse", "--abbrev-ref", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
     assert current == branch
-    if pack["runtime"] == "worktree":
-        assert folder == dest("TASK-8940", name)
-        assert other["name"] not in folder
-    if pack["runtime"] == "mounted":
-        assert os.path.realpath(folder) == os.path.realpath(source)
+    assert folder == dest("TASK-8940", name)
+    assert other["name"] not in folder
 
     def _noop(*_args, **_kwargs):
         class Result:
@@ -7542,13 +7535,15 @@ def test_an_unreachable_lift_asks_for_the_privileged_login(env, pack_file, monke
     assert "undo:" in accept_block("missing the switch. who: the human step: open it undo: close it")
     assert named_path("go with changes: path: qa/TASK-970/state read open") == "qa/TASK-970/state"
     assert named_path("go with changes: path, read 1") == ""
+    from cockpitlib.testflow import require_restatement, expected_read
+    assert expected_read("go with changes: path: qa/TASK-970/state read open") == "open" and expected_read("go with changes") == ""
+    assert require_restatement("go with changes: rerun the failed rows", "as said") == "as said" and require_restatement("go with changes: rerun", "") == ""
     scratch = str(env["root"] / "scratch")
     os.makedirs(scratch, exist_ok=True)
     copied = dict(pack)
     copied["scratch"] = scratch
     assert lane_reaches(copied, os.path.join(scratch, "value")) is True
     assert lane_reaches(pack, "") is False
-    from cockpitlib.worktree import _remember
     repo_name = pack["repos"]["repos"][0]["name"]
     other_name = other["repos"]["repos"][0]["name"]
     assert repo_name != other_name
@@ -7560,17 +7555,15 @@ def test_an_unreachable_lift_asks_for_the_privileged_login(env, pack_file, monke
         other_source = os.path.join(os.environ["COCKPIT_ROOT"], other_source)
     os.makedirs(source, exist_ok=True)
     os.makedirs(other_source, exist_ok=True)
-    held = os.path.join(source, f"held-{pack['name']}.txt")
+    from cockpitlib.paths import wt
+    os.makedirs(os.path.join(wt(), "TASK-970", repo_name), exist_ok=True)
+    held = os.path.join(wt(), "TASK-970", repo_name, f"held-{pack['name']}.txt")
     foreign = os.path.join(other_source, f"foreign-{other['name']}.txt")
     open(held, "w", encoding="utf-8").write("open\n")
     open(foreign, "w", encoding="utf-8").write("open\n")
-    _remember("TASK-970", repo_name, source)
-    from cockpitlib.paths import wt
-    open(os.path.join(wt(), "note"), "w", encoding="utf-8").write("x\n")
-    open(os.path.join(wt(), "TASK-970", "plan.md"), "w", encoding="utf-8").write("x\n")
-    open(os.path.join(wt(), "TASK-970", "empty.mounted"), "w", encoding="utf-8").write("\n")
     assert lane_reaches(pack, held) is True
     assert lane_reaches(pack, foreign) is False
+    assert lane_reaches(pack, os.path.join(source, "x")) is False   # a repo's own checkout is not the lane's
     time.sleep(0.01)
     checkout_card = place_card(pack["board"], "TASK-976: test", "tester-1", "blocked")
     reached_checkout = answer_card(pack, checkout_card, f"go with changes: path: {held} read open")
@@ -8000,20 +7993,21 @@ def test_created_data_is_linked_on_the_public_origin(env, pack_file, monkeypatch
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_mounted_runtime_checks_out_the_ticket_branch(env, pack_file, monkeypatch):
+def test_worktree_add_checks_the_ticket_branch_out_beside_the_repo(env, pack_file, monkeypatch):
     import subprocess
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     from cockpitlib.errors import PackError
-    from cockpitlib.ops import _mounted, worktree_add
+    from cockpitlib.ops import worktree_add
     from cockpitlib.pack import _runtime
-    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
-    assert pack["runtime"] != other["runtime"]
-    assert _mounted(pack) is (pack["runtime"] == "mounted")
-    assert _mounted({"slot_provider": "none"}) is True
-    assert _mounted({"slot_provider": "compose"}) is False
-    with pytest.raises(PackError, match="runtime"):
+    assert pack["runtime"] == "worktree"
+    with pytest.raises(PackError, match="^runtime$"):
         _runtime({"runtime": "side"})
+    with pytest.raises(PackError, match="^runtime: the mounted runtime was removed; use worktree$"):
+        _runtime({"runtime": "mounted"})
+    for accepted in ({}, {"runtime": ""}, {"runtime": None}):   # absent means worktree and is left absent
+        _runtime(accepted)
+        assert not accepted.get("runtime")
     name = pack["repos"]["repos"][0]["name"]
     source = env["root"] / "repos" / name
     if not (source / ".git").exists():
@@ -8031,40 +8025,29 @@ def test_a_mounted_runtime_checks_out_the_ticket_branch(env, pack_file, monkeypa
     made = worktree_add(pack, "TASK-995", name)
     side = os.path.join(os.environ["COCKPIT_WT"], "TASK-995", name)
     current = subprocess.check_output(["git", "-C", str(source), "branch", "--show-current"], text=True).strip()
-    from cockpitlib.errors import CockpitError
     from cockpitlib.worktree import mode
 
     def pushurl(path):
         done = subprocess.run(["git", "-C", str(path), "config", "--get", "remote.origin.pushurl"], capture_output=True, text=True, check=False)
         return (done.stdout or "").strip()
 
-    if pack["runtime"] == "mounted":
-        assert current == f"{pack['branch_prefix']}/TASK-995"
-        assert str(source) in made
-        assert not os.path.isdir(side)
-        assert pushurl(source) == "DISABLED"
-        assert mode("TASK-995", name, True) == "ALLOWED"
-        assert pushurl(source) == ""
-        assert worktree_add(pack, "TASK-995", name)
-        assert pushurl(source) == ""
-        assert mode("TASK-995", name, False) == "DISABLED"
-        assert pushurl(source) == "DISABLED"
-        marker = side + ".mounted"
-        open(marker, "w", encoding="utf-8").write("/no/such/checkout\n")
-        with pytest.raises(CockpitError, match="no worktree"):
-            mode("TASK-995", name, False)
-    if pack["runtime"] == "worktree":
-        assert current == before
-        assert os.path.isdir(side)
-        assert side in made
-        assert pushurl(source) == ""
-        assert pushurl(side) == "DISABLED"
-        assert mode("TASK-995", name, True) == "ALLOWED"
-        assert pushurl(side) == ""
-        assert pushurl(source) == ""
-        assert worktree_add(pack, "TASK-995", name)
-        assert pushurl(side) == ""
-        assert mode("TASK-995", name, False) == "DISABLED"
+    assert current == before
+    assert os.path.isdir(side)
+    assert side in made
+    assert subprocess.check_output(["git", "-C", side, "branch", "--show-current"], text=True).strip() == f"{pack['branch_prefix']}/TASK-995"
+    assert pushurl(source) == ""
+    assert pushurl(side) == "DISABLED"
+    assert mode("TASK-995", name, True) == "ALLOWED"
+    assert pushurl(side) == ""
+    assert pushurl(source) == ""
+    assert worktree_add(pack, "TASK-995", name)
+    assert pushurl(side) == ""
+    assert mode("TASK-995", name, False) == "DISABLED"
+    # an unset runtime with no slot provider is the worktree runtime too: the same folder, the repo's checkout unmoved
+    unset = {key: value for key, value in pack.items() if key != "runtime"}
+    unset["slot_provider"] = "none"
+    assert worktree_add(unset, "TASK-994", name) == [os.path.join(os.environ["COCKPIT_WT"], "TASK-994", name)]
+    assert subprocess.check_output(["git", "-C", str(source), "branch", "--show-current"], text=True).strip() == before
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -8083,40 +8066,20 @@ def test_a_worker_edits_only_the_ticket_checkout(env, pack_file, monkeypatch):
     assert check_bound("echo hi") == ""
     assert check_bound("echo hi > /tmp/cockpit-not-a-checkout") == "blocked"
     name = pack["repos"]["repos"][0]["name"]
-    if pack["runtime"] == "mounted":
-        source = env["root"] / "repos" / name
-        subprocess.run(["git", "-C", str(source), "checkout", "-B", f"{pack['branch_prefix']}/TASK-996"], check=True, capture_output=True)
-        assert check_bound(f"echo hi > {source / 'note'}") == ""
-    if pack["runtime"] == "worktree":
-        side = env["root"] / "wt" / "TASK-996" / name
-        side.mkdir(parents=True)
-        assert check_bound(f"echo hi > {side / 'note'}") == ""
-        assert check_bound(f"echo hi > {env['root'] / 'repos' / 'api' / 'note'}") == "blocked"
-    from cockpitlib.egress import _checkout_roots
-    wt = env["root"] / "wt"
-    wt.mkdir(exist_ok=True)
-    (wt / "note").write_text("x", encoding="utf-8")
-    source = env["root"] / "repos" / "api"
-    subprocess.run(["git", "-C", str(source), "checkout", "-B", "work/TASK-996"], check=True, capture_output=True)
-    copied = {"runtime": "mounted", "branch_prefix": "work", "repos": {"repos": [{"name": "api", "path": "repos/api"}, {"name": "gone", "path": "repos/gone"}]}}
-    assert os.path.realpath(source) in _checkout_roots(copied)
-    fallback = {"slot_provider": "none", "branch_prefix": "work", "repos": copied["repos"]}
-    assert os.path.realpath(source) in _checkout_roots(fallback)
-    subprocess.run(["git", "-C", str(source), "checkout", "-B", "agent/sfd-1-unit"], check=True, capture_output=True)
-    assert os.path.realpath(source) not in _checkout_roots(copied), "a branch the pack does not name is not the worker's"
-    unit_branches = {**copied, "worker_branch_prefixes": ["agent", "kadivar"]}
-    assert os.path.realpath(source) in _checkout_roots(unit_branches), "a release unit's branch the pack names is"
-    subprocess.run(["git", "-C", str(source), "checkout", "-B", "agentx/sfd-1"], check=True, capture_output=True)
-    assert os.path.realpath(source) not in _checkout_roots(unit_branches), "a prefix is a whole segment"
-    subprocess.run(["git", "-C", str(source), "checkout", "-B", "work/TASK-996"], check=True, capture_output=True)
-    monkeypatch.setattr("cockpitlib.egress.subprocess.run", lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("down")))
-    assert os.path.realpath(source) not in _checkout_roots(copied)
+    side = env["root"] / "wt" / "TASK-996" / name
+    side.mkdir(parents=True)
+    (env["root"] / "wt" / "note").write_text("x", encoding="utf-8")   # a file beside the tickets is no checkout
+    assert check_bound(f"echo hi > {side / 'note'}") == ""
+    source = env["root"] / "repos" / name
+    assert check_bound(f"echo hi > {source / 'note'}") == "blocked"
+    subprocess.run(["git", "-C", str(source), "checkout", "-B", f"{pack['branch_prefix']}/TASK-996"], check=True, capture_output=True)
+    assert check_bound(f"echo hi > {source / 'note'}") == "blocked", "a ticket branch in the repo's own checkout is not the worker's"
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_card_writes_only_in_its_own_repos_when_the_pack_says_so(env, pack_file, tmp_path, monkeypatch):
-    """egress.yaml card_repos_only: a lane card that names its repos writes only in their mounted checkouts. Without the
-    key, without recorded repos, outside a card, and on the worktree runtime, the fence is as before."""
+def test_a_worker_writes_in_ticket_worktrees_whatever_card_runs_and_the_removed_card_rule_is_refused(env, pack_file, tmp_path, monkeypatch):
+    """A worker writes in ticket worktrees, whatever repos its card names, and never in a repo's own checkout. The
+    egress.yaml key that once narrowed this is refused by name."""
     import shutil
     import subprocess
     import yaml
@@ -8126,68 +8089,41 @@ def test_a_card_writes_only_in_its_own_repos_when_the_pack_says_so(env, pack_fil
     copied = tmp_path / "packs" / os.path.basename(os.path.dirname(pack_file))
     shutil.copytree(os.path.dirname(pack_file), copied)
     raw = yaml.safe_load((copied / "egress.yaml").read_text(encoding="utf-8"))
-    (copied / "egress.yaml").write_text(yaml.safe_dump({**raw, "card_repos_only": True}, sort_keys=False), encoding="utf-8")
-    fenced = load(str(copied / "pack.yaml"))
-    assert fenced["egress"]["card_repos_only"] is True
-    (copied / "egress.yaml").write_text(yaml.safe_dump({**raw, "card_repos_only": "yes"}, sort_keys=False), encoding="utf-8")
-    with pytest.raises(PackError, match="card_repos_only is true or false"):
-        load(str(copied / "pack.yaml"))
-    (copied / "egress.yaml").write_text(yaml.safe_dump({**raw, "card_repos_only": True}, sort_keys=False), encoding="utf-8")
+    for value in (True, False):
+        (copied / "egress.yaml").write_text(yaml.safe_dump({**raw, "card_repos_only": value}, sort_keys=False), encoding="utf-8")
+        with pytest.raises(PackError, match="^egress.yaml: unknown key card_repos_only: it was removed; a worker writes only in its ticket's worktrees$"):
+            load(str(copied / "pack.yaml"))
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
     ticket = "TASK-1300"
-    own, other = [repo["name"] for repo in fenced["repos"]["repos"]][:2]
+    own, other = [repo["name"] for repo in pack["repos"]["repos"]][:2]
     for name in (own, other):
-        subprocess.run(["git", "-C", str(env["root"] / "repos" / name), "checkout", "-B", f"{fenced['branch_prefix']}/{ticket}"],
+        subprocess.run(["git", "-C", str(env["root"] / "repos" / name), "checkout", "-B", f"{pack['branch_prefix']}/{ticket}"],
                        check=True, capture_output=True)
-    remember_card(str(fenced["board"]), "t_unit", "worker", ticket, repos=[own])
-    remember_card(str(fenced["board"]), "t_plain", "worker", ticket)
+        (env["root"] / "wt" / ticket / name).mkdir(parents=True)
+    remember_card(str(pack["board"]), "t_unit", "worker", ticket, repos=[own])
     monkeypatch.setenv("COCKPIT_LANE", "worker-1")
-    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_unit")
     monkeypatch.delenv("HERMES_KANBAN_BOARD", raising=False)
 
-    def note(name):
-        return env["root"] / "repos" / name / "note"
+    def decided() -> list:
+        sides = [check_bound(f"echo hi > {env['root'] / 'wt' / ticket / name / 'note'}") for name in (own, other)]
+        sources = [check_bound(f"echo hi > {env['root'] / 'repos' / name / 'note'}") for name in (own, other)]
+        tools = [check_tool("write_file", {"path": str(env["root"] / "repos" / name / "note"), "content": "x"}) for name in (own, other)]
+        return sides + sources + tools
 
-    def writes(name):
-        return check_bound(f"echo hi > {note(name)}")
-
-    if fenced["runtime"] == "mounted":
-        monkeypatch.setenv("COCKPIT_PACK", str(copied / "pack.yaml"))
-        assert writes(own) == ""
-        assert writes(other) == "blocked"
-        assert explained("blocked") == f"blocked: {other} is not this card's repo ({own})"
-        assert check_tool("write_file", {"path": str(note(own)), "content": "x"}) == ""
-        assert check_tool("write_file", {"path": str(note(other)), "content": "x"}) == "blocked"
-        assert f"{other} is not this card's repo" in explained("blocked")
-        assert check_tool("patch", {"path": str(note(other)), "old_string": "a", "new_string": "b"}) == "blocked"
-        # what the worker may write besides its checkouts stays as it was
-        assert check_bound("echo hi > /tmp/cockpit-not-a-checkout") == "blocked"
+    for card in ("t_unit", "t_gone", ""):
+        monkeypatch.setenv("HERMES_KANBAN_TASK", card)
+        assert decided() == ["", "", "blocked", "blocked", "blocked", "blocked"]
         assert "outside your ticket checkouts" in explained("blocked")
-        for card in ("t_plain", "t_gone"):   # a card with no repos recorded, a card cockpit did not make
-            monkeypatch.setenv("HERMES_KANBAN_TASK", card)
-            assert writes(own) == "" and writes(other) == ""
-        monkeypatch.delenv("HERMES_KANBAN_TASK")   # no card at all
-        assert writes(own) == "" and writes(other) == ""
-        monkeypatch.setenv("HERMES_KANBAN_TASK", "t_unit")
-        monkeypatch.delenv("COCKPIT_LANE")   # the human's own session
-        assert writes(own) == "" and writes(other) == ""
-        monkeypatch.setenv("COCKPIT_LANE", "worker-1")
-        monkeypatch.setenv("COCKPIT_PACK", pack_file)   # the key off: every ticket checkout, as before
-        assert writes(own) == "" and writes(other) == ""
-        assert check_tool("write_file", {"path": str(note(other)), "content": "x"}) == ""
-    if fenced["runtime"] == "worktree":
-        monkeypatch.setenv("COCKPIT_PACK", str(copied / "pack.yaml"))
-        for name in (own, other):
-            side = env["root"] / "wt" / ticket / name
-            side.mkdir(parents=True)
-            assert check_bound(f"echo hi > {side / 'note'}") == ""
-        assert writes(own) == "blocked" and writes(other) == "blocked"   # the mounted repos were never a worker's here
+    monkeypatch.delenv("COCKPIT_LANE")   # the human's own session
+    assert decided() == [""] * 6
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_plugin_card_records_its_repos_and_the_card_fence_holds_it_to_them(env, pack_file, tmp_path, monkeypatch):
+def test_a_plugin_card_records_its_repos(env, pack_file, tmp_path, monkeypatch):
     """api.start_card(repos=...) records the repos on the one card it starts: a rework (worker) card does not fan out
-    per repo and keeps its run limit; a short name resolves to its repos.yaml name; without repos nothing changes. Under
-    card_repos_only that card's worker cannot write into another repo's mounted checkout."""
+    per repo and keeps its run limit; a short name resolves to its repos.yaml name; without repos nothing changes. The
+    repos its card names never open a repo's own checkout to the worker."""
     import shutil
     import sqlite3
     import subprocess
@@ -8199,8 +8135,6 @@ def test_a_plugin_card_records_its_repos_and_the_card_fence_holds_it_to_them(env
     from cockpitlib.kanban import card_entry, db_path
     copied = tmp_path / "packs" / os.path.basename(os.path.dirname(pack_file))
     shutil.copytree(os.path.dirname(pack_file), copied)
-    raw = yaml.safe_load((copied / "egress.yaml").read_text(encoding="utf-8"))
-    (copied / "egress.yaml").write_text(yaml.safe_dump({**raw, "card_repos_only": True}, sort_keys=False), encoding="utf-8")
     monkeypatch.setenv("COCKPIT_PACK", str(copied / "pack.yaml"))
     pack = load(str(copied / "pack.yaml"))
     from cockpitlib.settings import load as load_settings, save as save_settings
@@ -8259,7 +8193,7 @@ def test_a_plugin_card_records_its_repos_and_the_card_fence_holds_it_to_them(env
     repos_yaml["repos"][0]["label"] = "short"
     (copied / "repos.yaml").write_text(yaml.safe_dump(repos_yaml, sort_keys=False), encoding="utf-8")
     assert load(str(copied / "pack.yaml"))["repos"]["repos"][0]["label"] == "short"
-    # the card fence reads those repos: the worker writes in its own repo's checkout, not in the other's
+    # the repos a card names open nothing: a worker never writes in the repos' own checkouts
     for name in (own, other):
         subprocess.run(["git", "-C", str(env["root"] / "repos" / name), "checkout", "-B", f"{pack['branch_prefix']}/{ticket}"],
                        check=True, capture_output=True)
@@ -8267,14 +8201,8 @@ def test_a_plugin_card_records_its_repos_and_the_card_fence_holds_it_to_them(env
     monkeypatch.setenv("HERMES_KANBAN_TASK", started["card_id"])
     monkeypatch.delenv("HERMES_KANBAN_BOARD", raising=False)
     note = {name: env["root"] / "repos" / name / "note" for name in (own, other)}
-    if pack["runtime"] == "mounted":
-        assert check_bound(f"echo hi > {note[own]}") == ""
-        assert check_bound(f"echo hi > {note[other]}") == "blocked"
-        assert explained("blocked") == f"blocked: {other} is not this card's repo ({own})"
-        monkeypatch.setenv("HERMES_KANBAN_TASK", plain["card_id"])   # the card that named none: every checkout, as before
-        assert check_bound(f"echo hi > {note[other]}") == ""
-    else:   # a worktree runtime never let a worker write in the mounted repos; the card's repos change nothing there
-        assert check_bound(f"echo hi > {note[own]}") == "blocked" and check_bound(f"echo hi > {note[other]}") == "blocked"
+    assert check_bound(f"echo hi > {note[own]}") == "blocked" and check_bound(f"echo hi > {note[other]}") == "blocked"
+    assert "outside your ticket checkouts" in explained("blocked")
 
 
 def test_the_card_index_is_replaced_whole_so_a_reader_never_sees_half_a_file(env, monkeypatch):
@@ -8699,8 +8627,6 @@ def test_up_reset_and_down_share_the_slot_lock(env, pack_file, monkeypatch):
     import threading
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    other = load(PACKS[0] if pack["name"] == "bravo" else PACKS[1])
-    assert pack["runtime"] != other["runtime"]
     from cockpitlib.slots import NoneProvider, lock_busy, read_owner, state_dir
     provider = NoneProvider()
     folder = state_dir(1)
@@ -9078,11 +9004,11 @@ def test_a_sha_mismatch_does_not_publish(env, pack_file, monkeypatch):
     from cockpitlib.outbox import create, endorse
     from cockpitlib.outbox import amend
     from cockpitlib.publish import execute
-    from cockpitlib.worktree import _remember, head_of
+    from cockpitlib.worktree import head_of
     from tests import fakegh
     source = env["root"] / "repos" / name
     worktree_add(pack, "TASK-1004", name)
-    checkout = source if pack["runtime"] == "mounted" else env["root"] / "wt" / "TASK-1004" / name
+    checkout = env["root"] / "wt" / "TASK-1004" / name
     branch = subprocess.check_output(["git", "-C", str(checkout), "branch", "--show-current"], text=True).strip()
     row = create(pack, "TASK-1004", "push-branch", "c", "ship", {"repo": name, "branch": branch})
     assert row["payload"]["sha"] == head_of("TASK-1004", name)
@@ -9105,10 +9031,9 @@ def test_a_sha_mismatch_does_not_publish(env, pack_file, monkeypatch):
     receipt = execute(row, pack=pack)
     assert receipt["ok"] is True and row["status"] == "published"
     assert fakegh.remote(name, row["payload"]["publish_as"]) == head
-    empty = env["root"] / "empty-git"
-    empty.mkdir()
+    empty = env["root"] / "wt" / "TASK-1005" / name   # a checkout with no commit has no head
+    empty.mkdir(parents=True)
     subprocess.run(["git", "init", str(empty)], check=True, capture_output=True)
-    _remember("TASK-1005", name, str(empty))
     assert head_of("TASK-1005", name) == ""
 
 
@@ -9219,7 +9144,6 @@ def test_the_diff_route_returns_the_forge_diff(env, pack_file, monkeypatch):
     from cockpitlib.acts import checkout_diff
     from cockpitlib.ops import worktree_add
     from cockpitlib.paths import platform_dir
-    from cockpitlib.worktree import _remember
     source = env["root"] / "repos" / name
     if not (source / ".git").exists():
         source.mkdir(parents=True)
@@ -9233,7 +9157,7 @@ def test_the_diff_route_returns_the_forge_diff(env, pack_file, monkeypatch):
         subprocess.run(["git", "-C", str(source), "add", "README"], check=True, capture_output=True)
         subprocess.run(["git", "-C", str(source), "commit", "-m", "init"], check=True, capture_output=True, env=git_env)
     worktree_add(pack, "TASK-1007", name)
-    checkout = source if pack["runtime"] == "mounted" else env["root"] / "wt" / "TASK-1007" / name
+    checkout = env["root"] / "wt" / "TASK-1007" / name
     git_env = os.environ.copy()
     git_env["GIT_AUTHOR_NAME"] = "Dev"
     git_env["GIT_AUTHOR_EMAIL"] = "dev@example.test"
@@ -9260,10 +9184,9 @@ def test_the_diff_route_returns_the_forge_diff(env, pack_file, monkeypatch):
     open(stored, "w", encoding="utf-8").write(f"forge {pack['github_org']}\n")
     forged = _client().get("/pr-diff", params={"ticket": "TASK-1007", "repo": name, "number": 4}).json()
     assert forged["diff"] == f"forge {pack['github_org']}\n"
-    empty = env["root"] / "empty-diff"
-    empty.mkdir()
+    empty = env["root"] / "wt" / "TASK-1008" / name   # a checkout with no commit: git has no diff to give
+    empty.mkdir(parents=True)
     subprocess.run(["git", "init", str(empty)], check=True, capture_output=True)
-    _remember("TASK-1008", name, str(empty))
     assert checkout_diff(pack, "TASK-1008", name) == ""
 
 
@@ -9467,7 +9390,7 @@ def test_treat_keeps_the_checkout_and_amends_existing_intents(env, pack_file, mo
     amended = load_intent(made["id"])
     assert amended["status"] == "pending"
     assert f"amend for {name}#8" in amended["agent_summary"]
-    checkout = source if pack["runtime"] == "mounted" else env["root"] / "wt" / "TASK-1010" / name
+    checkout = env["root"] / "wt" / "TASK-1010" / name
     assert os.path.isdir(checkout)
     assert str(checkout) in treated["checkout"]
     branch = subprocess.check_output(["git", "-C", str(checkout), "branch", "--show-current"], text=True).strip()
@@ -14691,19 +14614,17 @@ def test_a_pack_on_the_legacy_name_sees_the_same_runs_in_the_same_order(env, tmp
     assert shown_runs(pp_shape, str(tmp_path / "none")) == []
 
 
-def test_worker_branch_prefixes_are_validated_and_never_a_protected_branch(tmp_path):
-    from cockpitlib.pack import PackError, _worker_branch_prefixes, ticket_branch
-    data = {"worker_branch_prefixes": [" agent ", "kadivar"], "protected_branches": ["release"], "base_branch": "rc"}
-    _worker_branch_prefixes(data)
-    assert data["worker_branch_prefixes"] == ["agent", "kadivar"]
-    assert ticket_branch({**data, "branch_prefix": "feature"}, "agent/sfd-745-x") and ticket_branch({**data, "branch_prefix": "feature"}, "feature/SFD-1")
-    assert not ticket_branch({**data, "branch_prefix": "feature"}, "rc") and not ticket_branch({}, "agent/x") and ticket_branch({}, "work/x")
-    for bad in (["rc"], ["master"], ["release"], ["a/b"], [""], "agent", [3]):
-        with pytest.raises(PackError, match="worker_branch_prefixes"):
-            _worker_branch_prefixes({"worker_branch_prefixes": bad, "protected_branches": ["release"], "base_branch": "rc"})
-    untouched = {}
-    _worker_branch_prefixes(untouched)
-    assert "worker_branch_prefixes" not in untouched
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_pack_that_still_names_more_worker_branch_prefixes_is_refused(pack_file, tmp_path):
+    import shutil
+    from cockpitlib.errors import PackError
+    key = "worker_branch_prefixes"
+    copied = tmp_path / "pack"
+    shutil.copytree(os.path.dirname(pack_file), copied)
+    with open(copied / "pack.yaml", "a", encoding="utf-8") as handle:
+        handle.write(f"\n{key}: [agent]\n")
+    with pytest.raises(PackError, match=f"^unknown key {key}: it was removed; a ticket's code lives only in its worktree, on branch_prefix/<ticket>$"):
+        load(str(copied / "pack.yaml"))
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

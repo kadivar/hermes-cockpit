@@ -15,7 +15,7 @@ import pytest
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
 from cockpitlib.outbox import create, verify
-from cockpitlib.worktree import _remember, head_of
+from cockpitlib.worktree import head_of
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (
@@ -44,20 +44,20 @@ def _setup(env, pack_file, monkeypatch, ticket_no):
     from cockpitlib.ops import worktree_add
     worktree_add(pack, ticket, name)
     source = env["root"] / "repos" / name
-    wt = source if pack["runtime"] == "mounted" else env["root"] / "wt" / ticket / name
+    wt = env["root"] / "wt" / ticket / name
     branch = _git(wt, "branch", "--show-current")
     return pack, name, ticket, source, wt, branch
 
 
 def _own_clone(env, source, ticket, name, branch):
-    """A ticket checkout that is a clone of its own (a recorded one), ahead of the primary ref on the same branch.
-    A linked git worktree shares its branch ref with the source, so it cannot diverge; only a recorded clone can."""
-    if (env["root"] / "wt" / ticket / name).is_dir():
-        pytest.skip("a linked worktree shares its branch ref with the primary repo and cannot diverge")
-    clone = env["root"] / "clones" / ticket / name
+    """A ticket checkout that is a clone of its own, ahead of the primary ref on the same branch. A linked git worktree
+    shares its branch ref with the source, so it cannot diverge; only a clone in the ticket's folder can."""
+    clone = env["root"] / "wt" / ticket / name
+    _git(source, "worktree", "remove", "--force", str(clone))
     subprocess.run(["git", "clone", "-q", str(source), str(clone)], check=True, capture_output=True)
     _git(clone, "checkout", "-q", "-B", branch)
-    _remember(ticket, name, str(clone))
+    _git(clone, "config", "user.email", "dev@example.test")
+    _git(clone, "config", "user.name", "Dev")
     return clone
 
 
@@ -161,3 +161,17 @@ def test_a_queued_press_carries_via_and_when_and_a_consumer_can_ignore_them(env,
     names = [n for n in os.listdir(acts_dir("supervisor")) if n.endswith("-1.json")]
     second = json.load(open(os.path.join(acts_dir("supervisor"), names[0])))
     assert second["client"] == {"host": "127.0.0.1", "ua": "pytest"} and second["via"] == "pane" and with_client["queued"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_worktree_branch_the_primary_does_not_have_keeps_the_old_path(env, pack_file, monkeypatch):
+    from cockpitlib.gitpush import _worktree_facts
+    pack, name, ticket, source, wt, branch = _setup(env, pack_file, monkeypatch, 2007)
+    clone = _own_clone(env, source, ticket, name, branch)
+    _git(clone, "checkout", "-q", "-b", "only-in-the-clone")
+    assert _worktree_facts(pack, ticket, name, "") == ("only-in-the-clone", "")   # no primary ref to compare with: as before
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.gitpush import _git as checked
+    with pytest.raises(CockpitError, match="^git rev-parse no-such-ref"):   # a git that fails says which call
+        checked(str(clone), "rev-parse", "no-such-ref")
+    assert checked(str(clone), "rev-parse", "no-such-ref", check=False) == ""

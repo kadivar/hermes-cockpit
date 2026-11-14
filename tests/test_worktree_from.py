@@ -46,7 +46,7 @@ def _setup(env, monkeypatch, pack_file, number):
     first = _author_pushes(env, name, "feature/pr", "one.txt")
     _git(source, "fetch", "-q", "origin")
     made = worktree_add(pack, ticket, name, branch_from="origin/feature/pr")
-    folder = source if pack["runtime"] == "mounted" else env["root"] / "wt" / ticket / name
+    folder = env["root"] / "wt" / ticket / name
     assert made == [str(folder)] and _git(folder, "rev-parse", "HEAD") == first
     return pack, name, ticket, folder, first
 

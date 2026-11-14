@@ -36,8 +36,7 @@ def start_card(mode: str, ticket: str, body: str = "", policy: str = "kickoff", 
     picks, a slot, the tester's slot, the browser loan. policy="release" records the go instead of asking for it.
     max_runtime_seconds: Hermes ends and re-queues the card's run past this many seconds (0: no limit, as before); it
     is carried by the one card a mode starts, not by the per-repo rework cards a repo list makes.
-    repos: the repos this one card works in, recorded on it (its own PRs, its repos' skills, and the egress.yaml
-    card_repos_only fence). Each is a repos.yaml name, or a short name that resolves to one (_resolve_repos); one that
+    repos: the repos this one card works in, recorded on it (its own PRs and its repos' skills). Each is a repos.yaml name, or a short name that resolves to one (_resolve_repos); one that
     resolves to none or to several is refused with CockpitError and no card starts. They never fan the card out: a rework
     still starts one card, with its time limit; a bumps card stays keyed by its repo. Given repos, the result carries the
     resolved names as `repos`. Empty (the default): the card records no repos and the result is as before."""

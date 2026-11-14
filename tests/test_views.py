@@ -268,6 +268,10 @@ def test_the_ide_command_of_the_pack_runs_for_a_ticket_and_a_file(env, monkeypat
     assert ide_argv(pack, "command", ticket="TASK-100")[2:] == ["open", "TASK-100"]
     assert ide_argv({"ide": {"command": ["bin/ide", "{workspace}"]}, "_dir": "/pack"}, "command") == ["/pack/bin/ide", os.environ["COCKPIT_WORKSPACE"]]
     assert ide_argv(pack, "missing") == []
+    from cockpitlib.errors import CockpitError
+    from cockpitlib.ops import ide_launch
+    with pytest.raises(CockpitError, match="ide.command did not start"):   # a command that is not on this machine
+        ide_launch({"ide": {"command": ["/no/such/ide-binary"]}, "_dir": "/pack"}, "command")
     note = os.path.join(_qa("TASK-100"), "plan.md")
     open(note, "w", encoding="utf-8").write("x\n")
     client = _client()

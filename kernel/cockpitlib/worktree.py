@@ -63,118 +63,12 @@ def _clear_push(target: str) -> str:
     return "ALLOWED"
 
 
-def _lane_push(target: str) -> None:
-    """A new checkout cannot push. A later human mode is left as it was set."""
-    allowed = subprocess.run(
-        ["git", "-C", target, "config", "--worktree", "--get", "cockpit.push"],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    if allowed.returncode == 0 and allowed.stdout.strip() == "allowed":
-        return
-    current = subprocess.run(
-        ["git", "-C", target, "config", "--get", "remote.origin.pushurl"],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
-    if current.returncode == 0 and current.stdout.strip():
-        return
-    _push(target, "DISABLED")
-
-
-def _marker(ticket: str, repo: str) -> str:
-    return dest(ticket, repo) + ".mounted"
-
-
-def _remember(ticket: str, repo: str, source: str) -> None:
-    path = _marker(ticket, repo)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(source)
-
-
-def _recorded(ticket: str, repo: str) -> str:
-    """The checkout the ticket's marker records, when that folder is there; else empty."""
-    marker = _marker(ticket, repo)
-    if not os.path.isfile(marker):
-        return ""
-    with open(marker, encoding="utf-8") as handle:
-        recorded = handle.read().strip()
-    return recorded if recorded and os.path.isdir(recorded) else ""
-
-
-def _own_branch(side: str, ticket: str, pack=None, repo: str = "") -> bool:
-    """The side folder is a checkout on the ticket's own branch (<prefix>/<ticket>, or that name with the repo's
-    branch_suffix_when_held): the ticket's worktree, never a runtime copy that only shares its name."""
-    if not os.path.exists(os.path.join(side, ".git")):
-        return False
-    branch = _git(side, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
-    if branch in ("", "HEAD"):
-        return False
-    if pack is not None:
-        name = f"{pack.get('branch_prefix') or 'work'}/{ticket}"
-        suffixes = {str(item.get("branch_suffix_when_held") or "") for item in (pack.get("repos") or {}).get("repos") or []
-                    if item.get("name") == repo}
-        return branch in {name + suffix for suffix in suffixes | {""}}
-    tail = branch.rsplit("/", 1)[-1]
-    return tail == ticket or (tail.startswith(ticket) and not tail[len(ticket)].isalnum())
-
-
-def _pack_mounted(pack) -> bool:
-    from .ops import _mounted
-    return _mounted(pack)
-
-
-def _source_of(pack, repo: str) -> str:
-    try:
-        return os.path.realpath(repo_source(pack, repo))
-    except (CockpitError, KeyError, TypeError):
-        return ""
-
-
-def _marker_wins(ticket: str, repo: str, recorded: str, side: str, pack) -> bool:
-    """The marker describes the ticket: the pack mounts its runtime, or the marker names the repo's source checkout (a
-    ticket checked out in place before the pack changed runtime) and the side folder is not the ticket's own worktree.
-    With no pack at hand: the recorded folder is a checkout and the side folder is not the ticket's own worktree."""
-    if pack is None:
-        return os.path.exists(os.path.join(recorded, ".git")) and not _own_branch(side, ticket)
-    if _pack_mounted(pack):
-        return True
-    return os.path.realpath(recorded) == _source_of(pack, repo) and not _own_branch(side, ticket, pack, repo)
-
-
 def _checkout(ticket: str, repo: str, pack=None) -> str:
-    """The ticket's checkout of the repo. A mounted ticket works in the shared checkout its marker records, even when
-    a pack's own tooling keeps a side folder of the same name (a test slot's runtime copy): work committed there
-    would never reach the branch. A marker beside the ticket's own worktree is stale (_marker_wins) and is ignored."""
+    """The ticket's checkout of the repo: its worktree wt/<ticket>/<repo>."""
     side = dest(ticket, repo)
-    recorded = _recorded(ticket, repo)
-    if recorded and _marker_wins(ticket, repo, recorded, side, pack):
-        return recorded
     if os.path.isdir(side):
         return side
     raise CockpitError(f"no worktree {side}")
-
-
-def checkout_in_place(ticket: str, prefix: str, source: str, base: str = "", branch_from: str = "") -> str:
-    """Check the ticket branch out in the repo Helm already mounts. A side directory is invisible to the cluster."""
-    if not os.path.isdir(os.path.join(source, ".git")) and not os.path.isfile(os.path.join(source, ".git")):
-        raise CockpitError(f"no repo at {source}")
-    branch = f"{prefix}/{ticket}"
-    exists = subprocess.run(["git", "-C", source, "rev-parse", "--verify", "--quiet", branch], check=False, capture_output=True)
-    if exists.returncode == 0:
-        _run(["git", "-C", source, "checkout", branch])
-        _lane_push(source)
-        if branch_from:
-            _refresh(source, branch_from)
-        return source
-    # the fetched origin/<base> (a stale or missing local base never becomes the start silently); --from wins
-    start = _start_point(source, base, branch_from) if (base or branch_from) else "HEAD"
-    _run(["git", "-C", source, "checkout", "-b", branch, start])
-    _lane_push(source)
-    return source
 
 
 def _git(source, *args) -> subprocess.CompletedProcess:
@@ -226,15 +120,10 @@ def _refresh(target: str, branch_from: str) -> None:
     _run(["git", "-C", target, "checkout", "--quiet", "-B", branch, want])
 
 
-def add(ticket: str, repo: str, prefix: str, source: str, branch_from: str = "", in_place: bool = False, base: str = "",
-        setup=None) -> str:
+def add(ticket: str, repo: str, prefix: str, source: str, branch_from: str = "", base: str = "", setup=None) -> str:
     """One checkout for this ticket and repo, on its own branch. A branch the human's checkout holds is used under
     the repo's branch_suffix_when_held name; then the repo's copy, hooks_path, worktree_files, and after_add apply.
     --from on a checkout that is already there moves it to that ref, or refuses and says why (_refresh)."""
-    if in_place:
-        checked = checkout_in_place(ticket, prefix, source, base=base, branch_from=branch_from)
-        _remember(ticket, repo, checked)
-        return checked
     target = dest(ticket, repo)
     if os.path.isdir(target):
         if branch_from:
@@ -299,7 +188,7 @@ def head_of(ticket: str, repo: str, pack=None) -> str:
 
 
 def mode(ticket: str, repo: str, human: bool, pack=None) -> str:
-    """Lane mode cannot push. Human mode can. The mounted checkout is found from the ticket record."""
+    """Lane mode cannot push. Human mode can."""
     target = _checkout(ticket, repo, pack)
     if human:
         return _clear_push(target)
@@ -325,42 +214,14 @@ def list_worktrees(ticket: str = "") -> list:
     return found
 
 
-def _marked(ticket: str) -> list:
-    """The repos a ticket has a marker for whose recorded checkout is there."""
-    folder = os.path.join(wt(), ticket) if ticket else ""
-    names = []
-    for name in sorted(os.listdir(folder)) if folder and os.path.isdir(folder) else []:
-        if name.endswith(".mounted") and not name.startswith(".") and _recorded(ticket, name[:-len(".mounted")]):
-            names.append(name[:-len(".mounted")])
-    return names
-
-
 def _ticket_repos(ticket: str, pack=None) -> dict:
-    """{repo: the checkout the ticket works in}: its worktrees under wt/<ticket>, and the shared checkouts its markers
-    record (a ticket checked out in place has no folder of its own)."""
-    names = {os.path.basename(path) for path in list_worktrees(ticket) if os.path.exists(os.path.join(path, ".git"))} if ticket else set()
-    found = {}
-    for repo in sorted(names | set(_marked(ticket))):
-        try:
-            found[repo] = _checkout(ticket, repo, pack)
-        except CockpitError:
-            continue
-    return found
+    """{repo: the ticket's worktree of it} for the checkouts under wt/<ticket>."""
+    return {os.path.basename(path): path for path in list_worktrees(ticket) if os.path.exists(os.path.join(path, ".git"))} if ticket else {}
 
 
 def ticket_checkouts(ticket: str, pack=None) -> list:
-    """The folders of a ticket (list_worktrees), and after them the shared checkouts it is mounted in: a ticket checked
-    out in place has no folder of its own, and the IDE door and the worktree list showed nothing for it."""
-    listed = list_worktrees(ticket)
-    shared = []
-    for repo in _marked(ticket):
-        try:
-            path = _checkout(ticket, repo, pack)
-        except CockpitError:
-            continue
-        if path != dest(ticket, repo) and path not in listed:
-            shared.append(path)
-    return listed + shared
+    """The folders of a ticket (list_worktrees)."""
+    return list_worktrees(ticket)
 
 
 def _git_out(folder: str, *args) -> str:
@@ -374,12 +235,9 @@ def _git_out(folder: str, *args) -> str:
 
 def worktree_status(ticket: str, pack=None) -> list:
     """Each checkout of a ticket: {repo, dir, branch, unpushed, dirty}. `unpushed` counts the commits no remote branch has
-    (a detached checkout, a pull request read at its author's head, has nothing of ours to push); `dirty` the changed files.
-    A ticket checked out in place shows the shared checkout it works in."""
+    (a detached checkout, a pull request read at its author's head, has nothing of ours to push); `dirty` the changed files."""
     found = []
     for repo, path in _ticket_repos(ticket, pack).items():
-        if not os.path.exists(os.path.join(path, ".git")):
-            continue
         branch = _git_out(path, "rev-parse", "--abbrev-ref", "HEAD")
         ahead = "0" if branch in ("", "HEAD") else _git_out(path, "rev-list", "--count", "HEAD", "--not", "--remotes")
         changed = [line for line in _git_out(path, "status", "--porcelain", "--untracked-files=all").splitlines() if line.strip()]
@@ -389,8 +247,8 @@ def worktree_status(ticket: str, pack=None) -> list:
 
 
 def card_checkout(ticket: str, workspace: str = "", repos=(), body: str = "") -> dict:
-    """{ticket, repo} of the checkout a card works in, or {}: its workspace when that is one checkout (wt/<ticket>/<repo>,
-    or the shared checkout a mounted ticket's marker records), else the first of its repos that is checked out (its pull
+    """{ticket, repo} of the checkout a card works in, or {}: its workspace when that is one checkout
+    (wt/<ticket>/<repo>), else the first of its repos that is checked out (its pull
     requests', then a `Repo:` line of its body), else the ticket's only checkout. The card shows that checkout's diff,
     the patch left for the human's review included."""
     if not ticket:
@@ -402,9 +260,6 @@ def card_checkout(ticket: str, workspace: str = "", repos=(), body: str = "") ->
         parts = os.path.relpath(real, base).split(os.sep)
         if len(parts) == 1 and parts[0] not in (".", "..") and os.path.exists(os.path.join(base, parts[0], ".git")):
             return {"ticket": ticket, "repo": parts[0]}
-        shared = [repo for repo, path in checkouts.items() if os.path.realpath(path) == real]
-        if shared:
-            return {"ticket": ticket, "repo": shared[0]}
     import re
     named = [str(repo) for repo in repos or () if repo] + re.findall(r"(?m)^\s*Repo:\s*([A-Za-z0-9_.-]+)", body or "")
     for repo in named:

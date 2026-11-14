@@ -5,7 +5,6 @@ import json
 import os
 import re
 import shlex
-import subprocess
 import threading
 import time
 
@@ -974,11 +973,6 @@ def check_bound(command: str, shell: bool = True) -> str:
     return _readonly_write(command, pack, shell=shell)
 
 
-def _checkout_roots(pack) -> list:
-    """Ticket checkouts a worker may edit. A mounted runtime counts only while it is on a ticket branch."""
-    return _worktree_roots() + [path for _name, path in _mounted_checkouts(pack)]
-
-
 def _worktree_roots() -> list:
     from .paths import wt
     found = []
@@ -1072,89 +1066,6 @@ def running_card(pack=None) -> tuple:
         except Exception:   # noqa: BLE001 - a log line never refuses a call
             pass
     return card, source
-
-
-def _card_mounts(pack) -> list:
-    """(repo name, real path) of the primary checkouts the running card's own ticket is mounted in, under a runtime that
-    is not mounted: a release unit that commits on a shared branch checked out in the repo's source, beside a runtime
-    copy of the same name. Only while the ticket's marker wins (worktree._marker_wins), names exactly the repo's source,
-    and that checkout is on a worker branch that is no base or protected branch. No card, no marker: nothing."""
-    card = running_card(pack)[0]
-    if not card:
-        return []
-    board = os.environ.get("HERMES_KANBAN_BOARD") or str((pack or {}).get("board") or "")
-    try:
-        from .kanban import card_entry
-        ticket = str(card_entry(board, card).get("ticket") or "")
-    except Exception:   # noqa: BLE001 - an unreadable board opens nothing
-        return []
-    if not ticket:
-        return []
-    from . import worktree
-    from .gitpush import protected as protected_branches
-    from .pack import ticket_branch
-    found = []
-    for repo in ((pack or {}).get("repos") or {}).get("repos") or []:
-        name = str(repo.get("name") or "")
-        recorded = worktree._recorded(ticket, name) if name else ""
-        source = worktree._source_of(pack, name) if recorded else ""
-        if not source or os.path.realpath(recorded) != source:
-            continue
-        try:
-            if not worktree._marker_wins(ticket, name, recorded, worktree.dest(ticket, name), pack):
-                continue
-            done = subprocess.run(["git", "-C", source, "branch", "--show-current"], capture_output=True, text=True, check=False)
-        except OSError:   # git cannot be asked: nothing is opened
-            continue
-        branch = (done.stdout or "").strip()
-        if ticket_branch(pack, branch) and branch not in protected_branches(pack, name):
-            found.append((name, source))
-    return found
-
-
-def _mounted_checkouts(pack) -> list:
-    """(repo name, real path) of each mounted repo on a ticket branch. Under a runtime that is not mounted: only the
-    primary checkouts the running card's own ticket is mounted in (_card_mounts)."""
-    runtime = str((pack or {}).get("runtime") or "")
-    mounted = runtime == "mounted"
-    if not runtime:
-        mounted = ((pack or {}).get("slot_provider") or "none") in ("none", "")
-    if not mounted:
-        return _card_mounts(pack)
-    from .pack import ticket_branch
-    found = []
-    root_dir = os.environ.get("COCKPIT_ROOT") or ""
-    for repo in ((pack or {}).get("repos") or {}).get("repos") or []:
-        source = repo.get("path") or ""
-        if source and not os.path.isabs(source) and root_dir:
-            source = os.path.join(root_dir, source)
-        git_dir = os.path.join(source, ".git") if source else ""
-        if not source or not (os.path.isdir(git_dir) or os.path.isfile(git_dir)):
-            continue
-        try:
-            done = subprocess.run(["git", "-C", source, "branch", "--show-current"], capture_output=True, text=True, check=False)
-        except OSError:
-            continue
-        if ticket_branch(pack, (done.stdout or "").strip()):
-            found.append((str(repo.get("name") or ""), os.path.realpath(source)))
-    return found
-
-
-def _card_repos(pack) -> list:
-    """Under egress.yaml card_repos_only, the repos cockpit recorded for the lane's running card (HERMES_KANBAN_TASK).
-    Empty when the pack does not opt in, outside a lane's card, or when the card names none: the fence is as before."""
-    if not ((pack or {}).get("egress") or {}).get("card_repos_only"):
-        return []
-    card = running_card(pack)[0]
-    if not card:
-        return []
-    board = os.environ.get("HERMES_KANBAN_BOARD") or str((pack or {}).get("board") or "")
-    try:
-        from .kanban import card_entry
-        repos = card_entry(board, card).get("repos") or []
-    except Exception:
-        return []
-    return [str(repo) for repo in repos if str(repo).strip()] if isinstance(repos, list) else []
 
 
 READ_TOOLS = {"read", "read_file", "grep", "search", "search_files", "list", "glob"}
@@ -1415,20 +1326,13 @@ def _worker_write(command: str, pack, targets=None, shell: bool = True) -> str:
     targets = _write_targets(command, shell) if targets is None else targets
     if not targets:
         return ""
-    mounted = _mounted_checkouts(pack)
-    own = _card_repos(pack)
-    # card_repos_only: a mounted checkout of a repo the running card does not name is not this card's to edit
-    foreign = [(name, path) for name, path in mounted if own and name not in own]
-    roots = _worktree_roots() + [path for name, path in mounted if (name, path) not in foreign] + pack_write_roots(pack, "worker")
+    roots = _worktree_roots() + pack_write_roots(pack, "worker")
     for target in targets:
         if target.startswith(UNRESOLVED):
             return _blocked(f"a write whose folder or variable this line changes ({target[len(UNRESOLVED):]}); write to a "
                             "full path in your ticket checkout")
         if _inside(target, roots):
             continue
-        crossed = next((name for name, path in foreign if _inside(target, [path])), "")
-        if crossed:
-            return _blocked(f"{crossed} is not this card's repo ({', '.join(own)})")
         return _blocked(f"a write outside your ticket checkouts ({target}); records change through cockpit verbs")
     return ""
 
@@ -1602,12 +1506,9 @@ def check_delegate(request, kind: str = "") -> str:
 
 def fence_explain(pack, card: str, path: str, lane: str = "worker-1") -> dict:
     """The worker write fence's decision for one path as the given card's lane would get it, and why: where the card
-    resolved, and for each repo of its ticket the marker, the source, the rule and the branch. Reads only; the lane
-    named here is in force only for the check."""
+    resolved and the ticket's worktrees. Reads only; the lane named here is in force only for the check."""
     from . import worktree
-    from .gitpush import protected as protected_branches
     from .kanban import card_entry
-    from .pack import ticket_branch
     board = str((pack or {}).get("board") or "")
     entry = card_entry(board, card)
     ticket = str(entry.get("ticket") or "")
@@ -1617,36 +1518,16 @@ def fence_explain(pack, card: str, path: str, lane: str = "worker-1") -> dict:
     lines = []
     try:
         with hook_input({"extra": {"kanban_task_id": card}}):
-            resolved, source = running_card(pack)
+            source = running_card(pack)[1]
             _WHY.text = ""
             verdict = _worker_write("", pack, targets=[path])
             why = getattr(_WHY, "text", "")
-            own = _card_repos(pack)
-            opened = dict(_mounted_checkouts(pack))
         lines.append(f"card {card}: ticket {ticket}, repos {', '.join(entry.get('repos') or []) or 'none named'}; lane {lane}; resolved from {source}"
                      if entry else f"card {card}: not a card cockpit made on this board ({board}); lane {lane}")
         if lane.split("-")[0] != "worker":
             lines.append("the worker write fence applies to worker lanes only: other lanes are fenced by their own rules")
-        lines.append(f"runtime {(pack or {}).get('runtime') or 'unset'}; card_repos_only {'on: ' + (', '.join(own) or 'the card names none, so nothing is narrowed') if ((pack or {}).get('egress') or {}).get('card_repos_only') else 'off'}")
-        for repo in ((pack or {}).get("repos") or {}).get("repos") or [] if ticket else []:
-            name = str(repo.get("name") or "")
-            recorded = worktree._recorded(ticket, name)
-            origin = worktree._source_of(pack, name)
-            if not recorded:
-                if _inside(path, [origin]) if origin else False:
-                    lines.append(f"{name}: no marker ({worktree._marker(ticket, name)}): its primary checkout is not opened")
-                continue
-            same = bool(origin) and os.path.realpath(recorded) == origin
-            wins = worktree._marker_wins(ticket, name, recorded, worktree.dest(ticket, name), pack)
-            branch = _git_branch(recorded)
-            if not ticket_branch(pack, branch):
-                said = f"branch {branch or '(none)'}: not a worker branch"
-            elif branch in protected_branches(pack, name):
-                said = f"branch {branch}: protected or a base branch"
-            else:
-                said = f"branch {branch}: a worker branch, not protected"
-            lines.append(f"{name}: marker -> {recorded}; names the repo's source: {'yes' if same else 'no'}; marker wins: {'yes' if wins else 'no'}; "
-                         f"{said}; opened: {'yes' if name in opened else 'no'}")
+        for folder in worktree.list_worktrees(ticket) if ticket else []:
+            lines.append(f"{os.path.basename(folder)}: worktree {folder}")
     finally:
         for key, value in before.items():
             if value is None:
@@ -1654,11 +1535,3 @@ def fence_explain(pack, card: str, path: str, lane: str = "worker-1") -> dict:
             else:
                 os.environ[key] = value
     return {"allowed": not verdict, "why": why, "lines": lines}
-
-
-def _git_branch(folder: str) -> str:
-    try:
-        done = subprocess.run(["git", "-C", folder, "branch", "--show-current"], capture_output=True, text=True, check=False)
-    except OSError:
-        return ""
-    return (done.stdout or "").strip()
