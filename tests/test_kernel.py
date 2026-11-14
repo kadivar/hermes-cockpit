@@ -1389,10 +1389,8 @@ def test_gate_runner_edges(env, monkeypatch):
     pack = load(os.environ["COCKPIT_PACK"])
     source = env["root"] / "repos" / "api"
     subprocess.run(["git", "-C", str(source), "checkout", "-qb", f"{pack['branch_prefix']}/TASK-90"], check=True)
-    assert gates._gate_folder(pack, {"name": "api", "path": "repos/api"}, "TASK-90") == str(source)
-    with pytest.MonkeyPatch.context() as mp:   # nested: undo() on the fixture's monkeypatch would drop the env fixture's COCKPIT_* too
-        mp.setattr(gates.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(OSError("no git")))
-        assert gates._gate_folder(pack, {"name": "api", "path": "repos/api"}, "TASK-90") == gates.workspace()
+    # a ticket branch in the repo's own checkout is not the ticket's checkout: the gate runs in the worktree or the workspace
+    assert gates._gate_folder(pack, {"name": "api", "path": "repos/api"}, "TASK-90") == gates.workspace()
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("COCKPIT_PACK", pack["_path"])
         mp.setenv("COCKPIT_TICKET", "TASK-91")

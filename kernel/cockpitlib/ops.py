@@ -215,48 +215,12 @@ def session_open(pack, slot, ticket):
     return open_session(pack, slot, ticket)
 
 
-def _mounted(pack) -> bool:
-    """The pack says the runtime is already mounted, so the ticket branch is checked out there."""
-    runtime = str((pack or {}).get("runtime") or "")
-    if runtime == "mounted":
-        return True
-    if runtime == "worktree":
-        return False
-    return (pack.get("slot_provider") or "none") in ("none", "")
-
-
-def _abbrev(source: str) -> str:
-    import subprocess
-    done = subprocess.run(["git", "-C", source, "rev-parse", "--abbrev-ref", "HEAD"], check=False, capture_output=True, text=True)
-    if done.returncode != 0:
-        return ""
-    return (done.stdout or "").strip()
-
-
-def _leave_in_place(source: str) -> str:
-    """The branch a mounted add must leave checked out, or empty when that checkout may move.
-
-    agent/v* is the tree the pods serve. The workspace directory is never the ticket checkout.
-    """
-    from .errors import NeedMigrate
-    from .paths import workspace
-    branch = _abbrev(source)
-    try:
-        home = os.path.realpath(source) == workspace()
-    except NeedMigrate:
-        home = False
-    if home or branch.startswith("agent/v"):
-        return branch or "HEAD"
-    return ""
-
-
 def worktree_add(pack, ticket, repo="", branch_from=""):
     from .halt import refuse
     refuse(ticket)
     names = [repo] if repo else [item["name"] for item in _repos(pack)]
     made = []
     root = os.environ.get("COCKPIT_ROOT") or os.path.dirname(pack["_dir"])
-    mounted = _mounted(pack)
     for name in names:
         source = ""
         setup = {}
@@ -267,12 +231,7 @@ def worktree_add(pack, ticket, repo="", branch_from=""):
                 if source and not os.path.isabs(source):
                     source = os.path.join(root, source)
         if source:
-            if mounted:
-                kept = _leave_in_place(source)
-                if kept:
-                    from .errors import CockpitError
-                    raise CockpitError(f"{kept} stays checked out")
-            made.append(add(ticket, name, pack.get("branch_prefix") or "work", source, branch_from=branch_from, in_place=mounted,
+            made.append(add(ticket, name, pack.get("branch_prefix") or "work", source, branch_from=branch_from,
                             base=setup.get("base") or pack.get("base_branch") or "", setup=setup))
     return made or list_worktrees(ticket)
 

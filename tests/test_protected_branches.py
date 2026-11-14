@@ -79,7 +79,7 @@ def _git(folder, *args):
 
 
 def test_a_ticket_branch_starts_from_the_fetched_base_and_a_missing_base_is_refused(tmp_path, env):
-    from cockpitlib.worktree import checkout_in_place
+    from cockpitlib.worktree import add
     origin = tmp_path / "origin.git"
     subprocess.run(["git", "init", "-q", "--bare", "-b", "master", str(origin)], check=True)
     seed = tmp_path / "seed"
@@ -92,10 +92,13 @@ def test_a_ticket_branch_starts_from_the_fetched_base_and_a_missing_base_is_refu
     _git(seed, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "on rc")
     _git(seed, "push", "-q", "origin", "HEAD:rc")
     tip = _git(seed, "rev-parse", "HEAD")
-    assert checkout_in_place("TASK-1", "work", str(work), base="rc") == str(work)
-    assert _git(work, "rev-parse", "HEAD") == tip and _git(work, "rev-parse", "--abbrev-ref", "HEAD") == "work/TASK-1"
+    stale = _git(work, "rev-parse", "HEAD")
+    first = add("TASK-1", "work", "work", str(work), base="rc")
+    assert first == str(env["root"] / "wt" / "TASK-1" / "work")
+    assert _git(first, "rev-parse", "HEAD") == tip != stale and _git(first, "rev-parse", "--abbrev-ref", "HEAD") == "work/TASK-1"
+    assert _git(work, "rev-parse", "HEAD") == stale   # the repo's own checkout stays where it was
     with pytest.raises(CockpitError, match="no nope to branch from"):
-        checkout_in_place("TASK-2", "work", str(work), base="nope")
+        add("TASK-2", "work", "work", str(work), base="nope")
     # --from wins over the base
-    assert checkout_in_place("TASK-3", "work", str(work), base="rc", branch_from="work/TASK-1") == str(work)
-    assert _git(work, "rev-parse", "HEAD") == tip
+    third = add("TASK-3", "work", "work", str(work), base="master", branch_from="work/TASK-1")
+    assert _git(third, "rev-parse", "HEAD") == tip

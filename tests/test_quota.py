@@ -1,6 +1,6 @@
 """Provider quotas are always respected: a plan window that cannot be read gates on its last good reading, a provider's
 limit holds that provider's seats until it resets, and at the ceiling a running card finishes its turn while its retry
-and new cards wait. Both fixture packs (acme mounted, bravo worktree) reach the same outcomes."""
+and new cards wait. Both fixture packs reach the same outcomes."""
 import json
 import os
 import sqlite3

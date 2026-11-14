@@ -454,7 +454,7 @@ def test_chat_reattaches_and_worktree_checks_out_again(env, monkeypatch):
     import time
     from cockpitlib.chat import _argv, _clip, end_chat, open_chat, read_chat, resize_chat, write_chat
     from cockpitlib.errors import CockpitError
-    from cockpitlib.worktree import add, checkout_in_place
+    from cockpitlib.worktree import add
     monkeypatch.delenv("COCKPIT_CHAT_ARGV", raising=False)
     monkeypatch.setenv("SHELL", "/no/such/shell")
     assert _argv()[0] == "/bin/bash"
@@ -492,29 +492,30 @@ def test_chat_reattaches_and_worktree_checks_out_again(env, monkeypatch):
     end_chat("nap")
     assert dead["ticket"] == "nap"
     source = os.path.join(os.environ["COCKPIT_ROOT"], "repos", "api")
-    assert checkout_in_place("TASK-100", "work", source, "HEAD") == source
-    assert checkout_in_place("TASK-200", "work", source, "work/TASK-100") == source
     from cockpitlib.worktree import _run
     with pytest.raises(CockpitError):
         _run(["git", "-C", source, "checkout", "no-such-branch-xyz"])
-    with pytest.raises(CockpitError):
-        checkout_in_place("TASK-1", "work", os.path.join(env["root"], "missing"), "")
-    assert checkout_in_place("TASK-100", "work", source, "HEAD") == source
+    with pytest.raises(CockpitError, match="no repo at"):
+        add("TASK-1", "api", "work", os.path.join(env["root"], "missing"))
     side = add("TASK-9", "api", "side", source)
     assert os.path.isdir(side)
     assert add("TASK-9", "api", "side", source) == side
-    add("TASK-200", "api", "work", source)
+    again = add("TASK-200", "api", "work", source, branch_from="side/TASK-9")
+    assert again == os.path.join(os.environ["COCKPIT_WT"], "TASK-200", "api")
+    assert subprocess.check_output(["git", "-C", source, "branch", "--show-current"], text=True).strip() == "main"
     from cockpitlib.worktree import list_worktrees
     open(os.path.join(os.environ["COCKPIT_WT"], "not-a-dir"), "w", encoding="utf-8").write("x")
     assert isinstance(list_worktrees(), list)
 
 
-def test_none_provider_checks_out_in_the_mounted_repo(env):
+def test_none_provider_adds_a_worktree_and_leaves_the_repo_checkout(env, capsys):
     source = os.path.join(os.environ["COCKPIT_ROOT"], "repos", "api")
+    side = os.path.join(os.environ["COCKPIT_WT"], "TASK-100", "api")
     assert main(["worktree", "add", "TASK-100", "api"]) == 0
-    branch = subprocess.check_output(["git", "-C", source, "branch", "--show-current"], text=True).strip()
-    assert branch == "work/TASK-100"
-    assert not os.path.isdir(os.path.join(os.environ["COCKPIT_WT"], "TASK-100", "api"))
+    assert capsys.readouterr().out == side + "\n"
+    assert subprocess.check_output(["git", "-C", source, "branch", "--show-current"], text=True).strip() == "main"
+    assert subprocess.check_output(["git", "-C", side, "branch", "--show-current"], text=True).strip() == "work/TASK-100"
+    assert sorted(os.listdir(os.path.dirname(side))) == ["api"]   # no marker beside the worktree
 
 
 def test_egress_gates_and_usage_follow_the_pack(env, capsys, monkeypatch):

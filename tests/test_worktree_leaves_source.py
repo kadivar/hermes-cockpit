@@ -1,13 +1,11 @@
-"""Decision 15. A mounted checkout on agent/v* is not switched, and neither is the workspace repo.
-Worktree runtime still adds wt/<ticket>/<repo>, including a held branch's suffix. Both fixture packs:
-acme is mounted, bravo is the worktree pack."""
+"""`cockpit worktree add` never switches the repo's own checkout: whatever branch it is on (agent/v*, rc, a ticket
+branch the human holds) and even when it is the workspace repo, the ticket gets wt/<ticket>/<repo> on its own branch,
+under the held branch's suffix when the human's checkout has that branch. Both fixture packs."""
 import os
-import re
 import subprocess
 
 import pytest
 
-from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -33,7 +31,7 @@ def _side(ticket, name) -> str:
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_mounted_checkout_on_an_agent_branch_is_left_in_place(env, pack_file, monkeypatch):
+def test_a_source_on_an_agent_branch_is_left_as_it_is(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     from cockpitlib.ops import worktree_add
@@ -45,22 +43,16 @@ def test_a_mounted_checkout_on_an_agent_branch_is_left_in_place(env, pack_file, 
     ticket = f"{pack['jira_project']}-151"
     before = _head(source)
     assert before == AGENT
-    if pack["runtime"] == "mounted":
-        with pytest.raises(CockpitError, match=re.escape(AGENT)):
-            worktree_add(pack, ticket, name)
-        assert _head(source) == before
-        assert not os.path.isdir(_side(ticket, name))
-    if pack["runtime"] == "worktree":
-        made = worktree_add(pack, ticket, name)
-        side = _side(ticket, name)
-        assert _head(source) == before
-        assert os.path.realpath(made[0]) == os.path.realpath(side)
-        assert os.path.realpath(side) != os.path.realpath(source)
-        assert _head(side) == f"{pack['branch_prefix']}/{ticket}"
+    made = worktree_add(pack, ticket, name)
+    side = _side(ticket, name)
+    assert _head(source) == before
+    assert os.path.realpath(made[0]) == os.path.realpath(side)
+    assert os.path.realpath(side) != os.path.realpath(source)
+    assert _head(side) == f"{pack['branch_prefix']}/{ticket}"
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_mounted_checkout_on_rc_still_checks_the_ticket_branch_out_in_place(env, pack_file, monkeypatch):
+def test_a_source_on_rc_stays_on_rc(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     from cockpitlib.ops import worktree_add
@@ -69,25 +61,17 @@ def test_a_mounted_checkout_on_rc_still_checks_the_ticket_branch_out_in_place(en
     _checkout(source, "rc")
     ticket = f"{pack['jira_project']}-152"
     branch = f"{pack['branch_prefix']}/{ticket}"
-    if pack["runtime"] == "mounted":
-        made = worktree_add(pack, ticket, name)
-        assert _head(source) == branch
-        assert os.path.realpath(made[0]) == os.path.realpath(source)
-        assert not os.path.isdir(_side(ticket, name))
-    if pack["runtime"] == "worktree":
-        made = worktree_add(pack, ticket, name)
-        side = _side(ticket, name)
-        assert _head(source) == "rc"
-        assert os.path.realpath(made[0]) == os.path.realpath(side)
-        assert _head(side) == branch
+    made = worktree_add(pack, ticket, name)
+    side = _side(ticket, name)
+    assert _head(source) == "rc"
+    assert os.path.realpath(made[0]) == os.path.realpath(side)
+    assert _head(side) == branch
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_worktree_runtime_adds_three_tickets_and_does_not_move_the_human_checkout(env, pack_file, monkeypatch):
+def test_three_tickets_are_added_and_the_human_checkout_does_not_move(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
-    if pack["runtime"] != "worktree":
-        pytest.skip("mounted runtime checks out in place; the worktree fixture pack adds the side checkout")
     from cockpitlib.ops import worktree_add
     repo = pack["repos"]["repos"][0]
     name = repo["name"]
@@ -113,7 +97,7 @@ def test_a_worktree_runtime_adds_three_tickets_and_does_not_move_the_human_check
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_mounted_workspace_checkout_is_not_switched(env, pack_file, monkeypatch):
+def test_a_workspace_checkout_is_not_switched(env, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     from cockpitlib.ops import worktree_add
@@ -133,31 +117,9 @@ def test_a_mounted_workspace_checkout_is_not_switched(env, pack_file, monkeypatc
     assert _head(folder) == stay
     repo["path"] = str(folder)
     ticket = f"{pack['jira_project']}-154"
-    if pack["runtime"] == "mounted":
-        with pytest.raises(CockpitError, match=re.escape(stay)):
-            worktree_add(pack, ticket, name)
-        assert _head(folder) == stay
-        assert not os.path.isdir(_side(ticket, name))
-    if pack["runtime"] == "worktree":
-        made = worktree_add(pack, ticket, name)
-        side = _side(ticket, name)
-        assert _head(folder) == stay
-        assert os.path.realpath(made[0]) == os.path.realpath(side)
-        assert os.path.realpath(side) != os.path.realpath(folder)
-        assert _head(side) == f"{pack['branch_prefix']}/{ticket}"
-
-
-def test_an_unreadable_branch_and_an_unset_workspace_do_not_hold_the_checkout(tmp_path, monkeypatch):
-    """No git HEAD, and the workspace path is not configured: the checkout may still move."""
-    from cockpitlib.errors import NeedMigrate
-    from cockpitlib import paths
-    from cockpitlib.ops import _abbrev, _leave_in_place
-    empty = tmp_path / "empty"
-    empty.mkdir()
-    assert _abbrev(str(empty)) == ""
-
-    def unset():
-        raise NeedMigrate()
-
-    monkeypatch.setattr(paths, "workspace", unset)
-    assert _leave_in_place(str(empty)) == ""
+    made = worktree_add(pack, ticket, name)
+    side = _side(ticket, name)
+    assert _head(folder) == stay
+    assert os.path.realpath(made[0]) == os.path.realpath(side)
+    assert os.path.realpath(side) != os.path.realpath(folder)
+    assert _head(side) == f"{pack['branch_prefix']}/{ticket}"

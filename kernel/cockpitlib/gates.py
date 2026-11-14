@@ -155,24 +155,12 @@ def stop_gate(ticket: str) -> str:
 
 
 def _gate_folder(pack, repo, ticket: str) -> str:
-    """The ticket's checkout of this repo; else a mounted source on a ticket branch; else the workspace."""
+    """The ticket's checkout of this repo; else the workspace."""
     name = str((repo or {}).get("name") or "")
     from .paths import wt
     folder = os.path.join(wt(), ticket, name) if ticket and name else ""
     if folder and os.path.isdir(folder):
         return folder
-    source = str((repo or {}).get("path") or "")
-    base = os.environ.get("COCKPIT_ROOT") or ""
-    if source and not os.path.isabs(source) and base:
-        source = os.path.join(base, source)
-    if source and os.path.isdir(source):
-        from .pack import ticket_branch
-        try:
-            done = subprocess.run(["git", "-C", source, "branch", "--show-current"], capture_output=True, text=True, check=False)
-        except OSError:
-            done = None
-        if done is not None and ticket_branch(pack, (done.stdout or "").strip()):
-            return source
     return workspace()
 
 
@@ -255,7 +243,7 @@ def run_gates(pack, repo_name: str = "", record_baseline: bool = False, run_id: 
 
 
 def _ticket_repos(repos, roots, ticket: str) -> tuple:
-    """The repos a gate run covers: the ones the ticket has a checkout of (or a mounted source on its branch). A repo
+    """The repos a gate run covers: the ones the ticket has a checkout of (or a source on a ticket branch). A repo
     that falls back to the workspace holds nothing of the ticket's to gate, and its tools fail there. When the ticket
     has no checkout at all, every repo runs, as before."""
     if not ticket:

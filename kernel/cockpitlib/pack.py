@@ -18,7 +18,6 @@ KNOWN = {
     "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
     "tracker", "forge", "outbox", "watchers", "perf", "export", "environments", "capacity", "prompts", "advisor", "awake",
     "ide", "desktop", "board_done_days", "asks", "protected_branches", "lanes", "demo_login_origins", "worktree_gc",
-    "worker_branch_prefixes",
 }
 # Fixes to the Hermes Desktop a pack may opt into by name (desktop.overrides); what each one writes lives in the
 # desktop half (desktop/src/lib/overrides.js), so a pack chooses among them and cannot write anything else.
@@ -90,6 +89,8 @@ def load(path: str) -> dict:
     raw = yaml.safe_load(open(path, encoding="utf-8"))
     if not isinstance(raw, dict):
         raise PackError("pack.yaml must be a mapping")
+    if "worker_branch_prefixes" in raw:
+        raise PackError("unknown key worker_branch_prefixes: it was removed; a ticket's code lives only in its worktree, on branch_prefix/<ticket>")
     unknown = [key for key in raw if key not in KNOWN]
     if unknown:
         raise PackError(f"unknown key {unknown[0]}")
@@ -99,7 +100,6 @@ def load(path: str) -> dict:
     _require(data)
     _ticket_pattern(data)
     _protected_branches(data)
-    _worker_branch_prefixes(data)
     data["skills_dir"] = _skills(data)
     _grooming(data)
     _bump_sequence(data)
@@ -185,30 +185,11 @@ def _protected_branches(data) -> None:
     data["protected_branches"] = [item.strip() for item in raw]
 
 
-def _worker_branch_prefixes(data) -> None:
-    """worker_branch_prefixes: more branch prefixes (besides branch_prefix) whose mounted checkout is a worker's ticket
-    checkout — a pack whose release units live on branches it did not name (agent/…, a person's own prefix). Optional;
-    a prefix is one path segment, and never a protected or base branch."""
-    raw = data.get("worker_branch_prefixes")
-    if raw is None:
-        return
-    reserved = {"master", "main", "rc", str(data.get("base_branch") or ""), *data.get("protected_branches", [])}
-    if not isinstance(raw, list) or not all(isinstance(item, str) and re.fullmatch(r"[A-Za-z0-9._-]+", item.strip())
-                                            and item.strip() not in reserved for item in raw):
-        raise PackError("worker_branch_prefixes must be a list of branch prefixes (one segment each, never a protected or base branch)")
-    data["worker_branch_prefixes"] = [item.strip() for item in raw]
-
-
-def ticket_branch(pack, branch: str) -> bool:
-    """A branch a worker's ticket checkout may be on: branch_prefix/…, or a worker_branch_prefixes one."""
-    prefixes = [str((pack or {}).get("branch_prefix") or "work"), *((pack or {}).get("worker_branch_prefixes") or [])]
-    return any(str(branch or "").startswith(prefix + "/") for prefix in prefixes)
-
-
 def _runtime(data) -> None:
+    """runtime: worktree, or absent, which means the same: a ticket's code is checked out under wt/<ticket>/<repo>."""
     raw = data.get("runtime") or ""
-    if raw not in ("", "mounted", "worktree"):
-        raise PackError("runtime")
+    if raw not in ("", "worktree"):
+        raise PackError("runtime: the mounted runtime was removed; use worktree" if raw == "mounted" else "runtime")
     if raw:
         data["runtime"] = raw
 
@@ -928,8 +909,8 @@ def _egress(egress) -> None:
     if not isinstance(probes, dict) or set(probes) - {"refused", "allowed"} or not all(
             isinstance(value, list) and all(isinstance(item, str) and item for item in value) for value in probes.values()):
         raise PackError("egress.yaml host_probes is {refused: [commands], allowed: [commands]}")
-    if not isinstance(egress.get("card_repos_only", False), bool):
-        raise PackError("egress.yaml card_repos_only is true or false")
+    if "card_repos_only" in egress:
+        raise PackError("egress.yaml: unknown key card_repos_only: it was removed; a worker writes only in its ticket's worktrees")
     seats = [kind for kind in SEAT_KINDS if kind not in ("_common", "root")]
     for field in ("role_deny", "write_roots"):
         block = egress.get(field) or {}

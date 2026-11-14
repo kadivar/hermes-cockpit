@@ -81,7 +81,7 @@ notify:
   pr_comments: ["bin/notify", "{event}", "{ticket}"]
 skills_dir: "@skills"
 slot_provider: none
-runtime: mounted
+runtime: worktree
 slot_browser: ["true"]
 dev_servers:
   - ["true"]
