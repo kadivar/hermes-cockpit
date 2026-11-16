@@ -2466,7 +2466,7 @@ def session_open(pack, slot, ticket, repos=()) -> str:
     # The bring-up (a detached `cockpit slot bringup N`) runs the pack's up, the slot browser, and the dev servers.
     warm_slot(number, ticket, who, pack)
     if (pack.get("slot_provider") or "none") in ("none", "", "pack"):
-        held = _ticket_repos(pack, ticket)   # the ticket's own checkouts when it has some (pp-session), else every repo
+        held = _ticket_repos(pack, ticket)   # the ticket's own checkouts when it has some (a per-ticket session), else every repo
         for name in held:
             worktree_add(pack, ticket, name)
         if not held:

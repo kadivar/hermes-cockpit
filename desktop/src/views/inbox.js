@@ -457,7 +457,7 @@ function Inbox({ rows, refresh, openAll }) {
   // the row says why in plain words (cockpitlib.health reads the run's output); the pane keeps the raw output behind a fold
   // a stack advisory the watch alerts on: an acknowledged one never comes back here; the Platform tab keeps it
   for (const a of security ? alerts : []) items.push({ key: 'adv' + a.id, icon: '🛡', ticket: 'platform', what: advisoryWhat(a), action: 'advisory', ts: a.last_seen, color: severityColor(a), advisory: a })
-  // a plugin's PR it is done with (a release that reached handoff): merge it when you are ready, as PP's approved PR
+  // a plugin's PR it is done with (a release that reached handoff): merge it when you are ready, as its approved PR
   // says; its tickets' ticket-done ack follows the merge
   for (const m of ((q.data && q.data.merge_ready) || [])) items.push({ key: `merge:${m.repo}#${m.number}`, icon: '👍', ticket: m.tickets[0] || 'platform',
     what: `${m.repo.split('.')[0]} #${m.number} is ready to merge (${m.tickets.join(', ')}) — merge when you are ready; the final ack follows the merge`,

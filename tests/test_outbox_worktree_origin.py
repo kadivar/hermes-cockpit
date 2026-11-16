@@ -126,7 +126,7 @@ def test_without_a_ticket_worktree_the_primary_ref_is_used_as_before(env, pack_f
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_cockpit_only_install_refuses_early_only_what_verify_would_refuse_later(env, pack_file, monkeypatch):
-    """The PP-shaped scenario: the fixture packs, cockpit alone (no supervisor plugin). Clean worktree: the intent
+    """A cockpit-only pack (worktree runtime, no supervisor): the fixture packs, cockpit alone (no supervisor plugin). Clean worktree: the intent
     verifies. Diverged worktree: `new` refuses, and the intent the old code would have filed fails verify. --sha: as before."""
     pack, name, ticket, source, wt, branch = _setup(env, pack_file, monkeypatch, 2008)
     clean = create(pack, ticket, "push-branch", "c", "ship", {"repo": name, "branch": branch})

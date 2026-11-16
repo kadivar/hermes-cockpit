@@ -262,7 +262,7 @@ def path(fake):
 
 def test_a_status_two_steps_away_is_reached_through_the_one_between():
     fake = Workflow()
-    _url, out, _made = connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "SFD-930")
+    _url, out, _made = connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "ACME-930")
     assert path(fake) == ["To Do", "In Progress"], "never through RELEASED or Archived"
     assert out == "from To Plan through To Do: In Progress → Start (status now In Progress)"
     assert fake.status == "In Progress"
@@ -273,34 +273,34 @@ def test_a_step_that_leads_nowhere_is_undone_before_the_next_is_tried():
     moves["Blocked"] = [("Unblock", "To Plan")]
     fake = Workflow(moves=moves)
     fake.STATUSES = {**Workflow.STATUSES, "Blocked": "new"}   # tried first, as a not-started status would be
-    connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "SFD-930")
+    connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "ACME-930")
     assert path(fake) == ["Blocked", "To Plan", "To Do", "In Progress"]
 
 
 def test_no_route_leaves_the_issue_where_it_started_and_says_what_was_tried():
     fake = Workflow(moves={"To Plan": [("Hold", "Blocked")], "Blocked": [("Unblock", "To Plan")]})
     with pytest.raises(CockpitError, match=r"no transition means 'In Progress' from 'To Plan', nor from \['Blocked'\].*back at 'To Plan'"):
-        connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "SFD-930")
+        connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "ACME-930")
     assert fake.status == "To Plan" and path(fake) == ["Blocked", "To Plan"]
 
 
 def test_a_step_with_no_way_back_says_where_the_issue_is():
     fake = Workflow(moves={"To Plan": [("Hold", "Blocked")], "Blocked": []})
-    with pytest.raises(CockpitError, match="no way back: SFD-930 is at 'Blocked'"):
-        connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "SFD-930")
+    with pytest.raises(CockpitError, match="no way back: ACME-930 is at 'Blocked'"):
+        connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "ACME-930")
 
 
 def test_only_done_statuses_on_offer_is_no_route_at_all():
     fake = Workflow(moves={"To Plan": []})
     with pytest.raises(CockpitError, match="no transition means 'In Progress' from 'To Plan'; available"):
-        connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "SFD-930")
+        connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "ACME-930")
     assert path(fake) == []
 
 
 def test_a_dry_run_says_the_route_it_would_try_and_moves_nothing():
     fake = Workflow()
-    _url, out, _made = connector_tracker(fake, dry_run=True).transition({"payload": {"to": "In Progress"}}, {}, "SFD-930")
-    assert out == "would move SFD-930 → Plan, then → In Progress if the workflow allows it from there"
+    _url, out, _made = connector_tracker(fake, dry_run=True).transition({"payload": {"to": "In Progress"}}, {}, "ACME-930")
+    assert out == "would move ACME-930 → Plan, then → In Progress if the workflow allows it from there"
     assert path(fake) == []
 
 
@@ -310,15 +310,15 @@ def test_a_status_jira_does_not_categorise_is_never_a_way_through():
     original = fake._row
     fake._row = lambda name, to, index: {**original(name, to, index), "to": {"name": to}}
     with pytest.raises(CockpitError, match="no transition means 'In Progress' from 'To Plan'; available"):
-        connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "SFD-930")
+        connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "ACME-930")
     assert path(fake) == []
 
 
 def test_an_issue_already_where_it_is_asked_to_go_is_not_walked_away_and_back():
     """Two cards on one ticket each ask to start it; the second finds it In Progress with no In Progress transition."""
     fake = Workflow(status="In Progress")
-    _url, out, _made = connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "SFD-930")
-    assert out == "SFD-930 is already In Progress" and path(fake) == []
+    _url, out, _made = connector_tracker(fake).transition({"payload": {"to": "In Progress"}}, {}, "ACME-930")
+    assert out == "ACME-930 is already In Progress" and path(fake) == []
 
 
 def test_the_route_never_steps_backwards():
@@ -327,5 +327,5 @@ def test_the_route_never_steps_backwards():
     fake = Workflow(status="In Progress", moves={"In Progress": [("Back to plan", "To Plan")], "To Plan": [("Review", "In Review")]})
     fake.STATUSES = statuses
     with pytest.raises(CockpitError, match="no transition means 'In Review' from 'In Progress'; available"):
-        connector_tracker(fake).transition({"payload": {"to": "In Review"}}, {}, "SFD-930")
+        connector_tracker(fake).transition({"payload": {"to": "In Review"}}, {}, "ACME-930")
     assert path(fake) == [] and fake.status == "In Progress"

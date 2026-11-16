@@ -175,7 +175,7 @@ def test_the_direct_reader_never_refreshes_and_says_why_it_could_not_read(env, t
 
 @pytest.fixture
 def sub_pack(request, env, monkeypatch):
-    """A copy of the fixture pack with every seat on the Claude subscription provider (Serveflow's shape)."""
+    """A copy of the fixture pack with every seat on the Claude subscription provider (a subscription-only pack)."""
     import shutil
     import yaml
     dest = env["root"] / "packs" / os.path.basename(os.path.dirname(request.param))
@@ -235,7 +235,7 @@ def test_when_hermes_cannot_read_the_subscription_the_direct_reader_answers_and_
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_provider_hermes_reads_keeps_hermess_reader_and_others_never_reach_the_direct_one(env, pack_file, monkeypatch):
-    """PP's path: Hermes's reader answers (claude-code included), so the direct reader is never asked; nor for a
+    """A cockpit-only pack's path: Hermes's reader answers (claude-code included), so the direct reader is never asked; nor for a
     provider that is not a Claude subscription, nor for one Hermes has no reader for (unmetered stays unmetered)."""
     from cockpitlib import claude_oauth
     from cockpitlib.settings import budget_state

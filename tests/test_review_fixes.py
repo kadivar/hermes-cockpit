@@ -72,7 +72,7 @@ def test_a_read_only_seat_cannot_write_outside_its_roots_by_any_shell_form(env, 
                f"cd {mine} && a | b > r.txt", f"cmd > {mine}/o 2>&1",
                # a cd that runs into a folder that exists holds for every later command, as the shell does
                f"cd {mine}; npm test > out.log", f"cd {mine}\nnpm test > out.log", f"cd {mine} || exit 1; cmd > out",
-               # PP's own forms: quoted > and tee are data, here-documents are data, $VAR and mkdir -p folders are followed
+               # a cockpit-only pack's own forms: quoted > and tee are data, here-documents are data, $VAR and mkdir -p folders are followed
                "docker exec api-php-agent-1 php artisan tinker --execute='echo App\\Models\\Survey::find(5)->title;'",
                f"jq '.[] | select(.n>0)' {mine}/x.json", "awk 'NR>1' report.csv | wc -l", "grep -rn tee src/", "echo '<b>x</b>'",
                f"cat > {mine}/notes.md <<'EOF'\n# Notes\n> a quote\ncd app && npm test > out.txt\nEOF",
@@ -185,7 +185,7 @@ def test_the_plan_gate_opens_only_on_the_human_s_go_after_the_plan(env, pack_fil
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_an_in_tool_advisor_line_recorded_after_the_go_does_not_hold_the_plan(env, pack_file, monkeypatch):
-    """PP's advisor runs in the coding tool; its C0 line may be recorded (`advise --said`) after the human answered the plan."""
+    """A cockpit-only pack's advisor runs in the coding tool; its C0 line may be recorded (`advise --said`) after the human answered the plan."""
     from cockpitlib import advise, plangate
     from cockpitlib.kanban import BoardWrites, place_card
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -313,7 +313,7 @@ def test_a_denied_privileged_login_does_not_come_back_until_the_lane_asks_again(
     assert [row["card"] for row in lend.inbox_rows(pack)] == [card]
     lend.deny(card, pack)
     assert [row for row in lend.inbox_rows(pack) if row["card"] == card] == []
-    # with privileged.on_deny: resume (PP) the card resumes; the same request asked again gets its Approve row
+    # with privileged.on_deny: resume (a cockpit-only pack) the card resumes; the same request asked again gets its Approve row
     resumed = {**pack, "privileged": {**pack["privileged"], "on_deny": "resume"}}
     other = place_card(pack["board"], f"{ticket}: tester", "tester-1", "ready")
     writes = BoardWrites(pack["board"])
@@ -337,7 +337,7 @@ def test_the_test_run_go_counts_the_screenshot_waiver_and_never_a_lane_s_word(en
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_tester_is_sent_back_for_every_gap_its_run_still_has(env, pack_file, monkeypatch):
-    """testflow.send_back keeps the old pipeline's rule (pp-board unfinished_runs): a row without its screenshot is unfinished."""
+    """testflow.send_back keeps the old pipeline's rule (its board's unfinished_runs): a row without its screenshot is unfinished."""
     from cockpitlib import housekeeping
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = {**load(pack_file), "testflow": {"send_back": 0}}
@@ -360,7 +360,7 @@ def test_a_refusal_row_shows_as_pp_showed_it_and_an_amend_settles_only_its_own_i
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     ticket = f"{pack['jira_project']}-907"
-    refusals.record(ticket, "jira-comment", "", "human", "the human's own act")   # no card: shown, as the old PP did
+    refusals.record(ticket, "jira-comment", "", "human", "the human's own act")   # no card: shown, as the old pipeline did
     assert [row["type"] for row in refusals.unresolved(pack)] == ["jira-comment"]
     refusals.record(ticket, "pr-comment", "", "reviewer-1", "the body names no thread", intent=f"{ticket}/003-pr-comment")
     stamp = refusals.find(f"{ticket}|pr-comment||{ticket}/003-pr-comment")["at"]
@@ -538,7 +538,7 @@ def test_a_redo_with_skill_hold_with_a_rework_carries_the_skill(env, pack_file, 
 def test_a_git_move_is_refused_by_verb_in_every_shell_form(env, tmp_path, monkeypatch):
     """egress.git_deny judges git on its argv, not on a regex over the line: options before the verb are skipped, the
     verb is compared exactly (merge-base is not merge), a flagged entry needs its flag, and tag/branch alone mean the
-    forms that change the repository. V3-11-0, 2026-10-30: the regex rule refused `git merge-base` and let `git -C x
+    forms that change the repository. The old regex rule refused `git merge-base` and let `git -C x
     merge` through."""
     from cockpitlib import egress
     copied = tmp_path / "packs" / "acme"

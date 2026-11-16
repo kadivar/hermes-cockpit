@@ -4,7 +4,8 @@ version = "0.1.0"
 description = "Lanes, an outbox gate, and a workspace pack for Hermes."
 readme = "README.md"
 requires-python = ">=3.11"
-license = "MIT"
+license = "PolyForm-Noncommercial-1.0.0"
+license-files = ["LICENSE"]
 dependencies = [
   "PyYAML>=6,<7",
   "jsonschema>=4,<5",
