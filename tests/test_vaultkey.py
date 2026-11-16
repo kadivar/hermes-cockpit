@@ -19,7 +19,7 @@ PASSPHRASE = "correct horse battery"
 @pytest.fixture
 def locked_book(env, monkeypatch):
     """A vault sealed to a passphrase key, its agent told never to prompt (pinentry-program /bin/false)."""
-    gnupg = os.path.join(str(env["home"]), "gnupg-pp")
+    gnupg = os.path.join(str(env["home"]), "gnupg-test")
     os.makedirs(gnupg, mode=0o700)
     monkeypatch.setenv("GNUPGHOME", gnupg)
     open(os.path.join(gnupg, "gpg-agent.conf"), "w", encoding="utf-8").write("pinentry-program /bin/false\n")

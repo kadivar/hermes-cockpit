@@ -1,7 +1,7 @@
 """A finished question card's answer, as the Inbox lists it.
 
 A question kickoff (a mode whose capacity bucket is `question`: the analyst) ends with the board's complete call, and
-the Inbox lists open cards only, so the answer sat in the Board's Done stack (SA-13363, 2026-10-29). Here each done
+the Inbox lists open cards only, so the answer sat in the Board's Done stack, where nobody saw it. Here each done
 question card is a row until the human uses it (a reopen, a rework, a kickoff that cites it) or dismisses it: the
 lane's summary, the files it wrote under qa/<ticket>/ as references, the first report rendered. The state is a file
 (watch/answers.json), so the row survives a restart and holds no seat; the Board's card is unchanged.
@@ -132,7 +132,7 @@ def references(ticket: str, started, completed, summary: str = "") -> list:
 
 def shared_files(ticket: str, kind: str) -> list:
     """The ticket's own files of this question kind (`<kind>-*.md` at the top of qa/<ticket>/), for a card that wrote
-    none of its own in its run: a later card of the kind rewrote them (SA-13363's second analyst card rewrote the
+    none of its own in its run: a later card of the kind rewrote them (a ticket's second analyst card can rewrite the
     first's findings). Marked `shared`, so the pane says they are the ticket's, not this card's."""
     folder = os.path.join(qa(), ticket)
     if not ticket or not kind or not os.path.isdir(folder):

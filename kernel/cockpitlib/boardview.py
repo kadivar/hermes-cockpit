@@ -81,7 +81,7 @@ def _block_payloads(connection, card_id: str, tables) -> list:
 
 
 DONE_DAYS = 2
-# A tracker ticket ends in its number (SFD-930). A key that does not (SFD-PLATFORM, V3-11-0-REL) groups cockpit's or a
+# A tracker ticket ends in its number (ACME-930). A key that does not (ACME-PLATFORM, REL-2-0-0) groups cockpit's or a
 # plugin's own work: it keeps the days window, or one open item would bring back all of its history.
 TRACKER_TICKET = re.compile(r"-\d+$")
 

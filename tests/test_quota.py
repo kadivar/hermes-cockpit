@@ -169,7 +169,7 @@ def test_a_reader_that_never_answered_raises_no_reading_yet_and_refuses_no_card(
     row = _rows()["plan-usage-" + worked]
     assert row["what"].endswith("no reading yet")
     assert "plan-usage-" + judged not in _rows()
-    # Unreadable is not over: a card still starts (PP's packs keep working without a reading).
+    # Unreadable is not over: a card still starts (a pack without a reading keeps working).
     kicked = _client().post("/kickoff", json={"ticket": "TASK-100", "mode": "analyst", "prompt": "why"})
     assert kicked.status_code == 200, kicked.text
 

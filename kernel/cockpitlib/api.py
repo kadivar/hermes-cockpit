@@ -202,7 +202,7 @@ def outbox_create(ticket: str, kind: str, card: str, summary: str, payload: dict
 
 
 def halted(ticket: str) -> str:
-    """'' when the ticket takes new cards; otherwise why it does not, in cockpit's words ("SFD-1 is halted ...")."""
+    """'' when the ticket takes new cards; otherwise why it does not, in cockpit's words ("ACME-1 is halted ...")."""
     from .halt import describe, halted as record
     found = record(ticket or "")
     return describe(ticket, found) if found else ""

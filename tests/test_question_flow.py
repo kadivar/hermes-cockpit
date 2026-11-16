@@ -1,4 +1,4 @@
-"""The question flow (2026-10-29, SA-13363): a finished analyst card's answer reaches the Inbox with the files the lane
+"""The question flow: a finished analyst card's answer reaches the Inbox with the files the lane
 wrote; a done card shows its completion summary; "block…" is a tester verdict on tester cards only; a reopen or rework
 retires the ticket's pending ticket-done; the lending flow works for a non-tester card."""
 import json

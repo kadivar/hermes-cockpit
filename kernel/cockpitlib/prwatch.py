@@ -20,8 +20,8 @@ from .timeutil import iso
 QUIET_SECONDS = 2 * 3600
 STALE_HOURS = 72
 PRAISE = ("lgtm", "looks good", "nice", "thanks", "thank you")
-# A comment asks for work only the team's way: a finding tag at the start of a line (B:, CS:, Q:, PP:, NTH:, bold or not, in
-# a list or a quote) or a suggestion block. A verdict's own body without one is informational: "looks good to me", "a few
+# A comment asks for work only the team's way: a finding tag at the start of a line (one of DEFAULT_TAGS
+# followed by a colon, bold or not, in a list or a quote) or a suggestion block. A verdict's own body without one is informational: "looks good to me", "a few
 # questions there" point at the inline comments, which are counted on their own. An acknowledgement closes a thread.
 DEFAULT_TAGS = ("B", "CS", "Q", "PP", "NTH")
 SUGGESTION = re.compile(r"```suggestion\b")

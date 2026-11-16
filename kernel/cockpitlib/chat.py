@@ -367,7 +367,7 @@ _TICKET_KEY = re.compile(r"^([A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*)*-[0-9]+)")
 
 def ticket_of_transcript(path: str) -> str:
     """The ticket a transcript belongs to: what stands where the glob says {ticket}. A folder named after the
-    checkout ("…-wt-SA-13167-survey-api") gives its key; without a {ticket} in the glob, the folder's name."""
+    checkout ("…-wt-ACME-123-api-service") gives its key; without a {ticket} in the glob, the folder's name."""
     _command, template = _coding_spec()
     prefix = template.split("{ticket}", 1)[0].replace("{root}", root()) if "{ticket}" in template else ""
     for candidate in (path, os.path.realpath(path)):

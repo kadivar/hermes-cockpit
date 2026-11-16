@@ -28,7 +28,7 @@ def world(tmp_path, monkeypatch):
     return {"board": str(board), "lanes": str(lanes), "pack": {"board": "demo"}}
 
 
-def add_card(world, card, status, lane="tester-1", title="SFD-1: chrome-qa", started=None, ended=None, beat=None, run="running", error="", reason="", runs=1):
+def add_card(world, card, status, lane="tester-1", title="ACME-1: chrome-qa", started=None, ended=None, beat=None, run="running", error="", reason="", runs=1):
     now = time.time()
     db = sqlite3.connect(world["board"])
     db.execute("insert into tasks values (?,?,?,?,?,?)", (card, title, status, lane, now - 600, reason))
@@ -63,7 +63,7 @@ def test_the_board_groups_cards_by_status_with_age_heartbeat_and_crashes(world):
     add_card(world, "t_c", "done", ended=time.time() - 30, run="crashed", error="worker lost", runs=2)
     rows = L.board_rows(world["pack"])
     by = {row["id"]: row for row in rows}
-    assert by["t_a"]["ticket"] == "SFD-1" and by["t_a"]["step"] == "chrome-qa" and by["t_a"]["beat"] < 10
+    assert by["t_a"]["ticket"] == "ACME-1" and by["t_a"]["step"] == "chrome-qa" and by["t_a"]["beat"] < 10
     assert "\x1b" not in by["t_b"]["note"] and by["t_c"]["crashes"] == 2 and by["t_c"]["beat"] is None
     text = "\n".join(L.render_board(world["pack"], rows, PLAIN, 140, clock="10:00:00"))
     assert "1 running" in text and "1 closed" in text and "RUNNING" in text and "BLOCKED" in text and "RECENT" in text
@@ -74,8 +74,8 @@ def test_the_board_groups_cards_by_status_with_age_heartbeat_and_crashes(world):
 
 def test_the_board_filters_and_prints_json(world, capsys):
     add_card(world, "t_a", "running")
-    add_card(world, "t_b", "ready", lane="worker-1", title="SFD-2: dev")
-    assert L.run_board(world["pack"], ["SFD-2", "--json"]) == 0
+    add_card(world, "t_b", "ready", lane="worker-1", title="ACME-2: dev")
+    assert L.run_board(world["pack"], ["ACME-2", "--json"]) == 0
     assert [row["id"] for row in json.loads(capsys.readouterr().out)] == ["t_b"]
     assert L.run_board(world["pack"], ["--lane", "tester-1", "--status", "running"]) == 0
     out = capsys.readouterr().out
@@ -126,11 +126,11 @@ def test_the_feed_reads_new_rows_once_and_a_closed_card_one_last_time(world):
 
 def test_the_feed_filters_and_forgets_old_keys(world, monkeypatch):
     add_card(world, "t_a", "running")
-    add_card(world, "t_b", "running", lane="worker-1", title="SFD-2: dev")
+    add_card(world, "t_b", "running", lane="worker-1", title="ACME-2: dev")
     say(world, "s1", "user", "card t_a")
     event(world, "t_a", "claimed")
     event(world, "t_b", "crashed")
-    assert L.Feed(world["pack"], ticket="SFD-2").poll()[0]["bad"] is True
+    assert L.Feed(world["pack"], ticket="ACME-2").poll()[0]["bad"] is True
     assert all(row["who"] == "tester-1" for row in L.Feed(world["pack"], lane="tester-1").poll())
     monkeypatch.setattr(L, "SEEN_ROWS", 1)
     feed = L.Feed(world["pack"])
@@ -167,7 +167,7 @@ def test_a_lane_lookup_is_cached_and_survives_a_broken_database(world, monkeypat
     ({"kind": "event", "text": "done", "bad": False}, "◆ done"),
 ])
 def test_each_kind_of_row_prints(entry, expected):
-    lines = L.format_entry({"who": "tester-1", "ticket": "SFD-1", "ts": "2026-01-01T10:00:00Z", **entry}, PLAIN, 120)
+    lines = L.format_entry({"who": "tester-1", "ticket": "ACME-1", "ts": "2026-01-01T10:00:00Z", **entry}, PLAIN, 120)
     assert expected in lines[0] and "tester-1" in lines[0]
 
 
@@ -185,7 +185,7 @@ def test_rows_are_clean_short_and_optional():
 
 
 def test_no_control_sequence_from_a_title_lane_or_transcript_reaches_the_terminal(world):
-    add_card(world, "t_a", "running", title="SFD-1: \x1b[2Jevil", lane="bad\x1b]0;x\x07lane")
+    add_card(world, "t_a", "running", title="ACME-1: \x1b[2Jevil", lane="bad\x1b]0;x\x07lane")
     event(world, "t_a", "crashed")
     [row] = L.board_rows(world["pack"])
     assert "\x1b" not in row["step"] + row["lane"]
@@ -200,7 +200,7 @@ def test_an_older_board_without_runs_or_columns_still_lists_its_cards(world, tmp
     old = tmp_path / "old.db"
     db = sqlite3.connect(old)
     db.execute("create table tasks (id text, title text)")
-    db.execute("insert into tasks values ('t_o', 'SFD-9: dev')")
+    db.execute("insert into tasks values ('t_o', 'ACME-9: dev')")
     db.commit()
     db.close()
     monkeypatch.setattr(L, "db_path", lambda slug: str(old))
@@ -237,7 +237,7 @@ def test_live_once_prints_and_json_keeps_the_rows(world, capsys):
     assert "card t_a" in capsys.readouterr().out
     assert L.run_live(world["pack"], ["--once", "--no-tools"]) == 0
     assert "output" not in capsys.readouterr().out
-    assert L.run_live(world["pack"], ["SFD-1", "--once", "--json", "--minutes", "2"]) == 0
+    assert L.run_live(world["pack"], ["ACME-1", "--once", "--json", "--minutes", "2"]) == 0
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert rows and all("html" not in row for row in rows)
     with pytest.raises(ValueError, match="number"):
@@ -266,8 +266,8 @@ def test_watching_redraws_and_gives_the_terminal_back(world, monkeypatch):
 
 def test_live_pins_a_status_line_and_gives_the_terminal_back(world, monkeypatch):
     add_card(world, "t_a", "running")
-    add_card(world, "t_w", "ready", lane="worker-1", title="SFD-2: dev")
-    add_card(world, "t_z", "blocked", lane="worker-1", title="SFD-3: dev")
+    add_card(world, "t_w", "ready", lane="worker-1", title="ACME-2: dev")
+    add_card(world, "t_z", "blocked", lane="worker-1", title="ACME-3: dev")
     say(world, "s1", "user", "card t_a")
     screen = Screen()
     handlers = []
@@ -277,11 +277,11 @@ def test_live_pins_a_status_line_and_gives_the_terminal_back(world, monkeypatch)
     assert L.run_live(world["pack"], []) == 0
     handlers[0]()
     out = screen.getvalue()
-    assert "\033[1;" in out and "1 running" in out and "1 waiting" in out and "1 blocked" in out and "SFD-1 chrome-qa" in out
+    assert "\033[1;" in out and "1 running" in out and "1 waiting" in out and "1 blocked" in out and "ACME-1 chrome-qa" in out
     assert out.rstrip("\n").endswith("\033[2K")
     assert "no card running" in L._status_line([], PLAIN, 120)
     busy = L.board_rows(world["pack"])
-    assert "…" in L._status_line(busy, PLAIN, 60, ticket="SFD-1")
+    assert "…" in L._status_line(busy, PLAIN, 60, ticket="ACME-1")
 
 
 def test_the_cli_runs_them_and_a_wrong_argument_prints_the_usage(world, monkeypatch, capsys):

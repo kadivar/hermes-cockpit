@@ -9602,12 +9602,12 @@ def test_a_pane_button_queues_the_rows_own_request_back_to_its_plugin(env, pack_
     monkeypatch.setenv("COCKPIT_PACK", _plugged(pack_file, tmp_path))
     client = _client()
     ident = api.inbox_row("supervisor", {
-        "id": "stuck:U1/check", "what": "check is stuck on U1", "tone": "danger", "ticket": "SFD-1",
+        "id": "stuck:U1/check", "what": "check is stuck on U1", "tone": "danger", "ticket": "ACME-1",
         "detail": {"title": "check is stuck on U1", "brief": "it stopped",
                    "actions": [{"label": "Requeue", "act": {"release": "V1-0-0", "action": "requeue"}},
                                {"label": "Open the release", "href": "/supervisor"}]}})
     listed = client.get("/needs-you").json()["plugins"][0]
-    assert listed["ticket"] == "SFD-1" and listed["detail"]["actions"][0]["label"] == "Requeue"
+    assert listed["ticket"] == "ACME-1" and listed["detail"]["actions"][0]["label"] == "Requeue"
 
     answered = client.post("/plugin-act", json={"plugin": "supervisor", "id": ident, "index": 0})
     assert answered.status_code == 200, answered.text
@@ -9983,7 +9983,7 @@ def test_release_cards_of_other_lanes_and_kickoff_worker_cards_take_no_slot(env,
 
 
 def test_a_worktree_pack_with_three_slots_works_its_kickoff_flow_as_before(env, monkeypatch):
-    """PP's shape (a worktree runtime, three slots, every card a human kickoff): intake claims a slot, the ticket's
+    """A cockpit-only pack (a worktree runtime, no supervisor, three slots, every card a human kickoff): intake claims a slot, the ticket's
     worker card works in it without a second one, and another ticket's worker card takes none. Release worker cards
     of three tickets fill the three slots, and a fourth waits."""
     from cockpitlib import api
@@ -12461,7 +12461,7 @@ def test_a_plan_window_gates_only_the_seats_that_bill_on_the_plan_not_seats_on_a
             os.remove(cached)
         return budget_state(pack)
 
-    # No seat names its credential (as in the fixtures and PP's packs): every window counts, exactly as before.
+    # No seat names its credential (as in the fixtures and cockpit-only packs): every window counts, exactly as before.
     before = state()
     assert before["over"] is True
     assert before["why"] == f"window session {pack['name']} is 100%; window week {pack['name']} is {ceiling}%"
@@ -14238,9 +14238,9 @@ def test_a_plugin_reads_a_cards_thread_and_decides_held_items_on_the_humans_beha
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_per_repo_card_names_its_ticket_before_the_repo_and_warms_no_second_slot(env, pack_file, monkeypatch):
-    """2026-10-29: `SA-12262 surveyanyplace: test …` was read as ticket `SA-12262 surveyanyplace`, matched no held slot and
+    """A per-repo card title like `ACME-12262 web-app: test …` was once read as ticket `ACME-12262 web-app`, matched no held slot and
     warmed a second one for a ticket already on slot 1; the review-report and unfinished-run steps looked under
-    `qa/SA-12262 surveyanyplace/` for the same reason. The Jira key is the ticket, as everywhere else in the kernel."""
+    `qa/ACME-12262 web-app/` for the same reason. The Jira key is the ticket, as everywhere else in the kernel."""
     from cockpitlib.housekeeping import _report, warm_waiting
     from cockpitlib.kanban import place_card
     from cockpitlib.pack import load
@@ -14255,7 +14255,7 @@ def test_a_per_repo_card_names_its_ticket_before_the_repo_and_warms_no_second_sl
     warmed = []
     monkeypatch.setattr("cockpitlib.housekeeping.warm_slot", lambda slot, tkt, owner, _p: warmed.append((slot, tkt)))
     monkeypatch.setattr("cockpitlib.housekeeping.claim", lambda _s: None)
-    place_card(shaped["board"], "TASK-8880 surveyanyplace: test pinch-zoom (tester)", "tester-1", "ready")
+    place_card(shaped["board"], "TASK-8880 web-app: test pinch-zoom (tester)", "tester-1", "ready")
     write_owner(1, "lane:tester-1")
     write_ticket(1, "TASK-8880")
     write_owner(2, "free")
@@ -14263,7 +14263,7 @@ def test_a_per_repo_card_names_its_ticket_before_the_repo_and_warms_no_second_sl
     assert warm_waiting(shaped) == "0" and warmed == []            # the ticket already holds slot 1
     write_owner(1, "free")
     write_ticket(1, "")
-    assert warm_waiting(shaped) == "1" and warmed == [(2, "TASK-8880")]   # a free ticket gets a slot under its Jira key, not "TASK-8880 surveyanyplace"
+    assert warm_waiting(shaped) == "1" and warmed == [(2, "TASK-8880")]   # a free ticket gets a slot under its Jira key, not "TASK-8880 web-app"
     # the review report of a per-repo card is read from qa/<ticket>/review.md
     import os
     from cockpitlib.paths import qa
@@ -14272,13 +14272,13 @@ def test_a_per_repo_card_names_its_ticket_before_the_repo_and_warms_no_second_sl
     import sqlite3
     from cockpitlib.kanban import db_path
     connection = sqlite3.connect(db_path(shaped["board"]))
-    assert _report(connection, set(), "t_none", "TASK-8881 survey-api: review the change (reviewer)") == "reviewed\n"
+    assert _report(connection, set(), "t_none", "TASK-8881 api-service: review the change (reviewer)") == "reviewed\n"
     connection.close()
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_lane_never_asks_to_push_a_protected_branch_and_a_rerun_the_forge_calls_gone_is_dropped(env, pack_file, monkeypatch, tmp_path, jira):
-    """Serveflow 2026-10-29: an analyst card asked to push the hub's master (1,325 local record commits) and it waited in
+    """An analyst card asked to push a coordination repo's master (over a thousand local record commits) and it waited in
     the Inbox as a held push; a CI rerun of a run GitHub would no longer retry stayed endorsed, failing every pass."""
     import shutil
     import yaml
@@ -14838,7 +14838,7 @@ def test_release_worker_cards_of_different_tickets_each_take_their_own_slot_as_b
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_kickoff_policy_worker_card_is_not_held_by_the_release_worker_rule(env, pack_file, monkeypatch):
-    """PP's kickoff (policy kickoff) keeps its capacity rules: a rework the human kicks off while the ticket's other
+    """A cockpit-only pack's kickoff (policy kickoff) keeps its capacity rules: a rework the human kicks off while the ticket's other
     worker card runs and a slot is free starts as it did."""
     from cockpitlib import api
     from cockpitlib.plan import init
@@ -14863,17 +14863,17 @@ def test_a_kickoff_policy_worker_card_is_not_held_by_the_release_worker_rule(env
     ("cursor-subscription-directsdk", ("fixture-strong@reasoning_effort=high", None)),
 ])
 def test_a_card_model_names_its_effort_whatever_provider_runs_the_lane(env, monkeypatch, provider, expected):
-    """`model@reasoning_effort=high` on a card (a supervisor card model) runs at that effort on any provider: the
-    Serveflow pack moved its seats from Cursor to Anthropic (2026-11-04) and its plan cards kept high effort."""
+    """`model@reasoning_effort=high` on a card (a supervisor card model) runs at that effort on any provider: a
+    pack that moves its seats from Cursor to Anthropic keeps its plan cards at high effort."""
     import sqlite3
     from cockpitlib.kanban import db_path, place_card
     pack = load(PACKS[0])
     pack["providers"]["worker"]["hermes_provider"] = provider
-    card = place_card(pack["board"], "SFD-1: plan", "analyst", body="plan", pack=pack,
+    card = place_card(pack["board"], "ACME-1: plan", "analyst", body="plan", pack=pack,
                       model_override="fixture-strong@reasoning_effort=high")
     db = sqlite3.connect(db_path(pack["board"]))
     assert db.execute("select model_override, reasoning_effort from tasks where id = ?", (card,)).fetchone() == expected
-    plain = place_card(pack["board"], "SFD-2: plan", "analyst-2", body="plan", pack=pack, model_override="fixture-fast")
+    plain = place_card(pack["board"], "ACME-2: plan", "analyst-2", body="plan", pack=pack, model_override="fixture-fast")
     assert db.execute("select model_override, reasoning_effort from tasks where id = ?", (plain,)).fetchone() == ("fixture-fast", None)
 
 

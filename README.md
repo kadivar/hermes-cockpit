@@ -268,3 +268,7 @@ outbox:
 ```
 
 A card started with `policy="release"` (a plugin's `cockpitlib.api.start_card`) records the scope, and so do the rework, test and review cards that follow it. The housekeeping step `auto-publish` endorses and publishes the intents those cards' lanes write, if their type is listed. Every check a publish makes still runs: verify, the lease and the read-back, the rebase-only proof, the local-reference scan. Some things still wait for the human, with the reason on the intent: an approval or a review's verdict, a push to a base branch, and a body that holds a stored secret. `ticket-done` and `infra-note` are never published. The step never runs inside a lane.
+
+## Licence
+
+hermes-cockpit is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE): personal and other noncommercial use is free. Commercial use needs a separate written licence from the author; see [COMMERCIAL.md](COMMERCIAL.md).

@@ -2,6 +2,7 @@ name: cockpit
 version: 0.1.0
 description: "Inbox, outbox gate, live lanes, tickets, and QA evidence for a Hermes workspace."
 author: kadivar
+license: PolyForm-Noncommercial-1.0.0
 manifest_version: 1
 kind: standalone
 provides_tools: []

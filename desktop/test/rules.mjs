@@ -276,7 +276,7 @@ test('outbox: What leaves shows the rendered preview first and the source (JSON 
 test('outbox: a PR\'s skipped comments (no tag, no change requested) are listed apart from the new work', () => {
   const pr = { number: 4644, role: 'author', state: 'open', url: 'https://git.acme.test/x/4644', total: 7, last_check: ago(1), new_count: 1,
     new: [{ id: 'rv306', author: 'hamadalidev', kind: 'review:commented', body: 'Q: are the inactive questions excluded?' }],
-    skipped: [{ id: 'rv304', author: 'wardhache', kind: 'review:commented', why: 'no tag (B:, CS:, Q:, PP:, NTH:) and no change asked', body: 'Nice work, did not find any more remarks.' }] }
+    skipped: [{ id: 'rv304', author: 'bob', kind: 'review:commented', why: 'no tag (B:, CS:, Q:, PP:, NTH:) and no change asked', body: 'Nice work, did not find any more remarks.' }] }
   const html = detail(full({ pr }))
   assert.match(html, /Treat 1 new comment\(s\) in the pipeline/); assert.match(html, /Skipped · 1 comment\(s\) that ask for nothing \(no tag, no change requested\)/)
   assert.doesNotMatch(detail(full({ pr: { ...pr, skipped: [] } })), /Skipped ·/)
@@ -1196,7 +1196,7 @@ test('markdown: a file the backend did not render goes into the page as text, ne
   assert.equal(escapeHtml('<script>x</script> & "q"'), '&lt;script&gt;x&lt;/script&gt; &amp; &quot;q&quot;')
 })
 test('inbox: a card blocked on a privileged-login request is one row, the 🔑 one; its pane leads back to the card; without the request row the card row stands', () => {
-  // SA-12420 (2026-10-29): the tester blocked with PRIVILEGED LOGIN NEEDED and the Inbox showed two rows for one decision,
+  // the tester blocked with PRIVILEGED LOGIN NEEDED and the Inbox showed two rows for one decision,
   // "tester-1 asks: PRIVILEGED LOGIN NEEDED …" (answer) and the 🔑 row (approve or deny). One decision, one row.
   const ask = 'PRIVILEGED LOGIN NEEDED · staging · publish the survey as its owner · the test account is not in that organization'
   const asked = card({ id: 't_aa772bc8', ticket: 'TASK-12420', assignee: 'tester-1', title: 'TASK-12420: test', question: ask, block_reason: ask })
@@ -1231,7 +1231,7 @@ test('inbox: a triage card (asked twice) is answered like a blocked one, and a p
 test('inbox: what the analyst asks is rendered, not shown as its own source', () => {
   // An analyst asks in markdown — options as a list, a table, a fenced diff — and this was the one
   // place showing the source of it. A card from before the backend rendered it still reads.
-  const card = { id: 'c1', ticket: 'SFD-1', assignee: 'analyst', status: 'blocked',
+  const card = { id: 'c1', ticket: 'ACME-1', assignee: 'analyst', status: 'blocked',
     question: '- option **one**\n- option two', question_html: '<ul><li>option <strong>one</strong></li><li>option two</li></ul>' }
   setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], plugins: [] },
     'sweep-state': { running: false, requested: false }, 'card-detail?id=c1': { body_html: '', result_html: '' } })
@@ -1271,7 +1271,7 @@ test('inbox: a pane button acts, and a row that names its ticket gets Chat and O
   // an `act` is a button that answers the plugin; an `href` still only navigates. Both are buttons,
   // so the human decides from the card instead of reading a list of what could be done.
   const row = { id: 'r3', plugin: 'supervisor', icon: '⛔', what: 'check is stuck on U1', tone: 'danger',
-    at: 1792200000, ticket: 'SFD-1', pticket: 'SFD-1', color: 'var(--ui-danger, #d33)',
+    at: 1792200000, ticket: 'ACME-1', pticket: 'ACME-1', color: 'var(--ui-danger, #d33)',
     detail: { title: 'check is stuck on U1', brief: 'it stopped',
       fields: [{ label: 'root cause', text: 'the grant is missing on that route' }],
       actions: [{ label: 'Ask for a fix', act: { release: 'V1-0-0', action: 'fix' }, hint: 'carries the prompt' },
@@ -1281,7 +1281,7 @@ test('inbox: a pane button acts, and a row that names its ticket gets Chat and O
     'sweep-state': { running: false, requested: false }, 'chat-state': { exists: false, best: {} } })
   const pane = render(createElement(PluginPanel, { row }))
   for (const want of ['root cause', 'the grant is missing on that route', 'Ask for a fix', 'Requeue',
-                      'Open the release', 'Chat', 'Open IDE', 'SFD-1'])
+                      'Open the release', 'Chat', 'Open IDE', 'ACME-1'])
     assert.ok(pane.includes(want), `${want} is in the pane: ${pane.slice(0, 300)}`)
   assert.ok(pane.includes('data-act="0"') && pane.includes('data-act="1"'), 'the two acts are marked')
   // what came of the last press is readable here; a refusal that is only in a log looks like nothing
@@ -1407,14 +1407,14 @@ test('board: a live ticket\'s done group stays in view whatever its age, and say
 })
 
 test('inbox: a plugin PR ready to merge is one row naming every ticket it carries, and its pane opens the PR', () => {
-  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], merge_ready: [{ repo: 'orders.engines.serveflow.net', number: 119, url: 'https://x/pull/119', title: 'Reduce reloads', plugin: 'supervisor', tickets: ['SFD-745', 'SFD-930'] }] }, 'sweep-state': { running: false, requested: false } })
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], merge_ready: [{ repo: 'api-service.example.net', number: 119, url: 'https://x/pull/119', title: 'Reduce reloads', plugin: 'supervisor', tickets: ['ACME-745', 'ACME-930'] }] }, 'sweep-state': { running: false, requested: false } })
   const html = render(createElement(OutboxPage, { initialView: 'inbox' }))
-  assert.match(html, /orders #119 is ready to merge \(SFD-745, SFD-930\)/)
+  assert.match(html, /api-service #119 is ready to merge \(ACME-745, ACME-930\)/)
   assert.match(html, /the final ack follows the merge/)
 })
 
 test('inbox: the merge pane copies the PR link beside Open the PR, for a desktop that cannot open a browser', () => {
-  const html = render(createElement(MergePanel, { m: { repo: 'orders.engines.serveflow.net', number: 119, url: 'https://x/pull/119', title: 'Reduce reloads', plugin: 'supervisor', tickets: ['SFD-745'] } }))
+  const html = render(createElement(MergePanel, { m: { repo: 'api-service.example.net', number: 119, url: 'https://x/pull/119', title: 'Reduce reloads', plugin: 'supervisor', tickets: ['ACME-745'] } }))
   assert.match(html, /Open the PR/)
   assert.match(html, /title="copy PR link"/)
 })
