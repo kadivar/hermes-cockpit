@@ -37,7 +37,7 @@ class Forge:
             path = handle.name
             args = [*args, "--input", path]
         try:
-            done = self.runner(["gh", "api", *args], capture_output=True, text=True, check=False)
+            done = self._paced(["gh", "api", *args])
         except OSError as exc:
             raise CockpitError(f"gh: {exc}") from exc
         finally:
@@ -51,6 +51,23 @@ class Forge:
         except ValueError:
             return text
 
+    def _paced(self, argv):
+        """Run gh; when GitHub refuses a burst (its secondary rate limit: a 403 that names scraping or the secondary
+        limit, with the hourly quota untouched) wait and ask again, three times at most. The refused request was not
+        carried out, so asking again repeats nothing. A watcher reading forty PRs in a row, the lanes and a publish at
+        the same moment tripped it (2026-11-16 and 2026-11-17: the PR watch red, a publish refused)."""
+        done = self.runner(argv, capture_output=True, text=True, check=False)
+        for wait in self.backoff:
+            said = f"{done.stderr or ''}{done.stdout or ''}".lower()
+            if done.returncode == 0 or "403" not in said or not ("secondary rate limit" in said or "scraping github" in said):
+                break
+            self.pause(wait)
+            done = self.runner(argv, capture_output=True, text=True, check=False)
+        return done
+
+    backoff = (3, 8, 20)   # seconds before each new try
+    pause = staticmethod(__import__("time").sleep)
+
     def repo(self, name: str) -> str:
         return name if "/" in name else f"{self.org}/{name}"
 
@@ -62,7 +79,7 @@ class Forge:
         a watcher can ask every pass; `gh` exits 1 on it, so the status line decides."""
         args = ["-i", path, *(["-H", f"If-None-Match: {etag}"] if etag else [])]
         try:
-            done = self.runner(["gh", "api", *args], capture_output=True, text=True, check=False)
+            done = self._paced(["gh", "api", *args])
         except OSError as exc:
             raise CockpitError(f"gh: {exc}") from exc
         head, _, text = (done.stdout or "").replace("\r\n", "\n").partition("\n\n")
