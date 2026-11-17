@@ -553,8 +553,8 @@ def encode(state: dict) -> dict:
     out = state["out"]
     temp = os.path.join(os.path.dirname(out), f".{os.path.basename(out)}.part.mp4")
     done = subprocess.run([_tool("ffmpeg"), "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0",
-                           "-i", concat, "-vf", f"fps={FPS},scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p",
-                           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", str(FPS), "-movflags", "+faststart", temp],
+                           "-i", concat, "-vf", f"fps={FPS},scale=trunc(iw/2)*2:trunc(ih/2)*2:out_range=tv,format=yuv420p",
+                           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-color_range", "tv", "-r", str(FPS), "-movflags", "+faststart", temp],
                           capture_output=True, text=True, timeout=600, check=False)
     if done.returncode != 0:
         _remove(temp)
