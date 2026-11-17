@@ -1855,8 +1855,6 @@ def scan_base(pack, runner=None, days=7, now=None) -> str:
         name = repo.get("name") or ""
         if not name or not watched(repo):   # not this forge's, or not a repo the watches read
             continue
-        if not name:
-            continue
         try:
             listed = list_prs(org, name, "merged", runner=runner, base=repo.get("watch_base") or repo.get("base") or base)
         except ForgeError as exc:

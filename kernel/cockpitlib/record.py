@@ -42,7 +42,7 @@ def _allowed(pack) -> dict:
     """The card facts of a lane allowed to record; the human (no lane) records on any ticket's run folder."""
     lane = os.environ.get("COCKPIT_LANE") or ""
     if not lane:
-        return {"lane": "", "ticket": "", "external": False}
+        return {"lane": "", "ticket": "", "external": False, "card": "", "board": ""}
     from .browsercard import current
     here = current(pack)
     if here.get("release"):
