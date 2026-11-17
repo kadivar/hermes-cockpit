@@ -46,6 +46,7 @@ def test_the_board_has_a_card_for_a_ticket_whose_outbox_waits_and_no_lane_works_
     ]
     monkeypatch.setattr(intents, "all_intents", lambda: rows)
     monkeypatch.setattr(sequence, "waits", lambda item, _pack=None: {"id": "x"} if item["id"].endswith("002-pr-edit") else None)
+    monkeypatch.setattr(boardview.time, "time", lambda: boardview._epoch("2026-01-03T06:00:00Z"))
     made = boardview.waiting_cards({}, [{"ticket": "TASK-7", "status": "running"}, {"ticket": "BATCH-1", "status": "done"}])
     assert [card["id"] for card in made] == ["yours:BATCH-1"]   # TASK-7 has a lane at work, TASK-8 has nothing open
     card = made[0]
@@ -187,3 +188,64 @@ def test_a_fail_mark_in_the_counts_line_is_no_failed_row():
     assert rows_failed("| AC | Verdict |\n|---|---|\n| AC1 | ❌ |\n") is True
     assert rows_failed("Row 2 failed ❌: the button stays hidden.") is True   # results without a table: read whole
     assert rows_failed("All good ✅") is False and rows_failed("") is False
+
+
+# ---------- who an outbox item waits on (PR #69 review, Serveflow's records: 27 wrong Review cards) ----------
+
+import os
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
+NOW = "2026-03-10T12:00:00Z"
+
+
+def _waiting(monkeypatch, pack_file, rows, cards=()):
+    import cockpitlib.intents as intents
+    import cockpitlib.sequence   # noqa: F401  loaded before the stub below, or it would keep the stub as its own all_intents
+    from cockpitlib.pack import load
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    monkeypatch.setattr(intents, "all_intents", lambda ticket=None: rows)
+    monkeypatch.setattr(boardview.time, "time", lambda: boardview._epoch(NOW))
+    return boardview.waiting_cards(load(pack_file), list(cards))
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_a_returned_push_whose_rework_card_is_done_is_the_lanes_and_never_for_you_now(env, pack_file, monkeypatch):
+    returned = {"id": "REL-1/001-push-branch", "ticket": "REL-1", "type": "push-branch", "status": "returned", "created_at": "2026-03-10T09:00:00Z",
+                "payload": {"repo": "api"}, "returned": {"card": "t_done", "instruction": "rebase it"}}
+    done = [{"id": "t_done", "ticket": "REL-1", "status": "done"}]
+    assert _waiting(monkeypatch, pack_file, [returned], done) == []   # nothing of it is the human's: no card says "yours"
+    held_for_lanes = {"id": "REL-1/002-pr-comment", "ticket": "REL-1", "type": "pr-comment", "status": "held", "created_at": "2026-03-10T09:00:00Z",
+                      "payload": {"repo": "api"}, "hold": {"waits": "lane", "reason": "the tester is still running"}}
+    assert _waiting(monkeypatch, pack_file, [returned, held_for_lanes], done) == []
+    endorsed = {"id": "REL-1/003-pr-comment", "ticket": "REL-1", "type": "pr-comment", "status": "endorsed", "created_at": "2026-03-10T10:00:00Z",
+                "payload": {"repo": "api"}}
+    card = _waiting(monkeypatch, pack_file, [returned, held_for_lanes, endorsed], done)[0]
+    assert card["question"] == "1 for you now · 2 back with a lane"
+    assert [item["when"] for item in card["items"]] == ["lane", "lane", "now"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+def test_an_old_pending_ticket_done_makes_no_board_card_and_a_stale_pending_item_is_named_stale(env, pack_file, monkeypatch):
+    done_row = {"id": "REL-2/004-ticket-done", "ticket": "REL-2", "type": "ticket-done", "status": "pending", "created_at": "2026-01-05T09:00:00Z", "payload": {}}
+    assert _waiting(monkeypatch, pack_file, [done_row]) == []
+    fresh_done = {**done_row, "created_at": "2026-03-10T11:00:00Z"}
+    assert _waiting(monkeypatch, pack_file, [fresh_done]) == []   # a confirmation of finished work is the Inbox's row, not a card
+    old = {"id": "REL-3/001-pr-comment", "ticket": "REL-3", "type": "pr-comment", "status": "pending", "created_at": "2026-03-01T09:00:00Z", "payload": {"repo": "api"}}
+    assert boardview.stale_days(old, boardview._epoch(NOW)) == 9 and boardview.stale_days(done_row, boardview._epoch(NOW)) == 64
+    assert _waiting(monkeypatch, pack_file, [old]) == []
+    touched = {**old, "history": [{"time": "2026-03-09T12:00:01Z", "event": "git read again (re-probe)"}, "not a row"]}
+    card = _waiting(monkeypatch, pack_file, [old, {**touched, "id": "REL-3/002-pr-comment"}])[0]
+    assert card["question"] == "1 with the gatekeeper · 1 stale" and [item["when"] for item in card["items"]] == ["stale", "gate"]
+
+
+def test_only_a_pending_intent_untouched_for_days_is_stale():
+    now = boardview._epoch(NOW)
+    assert boardview.stale_days({"status": "endorsed", "created_at": "2026-01-01T00:00:00Z"}, now) == 0
+    assert boardview.stale_days({"status": "pending", "created_at": "2026-03-08T12:00:01Z"}, now) == 0   # a second short of two days
+    assert boardview.stale_days({"status": "pending", "created_at": "2026-03-08T12:00:00Z"}, now) == 2
+    assert boardview.stale_days({"status": "pending"}, now) == 0   # no date to go by: not called stale
+    assert boardview.stale_days({"status": "pending", "created_at": "2020-01-01T00:00:00Z", "history": [{"time": NOW}]}) == boardview.stale_days(
+        {"status": "pending", "created_at": NOW})

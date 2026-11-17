@@ -79,7 +79,7 @@ def _pr_number(item, pr: dict):
     return pr.get("number")
 
 
-def _with_new_comments(item, inbox=None):
+def _with_new_comments(item, inbox=None, seen=None):
     """The list row carries the PR as the watch knows it now (state, merged, approvals: the Inbox's merge and comment
     rows read these), and the new comments the inbox rows hold for it. The PR state an intent carried when it was
     written is the fallback, without its old comment count: a comment is new only while the watch says so. A list
@@ -93,8 +93,17 @@ def _with_new_comments(item, inbox=None):
     from cockpitlib.outbox import _pr_state
     from cockpitlib.prwatch import inbox_rows, normal
     ticket = str(item.get("ticket") or "")
-    current = _pr_state(ticket, repo, number)
-    pr = {key: value for key, value in normal(current).items() if key in _PR_FIELDS} if current else stored
+    # a ticket's intents name the same PR again and again: a list keeps what it read of one in `seen`, since reading
+    # and rendering the record for each intent was most of what a list of long-settled intents still cost
+    key = (ticket, repo, str(number))
+    if seen is not None and key in seen:
+        known = seen[key]
+    else:
+        current = _pr_state(ticket, repo, number)
+        known = {name: value for name, value in normal(current).items() if name in _PR_FIELDS} if current else None
+        if seen is not None:
+            seen[key] = known
+    pr = dict(known) if known is not None else stored
     pr["repo"] = repo
     pr["number"] = number
     pr["new"] = []
@@ -233,6 +242,7 @@ def _rows(pack) -> list:
     awaiting = _awaiting_push(items)
     # the board is read once for the whole list: read per intent it was most of a list that took ten seconds and timed
     # the Desktop out ("Timed out connecting to Hermes backend after 30000ms", 2026-11-17, 447 intents)
+    from cockpitlib.boardview import stale_days
     from cockpitlib.kanban import board_cards
     cards = {card["id"]: card for card in board_cards(str(pack["board"]))}
     stopped = {}   # ticket -> the human halted it: its standing rows (a review in progress) leave the Inbox with it
@@ -244,6 +254,7 @@ def _rows(pack) -> list:
         return stopped[ticket]
 
     by_ticket = {}   # a ticket's PRs are read and rendered once, not once per intent of the ticket
+    pr_records = {}   # and so is the record of the PR an intent names (_with_new_comments)
 
     def prs(ticket: str) -> list:
         if ticket not in by_ticket:
@@ -268,7 +279,7 @@ def _rows(pack) -> list:
             "digest_no": numbered.get(item.get("id")) or 0,
             "endorsed": item.get("endorsement"),
             "ci": state_for(item.get("ticket") or "", payload.get("repo") or "", payload.get("sha") or "", pack) or item.get("ci"),
-            "pr": _with_new_comments(item, inbox),
+            "pr": _with_new_comments(item, inbox, pr_records),
             "prs": prs(item.get("ticket") or ""),
             "halted": halted_ticket(item.get("ticket") or ""),
             "card_id": item.get("card_id") or "",
@@ -286,6 +297,7 @@ def _rows(pack) -> list:
             "skills": _skills(pack, item, cards),
             "stale_head": _stale_head(item, awaiting),
             "waits": waits(item, pack),
+            "stale_days": stale_days(item),
         })
     rows = _with_chain(rows)
     for row in rows:

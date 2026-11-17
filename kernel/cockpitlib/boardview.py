@@ -117,32 +117,65 @@ def live_tickets(pack, open_tickets=()) -> dict:
     return live
 
 
+STALE_GATE_DAYS = 2   # a pending intent nothing has touched for this long is not work in hand: it is stale
+
+
+def stale_days(intent, now=None) -> int:
+    """Whole days a pending intent has sat with nothing touching it (its newest history line, else when it was made),
+    once that is STALE_GATE_DAYS or more; 0 for any other intent. The Outbox marks such a row stale and the Board gives
+    it no card: a pile of them, each "with the gatekeeper", read as open work nobody would ever do."""
+    if intent.get("status") != "pending":
+        return 0
+    stamps = [intent.get("created_at")] + [row.get("time") for row in intent.get("history") or [] if isinstance(row, dict)]
+    touched = max((_epoch(stamp) for stamp in stamps), default=0.0)
+    days = int(((time.time() if now is None else now) - touched) // 86400) if touched else 0
+    return days if days >= STALE_GATE_DAYS else 0
+
+
+def waiting_on(intent, pack) -> str:
+    """Who an open outbox item waits on: `gate` (pending, the gatekeeper), `stale` (pending and untouched for days),
+    `lane` (returned to its writer, or held until the lanes deliver), `later` (the human's, at a stage whose turn has
+    not come) or `now` (the human can act on it)."""
+    from .sequence import waits
+    status = intent.get("status")
+    if status == "pending":
+        return "stale" if stale_days(intent) else "gate"
+    if status == "returned" or (status == "held" and (intent.get("hold") or {}).get("waits") == "lane"):
+        return "lane"
+    return "later" if waits(intent, pack) else "now"
+
+
 def waiting_cards(pack, cards) -> list:
     """One Review card per ticket whose work is not over although no lane holds a card of it: its outbox items wait for
     the gatekeeper or for the human (a bump batch after its lanes filed every stage had nothing on the Board at all).
-    The card is not in Hermes's database: its id starts with `yours:` and it carries the items it stands for."""
+    The card is not in Hermes's database: its id starts with `yours:` and it carries the items it stands for.
+
+    It says who each item waits on (waiting_on). An item back with a lane is named as the lane's, never as the
+    human's, and neither it nor a stale pending one makes a card by itself; a ticket-done is the Inbox's confirmation
+    of finished work, not work, and is left out."""
     from .intents import OPEN_STATUSES, all_intents
-    from .sequence import waits
     busy = {card["ticket"] for card in cards if card["status"] not in CLOSED and card["ticket"]}
     found = {}
     for intent in all_intents():
         ticket = intent.get("ticket") or ""
-        if intent.get("status") in OPEN_STATUSES and ticket and ticket not in busy:
+        if intent.get("status") in OPEN_STATUSES and intent.get("type") != "ticket-done" and ticket and ticket not in busy:
             found.setdefault(ticket, []).append(intent)
     made = []
     for ticket, items in sorted(found.items()):
-        gate = [item for item in items if item["status"] == "pending"]
-        later = [item for item in items if item["status"] != "pending" and waits(item, pack)]
-        now = [item for item in items if item not in gate and item not in later]
-        parts = [f"{len(now)} for you now" if now else "", f"{len(later)} later stage(s)" if later else "",
-                 f"{len(gate)} with the gatekeeper" if gate else ""]
+        when = {item["id"]: waiting_on(item, pack) for item in items}
+        count = {name: sum(1 for value in when.values() if value == name) for name in ("now", "later", "gate", "lane", "stale")}
+        if not (count["now"] or count["later"] or count["gate"]):
+            continue
+        parts = [f"{count['now']} for you now" if count["now"] else "", f"{count['later']} later stage(s)" if count["later"] else "",
+                 f"{count['gate']} with the gatekeeper" if count["gate"] else "", f"{count['lane']} back with a lane" if count["lane"] else "",
+                 f"{count['stale']} stale" if count["stale"] else ""]
         made.append({
             "id": f"yours:{ticket}", "title": f"{ticket}: outbox", "status": "review", "lane": "you", "ticket": ticket, "flow": "",
             "created": min(str(item.get("created_at") or "") for item in items), "started": "", "completed": "", "heartbeat": "",
             "alive": False, "question": " · ".join(part for part in parts if part), "error": "", "last_comment": None, "runs": 0,
             "skills": [], "result": "", "yours": True,
-            "items": [{"id": item["id"], "type": item.get("type"), "status": item.get("status"),
-                       "when": "gate" if item in gate else "later" if item in later else "now"} for item in sorted(items, key=lambda item: item["id"])],
+            "items": [{"id": item["id"], "type": item.get("type"), "status": item.get("status"), "when": when[item["id"]]}
+                      for item in sorted(items, key=lambda item: item["id"])],
         })
     return made
 

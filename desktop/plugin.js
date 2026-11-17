@@ -1650,6 +1650,12 @@ function Detail({ id }) {
       h("span", { className: "font-medium" }, "A stage of a sequence: "),
       r.waits.id === "CI" ? `offered once CI at its commit is green (CI ${r.waits.status}).` : `offered once ${r.waits.id} (${r.waits.type}) is out; it is ${r.waits.status}.`
     ) : null,
+    r.stale_days ? h(
+      "div",
+      { className: "rounded border px-2 py-1.5 text-xs", style: { borderColor: "var(--ui-warning, #c98a00)" } },
+      h("span", { className: "font-medium", style: { color: "var(--ui-warning, #c98a00)" } }, "Stale"),
+      ` pending for ${r.stale_days} days and nothing has touched it. It has no card on the Board: drop it if nobody will act on it.`
+    ) : null,
     r.stale_head ? h(
       "div",
       { className: "flex flex-wrap items-center gap-2 rounded border px-2 py-1.5 text-xs", style: { borderColor: "var(--ui-warning, #c98a00)" } },
@@ -5189,7 +5195,7 @@ function Column({ column, cards, activity, titles, live, selected, onOpen, recen
   );
 }
 function WaitingPane({ card }) {
-  const said = { now: "for you now", later: "a later stage", gate: "with the gatekeeper" };
+  const said = { now: "for you now", later: "a later stage", gate: "with the gatekeeper", lane: "back with a lane", stale: "stale" };
   return h(
     "div",
     { className: "flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3" },

@@ -140,7 +140,7 @@ function Column({ column, cards, activity, titles, live, selected, onOpen, recen
 // ---------- the pane: status · ticket · title · lane, Chat + Open in Kanban; the answer form when blocked, else the card ----------
 // a card that stands for a ticket's outbox items (the backend's waiting_cards): what waits, and the way to the Inbox
 function WaitingPane({ card }) {
-  const said = { now: 'for you now', later: 'a later stage', gate: 'with the gatekeeper' }
+  const said = { now: 'for you now', later: 'a later stage', gate: 'with the gatekeeper', lane: 'back with a lane', stale: 'stale' }
   return h('div', { className: 'flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3' },
     h('div', { className: 'flex flex-wrap items-center gap-2' }, statusChip(card.status), ticketChip(card.ticket), h('div', { className: 'font-medium text-sm min-w-0' }, 'outbox items, no lane at work'),
       h('div', { className: 'ml-auto flex items-center gap-1.5' }, btn('Open the Inbox', () => host.navigate('/cockpit'), { accent: true, title: 'publish, confirm or decide them there' }))),

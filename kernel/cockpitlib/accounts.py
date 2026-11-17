@@ -38,6 +38,8 @@ def manifest(pack) -> dict:
     path = manifest_path(pack)
     if not path:
         return {"command": [], "accounts": []}
+    from .pack import consulted
+    consulted(path)
     if not os.path.isfile(path):
         raise PackError(f"logins.accounts: missing {path}")
     data = yaml.safe_load(open(path, encoding="utf-8")) or {}

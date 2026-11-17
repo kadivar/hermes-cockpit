@@ -228,6 +228,8 @@ def board_cards(slug: str, pack=None) -> list:
         connection.close()
     found = []
     kinds = _index().get(slug) or {}
+    from .registry import card_kinds
+    known = card_kinds(pack)   # once for the board, not once per card (a board of 2,441 cards read the pack's kinds 2,441 times)
     for row in rows:
         title = row["title"] or ""
         ticket = ticket_of(title)
@@ -245,7 +247,7 @@ def board_cards(slug: str, pack=None) -> list:
             "ended_by": entry.get("ended_by") or "",
             "assignee": row["assignee"] if "assignee" in columns else "",
             "ticket": ticket,
-            "flow": _flow_of(kind, title, pack),
+            "flow": _flow_of(kind, title, pack, known),
             "created_at": row["created_at"] if "created_at" in columns else "",
             "body": row["body"] if "body" in columns else "",
             "skills": skills_of(row["skills"]) if "skills" in columns else [],
@@ -253,13 +255,16 @@ def board_cards(slug: str, pack=None) -> list:
     return found
 
 
-def _flow_of(kind, title, pack=None) -> str:
+def _flow_of(kind, title, pack=None, known=None) -> str:
     """The flow of the kind cockpit recorded for the card: its own, a plugin's (registered in this process or in the
-    pack's plugin block), or the plugin kind's own name. A card made before the index is read by its title."""
+    pack's plugin block), or the plugin kind's own name. A card made before the index is read by its title. A caller
+    with many cards passes the kinds it read once."""
     if not kind:
         return card_flow(title)
-    from .registry import card_kinds
-    return (card_kinds(pack).get(kind) or {}).get("flow") or kind
+    if known is None:
+        from .registry import card_kinds
+        known = card_kinds(pack)
+    return (known.get(kind) or {}).get("flow") or kind
 
 
 def skills_of(raw) -> list:
@@ -345,8 +350,9 @@ def open_card_rows(slug: str, pack=None) -> list:
     path = db_path(slug)
     if not os.path.isfile(path):
         return []
-    from .registry import owned_kinds
-    owners = owned_kinds(pack)
+    from .registry import card_kinds
+    known = card_kinds(pack)   # once for the list, as in board_cards
+    owners = {name: entry["owner"] for name, entry in known.items() if entry.get("owner")}
     kinds = _index().get(slug) or {}
     connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     connection.row_factory = sqlite3.Row
@@ -363,7 +369,7 @@ def open_card_rows(slug: str, pack=None) -> list:
             title = row["title"] or ""
             card = {"id": row["id"], "title": title, "status": row["status"],
                     "assignee": row["assignee"] if "assignee" in columns else "",
-                    "ticket": entry.get("ticket") or ticket_of(title), "kind": kind, "flow": _flow_of(kind or None, title, pack),
+                    "ticket": entry.get("ticket") or ticket_of(title), "kind": kind, "flow": _flow_of(kind or None, title, pack, known),
                     "owner": owners.get(kind, ""), "created_at": row["created_at"] if "created_at" in columns else None,
                     "block_reason": "", "blocked_at": None}
             if row["status"] in ("blocked", "triage"):

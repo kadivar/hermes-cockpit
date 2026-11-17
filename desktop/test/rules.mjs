@@ -1407,6 +1407,13 @@ test('kick off: a mode a plugin registered is a tab with its own text; cockpit\'
   assert.equal((f.match(/>intake</g) || []).length, 0, 'cockpit\'s own mode is not listed twice')
 })
 
+test('outbox: a pending intent nothing has touched for days says it is stale and has no Board card; a fresh one does not', () => {
+  const old = detail(full({ status: 'pending', endorsed: null, stale_days: 9 }))
+  assert.ok(old.includes('Stale') && old.includes('pending for 9 days') && old.includes('no card on the Board'), 'the stale line')
+  const fresh = detail(full({ status: 'pending', endorsed: null, stale_days: 0 }))
+  assert.ok(!fresh.includes('no card on the Board'), 'a fresh pending intent has no such line')
+})
+
 test('outbox: the rows the page renders carry exactly the fields /list supplies (tests/contract/outbox-list-fields.json)', () => {
   const contract = JSON.parse(readFileSync(path.join(here, '..', '..', 'tests', 'contract', 'outbox-list-fields.json'), 'utf8'))
   const known = new Set(contract.row_fields)
