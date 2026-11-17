@@ -413,6 +413,10 @@ function Inbox({ rows, refresh, openAll }) {
     // (a hold of yours, a question among them, or a posted review): then it is your row, or its question would only show in In flight
     const stepOneNeedsYou = (r.status === 'held' && !(r.hold && r.hold.waits === 'lane')) || r.status === 'posted'
     if (r.chain && r.chain.followed_by && !stepOneNeedsYou) continue
+    // both steps endorsed: the second one's Publish sends both, so step 1 is no row of its own. It stays a row when the
+    // second one is not offered itself (a later stage, a head that moved): then step 1 is what can leave.
+    const second = r.chain && r.chain.pair ? rows.find((x) => x.id === r.chain.pair) : null
+    if (second && second.status === 'endorsed' && !second.waits && !second.stale_head && !stepOneNeedsYou) continue
     const stepReady = !(r.chain && r.chain.role === 'content') || r.chain.step1_status === 'endorsed' || String(r.chain.step1_status).startsWith('published')
     const reasons = []
     if (r.type === 'ticket-done' && r.status === 'pending') reasons.push({ icon: '🏁', text: 'PR merged, nothing open — confirm done or reopen', action: 'confirm done', ts: r.created_at, color: 'var(--ui-accent)' })

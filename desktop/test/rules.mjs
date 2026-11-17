@@ -187,6 +187,15 @@ test('inbox: blocked card → answer (warning), open cards that are not blocked 
   assert.deepEqual([r.ticket, r.action, r.color], ['TASK-701', 'answer', WARN])
   assert.match(r.what, /intake asks: Follow the page background\?/)
 })
+test('inbox: an endorsed push and the pull request that follows it are one row, the pull request\'s; the push is a row when the pull request is not offered', () => {
+  const push = intent({ id: 'TASK-801/001-push-branch', ticket: 'TASK-801', type: 'push-branch', status: 'endorsed', endorsed: endorsed(), chain: { pair: 'TASK-801/002-open-pr' } })
+  const pr = intent({ id: 'TASK-801/002-open-pr', ticket: 'TASK-801', type: 'open-pr', status: 'endorsed', endorsed: endorsed(), payload: { repo: 'repo-api', after: push.id }, chain: { role: 'content', step1_status: 'endorsed' } })
+  assert.equal(only(inbox([push, pr])).type, 'open-pr')
+  const waiting = { ...pr, waits: { id: 'TASK-801/000-pr-edit', type: 'pr-edit', status: 'endorsed' } }
+  assert.equal(only(inbox([push, waiting])).type, 'push-branch')
+  const held = { ...push, status: 'held', hold: { waits: 'human', reason: 'check it', time: ago(5) } }
+  assert.ok(inbox([held, pr]).rows.some((x) => x.type === 'push-branch'), 'a push that needs you is still your row')
+})
 test('inbox: a card blocked until you publish an intent is no row of its own: the Publish row of that intent is the act', () => {
   none(inbox([], { cards: [card({ ticket: 'TASK-703', waits_publish: 'TASK-703/002-push-branch' })] }))
   assert.equal(only(inbox([], { cards: [card({ ticket: 'TASK-703', waits_publish: '' })] })).action, 'answer')

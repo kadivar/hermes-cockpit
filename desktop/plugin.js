@@ -3395,6 +3395,8 @@ function Inbox({ rows, refresh, openAll }) {
   for (const r of rows) {
     const stepOneNeedsYou = r.status === "held" && !(r.hold && r.hold.waits === "lane") || r.status === "posted";
     if (r.chain && r.chain.followed_by && !stepOneNeedsYou) continue;
+    const second = r.chain && r.chain.pair ? rows.find((x) => x.id === r.chain.pair) : null;
+    if (second && second.status === "endorsed" && !second.waits && !second.stale_head && !stepOneNeedsYou) continue;
     const stepReady = !(r.chain && r.chain.role === "content") || r.chain.step1_status === "endorsed" || String(r.chain.step1_status).startsWith("published");
     const reasons = [];
     if (r.type === "ticket-done" && r.status === "pending") reasons.push({ icon: "\u{1F3C1}", text: "PR merged, nothing open \u2014 confirm done or reopen", action: "confirm done", ts: r.created_at, color: "var(--ui-accent)" });

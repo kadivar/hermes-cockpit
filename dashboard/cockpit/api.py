@@ -138,6 +138,8 @@ def _with_chain(rows) -> list:
         child = follower.get(row.get("id"))
         if child and child.get("status") not in _CHAIN_SHOWN:
             chain["followed_by"] = child.get("id") or ""
+        elif child and child.get("status") == "endorsed":
+            chain["pair"] = child.get("id") or ""   # endorsed too: its Publish sends both, so the Inbox makes one row of the pair
         parent_id = (row.get("payload") or {}).get("after") or ""
         if parent_id:
             chain["role"] = "content"
