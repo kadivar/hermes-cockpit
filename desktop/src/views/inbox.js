@@ -441,7 +441,7 @@ function Inbox({ rows, refresh, openAll }) {
   const running = cards.filter((c) => ['in_progress', 'running', 'claimed', 'review'].includes(c.status))
   // PRs you review that are still open and not approved by you stay in the Inbox as a standing item with a re-review door
   const seenRr = new Set(); const openCards = new Set(cards.map((c) => c.id))   // needs-you lists only cards still open
-  for (const r of rows) for (const p of (r.prs || [])) {
+  for (const r of rows) for (const p of (r.halted ? [] : r.prs || [])) {   // a halted ticket's review is not in progress: its standing row goes with the halt
     if (p.role !== 'reviewer' || p.merged || p.state !== 'open' || p.my_review_state === 'APPROVED' || seenRr.has(r.ticket + p.number)) continue
     if (p.rereview && openCards.has(p.rereview.card)) { seenRr.add(r.ticket + p.number); continue }   // re-review running: its result comes back as a review intent
     if (rows.some((x) => x.ticket === r.ticket && x.type === 'pr-review-submit' && OPEN.has(x.status) && x.payload && String(x.payload.number) === String(p.number))) { seenRr.add(r.ticket + p.number); continue }   // a review of yours for this PR is waiting at the gate: that row is the action

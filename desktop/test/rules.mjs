@@ -482,6 +482,11 @@ test('inbox: reviewer PR hidden while its re-review card is open, back once the 
   none(inbox([revRow(pr)], { cards: [card({ id: 'c-77', ticket: 'TASK-900', status: 'running', assignee: 'reviewer' })] }))
   assert.equal(only(inbox([revRow(pr)])).action, 're-review')
 })
+test('inbox: a halted ticket has no standing review row; the same PR on a ticket that is not halted has one', () => {
+  const pr = revPr({ re_requested: true })
+  none(inbox([{ ...revRow(pr), halted: true }]))
+  assert.equal(only(inbox([revRow(pr)])).action, 're-review')
+})
 test('inbox: reviewer PR hidden while a review intent for that PR is open; other PR numbers or a published intent do not hide it', () => {
   const pr = revPr({ re_requested: true })
   const pending = intent({ ticket: 'TASK-900', type: 'pr-review-submit', status: 'pending', payload: { repo: 'lab-app', number: 900 } })

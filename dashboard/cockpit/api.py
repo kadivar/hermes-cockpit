@@ -221,6 +221,14 @@ def _rows(pack) -> list:
     # the Desktop out ("Timed out connecting to Hermes backend after 30000ms", 2026-11-17, 447 intents)
     from cockpitlib.kanban import board_cards
     cards = {card["id"]: card for card in board_cards(str(pack["board"]))}
+    stopped = {}   # ticket -> the human halted it: its standing rows (a review in progress) leave the Inbox with it
+
+    def halted_ticket(ticket: str) -> bool:
+        if ticket not in stopped:
+            from cockpitlib.halt import halted
+            stopped[ticket] = halted(ticket) is not None if ticket else False
+        return stopped[ticket]
+
     by_ticket = {}   # a ticket's PRs are read and rendered once, not once per intent of the ticket
 
     def prs(ticket: str) -> list:
@@ -248,6 +256,7 @@ def _rows(pack) -> list:
             "ci": state_for(item.get("ticket") or "", payload.get("repo") or "", payload.get("sha") or "", pack) or item.get("ci"),
             "pr": _with_new_comments(item, inbox),
             "prs": prs(item.get("ticket") or ""),
+            "halted": halted_ticket(item.get("ticket") or ""),
             "card_id": item.get("card_id") or "",
             "hold": item.get("hold"),
             "hold_html": _rendered(item.get("hold"), ("ask", "reason", "rework")),

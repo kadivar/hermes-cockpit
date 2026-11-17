@@ -3004,7 +3004,7 @@ function Inbox({ rows, refresh, openAll }) {
   const running = cards.filter((c) => ["in_progress", "running", "claimed", "review"].includes(c.status));
   const seenRr = /* @__PURE__ */ new Set();
   const openCards = new Set(cards.map((c) => c.id));
-  for (const r of rows) for (const p of r.prs || []) {
+  for (const r of rows) for (const p of r.halted ? [] : r.prs || []) {
     if (p.role !== "reviewer" || p.merged || p.state !== "open" || p.my_review_state === "APPROVED" || seenRr.has(r.ticket + p.number)) continue;
     if (p.rereview && openCards.has(p.rereview.card)) {
       seenRr.add(r.ticket + p.number);

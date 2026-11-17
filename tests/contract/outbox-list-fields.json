@@ -9,6 +9,7 @@
     "endorsed",
     "evidence",
     "files",
+    "halted",
     "history",
     "hold",
     "human",
@@ -32,6 +33,7 @@
     "waits"
   ],
   "optional": [
-    "chain"
+    "chain",
+    "halted"
   ]
 }
