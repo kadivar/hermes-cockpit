@@ -208,7 +208,9 @@ class VaultKey:
         if not secret:
             raise VaultLocked("type the passphrase or the PIN", "passphrase")
         path = self.probe()
-        result = self._gpg(["--status-fd", "2", "--pinentry-mode", "loopback", "--passphrase-fd", "0", "--decrypt", "--output", os.devnull, path],
+        # the probe's text goes to stdout and is dropped: GnuPG 2.5 writes --output through "<name>.part", and
+        # "/dev/null.part" cannot be made ("error creating '/dev/null.part': Operation not permitted"), so no unlock worked
+        result = self._gpg(["--status-fd", "2", "--pinentry-mode", "loopback", "--passphrase-fd", "0", "--decrypt", path],
                            (secret + "\n").encode(), timeout)
         if result.returncode != 0:
             raise _failure(_text(result.stderr))
@@ -219,7 +221,7 @@ class VaultKey:
         """The terminal's unlock: gpg-agent's own pinentry asks (passphrase, PIN, touch). For a machine where the Desktop
         cannot hand a passphrase over (loopback refused) or the human prefers the system prompt."""
         path = self.probe()
-        result = subprocess.run(["gpg", "--yes", "--decrypt", "--output", os.devnull, path], check=False)
+        result = subprocess.run(["gpg", "--yes", "--decrypt", path], stdout=subprocess.DEVNULL, check=False)
         if result.returncode != 0:
             raise VaultLocked("the vault key did not open", "unlock")
         forget_state()
