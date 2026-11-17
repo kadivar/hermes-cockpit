@@ -735,6 +735,43 @@ def unblock_logins(pack) -> str:
     return str(sent)
 
 
+def retry_sweeps(pack) -> str:
+    """A gatekeeper sweep that blocked is run again once: its work is mechanical (check, endorse, hold, send back), and
+    what it needs of the human it asks through an intent's hold, never through its own card. A block there is a command
+    that failed or a context that changed, and the next run usually passes. A second block of the same card stays
+    blocked and is the human's row, so a real fault is still seen."""
+    from .gate import SWEEP_KIND
+    from .kanban import _index
+    from .paths import watch_dir
+    from .store import read_json, write_json
+    connection = _db(pack)
+    if connection is None:
+        return "0"
+    kinds = _index().get(pack["board"]) or {}
+    path = os.path.join(watch_dir(), "sweep-retried.json")
+    seen = set(read_json(path) or [])
+    writes = BoardWrites(pack["board"])
+    sent = 0
+    try:
+        for (card_id,) in connection.execute("select id from tasks where status = 'blocked'").fetchall():
+            entry = kinds.get(str(card_id)) if isinstance(kinds.get(str(card_id)), dict) else {}
+            if entry.get("kind") != SWEEP_KIND or str(card_id) in seen:
+                continue
+            writes.comment(str(card_id), "cockpit", "Run again: check the outbox as it is now. An intent already held or sent "
+                           "back is done; what is still pending is yours. A command that fails twice is the human's: block again and say which.")
+            writes.unblock(str(card_id))
+            seen.add(str(card_id))
+            sent += 1
+    except sqlite3.Error as exc:
+        raise RuntimeError(str(exc)) from exc
+    finally:
+        connection.close()
+    writes.flush()
+    if sent:
+        write_json(path, sorted(seen))
+    return str(sent)
+
+
 def published_seen() -> set:
     """The blocks unblock_published has answered (card and block key): each is answered once."""
     from .paths import watch_dir
@@ -910,6 +947,7 @@ STEPS = (
     ("return-lends", return_lends),
     ("unblock-logins", unblock_logins),
     ("unblock-published", unblock_published),
+    ("retry-sweeps", retry_sweeps),
     ("warm-waiting", warm_waiting),
     ("slot-assign", slot_assign),
     ("staging-audit", staging_audit),

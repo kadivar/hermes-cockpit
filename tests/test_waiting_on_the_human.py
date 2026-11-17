@@ -113,3 +113,38 @@ def test_a_card_note_that_cannot_be_written_never_fails_the_act_it_reports(monke
     monkeypatch.setattr(store, "log", lines.append)
     assert acts.note_card({"board": "b"}, "c-1", "cockpit", "sent back") is False
     assert board.closed and lines and lines[0].startswith("NOTE? c-1")
+
+
+def test_a_blocked_sweep_is_run_again_once_and_a_second_block_is_the_humans(monkeypatch, tmp_path):
+    import sqlite3
+
+    from cockpitlib import housekeeping, kanban
+    import cockpitlib.paths as paths
+    db = tmp_path / "kanban.db"
+    connection = sqlite3.connect(db)
+    connection.execute("create table tasks (id text, status text)")
+    connection.executemany("insert into tasks values (?, ?)", [("s-1", "blocked"), ("w-1", "blocked"), ("s-2", "ready")])
+    connection.commit()
+    connection.close()
+    done = []
+
+    class Writes:
+        def __init__(self, _slug):
+            pass
+
+        def comment(self, card, author, _body):
+            done.append(("comment", card, author))
+
+        def unblock(self, card):
+            done.append(("unblock", card))
+
+        def flush(self):
+            return []
+
+    monkeypatch.setattr(housekeeping, "_db", lambda _pack: sqlite3.connect(db))
+    monkeypatch.setattr(housekeeping, "BoardWrites", Writes)
+    monkeypatch.setattr(kanban, "_index", lambda: {"b": {"s-1": {"kind": "sweep"}, "s-2": {"kind": "sweep"}, "w-1": {"kind": "work"}}})
+    monkeypatch.setattr(paths, "watch_dir", lambda: str(tmp_path))
+    assert housekeeping.retry_sweeps({"board": "b"}) == "1"
+    assert done == [("comment", "s-1", "cockpit"), ("unblock", "s-1")]   # the worker's block is a question, not a sweep
+    assert housekeeping.retry_sweeps({"board": "b"}) == "0" and len(done) == 2   # blocked again: left for the human
