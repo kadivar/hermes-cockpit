@@ -19,6 +19,20 @@ def _plain_git(monkeypatch) -> None:
         monkeypatch.setenv(f"GIT_CONFIG_VALUE_{index}", value)
 
 
+# gpg-agent listens on a socket inside its GPG home, and a socket path holds about a hundred characters. macOS hands out a
+# temp folder that is fifty-odd long already (/var/folders/…/T), so a test's GPG home under it ended past the limit and
+# every key generation failed with "can't connect to the gpg-agent: File name too long" (2026-11-17: 75 vault tests on a
+# Mac outside a short TMPDIR). The run's temp root is /tmp there, and a test's folder has a short name (tmp_path below).
+if len(os.path.realpath(__import__("tempfile").gettempdir())) > 24 and os.path.isdir("/tmp") and not os.environ.get("PYTEST_DEBUG_TEMPROOT"):
+    os.environ["PYTEST_DEBUG_TEMPROOT"] = "/tmp"
+
+
+@pytest.fixture
+def tmp_path(tmp_path_factory):
+    """pytest names a test's folder after the test (up to thirty characters); `t<n>` keeps a GPG home under it in reach."""
+    return tmp_path_factory.mktemp("t")
+
+
 _RUN = subprocess.run   # the real one: a test may replace subprocess.run or empty PATH before teardown
 _GPGCONF = __import__("shutil").which("gpgconf") or ""
 
