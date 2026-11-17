@@ -88,3 +88,28 @@ def test_the_desktops_publish_of_one_review_carries_the_humans_approval_only_whe
     api.publish({"id": "BATCH-1/005-pr-review-submit", "confirm": "BATCH-1/005-pr-review-submit", "approve": True})
     api.publish({"id": "BATCH-1/005-pr-review-submit", "confirm": "BATCH-1/005-pr-review-submit"})
     assert seen == [True, False]
+
+
+def test_a_card_note_that_cannot_be_written_never_fails_the_act_it_reports(monkeypatch):
+    """Hermes refuses a board write from a lane's own command. The note comes after the act is recorded: it is skipped."""
+    from cockpitlib import acts
+    from cockpitlib.errors import CockpitError
+
+    class Refusing:
+        closed = False
+
+        def commit(self):
+            raise CockpitError("hermes board helper failed: PermissionError: delegate_task child contexts cannot mutate Kanban tasks or boards")
+
+        def close(self):
+            self.closed = True
+
+    board = Refusing()
+    monkeypatch.setattr(acts, "_open", lambda _slug: board)
+    monkeypatch.setattr(acts, "_task", lambda _connection, _card: {"id": "c-1"})
+    monkeypatch.setattr(acts, "_comment", lambda *_args: None)
+    import cockpitlib.store as store
+    lines = []
+    monkeypatch.setattr(store, "log", lines.append)
+    assert acts.note_card({"board": "b"}, "c-1", "cockpit", "sent back") is False
+    assert board.closed and lines and lines[0].startswith("NOTE? c-1")

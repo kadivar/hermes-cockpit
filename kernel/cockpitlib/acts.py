@@ -85,6 +85,14 @@ def note_card(pack, card_id: str, author: str, body: str) -> bool:
             return False
         _comment(connection, card_id, author, body)
         connection.commit()
+    except CockpitError as exc:
+        # The note is for the human reading the card; the act it reports is already recorded. Hermes refuses a board
+        # write from a lane's own command ("delegate_task child contexts cannot mutate Kanban tasks"), and the refusal
+        # went up as the act's failure: a gatekeeper whose send-back was recorded read "failed", blocked its sweep and
+        # asked the human to do it by hand (2026-11-17, SA-13500).
+        from .store import log
+        log(f"NOTE? {card_id}: {str(exc)[-160:]}")
+        return False
     finally:
         connection.close()
     return True
