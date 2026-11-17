@@ -277,7 +277,7 @@ var endorserOf = (r) => r && r.endorsed && r.endorsed.by || "gatekeeper";
 import { useState as useState20, useEffect as useEffect12 } from "react";
 
 // src/views/inbox.js
-import { useState as useState12, useEffect as useEffect7 } from "react";
+import { useState as useState13, useEffect as useEffect8 } from "react";
 
 // src/lib/markdown.js
 import { useState as useState2, useEffect as useEffect2, useMemo } from "react";
@@ -2131,7 +2131,375 @@ function Settings() {
 }
 
 // src/views/advisories.js
-import { useState as useState11 } from "react";
+import { useState as useState12 } from "react";
+
+// src/views/live.js
+import { useState as useState11, useEffect as useEffect7 } from "react";
+var clockOf = (ts2, digits = 8) => {
+  const text = String(ts2 || "");
+  const d = new Date(text);
+  if (Number.isNaN(d.getTime()) || !/(Z|[+-]\d\d:?\d\d)$/i.test(text)) return text.slice(11, 11 + digits);
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, "0")).join(":").slice(0, digits);
+};
+var LIVE_COLS = "1rem 5.5rem 1fr 4rem";
+var ENTRY_COLOR = { prompt: "var(--ui-accent)", text: "var(--ui-text-primary, inherit)", tool_use: "var(--ui-text-secondary)", tool_result: "var(--ui-text-tertiary)", thinking: "var(--ui-text-quaternary)", result: "var(--ui-success, #2a9d5c)", system: "var(--ui-text-quaternary)" };
+var errText = (e) => String(e && (e.detail || e.message) || e || "request failed").slice(0, 300);
+var StreamError = ({ err }) => err ? h("span", { className: "truncate", style: { color: "var(--ui-danger, #d33)", maxWidth: "60%" }, title: err }, "\u26A0 backend error, retrying: " + err) : null;
+function TranscriptEntry({ e, showThinking }) {
+  const [open, setOpen] = useState11(false);
+  if (e.kind === "thinking" && !showThinking) return null;
+  const lane = e.src === "hermes" && e.who ? e.who + " " : e.src === "claude" && e.who === "advisor" ? "advisor " : "";
+  const head = lane + (e.kind === "prompt" ? "\u203A prompt" : e.kind === "text" ? "\u25C6 " + (e.model ? e.model.replace("claude-", "") : "says") : e.kind === "tool_use" ? "\u2699 " + (e.name || "tool") : e.kind === "tool_result" ? (e.error ? "\u2717 " : "\u21B3 ") + (e.name || "result") : e.kind === "result" ? "\u25A0 result" : e.kind === "thinking" ? "\u2234 thinking" : "\xB7 " + e.kind);
+  const long = (e.text || "").length > 700 || e.kind === "tool_result" || e.kind === "tool_use";
+  const rendered = (e.kind === "text" || e.kind === "prompt" || e.kind === "result") && e.html;
+  const body = e.kind === "tool_use" ? open ? e.input : e.summary : long && !open ? (e.text || "").slice(0, e.kind === "tool_result" ? 240 : 700) + (e.text && e.text.length > 240 ? " [more]" : "") : e.text;
+  const meta = e.kind === "result" ? h("div", { className: "text-[0.6875rem]", style: sub }, `${e.turns || "?"} turns${e.cost != null ? " \xB7 $" + Number(e.cost).toFixed(3) : ""}${e.duration ? " \xB7 " + Math.round(e.duration / 1e3) + "s" : ""}`) : null;
+  return h(
+    "div",
+    { className: "grid gap-2 py-1 border-b", style: { gridTemplateColumns: "7.5rem 1fr", borderColor: "rgba(127,127,127,.12)", opacity: e.side ? 0.85 : 1 } },
+    h("div", { className: "text-[0.6875rem] truncate", style: { color: ENTRY_COLOR[e.kind] || sub.color, paddingLeft: e.side ? ".75rem" : 0 }, title: (e.agent ? "subagent " + e.agent + " \xB7 " : "") + (e.ts || "") }, (e.side ? "\u21B3 " : "") + head, e.ts ? h("div", { style: { color: "var(--ui-text-quaternary)" } }, (e.ticket ? e.ticket + " \xB7 " : "") + clockOf(e.ts)) : null),
+    rendered && (!long || open || e.kind !== "prompt") ? h("div", { className: "min-w-0" }, h(RichMd, { className: "rounded px-2", style: { background: e.kind === "prompt" ? "rgba(56,139,253,.08)" : "transparent", borderLeft: e.kind === "prompt" ? "2px solid var(--ui-accent)" : "none" }, html: e.html }), meta) : h("div", { className: "min-w-0" }, h("pre", { className: "whitespace-pre-wrap text-xs cursor-pointer rounded px-2", style: { ...mono, color: ENTRY_COLOR[e.kind] || "inherit", margin: 0, background: e.kind === "tool_result" ? "rgba(127,127,127,.06)" : "transparent" }, onClick: () => setOpen(!open), title: long ? "click to expand / collapse" : "" }, body), meta)
+  );
+}
+function Transcript({ path }) {
+  const [err, setErr] = useState11("");
+  const [entries, setEntries] = useState11([]);
+  const [off, setOff] = useState11(-1);
+  const [running, setRunning] = useState11(false);
+  const [follow, setFollow] = useState11(true);
+  const [showThinking, setShowThinking] = useState11(false);
+  const boxRef = { current: null };
+  useEffect7(() => {
+    setEntries([]);
+    setOff(-1);
+    setRunning(true);
+  }, [path]);
+  useEffect7(() => {
+    let stop = false;
+    let timer = null;
+    const tick = async () => {
+      try {
+        const r = await CTX.rest(`/coding-tail?path=${encodeURIComponent(path)}&offset=${off}`);
+        if (stop) return;
+        setErr("");
+        if (r.entries.length) setEntries((xs) => [...xs, ...r.entries].slice(-2500));
+        setOff(r.offset);
+        setRunning(r.running);
+        timer = setTimeout(tick, r.running ? 2e3 : 8e3);
+      } catch (e) {
+        if (!stop) {
+          setErr(errText(e));
+          timer = setTimeout(tick, 8e3);
+        }
+      }
+    };
+    tick();
+    return () => {
+      stop = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [path, off]);
+  useEffect7(() => {
+    if (follow && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
+  });
+  return h(
+    "div",
+    { className: "flex h-full flex-col gap-1" },
+    h(
+      "div",
+      { className: "flex items-center gap-2 text-xs" },
+      h("span", { style: { color: running ? "var(--ui-success, #2a9d5c)" : sub.color } }, running ? "\u25CF live" : "\u25CB finished"),
+      h(StreamError, { err }),
+      h("span", { style: sub }, `${entries.length} entries`),
+      h("label", { className: "ml-auto flex items-center gap-1 cursor-pointer", style: sub }, h("input", { type: "checkbox", checked: follow, onChange: (e) => setFollow(e.target.checked) }), "follow"),
+      h("label", { className: "flex items-center gap-1 cursor-pointer", style: sub }, h("input", { type: "checkbox", checked: showThinking, onChange: (e) => setShowThinking(e.target.checked) }), "thinking"),
+      btn("Reveal", () => CTX.os.revealPath(path))
+    ),
+    h(
+      "div",
+      { ref: (el) => {
+        boxRef.current = el;
+      }, className: "flex-1 overflow-auto rounded border px-2", style: { borderColor: stroke, minHeight: 0 }, onScroll: (e) => {
+        const el = e.target;
+        const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+        if (!atBottom && follow) setFollow(false);
+      } },
+      ...entries.map((e, i) => h(TranscriptEntry, { key: i, e, showThinking })),
+      !entries.length ? h("div", { className: "p-3 text-xs", style: sub }, "waiting for the first lines") : null
+    )
+  );
+}
+function LaneStream({ card }) {
+  const [err, setErr] = useState11("");
+  const [entries, setEntries] = useState11([]);
+  const [last, setLast] = useState11("");
+  const [running, setRunning] = useState11(false);
+  const [follow, setFollow] = useState11(true);
+  const boxRef = { current: null };
+  useEffect7(() => {
+    setEntries([]);
+    setLast("");
+  }, [card]);
+  useEffect7(() => {
+    let stop = false;
+    let timer = null;
+    const tick = async () => {
+      try {
+        const r = await CTX.rest(`/lane-stream?card=${encodeURIComponent(card)}&since=${encodeURIComponent(last)}`);
+        if (stop) return;
+        setErr("");
+        if (r.entries.length) {
+          setEntries((xs) => [...xs, ...r.entries].slice(-1500));
+          setLast(r.last || last);
+        }
+        setRunning(r.running);
+        timer = setTimeout(tick, r.running ? 2500 : 1e4);
+      } catch (e) {
+        if (!stop) {
+          setErr(errText(e));
+          timer = setTimeout(tick, 1e4);
+        }
+      }
+    };
+    tick();
+    return () => {
+      stop = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [card, last]);
+  useEffect7(() => {
+    if (follow && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
+  });
+  return h(
+    "div",
+    { className: "flex h-full flex-col gap-1" },
+    h("div", { className: "flex items-center gap-2 text-xs" }, h("span", { style: { color: running ? "var(--ui-success, #2a9d5c)" : sub.color } }, running ? "\u25CF live" : "\u25CB finished"), h(StreamError, { err }), h("span", { style: sub }, `${entries.length} entries`), h("label", { className: "ml-auto flex items-center gap-1 cursor-pointer", style: sub }, h("input", { type: "checkbox", checked: follow, onChange: (e) => setFollow(e.target.checked) }), "follow")),
+    h(
+      "div",
+      { ref: (el) => {
+        boxRef.current = el;
+      }, className: "flex-1 overflow-auto rounded border px-2", style: { borderColor: stroke, minHeight: 0 }, onScroll: (e) => {
+        const el = e.target;
+        if (el.scrollHeight - el.scrollTop - el.clientHeight > 40 && follow) setFollow(false);
+      } },
+      ...entries.map((e, i) => h(TranscriptEntry, { key: i, e, showThinking: false })),
+      !entries.length ? h("div", { className: "p-3 text-xs", style: sub }, "no conversation recorded for this card yet") : null
+    )
+  );
+}
+function LaneLog({ path }) {
+  const [err, setErr] = useState11("");
+  const [text, setText] = useState11("");
+  const [off, setOff] = useState11(-1);
+  const [running, setRunning] = useState11(true);
+  const [follow, setFollow] = useState11(true);
+  const boxRef = { current: null };
+  useEffect7(() => {
+    setText("");
+    setOff(-1);
+    setRunning(true);
+  }, [path]);
+  useEffect7(() => {
+    let stop = false;
+    let timer = null;
+    const tick = async () => {
+      try {
+        const r = await CTX.rest(`/lane-tail?path=${encodeURIComponent(path)}&offset=${off}`);
+        if (stop) return;
+        setErr("");
+        if (r.text) setText((t) => (t + r.text).slice(-4e5));
+        setOff(r.offset);
+        setRunning(r.running);
+        timer = setTimeout(tick, r.running ? 2e3 : 8e3);
+      } catch (e) {
+        if (!stop) {
+          setErr(errText(e));
+          timer = setTimeout(tick, 8e3);
+        }
+      }
+    };
+    tick();
+    return () => {
+      stop = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [path, off]);
+  useEffect7(() => {
+    if (follow && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
+  });
+  return h(
+    "div",
+    { className: "flex h-full flex-col gap-1" },
+    h("div", { className: "flex items-center gap-2 text-xs" }, h("span", { style: { color: running ? "var(--ui-success, #2a9d5c)" : sub.color } }, running ? "\u25CF live" : "\u25CB finished"), h(StreamError, { err }), h("label", { className: "ml-auto flex items-center gap-1 cursor-pointer", style: sub }, h("input", { type: "checkbox", checked: follow, onChange: (e) => setFollow(e.target.checked) }), "follow"), btn("Reveal", () => CTX.os.revealPath(path))),
+    h("pre", { ref: (el) => {
+      boxRef.current = el;
+    }, className: "flex-1 overflow-auto whitespace-pre-wrap rounded border p-2 text-xs", style: { ...mono, borderColor: stroke, minHeight: 0 }, onScroll: (e) => {
+      const el = e.target;
+      if (el.scrollHeight - el.scrollTop - el.clientHeight > 40 && follow) setFollow(false);
+    } }, text || "waiting")
+  );
+}
+var perLane = (entries, n) => {
+  const seen = {};
+  const kept = [];
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const w = entries[i].who || "";
+    seen[w] = (seen[w] || 0) + 1;
+    if (seen[w] <= n) kept.push(entries[i]);
+  }
+  return kept.reverse();
+};
+function JobStream({ ticket }) {
+  const [err, setErr] = useState11("");
+  const [entries, setEntries] = useState11([]);
+  const [last, setLast] = useState11("");
+  const [running, setRunning] = useState11(false);
+  const [follow, setFollow] = useState11(true);
+  const [who, setWho] = useState11("all");
+  const [offered, setOffered] = useState11([]);
+  const boxRef = { current: null };
+  useEffect7(() => {
+    setEntries([]);
+    setLast("");
+    setOffered([]);
+  }, [ticket]);
+  useEffect7(() => {
+    let stop = false;
+    let timer = null;
+    const tick = async () => {
+      try {
+        const r = await CTX.rest(`/job-stream?ticket=${encodeURIComponent(ticket)}&since=${encodeURIComponent(last)}`);
+        if (stop) return;
+        setErr("");
+        if (r.entries.length) {
+          setEntries((xs) => perLane([...xs, ...r.entries], r.per_lane || 300));
+          setLast(r.last || last);
+        }
+        if (r.lanes) setOffered(r.lanes);
+        setRunning(r.running);
+        timer = setTimeout(tick, r.running ? 3e3 : 1e4);
+      } catch (e) {
+        if (!stop) {
+          setErr(errText(e));
+          timer = setTimeout(tick, 1e4);
+        }
+      }
+    };
+    tick();
+    return () => {
+      stop = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [ticket, last]);
+  useEffect7(() => {
+    if (follow && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
+  });
+  const LANE_ORDER = ["intake", "orchestrator", "worker-1", "worker-2", "worker-3", "tester-1", "tester-2", "tester-3", "reviewer", "gatekeeper", "analyst", "claude", "advisor", "default"];
+  const lanes = [...new Set([...offered, ...entries.map((e) => e.who)].filter(Boolean))].sort((a, b) => (LANE_ORDER.indexOf(a) + 1 || 99) - (LANE_ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b));
+  const shown = entries.filter((e) => who === "all" || e.who === who);
+  const kindColor = (e) => e.src === "board" ? e.kind === "blocked" || e.kind === "gave_up" || e.kind === "protocol_violation" ? "var(--ui-danger, #d33)" : e.kind === "completed" || e.kind === "review_requested" ? "var(--ui-success, #2a9d5c)" : "var(--ui-text-secondary)" : ENTRY_COLOR[e.kind] || sub.color;
+  return h(
+    "div",
+    { className: "flex h-full flex-col gap-1" },
+    h(
+      "div",
+      { className: "flex flex-wrap items-center gap-2 text-xs" },
+      h("span", { style: { color: running ? "var(--ui-success, #2a9d5c)" : sub.color } }, running ? "\u25CF a lane is working" : "\u25CB idle"),
+      h(StreamError, { err }),
+      h("span", { style: sub }, `${shown.length} events`),
+      h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(who, "all", "all lanes", setWho), ...lanes.map((l) => seg(who, l, l, setWho))),
+      h("label", { className: "ml-auto flex items-center gap-1 cursor-pointer", style: sub }, h("input", { type: "checkbox", checked: follow, onChange: (e) => setFollow(e.target.checked) }), "follow")
+    ),
+    h(
+      "div",
+      { ref: (el) => {
+        boxRef.current = el;
+      }, className: "flex-1 overflow-auto rounded border px-2", style: { borderColor: stroke, minHeight: 0 }, onScroll: (e) => {
+        const el = e.target;
+        if (el.scrollHeight - el.scrollTop - el.clientHeight > 40 && follow) setFollow(false);
+      } },
+      ...shown.map((e, i) => e.src !== "board" ? h(TranscriptEntry, { key: i, e, showThinking: false }) : h(
+        "div",
+        { key: i, className: "grid gap-2 py-1 border-b", style: { gridTemplateColumns: "7.5rem 1fr", borderColor: "rgba(127,127,127,.12)" } },
+        h("div", { className: "text-[0.6875rem]", style: { color: kindColor(e) }, title: e.card }, `\u25A3 ${e.who || "board"}`, h("div", { style: { color: "var(--ui-text-quaternary)" } }, (e.ticket ? e.ticket + " \xB7 " : "") + clockOf(e.ts))),
+        h("div", { className: "min-w-0 text-xs" }, h("span", { style: { color: kindColor(e) } }, e.kind.replace(/_/g, " ")), h("span", { style: sub }, ` \xB7 ${e.title}`), e.html ? h(RichMd, { className: "rounded px-2", html: e.html }) : null)
+      )),
+      !shown.length ? h("div", { className: "p-3 text-xs", style: sub }, "nothing yet for this job") : null
+    )
+  );
+}
+function Live() {
+  const [sub2, setSub2] = useState11("all");
+  const [scope, setScope] = useState11("pipeline");
+  const jobs = useQuery({ queryKey: ["cockpit", "jobs"], queryFn: () => CTX.rest("/jobs"), refetchInterval: 1e4, retry: 1 });
+  const lanes = useQuery({ queryKey: ["cockpit", "lane-runs"], queryFn: () => CTX.rest("/lane-runs"), refetchInterval: 5e3, retry: 1, enabled: sub2 === "hermes" });
+  const cc = useQuery({ queryKey: ["cockpit", "coding-sessions", scope], queryFn: () => CTX.rest("/coding-sessions?scope=" + scope), refetchInterval: 5e3, retry: 1, enabled: sub2 === "claude" });
+  const [job, setJob] = useState11("all");
+  const [sel, setSel] = useState11(null);
+  const jobList = jobs.data && jobs.data.jobs || [];
+  const activeJob = job;
+  const dot = (on) => h("span", { style: { color: on ? "var(--ui-success, #2a9d5c)" : "var(--ui-text-quaternary)" } }, on ? "\u25CF" : "\u25CB");
+  const whenOf = (mtime) => {
+    const n = Number(mtime);
+    if (!Number.isFinite(n) || n <= 0) return "";
+    const d = new Date(n * 1e3);
+    if (Number.isNaN(d.getTime())) return "";
+    return ago(d.toISOString());
+  };
+  const row = (key, on, who, what, when, item) => trow(LIVE_COLS, { key, onClick: () => setSel(sel && sel.path === item.path ? null : item), selected: sel && sel.path === item.path, children: [h("div", { key: "d" }, dot(on)), h("div", { key: "w", className: "truncate", style: mono }, who), h("div", { key: "t", className: "truncate", title: what }, what), h("div", { key: "a", className: "text-right truncate", style: sub }, when)] });
+  const bar = h(
+    "div",
+    { className: "flex items-center gap-3 px-3 py-1.5 border-b text-xs", style: { borderColor: stroke } },
+    h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(sub2, "all", "All (one job, every lane)", setSub2), seg(sub2, "hermes", "Hermes (lane runs)", setSub2), seg(sub2, "claude", "coding tool (transcripts)", setSub2)),
+    sub2 === "all" ? h("div", { className: "flex items-center gap-1" }, h("span", { style: sub }, "job:"), selectBox(activeJob || "all", setJob, [["all", `all jobs (${jobList.length})`], ...jobList.map((j) => [j.ticket, `${j.ticket} \xB7 ${ago(j.last)} ago`])], { style: mono })) : null,
+    sub2 === "claude" ? h("div", { className: "ml-auto flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(scope, "pipeline", "pipeline", setScope), seg(scope, "all", "all sessions", setScope)) : null
+  );
+  if (sub2 === "all") return h("div", { className: "flex min-h-0 flex-1 flex-col" }, bar, jobList.length || activeJob !== "all" ? h("div", { className: "min-h-0 flex-1 p-3" }, h(JobStream, { ticket: activeJob })) : h("div", { className: "p-6 text-center text-xs", style: sub }, "No job on the board yet. Kick one off from the Inbox."));
+  const laneRows = lanes.data && lanes.data.runs || [];
+  const ccRows = cc.data && cc.data.sessions || [];
+  const list = sub2 === "hermes" ? h(
+    "div",
+    { className: "cockpit-scroll flex min-w-0 flex-col overflow-auto", style: { flex: sel ? "0 0 40%" : "1 1 auto", borderRight: sel ? `1px solid ${stroke}` : "none" } },
+    thead(LIVE_COLS, ["", "lane", "card (run log)", ">age"]),
+    ...laneRows.map((r) => row("l" + (r.card || r.lane || ""), r.running, r.assignee || r.lane || "?", `${r.title || r.card || ""} \xB7 ${r.status || ""}`, whenOf(r.mtime), { kind: "lane", path: r.path || "", card: r.card || "", label: r.title || r.card || "", transcript: r.transcript || "" })),
+    !laneRows.length ? h("div", { className: "p-3 text-xs", style: sub }, "no lane runs yet") : null
+  ) : h(
+    "div",
+    { className: "cockpit-scroll flex min-w-0 flex-col overflow-auto", style: { flex: sel ? "0 0 40%" : "1 1 auto", borderRight: sel ? `1px solid ${stroke}` : "none" } },
+    thead(LIVE_COLS, ["", "ticket", "session (first prompt)", ">age"]),
+    ...ccRows.flatMap((s) => [
+      row("c" + s.id, s.running, s.ticket || (s.dir || "").split("-").slice(-2).join("-"), (s.prompt || "(no prompt yet)").replace(/\s+/g, " "), whenOf(s.mtime), { kind: "claude", path: s.path, label: s.id, ticket: s.ticket || "", session: s.id }),
+      ...(s.subagents || []).map((a) => trow(LIVE_COLS, { key: "a" + a.name, onClick: () => setSel(sel && sel.path === a.path ? null : { kind: "claude", path: a.path, label: a.name }), selected: sel && sel.path === a.path, children: [h("div", { key: "d" }, ""), h("div", { key: "w", style: { ...mono, ...sub } }, "\u21B3 advisor"), h("div", { key: "t", className: "truncate", style: sub }, a.name), h("div", { key: "a", className: "text-right", style: sub }, whenOf(a.mtime))] }))
+    ]),
+    !ccRows.length ? h("div", { className: "p-3 text-xs", style: sub }, scope === "pipeline" ? "No coding tool sessions in the worktrees yet (worker runs persist them from now on)." : "No sessions.") : null
+  );
+  return h("div", { className: "flex min-h-0 flex-1 flex-col" }, bar, h(
+    "div",
+    { className: "flex min-h-0 flex-1" },
+    list,
+    sel ? h(Pane, { onClose: () => setSel(null) }, h(LaneDetail, { sel })) : null
+  ));
+}
+function LaneDetail({ sel }) {
+  const [raw, setRaw] = useState11(null);
+  useEffect7(() => setRaw(null), [sel.card]);
+  const mode = raw === "transcript" || raw === null && sel.transcript ? "transcript" : raw === true ? "raw" : "conv";
+  if (sel.kind !== "lane") return h(
+    "div",
+    { className: "min-w-0 flex-1 flex flex-col gap-2 p-3", style: { minHeight: 0 } },
+    detailHead(sel.label, null, "coding tool transcript"),
+    sel.ticket && sel.session ? h("div", { className: "flex items-center gap-2 text-xs" }, h(ChatButton, { ticket: sel.ticket, from: sel.session }), h("span", { style: sub }, "an interactive coding tool with this run's context; one chat per ticket, kept until the flow ends")) : null,
+    h(Transcript, { path: sel.path })
+  );
+  return h(
+    "div",
+    { className: "min-w-0 flex-1 flex flex-col gap-2 p-3", style: { minHeight: 0 } },
+    h("div", { className: "flex items-baseline gap-2" }, h("div", { className: "font-medium text-sm" }, sel.label), h("div", { className: "ml-auto flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, sel.transcript ? seg(mode, "transcript", "agent session", () => setRaw("transcript")) : null, seg(mode, "conv", "conversation", () => setRaw(false)), seg(mode, "raw", "raw run log", () => setRaw(true)))),
+    mode === "transcript" ? h(Transcript, { path: sel.transcript }) : mode === "raw" ? h(LaneLog, { path: sel.path }) : h(LaneStream, { card: sel.card })
+  );
+}
+
+// src/views/advisories.js
 var DANGER = "var(--ui-danger, #d33)";
 var WARN2 = "var(--ui-warning, #c98a00)";
 var ACCENT = "var(--ui-accent)";
@@ -2156,7 +2524,7 @@ var advisoryWhat = (a) => {
   const fx = fixText(a);
   return `${a.severity || "unknown"} ${a.exploited ? "exploited " : ""}advisory: ${a.title || a.id} \u2014 hits ${hitNames({ ...a, hits: prodHits(a) }, 3) || "none in production"}${fx ? " \xB7 " + fx : ""}`;
 };
-var sourcesHealth = (sources) => Object.entries(sources || {}).map(([n, s]) => s && s.ok ? `${n} ok ${s.checked ? String(s.checked).slice(11, 16) : ""}`.trim() : `${n} failed: ${s && s.error || "no answer"}`).join(" \xB7 ");
+var sourcesHealth = (sources) => Object.entries(sources || {}).map(([n, s]) => s && s.ok ? `${n} ok ${s.checked ? clockOf(s.checked, 5) : ""}`.trim() : `${n} failed: ${s && s.error || "no answer"}`).join(" \xB7 ");
 var bumpPill = (p) => h("button", {
   key: `${p.repo}#${p.number}`,
   type: "button",
@@ -2184,8 +2552,8 @@ function AdvisoryRow({ a, selected, onClick }) {
   );
 }
 function AdvisoryPanel({ a, onDone }) {
-  const [note, setNote] = useState11("");
-  const [busy, setBusy] = useState11(false);
+  const [note, setNote] = useState12("");
+  const [busy, setBusy] = useState12(false);
   const act = async (path, body, msg) => {
     if (busy) return;
     setBusy(true);
@@ -2259,7 +2627,7 @@ function AdvisoryPanel({ a, onDone }) {
   );
 }
 function AdvisoriesTab({ data, onDone }) {
-  const [sel, setSel] = useState11(null);
+  const [sel, setSel] = useState12(null);
   const advs = data && data.advisories || [];
   const picked = sel ? advs.find((a) => a.id === sel) : null;
   const comps = Object.entries((data && data.manifest || {}).components || {}).map(([k, n]) => `${n} ${k}`).join(" \xB7 ");
@@ -2281,7 +2649,7 @@ function AdvisoriesTab({ data, onDone }) {
 
 // src/views/inbox.js
 function FileButtons({ files }) {
-  const [file, setFile] = useState12(null);
+  const [file, setFile] = useState13(null);
   const media = files.filter((f) => f.kind === "image" || f.kind === "video" || f.kind === "pdf");
   const rest = files.filter((f) => !(f.kind === "image" || f.kind === "video" || f.kind === "pdf"));
   const fileBtn = (f) => h("button", {
@@ -2329,10 +2697,10 @@ var credentialAsk = (q2) => {
   return { email: m[2], why: (m[3] || "").trim() };
 };
 function CredentialsForm({ c, ask, refresh }) {
-  const [email, setEmail] = useState12(ask.email);
-  const [pw, setPw] = useState12("");
-  const [key, setKey] = useState12("");
-  const [busy, setBusy] = useState12(false);
+  const [email, setEmail] = useState13(ask.email);
+  const [pw, setPw] = useState13("");
+  const [key, setKey] = useState13("");
+  const [busy, setBusy] = useState13(false);
   const twoFactor = /^2FA\b/i.test(ask.why || "");
   const ok = Boolean(email.trim() && pw);
   const save = async () => {
@@ -2384,8 +2752,8 @@ function CredentialsForm({ c, ask, refresh }) {
 }
 function PackAskForm({ c, refresh }) {
   const ask = c.pack_ask;
-  const [busy, setBusy] = useState12(false);
-  const [reason, setReason] = useState12("");
+  const [busy, setBusy] = useState13(false);
+  const [reason, setReason] = useState13("");
   const act = async (fn, done) => {
     if (busy) return;
     setBusy(true);
@@ -2418,8 +2786,8 @@ var rowsOf = (c) => c.not_ready.map((r) => String(r).replace(/·.*$/, ""));
 var SEND_BACK_GRACE_S = 120;
 var ROW_TONE = { info: "var(--ui-accent)", ok: "var(--ui-success, #2a9d5c)", warn: "var(--ui-warning, #c98a00)", danger: "var(--ui-danger, #d33)" };
 function BlockedCard({ c, refresh }) {
-  const [text, setText] = useState12("");
-  const [busy, setBusy] = useState12(false);
+  const [text, setText] = useState13("");
+  const [busy, setBusy] = useState13(false);
   const cq = useQuery({ queryKey: ["cockpit", "card-detail", c.id], queryFn: () => CTX.rest("/card-detail?id=" + c.id), retry: 0 });
   const send = async (t) => {
     const msg = (t || text).trim();
@@ -2503,7 +2871,7 @@ function BlockedCard({ c, refresh }) {
   );
 }
 function PrDiffPanel({ ticket, pr }) {
-  const [mode, setMode] = useState12("since");
+  const [mode, setMode] = useState13("since");
   const qs = `ticket=${encodeURIComponent(ticket)}&repo=${encodeURIComponent(pr.repo)}&number=${pr.number}&mode=${mode}`;
   const q2 = useQuery({ queryKey: ["cockpit", "pr-diff", qs], queryFn: () => CTX.rest("/pr-diff?" + qs), staleTime: 6e4, retry: 0 });
   const sr = pr.since_review || {};
@@ -2525,10 +2893,10 @@ function PrDiffPanel({ ticket, pr }) {
   );
 }
 function ReReviewPanel({ ticket, pr, onDone }) {
-  const [note, setNote] = useState12("");
-  const [busy, setBusy] = useState12(false);
-  const [tab, setTab] = useState12("review");
-  useEffect7(() => {
+  const [note, setNote] = useState13("");
+  const [busy, setBusy] = useState13(false);
+  const [tab, setTab] = useState13("review");
+  useEffect8(() => {
     setTab("review");
   }, [ticket, pr.repo, pr.number]);
   const mt = pr.my_threads || {};
@@ -2620,9 +2988,9 @@ function groupByPr(items) {
   });
 }
 function PrGroupPanel({ g, ticket, goOutbox, onDone }) {
-  const [busy, setBusy] = useState12(false);
-  const [ask, setAsk] = useState12(false);
-  const [rework, setRework] = useState12(false);
+  const [busy, setBusy] = useState13(false);
+  const [ask, setAsk] = useState13(false);
+  const [rework, setRework] = useState13(false);
   const members = [...g.members].sort((a, b) => (a.row.order ?? 99) - (b.row.order ?? 99));
   const ready = members.filter((x) => x.action === "publish" && x.row.status === "endorsed" && !x.row.stale_head);
   const publishAll = async () => {
@@ -2701,9 +3069,9 @@ function itemRow(it, selected, onClick, compact) {
   ], compact) });
 }
 function BumpsPanel({ repo, prs, onDone, release }) {
-  const [chosen, setChosen] = useState12(prs.map((p) => p.number));
-  const [note, setNote] = useState12("");
-  const [busy, setBusy] = useState12(false);
+  const [chosen, setChosen] = useState13(prs.map((p) => p.number));
+  const [note, setNote] = useState13("");
+  const [busy, setBusy] = useState13(false);
   const act = async (path, body, msg) => {
     setBusy(true);
     try {
@@ -2744,9 +3112,9 @@ ${p.url}`, className: "rounded border px-2 py-0.5 text-xs whitespace-nowrap", st
   );
 }
 function StandupPanel({ d, onDone }) {
-  const [text, setText] = useState12(d.note || d.draft || "");
-  const [busy, setBusy] = useState12(false);
-  useEffect7(() => {
+  const [text, setText] = useState13(d.note || d.draft || "");
+  const [busy, setBusy] = useState13(false);
+  useEffect8(() => {
     setText(d.note || d.draft || "");
   }, [d.day, d.drafted_at, d.note, d.draft]);
   const act = async (path, body, msg) => {
@@ -2777,8 +3145,8 @@ function StandupPanel({ d, onDone }) {
   );
 }
 function RefusalPanel({ r, onDone }) {
-  const [note, setNote] = useState12("");
-  const [busy, setBusy] = useState12(false);
+  const [note, setNote] = useState13("");
+  const [busy, setBusy] = useState13(false);
   const act = async (path, msg) => {
     setBusy(true);
     try {
@@ -2807,7 +3175,7 @@ function RefusalPanel({ r, onDone }) {
   );
 }
 function PrivilegedPanel({ row, onDone, card = null, openCard = null }) {
-  const [busy, setBusy] = useState12(false);
+  const [busy, setBusy] = useState13(false);
   const act = async (path) => {
     if (busy) return;
     setBusy(true);
@@ -2838,7 +3206,7 @@ function PrivilegedPanel({ row, onDone, card = null, openCard = null }) {
 }
 var TICKET_KEY = /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)+$/;
 function TrackerNotePanel({ n, onDone }) {
-  const [busy, setBusy] = useState12(false);
+  const [busy, setBusy] = useState13(false);
   const dismiss = async () => {
     if (busy) return;
     setBusy(true);
@@ -2872,10 +3240,10 @@ function TrackerNotePanel({ n, onDone }) {
   );
 }
 function AnswerPanel({ a, onDone }) {
-  const [busy, setBusy] = useState12(false);
-  const [ask, setAsk] = useState12(a.followup_text || "");
-  const [edit, setEdit] = useState12(false);
-  const [kickTicket, setKickTicket] = useState12(a.ticket || "");
+  const [busy, setBusy] = useState13(false);
+  const [ask, setAsk] = useState13(a.followup_text || "");
+  const [edit, setEdit] = useState13(false);
+  const [kickTicket, setKickTicket] = useState13(a.ticket || "");
   const qc = useQueryClient();
   const refs = a.references || [];
   const paths = refs.map((f) => f.rel || f.path);
@@ -2958,15 +3326,15 @@ function Inbox({ rows, refresh, openAll }) {
   const stq = useQuery({ queryKey: ["cockpit", "standup"], queryFn: () => CTX.rest("/standup"), refetchInterval: POLL_MS * 6, retry: 0 });
   const sq = useQuery({ queryKey: ["cockpit", "sweep-state"], queryFn: () => CTX.rest("/sweep-state"), refetchInterval: POLL_MS, retry: 1 });
   const sweep = sq.data;
-  const [sel, setSel] = useState12(null);
-  const [open, setOpenRaw] = useState12(() => openAll ? { flight: true, advisories: true, published: true, dropped: true } : CTX.storage.get("groups1", {}));
+  const [sel, setSel] = useState13(null);
+  const [open, setOpenRaw] = useState13(() => openAll ? { flight: true, advisories: true, published: true, dropped: true } : CTX.storage.get("groups1", {}));
   const setOpen = (g, v) => {
     const n = { ...open, [g]: v };
     setOpenRaw(n);
     CTX.storage.set("groups1", n);
   };
-  const [search, setSearch] = useState12("");
-  const [security, setSecurityRaw] = useState12(() => Boolean(CTX.storage.get("showSecurity", false)));
+  const [search, setSearch] = useState13("");
+  const [security, setSecurityRaw] = useState13(() => Boolean(CTX.storage.get("showSecurity", false)));
   const setSecurity = (v) => {
     setSecurityRaw(v);
     CTX.storage.set("showSecurity", v);
@@ -3084,7 +3452,7 @@ function Inbox({ rows, refresh, openAll }) {
       lendCard: c
     });
   }
-  useEffect7(() => {
+  useEffect8(() => {
     if (typeof window === "undefined" || !window.location) return void 0;
     const follow = () => {
       const asked = /(?:^|[#&])plugin=([^&]+)/.exec(window.location.hash || "");
@@ -3233,8 +3601,8 @@ function MergePanel({ m }) {
 function PluginPanel({ row, initialDone = {}, onDone = null }) {
   const d = row.detail || {};
   const fields = (d.fields || []).filter((f) => f && f.label);
-  const [done, setDone] = useState12(initialDone);
-  const [busy, setBusy] = useState12(null);
+  const [done, setDone] = useState13(initialDone);
+  const [busy, setBusy] = useState13(null);
   const pressed = [.../* @__PURE__ */ new Set([...done[row.id] || [], ...row.queued || [], ...d.pressed || []])];
   const actions = (d.actions || []).filter((a) => a && a.label);
   const act = async (a, i) => {
@@ -3317,8 +3685,8 @@ function PluginPanel({ row, initialDone = {}, onDone = null }) {
   );
 }
 function UpdatePanel({ w }) {
-  const [busy, setBusy] = useState12(false);
-  const [last, setLast] = useState12(null);
+  const [busy, setBusy] = useState13(false);
+  const [last, setLast] = useState13(null);
   const apply = async () => {
     if (busy) return;
     setBusy(true);
@@ -3349,7 +3717,7 @@ function UpdatePanel({ w }) {
   );
 }
 function WatcherPanel({ w }) {
-  const [running, setRunning] = useState12(false);
+  const [running, setRunning] = useState13(false);
   const run = async () => {
     if (running) return;
     setRunning(true);
@@ -3393,7 +3761,7 @@ function WatcherPanel({ w }) {
 }
 
 // src/views/tickets.js
-import { useState as useState13, useEffect as useEffect8 } from "react";
+import { useState as useState14, useEffect as useEffect9 } from "react";
 function PlanView({ path, sections }) {
   const q2 = useQuery({ queryKey: ["cockpit", "plan", path], queryFn: () => CTX.rest("/qa-file?path=" + encodeURIComponent(path)), refetchInterval: 2e4, retry: 1 });
   if (q2.isLoading) return h("div", { className: "text-xs", style: sub }, "loading");
@@ -3411,15 +3779,15 @@ var TICKET_COLS = "9rem 6rem 8rem 5rem 5.5rem 1fr 4rem 7rem 4rem";
 var phaseColor = (p) => p === "blocked" ? "var(--ui-danger, #d33)" : p === "running" || p === "in review" ? "var(--ui-accent)" : p === "at the gate" ? "var(--ui-success, #2a9d5c)" : p === "manual session" ? "var(--ui-warning, #c98a00)" : p.startsWith("done (unpushed") ? "var(--ui-warning, #c98a00)" : "var(--ui-text-tertiary)";
 function TicketDetail({ ticket, refresh }) {
   const q2 = useQuery({ queryKey: ["cockpit", "ticket", ticket], queryFn: () => CTX.rest("/ticket?ticket=" + encodeURIComponent(ticket)), refetchInterval: 15e3, retry: 1 });
-  const [tab, setTab] = useState13("overview");
-  const [ask, setAsk] = useState13(null);
-  const [force, setForce] = useState13(false);
-  const [busy, setBusy] = useState13(false);
-  const [note, setNote] = useState13("");
-  const [slot, setSlot] = useState13("auto");
-  const [cardId, setCardId] = useState13(null);
+  const [tab, setTab] = useState14("overview");
+  const [ask, setAsk] = useState14(null);
+  const [force, setForce] = useState14(false);
+  const [busy, setBusy] = useState14(false);
+  const [note, setNote] = useState14("");
+  const [slot, setSlot] = useState14("auto");
+  const [cardId, setCardId] = useState14(null);
   const cq = useQuery({ queryKey: ["cockpit", "card-detail", cardId], queryFn: () => CTX.rest("/card-detail?id=" + cardId), enabled: Boolean(cardId), retry: 0 });
-  useEffect8(() => {
+  useEffect9(() => {
     setTab("overview");
     setAsk(null);
     setCardId(null);
@@ -3522,8 +3890,8 @@ function TicketDetail({ ticket, refresh }) {
 function Tickets() {
   const q2 = useQuery({ queryKey: ["cockpit", "tickets"], queryFn: () => CTX.rest("/tickets"), refetchInterval: 3e4, retry: 1 });
   const qc = useQueryClient();
-  const [selected, setSelected] = useState13(null);
-  const [showAll, setShowAll] = useState13(false);
+  const [selected, setSelected] = useState14(null);
+  const [showAll, setShowAll] = useState14(false);
   if (q2.isLoading) return h("div", { className: "p-3 text-xs", style: sub }, "loading");
   if (q2.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error));
   const all = q2.data.tickets || [];
@@ -3553,366 +3921,6 @@ function Tickets() {
     },
     detail: selected ? h(TicketDetail, { ticket: selected, refresh }) : null
   });
-}
-
-// src/views/live.js
-import { useState as useState14, useEffect as useEffect9 } from "react";
-var LIVE_COLS = "1rem 5.5rem 1fr 4rem";
-var ENTRY_COLOR = { prompt: "var(--ui-accent)", text: "var(--ui-text-primary, inherit)", tool_use: "var(--ui-text-secondary)", tool_result: "var(--ui-text-tertiary)", thinking: "var(--ui-text-quaternary)", result: "var(--ui-success, #2a9d5c)", system: "var(--ui-text-quaternary)" };
-var errText = (e) => String(e && (e.detail || e.message) || e || "request failed").slice(0, 300);
-var StreamError = ({ err }) => err ? h("span", { className: "truncate", style: { color: "var(--ui-danger, #d33)", maxWidth: "60%" }, title: err }, "\u26A0 backend error, retrying: " + err) : null;
-function TranscriptEntry({ e, showThinking }) {
-  const [open, setOpen] = useState14(false);
-  if (e.kind === "thinking" && !showThinking) return null;
-  const lane = e.src === "hermes" && e.who ? e.who + " " : e.src === "claude" && e.who === "advisor" ? "advisor " : "";
-  const head = lane + (e.kind === "prompt" ? "\u203A prompt" : e.kind === "text" ? "\u25C6 " + (e.model ? e.model.replace("claude-", "") : "says") : e.kind === "tool_use" ? "\u2699 " + (e.name || "tool") : e.kind === "tool_result" ? (e.error ? "\u2717 " : "\u21B3 ") + (e.name || "result") : e.kind === "result" ? "\u25A0 result" : e.kind === "thinking" ? "\u2234 thinking" : "\xB7 " + e.kind);
-  const long = (e.text || "").length > 700 || e.kind === "tool_result" || e.kind === "tool_use";
-  const rendered = (e.kind === "text" || e.kind === "prompt" || e.kind === "result") && e.html;
-  const body = e.kind === "tool_use" ? open ? e.input : e.summary : long && !open ? (e.text || "").slice(0, e.kind === "tool_result" ? 240 : 700) + (e.text && e.text.length > 240 ? " [more]" : "") : e.text;
-  const meta = e.kind === "result" ? h("div", { className: "text-[0.6875rem]", style: sub }, `${e.turns || "?"} turns${e.cost != null ? " \xB7 $" + Number(e.cost).toFixed(3) : ""}${e.duration ? " \xB7 " + Math.round(e.duration / 1e3) + "s" : ""}`) : null;
-  return h(
-    "div",
-    { className: "grid gap-2 py-1 border-b", style: { gridTemplateColumns: "7.5rem 1fr", borderColor: "rgba(127,127,127,.12)", opacity: e.side ? 0.85 : 1 } },
-    h("div", { className: "text-[0.6875rem] truncate", style: { color: ENTRY_COLOR[e.kind] || sub.color, paddingLeft: e.side ? ".75rem" : 0 }, title: (e.agent ? "subagent " + e.agent + " \xB7 " : "") + (e.ts || "") }, (e.side ? "\u21B3 " : "") + head, e.ts ? h("div", { style: { color: "var(--ui-text-quaternary)" } }, (e.ticket ? e.ticket + " \xB7 " : "") + e.ts.slice(11, 19)) : null),
-    rendered && (!long || open || e.kind !== "prompt") ? h("div", { className: "min-w-0" }, h(RichMd, { className: "rounded px-2", style: { background: e.kind === "prompt" ? "rgba(56,139,253,.08)" : "transparent", borderLeft: e.kind === "prompt" ? "2px solid var(--ui-accent)" : "none" }, html: e.html }), meta) : h("div", { className: "min-w-0" }, h("pre", { className: "whitespace-pre-wrap text-xs cursor-pointer rounded px-2", style: { ...mono, color: ENTRY_COLOR[e.kind] || "inherit", margin: 0, background: e.kind === "tool_result" ? "rgba(127,127,127,.06)" : "transparent" }, onClick: () => setOpen(!open), title: long ? "click to expand / collapse" : "" }, body), meta)
-  );
-}
-function Transcript({ path }) {
-  const [err, setErr] = useState14("");
-  const [entries, setEntries] = useState14([]);
-  const [off, setOff] = useState14(-1);
-  const [running, setRunning] = useState14(false);
-  const [follow, setFollow] = useState14(true);
-  const [showThinking, setShowThinking] = useState14(false);
-  const boxRef = { current: null };
-  useEffect9(() => {
-    setEntries([]);
-    setOff(-1);
-    setRunning(true);
-  }, [path]);
-  useEffect9(() => {
-    let stop = false;
-    let timer = null;
-    const tick = async () => {
-      try {
-        const r = await CTX.rest(`/coding-tail?path=${encodeURIComponent(path)}&offset=${off}`);
-        if (stop) return;
-        setErr("");
-        if (r.entries.length) setEntries((xs) => [...xs, ...r.entries].slice(-2500));
-        setOff(r.offset);
-        setRunning(r.running);
-        timer = setTimeout(tick, r.running ? 2e3 : 8e3);
-      } catch (e) {
-        if (!stop) {
-          setErr(errText(e));
-          timer = setTimeout(tick, 8e3);
-        }
-      }
-    };
-    tick();
-    return () => {
-      stop = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [path, off]);
-  useEffect9(() => {
-    if (follow && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
-  });
-  return h(
-    "div",
-    { className: "flex h-full flex-col gap-1" },
-    h(
-      "div",
-      { className: "flex items-center gap-2 text-xs" },
-      h("span", { style: { color: running ? "var(--ui-success, #2a9d5c)" : sub.color } }, running ? "\u25CF live" : "\u25CB finished"),
-      h(StreamError, { err }),
-      h("span", { style: sub }, `${entries.length} entries`),
-      h("label", { className: "ml-auto flex items-center gap-1 cursor-pointer", style: sub }, h("input", { type: "checkbox", checked: follow, onChange: (e) => setFollow(e.target.checked) }), "follow"),
-      h("label", { className: "flex items-center gap-1 cursor-pointer", style: sub }, h("input", { type: "checkbox", checked: showThinking, onChange: (e) => setShowThinking(e.target.checked) }), "thinking"),
-      btn("Reveal", () => CTX.os.revealPath(path))
-    ),
-    h(
-      "div",
-      { ref: (el) => {
-        boxRef.current = el;
-      }, className: "flex-1 overflow-auto rounded border px-2", style: { borderColor: stroke, minHeight: 0 }, onScroll: (e) => {
-        const el = e.target;
-        const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-        if (!atBottom && follow) setFollow(false);
-      } },
-      ...entries.map((e, i) => h(TranscriptEntry, { key: i, e, showThinking })),
-      !entries.length ? h("div", { className: "p-3 text-xs", style: sub }, "waiting for the first lines") : null
-    )
-  );
-}
-function LaneStream({ card }) {
-  const [err, setErr] = useState14("");
-  const [entries, setEntries] = useState14([]);
-  const [last, setLast] = useState14("");
-  const [running, setRunning] = useState14(false);
-  const [follow, setFollow] = useState14(true);
-  const boxRef = { current: null };
-  useEffect9(() => {
-    setEntries([]);
-    setLast("");
-  }, [card]);
-  useEffect9(() => {
-    let stop = false;
-    let timer = null;
-    const tick = async () => {
-      try {
-        const r = await CTX.rest(`/lane-stream?card=${encodeURIComponent(card)}&since=${encodeURIComponent(last)}`);
-        if (stop) return;
-        setErr("");
-        if (r.entries.length) {
-          setEntries((xs) => [...xs, ...r.entries].slice(-1500));
-          setLast(r.last || last);
-        }
-        setRunning(r.running);
-        timer = setTimeout(tick, r.running ? 2500 : 1e4);
-      } catch (e) {
-        if (!stop) {
-          setErr(errText(e));
-          timer = setTimeout(tick, 1e4);
-        }
-      }
-    };
-    tick();
-    return () => {
-      stop = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [card, last]);
-  useEffect9(() => {
-    if (follow && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
-  });
-  return h(
-    "div",
-    { className: "flex h-full flex-col gap-1" },
-    h("div", { className: "flex items-center gap-2 text-xs" }, h("span", { style: { color: running ? "var(--ui-success, #2a9d5c)" : sub.color } }, running ? "\u25CF live" : "\u25CB finished"), h(StreamError, { err }), h("span", { style: sub }, `${entries.length} entries`), h("label", { className: "ml-auto flex items-center gap-1 cursor-pointer", style: sub }, h("input", { type: "checkbox", checked: follow, onChange: (e) => setFollow(e.target.checked) }), "follow")),
-    h(
-      "div",
-      { ref: (el) => {
-        boxRef.current = el;
-      }, className: "flex-1 overflow-auto rounded border px-2", style: { borderColor: stroke, minHeight: 0 }, onScroll: (e) => {
-        const el = e.target;
-        if (el.scrollHeight - el.scrollTop - el.clientHeight > 40 && follow) setFollow(false);
-      } },
-      ...entries.map((e, i) => h(TranscriptEntry, { key: i, e, showThinking: false })),
-      !entries.length ? h("div", { className: "p-3 text-xs", style: sub }, "no conversation recorded for this card yet") : null
-    )
-  );
-}
-function LaneLog({ path }) {
-  const [err, setErr] = useState14("");
-  const [text, setText] = useState14("");
-  const [off, setOff] = useState14(-1);
-  const [running, setRunning] = useState14(true);
-  const [follow, setFollow] = useState14(true);
-  const boxRef = { current: null };
-  useEffect9(() => {
-    setText("");
-    setOff(-1);
-    setRunning(true);
-  }, [path]);
-  useEffect9(() => {
-    let stop = false;
-    let timer = null;
-    const tick = async () => {
-      try {
-        const r = await CTX.rest(`/lane-tail?path=${encodeURIComponent(path)}&offset=${off}`);
-        if (stop) return;
-        setErr("");
-        if (r.text) setText((t) => (t + r.text).slice(-4e5));
-        setOff(r.offset);
-        setRunning(r.running);
-        timer = setTimeout(tick, r.running ? 2e3 : 8e3);
-      } catch (e) {
-        if (!stop) {
-          setErr(errText(e));
-          timer = setTimeout(tick, 8e3);
-        }
-      }
-    };
-    tick();
-    return () => {
-      stop = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [path, off]);
-  useEffect9(() => {
-    if (follow && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
-  });
-  return h(
-    "div",
-    { className: "flex h-full flex-col gap-1" },
-    h("div", { className: "flex items-center gap-2 text-xs" }, h("span", { style: { color: running ? "var(--ui-success, #2a9d5c)" : sub.color } }, running ? "\u25CF live" : "\u25CB finished"), h(StreamError, { err }), h("label", { className: "ml-auto flex items-center gap-1 cursor-pointer", style: sub }, h("input", { type: "checkbox", checked: follow, onChange: (e) => setFollow(e.target.checked) }), "follow"), btn("Reveal", () => CTX.os.revealPath(path))),
-    h("pre", { ref: (el) => {
-      boxRef.current = el;
-    }, className: "flex-1 overflow-auto whitespace-pre-wrap rounded border p-2 text-xs", style: { ...mono, borderColor: stroke, minHeight: 0 }, onScroll: (e) => {
-      const el = e.target;
-      if (el.scrollHeight - el.scrollTop - el.clientHeight > 40 && follow) setFollow(false);
-    } }, text || "waiting")
-  );
-}
-var perLane = (entries, n) => {
-  const seen = {};
-  const kept = [];
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const w = entries[i].who || "";
-    seen[w] = (seen[w] || 0) + 1;
-    if (seen[w] <= n) kept.push(entries[i]);
-  }
-  return kept.reverse();
-};
-function JobStream({ ticket }) {
-  const [err, setErr] = useState14("");
-  const [entries, setEntries] = useState14([]);
-  const [last, setLast] = useState14("");
-  const [running, setRunning] = useState14(false);
-  const [follow, setFollow] = useState14(true);
-  const [who, setWho] = useState14("all");
-  const [offered, setOffered] = useState14([]);
-  const boxRef = { current: null };
-  useEffect9(() => {
-    setEntries([]);
-    setLast("");
-    setOffered([]);
-  }, [ticket]);
-  useEffect9(() => {
-    let stop = false;
-    let timer = null;
-    const tick = async () => {
-      try {
-        const r = await CTX.rest(`/job-stream?ticket=${encodeURIComponent(ticket)}&since=${encodeURIComponent(last)}`);
-        if (stop) return;
-        setErr("");
-        if (r.entries.length) {
-          setEntries((xs) => perLane([...xs, ...r.entries], r.per_lane || 300));
-          setLast(r.last || last);
-        }
-        if (r.lanes) setOffered(r.lanes);
-        setRunning(r.running);
-        timer = setTimeout(tick, r.running ? 3e3 : 1e4);
-      } catch (e) {
-        if (!stop) {
-          setErr(errText(e));
-          timer = setTimeout(tick, 1e4);
-        }
-      }
-    };
-    tick();
-    return () => {
-      stop = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [ticket, last]);
-  useEffect9(() => {
-    if (follow && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
-  });
-  const LANE_ORDER = ["intake", "orchestrator", "worker-1", "worker-2", "worker-3", "tester-1", "tester-2", "tester-3", "reviewer", "gatekeeper", "analyst", "claude", "advisor", "default"];
-  const lanes = [...new Set([...offered, ...entries.map((e) => e.who)].filter(Boolean))].sort((a, b) => (LANE_ORDER.indexOf(a) + 1 || 99) - (LANE_ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b));
-  const shown = entries.filter((e) => who === "all" || e.who === who);
-  const kindColor = (e) => e.src === "board" ? e.kind === "blocked" || e.kind === "gave_up" || e.kind === "protocol_violation" ? "var(--ui-danger, #d33)" : e.kind === "completed" || e.kind === "review_requested" ? "var(--ui-success, #2a9d5c)" : "var(--ui-text-secondary)" : ENTRY_COLOR[e.kind] || sub.color;
-  return h(
-    "div",
-    { className: "flex h-full flex-col gap-1" },
-    h(
-      "div",
-      { className: "flex flex-wrap items-center gap-2 text-xs" },
-      h("span", { style: { color: running ? "var(--ui-success, #2a9d5c)" : sub.color } }, running ? "\u25CF a lane is working" : "\u25CB idle"),
-      h(StreamError, { err }),
-      h("span", { style: sub }, `${shown.length} events`),
-      h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(who, "all", "all lanes", setWho), ...lanes.map((l) => seg(who, l, l, setWho))),
-      h("label", { className: "ml-auto flex items-center gap-1 cursor-pointer", style: sub }, h("input", { type: "checkbox", checked: follow, onChange: (e) => setFollow(e.target.checked) }), "follow")
-    ),
-    h(
-      "div",
-      { ref: (el) => {
-        boxRef.current = el;
-      }, className: "flex-1 overflow-auto rounded border px-2", style: { borderColor: stroke, minHeight: 0 }, onScroll: (e) => {
-        const el = e.target;
-        if (el.scrollHeight - el.scrollTop - el.clientHeight > 40 && follow) setFollow(false);
-      } },
-      ...shown.map((e, i) => e.src !== "board" ? h(TranscriptEntry, { key: i, e, showThinking: false }) : h(
-        "div",
-        { key: i, className: "grid gap-2 py-1 border-b", style: { gridTemplateColumns: "7.5rem 1fr", borderColor: "rgba(127,127,127,.12)" } },
-        h("div", { className: "text-[0.6875rem]", style: { color: kindColor(e) }, title: e.card }, `\u25A3 ${e.who || "board"}`, h("div", { style: { color: "var(--ui-text-quaternary)" } }, (e.ticket ? e.ticket + " \xB7 " : "") + e.ts.slice(11, 19))),
-        h("div", { className: "min-w-0 text-xs" }, h("span", { style: { color: kindColor(e) } }, e.kind.replace(/_/g, " ")), h("span", { style: sub }, ` \xB7 ${e.title}`), e.html ? h(RichMd, { className: "rounded px-2", html: e.html }) : null)
-      )),
-      !shown.length ? h("div", { className: "p-3 text-xs", style: sub }, "nothing yet for this job") : null
-    )
-  );
-}
-function Live() {
-  const [sub2, setSub2] = useState14("all");
-  const [scope, setScope] = useState14("pipeline");
-  const jobs = useQuery({ queryKey: ["cockpit", "jobs"], queryFn: () => CTX.rest("/jobs"), refetchInterval: 1e4, retry: 1 });
-  const lanes = useQuery({ queryKey: ["cockpit", "lane-runs"], queryFn: () => CTX.rest("/lane-runs"), refetchInterval: 5e3, retry: 1, enabled: sub2 === "hermes" });
-  const cc = useQuery({ queryKey: ["cockpit", "coding-sessions", scope], queryFn: () => CTX.rest("/coding-sessions?scope=" + scope), refetchInterval: 5e3, retry: 1, enabled: sub2 === "claude" });
-  const [job, setJob] = useState14("all");
-  const [sel, setSel] = useState14(null);
-  const jobList = jobs.data && jobs.data.jobs || [];
-  const activeJob = job;
-  const dot = (on) => h("span", { style: { color: on ? "var(--ui-success, #2a9d5c)" : "var(--ui-text-quaternary)" } }, on ? "\u25CF" : "\u25CB");
-  const whenOf = (mtime) => {
-    const n = Number(mtime);
-    if (!Number.isFinite(n) || n <= 0) return "";
-    const d = new Date(n * 1e3);
-    if (Number.isNaN(d.getTime())) return "";
-    return ago(d.toISOString());
-  };
-  const row = (key, on, who, what, when, item) => trow(LIVE_COLS, { key, onClick: () => setSel(sel && sel.path === item.path ? null : item), selected: sel && sel.path === item.path, children: [h("div", { key: "d" }, dot(on)), h("div", { key: "w", className: "truncate", style: mono }, who), h("div", { key: "t", className: "truncate", title: what }, what), h("div", { key: "a", className: "text-right truncate", style: sub }, when)] });
-  const bar = h(
-    "div",
-    { className: "flex items-center gap-3 px-3 py-1.5 border-b text-xs", style: { borderColor: stroke } },
-    h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(sub2, "all", "All (one job, every lane)", setSub2), seg(sub2, "hermes", "Hermes (lane runs)", setSub2), seg(sub2, "claude", "coding tool (transcripts)", setSub2)),
-    sub2 === "all" ? h("div", { className: "flex items-center gap-1" }, h("span", { style: sub }, "job:"), selectBox(activeJob || "all", setJob, [["all", `all jobs (${jobList.length})`], ...jobList.map((j) => [j.ticket, `${j.ticket} \xB7 ${ago(j.last)} ago`])], { style: mono })) : null,
-    sub2 === "claude" ? h("div", { className: "ml-auto flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(scope, "pipeline", "pipeline", setScope), seg(scope, "all", "all sessions", setScope)) : null
-  );
-  if (sub2 === "all") return h("div", { className: "flex min-h-0 flex-1 flex-col" }, bar, jobList.length || activeJob !== "all" ? h("div", { className: "min-h-0 flex-1 p-3" }, h(JobStream, { ticket: activeJob })) : h("div", { className: "p-6 text-center text-xs", style: sub }, "No job on the board yet. Kick one off from the Inbox."));
-  const laneRows = lanes.data && lanes.data.runs || [];
-  const ccRows = cc.data && cc.data.sessions || [];
-  const list = sub2 === "hermes" ? h(
-    "div",
-    { className: "cockpit-scroll flex min-w-0 flex-col overflow-auto", style: { flex: sel ? "0 0 40%" : "1 1 auto", borderRight: sel ? `1px solid ${stroke}` : "none" } },
-    thead(LIVE_COLS, ["", "lane", "card (run log)", ">age"]),
-    ...laneRows.map((r) => row("l" + (r.card || r.lane || ""), r.running, r.assignee || r.lane || "?", `${r.title || r.card || ""} \xB7 ${r.status || ""}`, whenOf(r.mtime), { kind: "lane", path: r.path || "", card: r.card || "", label: r.title || r.card || "", transcript: r.transcript || "" })),
-    !laneRows.length ? h("div", { className: "p-3 text-xs", style: sub }, "no lane runs yet") : null
-  ) : h(
-    "div",
-    { className: "cockpit-scroll flex min-w-0 flex-col overflow-auto", style: { flex: sel ? "0 0 40%" : "1 1 auto", borderRight: sel ? `1px solid ${stroke}` : "none" } },
-    thead(LIVE_COLS, ["", "ticket", "session (first prompt)", ">age"]),
-    ...ccRows.flatMap((s) => [
-      row("c" + s.id, s.running, s.ticket || (s.dir || "").split("-").slice(-2).join("-"), (s.prompt || "(no prompt yet)").replace(/\s+/g, " "), whenOf(s.mtime), { kind: "claude", path: s.path, label: s.id, ticket: s.ticket || "", session: s.id }),
-      ...(s.subagents || []).map((a) => trow(LIVE_COLS, { key: "a" + a.name, onClick: () => setSel(sel && sel.path === a.path ? null : { kind: "claude", path: a.path, label: a.name }), selected: sel && sel.path === a.path, children: [h("div", { key: "d" }, ""), h("div", { key: "w", style: { ...mono, ...sub } }, "\u21B3 advisor"), h("div", { key: "t", className: "truncate", style: sub }, a.name), h("div", { key: "a", className: "text-right", style: sub }, whenOf(a.mtime))] }))
-    ]),
-    !ccRows.length ? h("div", { className: "p-3 text-xs", style: sub }, scope === "pipeline" ? "No coding tool sessions in the worktrees yet (worker runs persist them from now on)." : "No sessions.") : null
-  );
-  return h("div", { className: "flex min-h-0 flex-1 flex-col" }, bar, h(
-    "div",
-    { className: "flex min-h-0 flex-1" },
-    list,
-    sel ? h(Pane, { onClose: () => setSel(null) }, h(LaneDetail, { sel })) : null
-  ));
-}
-function LaneDetail({ sel }) {
-  const [raw, setRaw] = useState14(null);
-  useEffect9(() => setRaw(null), [sel.card]);
-  const mode = raw === "transcript" || raw === null && sel.transcript ? "transcript" : raw === true ? "raw" : "conv";
-  if (sel.kind !== "lane") return h(
-    "div",
-    { className: "min-w-0 flex-1 flex flex-col gap-2 p-3", style: { minHeight: 0 } },
-    detailHead(sel.label, null, "coding tool transcript"),
-    sel.ticket && sel.session ? h("div", { className: "flex items-center gap-2 text-xs" }, h(ChatButton, { ticket: sel.ticket, from: sel.session }), h("span", { style: sub }, "an interactive coding tool with this run's context; one chat per ticket, kept until the flow ends")) : null,
-    h(Transcript, { path: sel.path })
-  );
-  return h(
-    "div",
-    { className: "min-w-0 flex-1 flex flex-col gap-2 p-3", style: { minHeight: 0 } },
-    h("div", { className: "flex items-baseline gap-2" }, h("div", { className: "font-medium text-sm" }, sel.label), h("div", { className: "ml-auto flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, sel.transcript ? seg(mode, "transcript", "agent session", () => setRaw("transcript")) : null, seg(mode, "conv", "conversation", () => setRaw(false)), seg(mode, "raw", "raw run log", () => setRaw(true)))),
-    mode === "transcript" ? h(Transcript, { path: sel.transcript }) : mode === "raw" ? h(LaneLog, { path: sel.path }) : h(LaneStream, { card: sel.card })
-  );
 }
 
 // src/views/usage.js

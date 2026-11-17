@@ -41,6 +41,7 @@ const entry = [
   `export { BlockedCard, ReReviewPanel, credentialAsk, PrGroupPanel, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, PrivilegedPanel } from ${JSON.stringify(src('views/inbox.js'))}`,
   `export { DiffView } from ${JSON.stringify(src('lib/diff.js'))}`,
   `export { Board, splitDone, stackByTicket, RECENT_HOURS } from ${JSON.stringify(src('views/board.js'))}`,
+  `export { clockOf } from ${JSON.stringify(src('views/live.js'))}`,
   `export { DemoSection, SessionCard } from ${JSON.stringify(src('views/demo.js'))}`,
   `export { Usage, PacePanel } from ${JSON.stringify(src('views/usage.js'))}`,
   `export { Settings } from ${JSON.stringify(src('views/settings.js'))}`,
@@ -79,7 +80,7 @@ const ctx = {
   registerMany(items) { this.registered.push(...items) },
 }
 const mod = await import(pathToFileURL(outfile).href)
-const { OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, PacePanel, Settings, Tickets, Vault, RecordDetail, Danger, KeyBar, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel, CSS, perLane } = mod
+const { clockOf, OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, PacePanel, Settings, Tickets, Vault, RecordDetail, Danger, KeyBar, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel, CSS, perLane } = mod
 mod.plugin.register(ctx)
 const chip = ctx.registered.find((x) => x.id === 'chip')
 
@@ -840,12 +841,21 @@ test('advisories: the pane acknowledges with a note or makes an analyst card; an
   assert.equal(buttons(acked, 'Acknowledge').length, 0)
   assert.match(acked, /not reachable here/)
 })
+test('live: a stamp is shown on this machine\'s clock; one that names no zone is shown as written', () => {
+  const at = new Date('2026-11-17T13:30:31Z'); const local = [at.getHours(), at.getMinutes(), at.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':')
+  assert.equal(clockOf('2026-11-17T13:30:31Z'), local)
+  assert.equal(clockOf('2026-11-17T13:30:31Z', 5), local.slice(0, 5))
+  assert.equal(clockOf('2026-11-17 13:30:31'), '13:30:31')
+  assert.equal(clockOf(''), '')
+})
 test('advisories: the Platform tab lists every advisory with the sources\' health; its seg counts the open alerts', () => {
   const data = { time: ago(3), advisories: [advisory(), advisory({ id: 'CVE-2026-2', alert: false, acknowledged: { time: ago(1), note: 'ok' } })],
     sources: { osv: { ok: true, checked: '2026-10-23T09:30:00+00:00' }, kev: { ok: false, error: 'timeout' } }, manifest: { components: { package: 12, runtime: 2 } } }
   const tab = render(createElement(AdvisoriesTab, { data, onDone() {} }))
   assert.equal(all(parse(tab), (n) => n.attrs && n.attrs['data-advisory']).length, 2)
-  assert.match(tab, /osv ok 09:30 · kev failed: timeout/)
+  // the time of day is this machine's, not the stamp's UTC digits
+  const checkedAt = new Date('2026-10-23T09:30:00+00:00'); const local = [checkedAt.getHours(), checkedAt.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':')
+  assert.ok(tab.includes(`osv ok ${local} · kev failed: timeout`), tab.slice(0, 400))
   assert.match(tab, /12 package · 2 runtime/)
   setFx({ advisories: data })
   const page = render(createElement(OutboxPage, { initialView: 'platform' }))
