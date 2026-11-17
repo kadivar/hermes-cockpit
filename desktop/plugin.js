@@ -1619,6 +1619,7 @@ function Detail({ id }) {
   };
   const kv = (k, v) => v ? h("div", { className: "flex gap-2 text-xs" }, h("div", { className: "w-20 shrink-0", style: sub }, k), h("div", { className: "min-w-0 break-words", style: mono }, v)) : null;
   const canAct = OPEN.has(r.status) && r.type !== "ticket-done";
+  const proposesApprove = r.type === "pr-review-submit" && r.status !== "posted" && Boolean(r.payload) && r.payload.event === "APPROVE";
   const confirmable = canAct && r.status === "held" && Boolean(r.hold) && r.hold.waits === "human" && !r.hold.ask;
   const hasRepo = Boolean(p.repo);
   const isDone = r.type === "ticket-done";
@@ -1763,7 +1764,7 @@ function Detail({ id }) {
     ask === "publish" ? h(
       "div",
       { className: "flex flex-col gap-2 rounded border p-2 text-xs", style: { borderColor: "var(--ui-success, #2a9d5c)" } },
-      h("div", { className: "font-medium" }, r.chain && r.chain.role === "content" ? r.chain.step1_rebase === false ? `Publish the pair: 1 \xB7 ${r.chain.step1_type} (${r.chain.step1}) then 2 \xB7 ${r.type} ${r.target}?` : `Publish the pair: 1 \xB7 rebase only (${r.chain.step1}) then 2 \xB7 ${r.target}?` : r.type === "pr-review-submit" ? `Post the review on ${r.target} as PENDING? Only you can see it there; nobody is notified until you publish it (stage 2).` : `Publish ${r.type} \u2192 ${r.target}?`),
+      h("div", { className: "font-medium" }, r.chain && r.chain.role === "content" ? r.chain.step1_rebase === false ? `Publish the pair: 1 \xB7 ${r.chain.step1_type} (${r.chain.step1}) then 2 \xB7 ${r.type} ${r.target}?` : `Publish the pair: 1 \xB7 rebase only (${r.chain.step1}) then 2 \xB7 ${r.target}?` : r.type === "pr-review-submit" ? proposesApprove ? `Post the review on ${r.target} as PENDING, with the verdict the lane proposed: APPROVE? Approving is yours alone: you confirm the verdict when you publish it (stage 2). Only you can see it until then.` : `Post the review on ${r.target} as PENDING? Only you can see it there; nobody is notified until you publish it (stage 2).` : `Publish ${r.type} \u2192 ${r.target}?`),
       h("div", { style: sub }, `Runs as you: ${publishLine(r)}. Endorsed by ${endorserOf(r)} ${r.endorsed ? ago(r.endorsed.time) + " ago, risk " + r.endorsed.risk : ""}. cockpit publish re-checks the sha against the worktree before anything leaves.`),
       r.pr && r.pr.new_count ? h("div", { style: { color: "var(--ui-warning, #c98a00)" } }, `Note: ${r.pr.new_count} PR comment(s) arrived after the pipeline's pass \u2014 treat them first if they change this.`) : null,
       h(
@@ -1771,7 +1772,7 @@ function Detail({ id }) {
         { className: "flex items-center gap-1.5" },
         h("button", { type: "button", disabled: busy, onClick: () => {
           haptic("tap");
-          act("/publish", { id: r.id, confirm: r.id }, "Published " + r.id);
+          act("/publish", proposesApprove ? { id: r.id, confirm: r.id, approve: true } : { id: r.id, confirm: r.id }, "Published " + r.id);
         }, className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" } }, busy ? "working" : "Publish now"),
         btn("Dry run", async () => {
           setBusy(true);

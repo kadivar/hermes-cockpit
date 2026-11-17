@@ -345,7 +345,10 @@ def publish(body: dict):
             receipt = submit_review(row, forge_for(pack, dry), event=body.get("event"), body=body.get("summary") if "summary" in body else None,
                                     explicit=bool(body.get("event")), pack=pack, dry_run=dry)
         else:
-            receipt = execute(row, forge_for(pack, dry), dry_run=dry, pack=pack)
+            # `approve`: the human pressed Publish on this one review and its confirmation named the proposed APPROVE,
+            # as naming its number does in a digest reply. Without it an APPROVE a lane proposed is refused, and the
+            # Desktop had no way to send one at all ("APPROVE must be named by the human", every bump approval).
+            receipt = execute(row, forge_for(pack, dry), dry_run=dry, pack=pack, explicit_approve=bool(body.get("approve")))
     except CockpitError as exc:
         raise HTTPException(400, str(exc)) from exc
     if not dry:

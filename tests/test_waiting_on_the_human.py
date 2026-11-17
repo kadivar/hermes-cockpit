@@ -71,3 +71,20 @@ def test_a_rework_card_of_a_returned_push_waits_for_the_pushes_filed_before_it_o
     assert gate.publish_wait(said, "c-9", rows) == {"open": [], "out": []}   # not a returned push's card
     rows[1]["status"] = "published"
     assert gate.publish_wait(said, "c-3", rows) == {"open": [], "out": ["BATCH-1/002-push-branch", "BATCH-1/001-push-branch"]}
+
+
+def test_the_desktops_publish_of_one_review_carries_the_humans_approval_only_when_it_says_so(monkeypatch):
+    """A lane proposes APPROVE on a bump; the human approves by publishing that one review (`approve`), as naming its
+    number does in a digest reply. Without it the publish is as before: an APPROVE is refused."""
+    import cockpitlib.intents as intents
+    import cockpitlib.publish as publish
+    from dashboard.cockpit import api
+    seen = []
+    monkeypatch.setattr(api, "_guard", lambda: {"name": "acme"})
+    monkeypatch.setattr(intents, "load", lambda _id: {"id": "BATCH-1/005-pr-review-submit", "type": "pr-review-submit", "status": "endorsed"})
+    monkeypatch.setattr(intents, "save", lambda _row: None)
+    monkeypatch.setattr(publish, "forge_for", lambda _pack, _dry: None)
+    monkeypatch.setattr(publish, "execute", lambda _row, _forge, **kwargs: seen.append(kwargs["explicit_approve"]) or {"ok": True})
+    api.publish({"id": "BATCH-1/005-pr-review-submit", "confirm": "BATCH-1/005-pr-review-submit", "approve": True})
+    api.publish({"id": "BATCH-1/005-pr-review-submit", "confirm": "BATCH-1/005-pr-review-submit"})
+    assert seen == [True, False]
