@@ -195,7 +195,7 @@ function Detail({ id }) {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: ['cockpit', 'intent', id], queryFn: () => CTX.rest('/intent?id=' + encodeURIComponent(id)), refetchInterval: POLL_MS, retry: 1 })
   const [tab, setTab] = useState('intent')
-  const [ask, setAsk] = useState(null)
+  const [ask, setAsk] = useState(null); const [toWorker, setToWorker] = useState(false)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [files, setFiles] = useState([])
@@ -212,7 +212,7 @@ function Detail({ id }) {
   }
   const copy = async () => { await CTX.os.writeClipboard(publishLine(r)); host.notify({ kind: 'info', message: 'Copied for your shell: ' + publishLine(r) }) }
   const kv = (k, v) => v ? h('div', { className: 'flex gap-2 text-xs' }, h('div', { className: 'w-20 shrink-0', style: sub }, k), h('div', { className: 'min-w-0 break-words', style: mono }, v)) : null
-  const canAct = OPEN.has(r.status) && r.type !== 'ticket-done'; const proposesApprove = r.type === 'pr-review-submit' && r.status !== 'posted' && Boolean(r.payload) && r.payload.event === 'APPROVE'; const confirmable = canAct && r.status === 'held' && Boolean(r.hold) && r.hold.waits === 'human' && !r.hold.ask; const hasRepo = Boolean(p.repo); const isDone = r.type === 'ticket-done'
+  const canAct = OPEN.has(r.status) && r.type !== 'ticket-done'; const note = r.type === 'infra-note' && Boolean(r.payload) && Boolean(r.payload.repo && r.payload.branch && r.payload.patch_file); const proposesApprove = r.type === 'pr-review-submit' && r.status !== 'posted' && Boolean(r.payload) && r.payload.event === 'APPROVE'; const confirmable = canAct && r.status === 'held' && Boolean(r.hold) && r.hold.waits === 'human' && !r.hold.ask; const hasRepo = Boolean(p.repo); const isDone = r.type === 'ticket-done'
   return h('div', { className: 'flex h-full flex-col gap-3 overflow-auto p-3' },
     h('div', { className: 'flex items-baseline gap-2' },
       h('div', { className: 'font-medium text-sm' }, r.digest_no ? `#${r.digest_no} · ` : '', r.ticket, ' · ', r.type, rebaseBadge(r)),
@@ -251,7 +251,11 @@ function Detail({ id }) {
       confirmable ? h('button', { type: 'button', disabled: busy, 'data-step': 'confirm', onClick: () => act('/confirm', { id: r.id }, 'Confirmed ' + r.id + ' — publish it when you are ready'),
         className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' },
         title: `You checked it: ${r.hold.reason || 'what the gatekeeper held it for'}. Endorse it as yours; Publish is the next step.` }, 'Confirm') : null,
-      canAct && r.status !== 'posted' && !confirmable ? h('button', { type: 'button', disabled: r.status !== 'endorsed' || busy || Boolean(r.stale_head) || Boolean(r.waits) || (r.chain && r.chain.role === 'content' && !(r.chain.step1_status === 'endorsed' || String(r.chain.step1_status).startsWith('published'))), onClick: () => { haptic('tap'); setAsk('publish') },
+      // an infrastructure note with a patch: applying it is yours (it becomes your commit and a push for the gate)
+      canAct && note ? h('button', { type: 'button', disabled: busy, 'data-step': 'apply-note', onClick: () => { haptic('tap'); setAsk(ask === 'apply' ? null : 'apply') },
+        className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' },
+        title: 'commit this patch on the ticket\'s checkout as yours and file its push' }, 'Apply patch') : null,
+      canAct && r.status !== 'posted' && !confirmable && r.type !== 'infra-note' ? h('button', { type: 'button', disabled: r.status !== 'endorsed' || busy || Boolean(r.stale_head) || Boolean(r.waits) || (r.chain && r.chain.role === 'content' && !(r.chain.step1_status === 'endorsed' || String(r.chain.step1_status).startsWith('published'))), onClick: () => { haptic('tap'); setAsk('publish') },
         className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40',
         style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' },
         title: r.waits ? 'A later stage: it is offered once the stage before it is out' : r.status === 'endorsed' ? 'Publish this intent now (cockpit publish --id <intent>). You confirm on the next step.' : 'Needs the gatekeeper\'s endorsement first (Inbox → Gate tools → Sweep now)' }, r.chain && r.chain.role === 'content' ? (r.chain.step1_rebase === false ? `✓ Publish both (${r.chain.step1_type}, then ${r.type})` : '✓ Publish both (rebase, then change)') : r.type === 'pr-review-submit' ? '✓ Post as pending review' : '✓ Publish') : null,
@@ -273,6 +277,13 @@ function Detail({ id }) {
     ask === 'discard' ? h('div', { className: 'flex items-center gap-2 rounded border p-2 text-xs', style: { borderColor: 'var(--ui-danger, #d33)' } },
       h('span', null, 'Delete the pending review on the forge? The findings stay in the intent; you can send it back with notes and post again.'),
       h('button', { type: 'button', disabled: busy, onClick: () => act('/review-discard', { id: r.id, confirm: r.id }, 'pending review discarded'), className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: 'var(--ui-danger, #d33)', color: '#fff' } }, busy ? 'working' : 'Discard'), btn('Cancel', () => setAsk(null))) : null,
+    ask === 'apply' ? h('div', { className: 'flex flex-col gap-2 rounded border p-2 text-xs', style: { borderColor: 'var(--ui-success, #2a9d5c)' } },
+      h('div', { className: 'font-medium' }, `Apply ${r.payload.patch_file} in ${r.payload.repo} on ${r.payload.branch}?`),
+      h('div', { style: sub }, `It is committed there as your commit, and its push is filed for the gatekeeper and your Publish. ${r.created_by || 'The lane'} wrote the patch and could not write these files itself. Read the patch first: this is the approval of that one diff.`),
+      h('div', { className: 'flex items-center gap-1.5' },
+        h('button', { type: 'button', disabled: busy, onClick: () => { haptic('tap'); act('/apply-note', { id: r.id, confirm: r.id }, 'Applied ' + r.id + ' — its push comes to the Inbox') }, className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' } }, busy ? 'working' : 'Apply now'),
+        btn('Open the patch', () => openIde({ id: r.id, file: r.payload.patch_file }), { title: r.payload.patch_file }),
+        btn('Cancel', () => setAsk(null)))) : null,
     ask === 'publish' ? h('div', { className: 'flex flex-col gap-2 rounded border p-2 text-xs', style: { borderColor: 'var(--ui-success, #2a9d5c)' } },
       h('div', { className: 'font-medium' }, r.chain && r.chain.role === 'content' ? (r.chain.step1_rebase === false ? `Publish the pair: 1 · ${r.chain.step1_type} (${r.chain.step1}) then 2 · ${r.type} ${r.target}?` : `Publish the pair: 1 · rebase only (${r.chain.step1}) then 2 · ${r.target}?`) : r.type === 'pr-review-submit' ? (proposesApprove ? `Post the review on ${r.target} as PENDING, with the verdict the lane proposed: APPROVE? Approving is yours alone: you confirm the verdict when you publish it (stage 2). Only you can see it until then.` : `Post the review on ${r.target} as PENDING? Only you can see it there; nobody is notified until you publish it (stage 2).`) : `Publish ${r.type} → ${r.target}?`),
       h('div', { style: sub }, `Runs as you: ${publishLine(r)}. Endorsed by ${endorserOf(r)} ${r.endorsed ? ago(r.endorsed.time) + ' ago, risk ' + r.endorsed.risk : ''}. cockpit publish re-checks the sha against the worktree before anything leaves.`),
@@ -281,16 +292,19 @@ function Detail({ id }) {
         h('button', { type: 'button', disabled: busy, onClick: () => { haptic('tap'); act('/publish', proposesApprove ? { id: r.id, confirm: r.id, approve: true } : { id: r.id, confirm: r.id }, 'Published ' + r.id) }, className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' } }, busy ? 'working' : 'Publish now'),
         btn('Dry run', async () => { setBusy(true); try { const res = await post('/publish', { id: r.id, dry_run: true }); host.notify({ kind: 'info', message: res.out, title: 'Dry run' }) } catch (e) { host.notifyError(e, 'dry run failed') } finally { setBusy(false) } }, { title: 'cockpit publish --dry-run: shows what would happen, nothing leaves' }),
         btn('Cancel', () => setAsk(null)))) : null,
-    ask && ask !== 'publish' ? h('div', { className: 'flex items-center gap-2 rounded border p-2 text-xs', style: { borderColor: stroke } },
+    ask && ask !== 'publish' && ask !== 'apply' ? h('div', { className: 'flex items-center gap-2 rounded border p-2 text-xs', style: { borderColor: stroke } },
       h('span', null, ask === 'hold' ? 'Hold — why?' : ask === 'return' ? `Send back to ${r.created_by || 'the lane'} — what should change?` : 'Drop this intent (the lane keeps its work; nothing is deleted). Note:'),
       ask === 'return'
         ? h('div', { className: 'flex min-w-0 flex-1 flex-col gap-1' }, h(ClearableTextarea, { value: reason, onChange: (e) => setReason(e.target.value), autoFocus: true, rows: 3, placeholder: 'e.g. make the comment more concise: two sentences, no restating the diff', onPaste: onPasteImages(r.ticket, setFiles),
-            className: 'min-w-0 rounded border bg-transparent px-1.5 py-0.5', style: { borderColor: stroke }, onKeyDown: (e) => { if (e.key === 'Escape') setAsk(null); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && reason.trim()) act('/return', { id: r.id, instruction: reason, evidence: files.map((f) => f.path) }) } }), h(Attach, { ticket: r.ticket, files, setFiles }))
+            className: 'min-w-0 rounded border bg-transparent px-1.5 py-0.5', style: { borderColor: stroke }, onKeyDown: (e) => { if (e.key === 'Escape') setAsk(null); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && reason.trim()) act('/return', { id: r.id, instruction: reason, evidence: files.map((f) => f.path), ...(toWorker ? { assignee: 'worker' } : {}) }) } }), h(Attach, { ticket: r.ticket, files, setFiles }),
+            // a lane that does not write code (a reviewer, the gatekeeper) cannot make a code change: a worker takes the card
+            h('label', { className: 'flex items-center gap-1.5', style: sub, title: 'a free worker makes the change on the ticket\'s checkout and files its push; the lane that wrote this intent then redoes it' },
+              h('input', { type: 'checkbox', checked: toWorker, onChange: (e) => setToWorker(e.target.checked) }), 'it needs a code change: send it to a worker'))
         : h('input', { value: reason, onChange: (e) => setReason(e.target.value), autoFocus: true, placeholder: ask === 'hold' ? 'reason (required)' : 'optional note',
             className: 'min-w-0 flex-1 rounded border bg-transparent px-1.5 py-0.5', style: { borderColor: stroke }, onKeyDown: (e) => { if (e.key === 'Escape') setAsk(null) } }),
       btn(busy ? 'working' : (ask === 'hold' ? 'Hold' : ask === 'return' ? 'Send back (⌘↵)' : 'Drop'), () => {
         if (busy) return
-        if (ask === 'return') { if (!reason.trim()) return; act('/return', { id: r.id, instruction: reason, evidence: files.map((f) => f.path) }); return }
+        if (ask === 'return') { if (!reason.trim()) return; act('/return', { id: r.id, instruction: reason, evidence: files.map((f) => f.path), ...(toWorker ? { assignee: 'worker' } : {}) }); return }
         if (ask === 'hold' && !reason.trim()) return
         act(ask === 'hold' ? '/hold' : '/drop', ask === 'hold' ? { id: r.id, reason } : { id: r.id, note: reason }) }, { danger: ask === 'drop', accent: ask === 'return' }),
       btn('Cancel', () => setAsk(null))) : null,

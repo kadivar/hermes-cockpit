@@ -473,6 +473,20 @@ def mount(router):
             raise HTTPException(400, str(exc)) from exc
         return {"ok": True, "id": row["id"], "status": row["status"]}
 
+    @router.post("/apply-note")
+    def apply_note(body: dict):
+        """The human applies the patch of an infrastructure note: committed on the ticket's checkout as theirs, its push
+        filed for the gate (cockpitlib.infranote)."""
+        pack = _guard()
+        if body.get("confirm") != body.get("id"):
+            raise HTTPException(400, "confirm must echo the id")
+        from cockpitlib.infranote import apply
+        try:
+            done = apply(pack, body.get("id") or "")
+        except (CockpitError, FileNotFoundError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"ok": True, **done, "out": f"{done['commit'][:9]} committed ({len(done['files'])} file(s)); its push is {done['push']}"}
+
     @router.post("/return")
     def return_intent(body: dict):
         """Send an intent back to its lane with the human's instruction: a rework card, and a tester and a reviewer

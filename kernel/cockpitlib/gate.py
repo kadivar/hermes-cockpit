@@ -325,6 +325,19 @@ you changed and the intent id; the gatekeeper checks the amended intent in its s
 """
 
 
+CODE_BODY = """The intent {id} ({type}, written by {writer}) was sent back with an instruction that needs a code change:
+
+{instruction}
+{evidence}
+You did not write {id} and you do not amend it. Make the change on the ticket's own checkout and branch, keeping what is
+already there, and file your push (`cockpit outbox new <ticket> push-branch …`; in a batch it waits for the stage before
+it, as the batch's order says). A file the guard keeps closed to every lane (a CI workflow, a Dockerfile) is not written:
+leave it as a patch under the ticket's records and file `cockpit outbox new <ticket> infra-note --repo <repo>
+--branch <branch> --patch-file <path> --summary "<the commit's title>"`; the human applies it. Complete this card with
+what you did and the intent ids; {writer} then redoes {id} on the new head.
+"""
+
+
 def _required_skills(pack, kind: str) -> list:
     names = []
     for item in ((pack.get("skills") or {}).get("intent") or {}).get(kind) or []:
@@ -408,12 +421,16 @@ def return_intent(pack, iid: str, instruction: str, assignee: str = "", evidence
     if intent["status"] not in ("pending", "endorsed", "held", "returned"):
         raise CockpitError(f"{iid} is {intent['status']}; only an open intent is sent back")
     lane = assignee or intent.get("created_by") or ""
-    if not lane or lane == "human":
+    # "worker": the instruction asks for a code change the lane that wrote the intent cannot make (a reviewer does not
+    # write in a checkout). A free worker takes the card; when it ends, the close-out hands the intent back to its writer.
+    to_worker = assignee == "worker"
+    if not lane or lane == "human" or to_worker:
         from .kanban import open_cards
         from .lanes import free_lane
         lane = free_lane("worker", pack, open_cards(pack["board"]), ticket=intent.get("ticket") or "")
     shown = "".join(f"\nEvidence: {path}\n" for path in evidence or [])
-    body = RETURN_BODY.format(id=iid, type=intent["type"], instruction=instruction, evidence=shown)
+    body = (CODE_BODY if to_worker else RETURN_BODY).format(id=iid, type=intent["type"], instruction=instruction, evidence=shown,
+                                                            writer=intent.get("created_by") or "its lane")
     seq = iid.split("/", 1)[1][:3]
     path = _outbox_file(os.path.join(intent["ticket"], f"{seq}-return.md"))
     with open(path, "w", encoding="utf-8") as handle:

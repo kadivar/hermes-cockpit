@@ -1419,6 +1419,20 @@ test('outbox: a hold that waits on you and asks nothing offers Confirm beside Se
   assert.equal(buttons(lane, 'Confirm').length, 0, 'a hold that waits on the lane is not yours to confirm')
 })
 
+test('outbox: an infrastructure note with a patch offers Apply patch and no Publish; a note without one offers neither', () => {
+  const patched = detail(full({ type: 'infra-note', status: 'pending', payload: { repo: 'lab-app', branch: 'bump/x', patch_file: 'records/qa/TASK-500/node.patch' } }))
+  assert.equal(buttons(patched, 'Apply patch').length, 1, patched)
+  assert.equal(buttons(patched, /Publish/).length, 0)
+  const plain = detail(full({ type: 'infra-note', status: 'pending', payload: { repo: 'lab-app' } }))
+  assert.equal(buttons(plain, 'Apply patch').length, 0)
+  assert.equal(buttons(plain, /Publish/).length, 0)
+})
+test('inbox: a note with a patch is a row to apply, pending or endorsed; a note without one is no row', () => {
+  const payload = { repo: 'lab-app', branch: 'bump/x', patch_file: 'records/qa/TASK-501/node.patch' }
+  assert.equal(only(inbox([intent({ ticket: 'TASK-501', type: 'infra-note', status: 'pending', payload })])).action, 'apply patch')
+  assert.equal(only(inbox([intent({ ticket: 'TASK-501', type: 'infra-note', status: 'endorsed', endorsed: endorsed(), payload })])).action, 'apply patch')
+  none(inbox([intent({ ticket: 'TASK-501', type: 'infra-note', status: 'endorsed', endorsed: endorsed(), payload: { repo: 'lab-app' } })]))
+})
 test('board: a live ticket\'s done group stays in view whatever its age, and says what it waits for', () => {
   const old = new Date(Date.now() - 9 * 86400e3).toISOString()
   const cards = [{ id: 'a', ticket: 'TASK-201', completed: old }, { id: 'b', ticket: 'TASK-204', completed: old }]

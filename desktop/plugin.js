@@ -1582,6 +1582,7 @@ function Detail({ id }) {
   const q2 = useQuery({ queryKey: ["cockpit", "intent", id], queryFn: () => CTX.rest("/intent?id=" + encodeURIComponent(id)), refetchInterval: POLL_MS, retry: 1 });
   const [tab, setTab] = useState9("intent");
   const [ask, setAsk] = useState9(null);
+  const [toWorker, setToWorker] = useState9(false);
   const [reason, setReason] = useState9("");
   const [busy, setBusy] = useState9(false);
   const [files, setFiles] = useState9([]);
@@ -1619,6 +1620,7 @@ function Detail({ id }) {
   };
   const kv = (k, v) => v ? h("div", { className: "flex gap-2 text-xs" }, h("div", { className: "w-20 shrink-0", style: sub }, k), h("div", { className: "min-w-0 break-words", style: mono }, v)) : null;
   const canAct = OPEN.has(r.status) && r.type !== "ticket-done";
+  const note = r.type === "infra-note" && Boolean(r.payload) && Boolean(r.payload.repo && r.payload.branch && r.payload.patch_file);
   const proposesApprove = r.type === "pr-review-submit" && r.status !== "posted" && Boolean(r.payload) && r.payload.event === "APPROVE";
   const confirmable = canAct && r.status === "held" && Boolean(r.hold) && r.hold.waits === "human" && !r.hold.ask;
   const hasRepo = Boolean(p.repo);
@@ -1709,7 +1711,20 @@ function Detail({ id }) {
         style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" },
         title: `You checked it: ${r.hold.reason || "what the gatekeeper held it for"}. Endorse it as yours; Publish is the next step.`
       }, "Confirm") : null,
-      canAct && r.status !== "posted" && !confirmable ? h("button", {
+      // an infrastructure note with a patch: applying it is yours (it becomes your commit and a push for the gate)
+      canAct && note ? h("button", {
+        type: "button",
+        disabled: busy,
+        "data-step": "apply-note",
+        onClick: () => {
+          haptic("tap");
+          setAsk(ask === "apply" ? null : "apply");
+        },
+        className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40",
+        style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" },
+        title: "commit this patch on the ticket's checkout as yours and file its push"
+      }, "Apply patch") : null,
+      canAct && r.status !== "posted" && !confirmable && r.type !== "infra-note" ? h("button", {
         type: "button",
         disabled: r.status !== "endorsed" || busy || Boolean(r.stale_head) || Boolean(r.waits) || r.chain && r.chain.role === "content" && !(r.chain.step1_status === "endorsed" || String(r.chain.step1_status).startsWith("published")),
         onClick: () => {
@@ -1761,6 +1776,22 @@ function Detail({ id }) {
       h("button", { type: "button", disabled: busy, onClick: () => act("/review-discard", { id: r.id, confirm: r.id }, "pending review discarded"), className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: "var(--ui-danger, #d33)", color: "#fff" } }, busy ? "working" : "Discard"),
       btn("Cancel", () => setAsk(null))
     ) : null,
+    ask === "apply" ? h(
+      "div",
+      { className: "flex flex-col gap-2 rounded border p-2 text-xs", style: { borderColor: "var(--ui-success, #2a9d5c)" } },
+      h("div", { className: "font-medium" }, `Apply ${r.payload.patch_file} in ${r.payload.repo} on ${r.payload.branch}?`),
+      h("div", { style: sub }, `It is committed there as your commit, and its push is filed for the gatekeeper and your Publish. ${r.created_by || "The lane"} wrote the patch and could not write these files itself. Read the patch first: this is the approval of that one diff.`),
+      h(
+        "div",
+        { className: "flex items-center gap-1.5" },
+        h("button", { type: "button", disabled: busy, onClick: () => {
+          haptic("tap");
+          act("/apply-note", { id: r.id, confirm: r.id }, "Applied " + r.id + " \u2014 its push comes to the Inbox");
+        }, className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" } }, busy ? "working" : "Apply now"),
+        btn("Open the patch", () => openIde({ id: r.id, file: r.payload.patch_file }), { title: r.payload.patch_file }),
+        btn("Cancel", () => setAsk(null))
+      )
+    ) : null,
     ask === "publish" ? h(
       "div",
       { className: "flex flex-col gap-2 rounded border p-2 text-xs", style: { borderColor: "var(--ui-success, #2a9d5c)" } },
@@ -1788,24 +1819,36 @@ function Detail({ id }) {
         btn("Cancel", () => setAsk(null))
       )
     ) : null,
-    ask && ask !== "publish" ? h(
+    ask && ask !== "publish" && ask !== "apply" ? h(
       "div",
       { className: "flex items-center gap-2 rounded border p-2 text-xs", style: { borderColor: stroke } },
       h("span", null, ask === "hold" ? "Hold \u2014 why?" : ask === "return" ? `Send back to ${r.created_by || "the lane"} \u2014 what should change?` : "Drop this intent (the lane keeps its work; nothing is deleted). Note:"),
-      ask === "return" ? h("div", { className: "flex min-w-0 flex-1 flex-col gap-1" }, h(ClearableTextarea, {
-        value: reason,
-        onChange: (e) => setReason(e.target.value),
-        autoFocus: true,
-        rows: 3,
-        placeholder: "e.g. make the comment more concise: two sentences, no restating the diff",
-        onPaste: onPasteImages(r.ticket, setFiles),
-        className: "min-w-0 rounded border bg-transparent px-1.5 py-0.5",
-        style: { borderColor: stroke },
-        onKeyDown: (e) => {
-          if (e.key === "Escape") setAsk(null);
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && reason.trim()) act("/return", { id: r.id, instruction: reason, evidence: files.map((f) => f.path) });
-        }
-      }), h(Attach, { ticket: r.ticket, files, setFiles })) : h("input", {
+      ask === "return" ? h(
+        "div",
+        { className: "flex min-w-0 flex-1 flex-col gap-1" },
+        h(ClearableTextarea, {
+          value: reason,
+          onChange: (e) => setReason(e.target.value),
+          autoFocus: true,
+          rows: 3,
+          placeholder: "e.g. make the comment more concise: two sentences, no restating the diff",
+          onPaste: onPasteImages(r.ticket, setFiles),
+          className: "min-w-0 rounded border bg-transparent px-1.5 py-0.5",
+          style: { borderColor: stroke },
+          onKeyDown: (e) => {
+            if (e.key === "Escape") setAsk(null);
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && reason.trim()) act("/return", { id: r.id, instruction: reason, evidence: files.map((f) => f.path), ...toWorker ? { assignee: "worker" } : {} });
+          }
+        }),
+        h(Attach, { ticket: r.ticket, files, setFiles }),
+        // a lane that does not write code (a reviewer, the gatekeeper) cannot make a code change: a worker takes the card
+        h(
+          "label",
+          { className: "flex items-center gap-1.5", style: sub, title: "a free worker makes the change on the ticket's checkout and files its push; the lane that wrote this intent then redoes it" },
+          h("input", { type: "checkbox", checked: toWorker, onChange: (e) => setToWorker(e.target.checked) }),
+          "it needs a code change: send it to a worker"
+        )
+      ) : h("input", {
         value: reason,
         onChange: (e) => setReason(e.target.value),
         autoFocus: true,
@@ -1820,7 +1863,7 @@ function Detail({ id }) {
         if (busy) return;
         if (ask === "return") {
           if (!reason.trim()) return;
-          act("/return", { id: r.id, instruction: reason, evidence: files.map((f) => f.path) });
+          act("/return", { id: r.id, instruction: reason, evidence: files.map((f) => f.path), ...toWorker ? { assignee: "worker" } : {} });
           return;
         }
         if (ask === "hold" && !reason.trim()) return;
@@ -3356,7 +3399,9 @@ function Inbox({ rows, refresh, openAll }) {
     const reasons = [];
     if (r.type === "ticket-done" && r.status === "pending") reasons.push({ icon: "\u{1F3C1}", text: "PR merged, nothing open \u2014 confirm done or reopen", action: "confirm done", ts: r.created_at, color: "var(--ui-accent)" });
     if (r.stale_head) reasons.push({ icon: "\u21BB", text: `PR head moved after this review was written (${r.stale_head.reviewed} \u2192 ${r.stale_head.now}): publish would mis-anchor \u2014 re-review at the new head`, action: "re-review", ts: r.endorsed ? r.endorsed.time : r.created_at, color: "var(--ui-warning, #c98a00)" });
-    else if (r.status === "endorsed" && r.type !== "ticket-done" && stepReady && !r.waits) reasons.push({ icon: "\u2713", text: `endorsed by ${endorserOf(r)}${r.endorsed && r.endorsed.notes ? ": " + r.endorsed.notes.slice(0, 90) : ""}`, action: "publish", ts: r.endorsed ? r.endorsed.time : r.created_at, color: "var(--ui-success, #2a9d5c)" });
+    else if (r.type === "infra-note") {
+      if (r.payload && r.payload.repo && r.payload.branch && r.payload.patch_file) reasons.push({ icon: "\u{1FA79}", text: `${r.created_by || "a lane"} left a patch it may not write itself (${r.payload.patch_file.split("/").pop()}) \u2014 apply it as your commit`, action: "apply patch", ts: r.created_at, color: "var(--ui-accent)" });
+    } else if (r.status === "endorsed" && r.type !== "ticket-done" && stepReady && !r.waits) reasons.push({ icon: "\u2713", text: `endorsed by ${endorserOf(r)}${r.endorsed && r.endorsed.notes ? ": " + r.endorsed.notes.slice(0, 90) : ""}`, action: "publish", ts: r.endorsed ? r.endorsed.time : r.created_at, color: "var(--ui-success, #2a9d5c)" });
     if (r.status === "posted") reasons.push({ icon: "\u25D4", text: `pending review on the forge (${r.review && r.review.proposed_event ? r.review.proposed_event : "verdict"}) \u2014 look at the PR page, then publish or discard`, action: "publish review", ts: r.review && r.review.posted_at, color: "var(--ui-warning, #c98a00)" });
     const heldInTurn = !(r.waits && !(r.hold && r.hold.ask));
     if (r.status === "held" && !(r.hold && r.hold.waits === "lane") && heldInTurn) reasons.push({ icon: "\u23F8", text: r.hold && r.hold.ask ? `the gatekeeper asks: ${r.hold.ask.slice(0, 160)}` : `held by the gatekeeper: ${(r.hold && r.hold.reason || "").slice(0, 120)}`, action: r.hold && r.hold.ask ? "decide" : "resolve hold", ts: r.hold && r.hold.time, color: "var(--ui-warning, #c98a00)" });
