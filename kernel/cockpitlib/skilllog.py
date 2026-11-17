@@ -106,9 +106,10 @@ def record_view(args, result, env=None) -> str:
     return append(ticket, lane, name)
 
 
-def missing(pack, intent) -> list:
+def missing(pack, intent, cards=None) -> list:
     """The intent type's required skills the creating lane has not loaded. An entry that is a list is any one of
-    them. A human's intent requires none."""
+    them. A human's intent requires none. `cards` is the board's cards by id when the caller already read them (a list of
+    every intent would otherwise read the whole board once per intent)."""
     lane = intent.get("created_by") or "human"
     required = ((pack.get("skills") or {}).get("intent") or {}).get(intent["type"]) or []
     if lane in ("human", "") or not required:
@@ -119,7 +120,7 @@ def missing(pack, intent) -> list:
     produced = [intent.get("card_id") or "", (intent.get("returned") or {}).get("card") or "",
                 *[str(row.get("card") or "") for row in intent.get("treatments") or [] if isinstance(row, dict)]]
     for card_id in produced:
-        card = card_of(str(pack["board"]), card_id) if card_id else {}
+        card = {} if not card_id else cards.get(card_id) or {} if cards is not None else card_of(str(pack["board"]), card_id)
         if card.get("assignee") == lane:
             have.update(card.get("skills") or [])
     gaps = []

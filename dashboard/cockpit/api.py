@@ -161,12 +161,12 @@ def _files(payload) -> dict:
     return found
 
 
-def _skills(pack, item) -> dict:
+def _skills(pack, item, cards=None) -> dict:
     """What the intent's type requires of the lane that wrote it, and whether it loaded it."""
     from cockpitlib.skilllog import loaded, missing
     required = ((pack.get("skills") or {}).get("intent") or {}).get(item.get("type")) or []
     names = [" or ".join(entry) if isinstance(entry, list) else entry for entry in required]
-    gaps = missing(pack, item)
+    gaps = missing(pack, item, cards)
     return {"required": names, "loaded": loaded(item.get("ticket") or "", item.get("created_by") or ""), "missing": gaps, "ok": not gaps}
 
 
@@ -217,6 +217,16 @@ def _rows(pack) -> list:
     inbox = inbox_rows()
     items = all_intents()
     awaiting = _awaiting_push(items)
+    # the board is read once for the whole list: read per intent it was most of a list that took ten seconds and timed
+    # the Desktop out ("Timed out connecting to Hermes backend after 30000ms", 2026-11-17, 447 intents)
+    from cockpitlib.kanban import board_cards
+    cards = {card["id"]: card for card in board_cards(str(pack["board"]))}
+    by_ticket = {}   # a ticket's PRs are read and rendered once, not once per intent of the ticket
+
+    def prs(ticket: str) -> list:
+        if ticket not in by_ticket:
+            by_ticket[ticket] = prs_of(ticket)
+        return by_ticket[ticket]
     for item in items:
         status = item.get("status") or "pending"
         counts[status] = counts.get(status, 0) + 1
@@ -237,7 +247,7 @@ def _rows(pack) -> list:
             "endorsed": item.get("endorsement"),
             "ci": state_for(item.get("ticket") or "", payload.get("repo") or "", payload.get("sha") or "", pack) or item.get("ci"),
             "pr": _with_new_comments(item, inbox),
-            "prs": prs_of(item.get("ticket") or ""),
+            "prs": prs(item.get("ticket") or ""),
             "card_id": item.get("card_id") or "",
             "hold": item.get("hold"),
             "hold_html": _rendered(item.get("hold"), ("ask", "reason", "rework")),
@@ -250,7 +260,7 @@ def _rows(pack) -> list:
             "history": item.get("history") or [],
             "evidence": item.get("evidence") or [],
             "files": _files(payload),
-            "skills": _skills(pack, item),
+            "skills": _skills(pack, item, cards),
             "stale_head": _stale_head(item, awaiting),
             "waits": waits(item, pack),
         })
