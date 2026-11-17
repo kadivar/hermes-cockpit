@@ -381,6 +381,10 @@ def open_card_rows(slug: str, pack=None) -> list:
                 card["ask"], card["ask_html"] = ask, markdown(ask)
                 card["report"], card["report_html"] = report, markdown(report) if report else ""
                 card["parked"] = row["status"] == "triage"   # Hermes's loop guard parked it: it still waits on the human
+                # blocked until the human publishes an intent that has not left yet: that intent's Publish row is the
+                # act, and the card is unblocked when it is out, so the Inbox makes no second row of the card
+                from .gate import publish_wait
+                card["waits_publish"] = (publish_wait(card["block_reason"], row["id"])["open"] or [""])[0] if row["status"] == "blocked" else ""
                 from .asks import row as ask_row
                 card["pack_ask"] = ask_row(pack, card["question"])   # one of the pack's own approvals (pack.yaml asks)
                 # A tester asking for the review of a run that is not finished: the Inbox offers Send back, not go.

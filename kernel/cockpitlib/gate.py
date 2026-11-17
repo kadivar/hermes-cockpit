@@ -236,6 +236,28 @@ def _retry_probe(pack, intent) -> bool:
     return True
 
 
+def publish_wait(reason: str, card: str, intents=None) -> dict:
+    """A card blocked until the human publishes: it is the rework card of a returned push, its reason speaks of
+    publishing, and the pushes filed before that one for the same repo of the ticket share its worktree and go out
+    first. {open: those that have not left yet, nearest first; out: those that are published}; both empty when the block
+    is about something else. The human's act is the Publish row of the push that is next, so the card is no row of its
+    own, and it is unblocked when every earlier push is out (housekeeping.unblock_published)."""
+    found = {"open": [], "out": []}
+    if not card or "publish" not in str(reason or "").lower():
+        return found
+    from .intents import PUBLISHED
+    rows = all_intents() if intents is None else intents
+    mine = [row for row in rows if row.get("type") == "push-branch" and row.get("status") == "returned"
+            and (row.get("returned") or {}).get("card") == card]
+    for push in mine:
+        repo = (push.get("payload") or {}).get("repo")
+        earlier = [row for row in rows if row.get("type") == "push-branch" and row.get("ticket") == push.get("ticket")
+                   and (row.get("payload") or {}).get("repo") == repo and row["id"] < push["id"] and row.get("status") != "dropped"]
+        for row in sorted(earlier, key=lambda row: row["id"], reverse=True):
+            found["out" if row.get("status") in PUBLISHED else "open"].append(row["id"])
+    return found
+
+
 FOREIGN_HOLD = "the pushed range has commits by "   # outbox._probe's words for a push with another author's commits
 
 

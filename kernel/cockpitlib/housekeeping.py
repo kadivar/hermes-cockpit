@@ -735,6 +735,39 @@ def unblock_logins(pack) -> str:
     return str(sent)
 
 
+def unblock_published(pack) -> str:
+    """A card blocked until the human publishes an intent carries on when that intent is out: each block is answered
+    once, with a comment naming what left. While a named intent has not left, the card waits."""
+    from .gate import publish_wait
+    from .paths import watch_dir
+    from .store import read_json, write_json
+    connection = _db(pack)
+    if connection is None:
+        return "0"
+    path = os.path.join(watch_dir(), "publish-unblocked.json")
+    seen = set(read_json(path) or [])
+    writes = BoardWrites(pack["board"])
+    sent = 0
+    try:
+        for (card_id,) in connection.execute("select id from tasks where status = 'blocked'").fetchall():
+            wait = publish_wait(block_reason(connection, str(card_id)), str(card_id))
+            key = _block_key(connection, str(card_id))
+            if wait["open"] or not wait["out"] or key in seen:
+                continue
+            writes.comment(str(card_id), "cockpit", f"Published: {', '.join(wait['out'])}. Carry on with what waited for it.")
+            writes.unblock(str(card_id))
+            seen.add(key)
+            sent += 1
+    except sqlite3.Error as exc:
+        raise RuntimeError(str(exc)) from exc
+    finally:
+        connection.close()
+    writes.flush()
+    if sent:
+        write_json(path, sorted(seen))
+    return str(sent)
+
+
 def _has_slot(ticket: str, count: int) -> bool:
     from .slots import read_ticket
     if not ticket:
@@ -869,6 +902,7 @@ STEPS = (
     ("awake", awake),
     ("return-lends", return_lends),
     ("unblock-logins", unblock_logins),
+    ("unblock-published", unblock_published),
     ("warm-waiting", warm_waiting),
     ("slot-assign", slot_assign),
     ("staging-audit", staging_audit),

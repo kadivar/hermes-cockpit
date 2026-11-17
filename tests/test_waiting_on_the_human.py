@@ -52,3 +52,22 @@ def test_the_board_has_a_card_for_a_ticket_whose_outbox_waits_and_no_lane_works_
     assert card["status"] == "review" and card["lane"] == "you" and card["yours"] and card["created"] == "2026-01-01T00:00:00Z"
     assert card["question"] == "1 for you now · 1 later stage(s) · 1 with the gatekeeper"
     assert [(item["id"][-11:], item["when"]) for item in card["items"]] == [("jira-create", "now"), ("002-pr-edit", "later"), ("push-branch", "gate")]
+
+
+def _push(number, status, card=""):
+    row = {"id": f"BATCH-1/{number:03d}-push-branch", "ticket": "BATCH-1", "type": "push-branch", "status": status, "payload": {"repo": "api"}}
+    if card:
+        row["returned"] = {"card": card}
+    return row
+
+
+def test_a_rework_card_of_a_returned_push_waits_for_the_pushes_filed_before_it_on_its_repo():
+    rows = [_push(1, "published"), _push(2, "endorsed"), _push(3, "returned", "c-3"), _push(4, "returned", "c-4"),
+            {**_push(5, "endorsed"), "payload": {"repo": "web"}}, {**_push(0, "dropped")}]
+    said = "Waiting for the human to publish the push before mine."
+    assert gate.publish_wait(said, "c-3", rows) == {"open": ["BATCH-1/002-push-branch"], "out": ["BATCH-1/001-push-branch"]}
+    assert gate.publish_wait(said, "c-4", rows)["open"] == ["BATCH-1/003-push-branch", "BATCH-1/002-push-branch"]   # nearest first
+    assert gate.publish_wait("Which base branch do you want?", "c-3", rows) == {"open": [], "out": []}   # another question is the human's
+    assert gate.publish_wait(said, "c-9", rows) == {"open": [], "out": []}   # not a returned push's card
+    rows[1]["status"] = "published"
+    assert gate.publish_wait(said, "c-3", rows) == {"open": [], "out": ["BATCH-1/002-push-branch", "BATCH-1/001-push-branch"]}

@@ -186,6 +186,10 @@ test('inbox: blocked card → answer (warning), open cards that are not blocked 
   assert.deepEqual([r.ticket, r.action, r.color], ['TASK-701', 'answer', WARN])
   assert.match(r.what, /intake asks: Follow the page background\?/)
 })
+test('inbox: a card blocked until you publish an intent is no row of its own: the Publish row of that intent is the act', () => {
+  none(inbox([], { cards: [card({ ticket: 'TASK-703', waits_publish: 'TASK-703/002-push-branch' })] }))
+  assert.equal(only(inbox([], { cards: [card({ ticket: 'TASK-703', waits_publish: '' })] })).action, 'answer')
+})
 test('inbox: a review asked for a Test run that is not finished is no row while the housekeeping sends it back; parked, or still there after 2 min → "send back"', () => {
   const now = Math.floor(Date.now() / 1000)
   const early = { ticket: 'TASK-704', assignee: 'tester-2', question: 'Run test_run_001 ready for your review: 15 pass, 1 blocked. go?', not_ready: ['16', '18'] }
