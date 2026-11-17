@@ -117,6 +117,36 @@ def live_tickets(pack, open_tickets=()) -> dict:
     return live
 
 
+def waiting_cards(pack, cards) -> list:
+    """One Review card per ticket whose work is not over although no lane holds a card of it: its outbox items wait for
+    the gatekeeper or for the human (a bump batch after its lanes filed every stage had nothing on the Board at all).
+    The card is not in Hermes's database: its id starts with `yours:` and it carries the items it stands for."""
+    from .intents import OPEN_STATUSES, all_intents
+    from .sequence import waits
+    busy = {card["ticket"] for card in cards if card["status"] not in CLOSED and card["ticket"]}
+    found = {}
+    for intent in all_intents():
+        ticket = intent.get("ticket") or ""
+        if intent.get("status") in OPEN_STATUSES and ticket and ticket not in busy:
+            found.setdefault(ticket, []).append(intent)
+    made = []
+    for ticket, items in sorted(found.items()):
+        gate = [item for item in items if item["status"] == "pending"]
+        later = [item for item in items if item["status"] != "pending" and waits(item, pack)]
+        now = [item for item in items if item not in gate and item not in later]
+        parts = [f"{len(now)} for you now" if now else "", f"{len(later)} later stage(s)" if later else "",
+                 f"{len(gate)} with the gatekeeper" if gate else ""]
+        made.append({
+            "id": f"yours:{ticket}", "title": f"{ticket}: outbox", "status": "review", "lane": "you", "ticket": ticket, "flow": "",
+            "created": min(str(item.get("created_at") or "") for item in items), "started": "", "completed": "", "heartbeat": "",
+            "alive": False, "question": " · ".join(part for part in parts if part), "error": "", "last_comment": None, "runs": 0,
+            "skills": [], "result": "", "yours": True,
+            "items": [{"id": item["id"], "type": item.get("type"), "status": item.get("status"),
+                       "when": "gate" if item in gate else "later" if item in later else "now"} for item in sorted(items, key=lambda item: item["id"])],
+        })
+    return made
+
+
 def board(pack, include_done_days=None) -> dict:
     """Open cards, every card of a live ticket, and the other done ones of the last days; counts by status; the lanes;
     when each done card's ticket was last active and its tracker title, so the page can keep a recently active ticket's
@@ -178,6 +208,7 @@ def board(pack, include_done_days=None) -> dict:
             cards = []
         finally:
             connection.close()
+    cards = waiting_cards(pack, cards) + cards
     by_status = {status: [card for card in cards if card["status"] == status] for status in COLUMNS}
     done_tickets = sorted({card["ticket"] for card in cards if card["status"] in CLOSED and card["ticket"]})
     activity = {}

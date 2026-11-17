@@ -1619,6 +1619,7 @@ function Detail({ id }) {
   };
   const kv = (k, v) => v ? h("div", { className: "flex gap-2 text-xs" }, h("div", { className: "w-20 shrink-0", style: sub }, k), h("div", { className: "min-w-0 break-words", style: mono }, v)) : null;
   const canAct = OPEN.has(r.status) && r.type !== "ticket-done";
+  const confirmable = canAct && r.status === "held" && Boolean(r.hold) && r.hold.waits === "human" && !r.hold.ask;
   const hasRepo = Boolean(p.repo);
   const isDone = r.type === "ticket-done";
   return h(
@@ -1696,7 +1697,18 @@ function Detail({ id }) {
         CTX.os.openExternal(r.review.url);
       }, className: "text-xs", style: { color: "var(--ui-accent)" } }, "check it on the forge") : null,
       r.type === "pr-review-submit" && r.status === "posted" ? btn("Discard pending review", () => setAsk(ask === "discard" ? null : "discard"), { danger: true, title: "delete the pending review on the forge; the intent goes back to endorsed (send it back with notes, or post again)" }) : null,
-      canAct && r.status !== "posted" ? h("button", {
+      // a hold that asks nothing is yours to confirm: that is the pane's first button, where Publish is once it is confirmed
+      // (a greyed Publish beside a small Confirm read as "nothing to do here")
+      confirmable ? h("button", {
+        type: "button",
+        disabled: busy,
+        "data-step": "confirm",
+        onClick: () => act("/confirm", { id: r.id }, "Confirmed " + r.id + " \u2014 publish it when you are ready"),
+        className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40",
+        style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" },
+        title: `You checked it: ${r.hold.reason || "what the gatekeeper held it for"}. Endorse it as yours; Publish is the next step.`
+      }, "Confirm") : null,
+      canAct && r.status !== "posted" && !confirmable ? h("button", {
         type: "button",
         disabled: r.status !== "endorsed" || busy || Boolean(r.stale_head) || Boolean(r.waits) || r.chain && r.chain.role === "content" && !(r.chain.step1_status === "endorsed" || String(r.chain.step1_status).startsWith("published")),
         onClick: () => {
@@ -1733,7 +1745,6 @@ function Detail({ id }) {
       }, { accent: true, title: "tell the lane what to change; it reworks on the same branch and amends this intent" }) : null,
       // a hold that waits on you and asks nothing (commits by another author, say): you check it, then confirm it as yours;
       // Publish is then your next step, and nothing publishes it for you
-      canAct && r.status === "held" && r.hold && r.hold.waits === "human" && !r.hold.ask ? btn("Confirm", () => act("/confirm", { id: r.id }, "Confirmed " + r.id + " \u2014 publish it when you are ready"), { accent: true, title: `You checked it: ${r.hold.reason || "what the gatekeeper held it for"}. Endorse it as yours; Publish is the next step.` }) : null,
       canAct && r.status !== "held" ? btn("Hold", () => setAsk("hold")) : null,
       canAct ? btn("Drop", () => setAsk("drop"), { danger: true }) : null
     ) : null,
@@ -5121,7 +5132,34 @@ function Column({ column, cards, activity, titles, live, selected, onOpen, recen
     )
   );
 }
+function WaitingPane({ card }) {
+  const said = { now: "for you now", later: "a later stage", gate: "with the gatekeeper" };
+  return h(
+    "div",
+    { className: "flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3" },
+    h(
+      "div",
+      { className: "flex flex-wrap items-center gap-2" },
+      statusChip(card.status),
+      ticketChip(card.ticket),
+      h("div", { className: "font-medium text-sm min-w-0" }, "outbox items, no lane at work"),
+      h("div", { className: "ml-auto flex items-center gap-1.5" }, btn("Open the Inbox", () => host.navigate("/cockpit"), { accent: true, title: "publish, confirm or decide them there" }))
+    ),
+    h("div", { className: "text-xs", style: sub }, card.question),
+    h("div", { className: "flex flex-col gap-0.5 text-xs" }, ...(card.items || []).map((it) => h(
+      "div",
+      { key: it.id, className: "flex gap-2" },
+      h("span", { style: { minWidth: "9rem" } }, said[it.when] || it.when),
+      h("span", { style: sub }, it.status),
+      h("span", null, it.id)
+    )))
+  );
+}
 function CardPane({ card, refresh }) {
+  if (card.yours) return h(WaitingPane, { card });
+  return h(LaneCardPane, { card, refresh });
+}
+function LaneCardPane({ card, refresh }) {
   const blocked = card.status === "blocked";
   const cq = useQuery({ queryKey: ["cockpit", "card-detail", card.id], queryFn: () => CTX.rest("/card-detail?id=" + card.id), enabled: !blocked, refetchInterval: 15e3, retry: 0 });
   return h(

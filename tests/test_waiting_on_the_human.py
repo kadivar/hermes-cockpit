@@ -1,0 +1,54 @@
+"""What waits outside the lanes: a hold the pack has since answered, and a Board card for a ticket's outbox items."""
+from cockpitlib import boardview, gate
+
+REASON = "the pushed range has commits by bot@users.noreply.example: confirm they belong in this push"
+
+
+def _held(**over):
+    intent = {"id": "BATCH-1/003-push-branch", "ticket": "BATCH-1", "type": "push-branch", "status": "held",
+              "payload": {"foreign": ["bot@users.noreply.example"]}, "hold": {"waits": "human", "ask": "", "reason": REASON}}
+    intent.update(over)
+    return intent
+
+
+def test_a_foreign_commit_hold_is_answered_only_when_the_pack_names_every_author():
+    named = {"forge": {"human_emails": ["bot@users.noreply.example"]}}
+    assert gate._foreign_declared(named, _held())
+    assert not gate._foreign_declared({"forge": {}}, _held())
+    assert not gate._foreign_declared(named, _held(payload={"foreign": ["bot@users.noreply.example", "someone@else.example"]}))
+    assert not gate._foreign_declared(named, _held(hold={"waits": "human", "ask": "Which base?", "reason": REASON}))
+    assert not gate._foreign_declared(named, _held(hold={"waits": "human", "ask": "", "reason": "a product call"}))
+    assert not gate._foreign_declared(named, _held(type="pr-comment"))
+
+
+def test_the_resweep_hands_an_answered_hold_back_to_the_gatekeeper(monkeypatch):
+    intent = _held()
+    saved, swept = [], []
+    monkeypatch.setattr(gate, "all_intents", lambda: [intent])
+    monkeypatch.setattr(gate, "save", saved.append)
+    monkeypatch.setattr(gate, "advance", lambda row, status, _by: row.update(status=status))
+    monkeypatch.setattr(gate, "request_sweep", lambda: swept.append(1))
+    monkeypatch.setattr(gate, "log", lambda _line: None)
+    gate.resweep_held({"forge": {"human_emails": ["bot@users.noreply.example"]}})
+    assert intent["status"] == "pending" and "hold" not in intent and intent["payload"]["foreign"] == []
+    assert intent["history"][-1]["previous_hold"]["reason"] == REASON and saved == [intent] and swept == [1]
+
+
+def test_the_board_has_a_card_for_a_ticket_whose_outbox_waits_and_no_lane_works_on(monkeypatch):
+    import cockpitlib.intents as intents
+    import cockpitlib.sequence as sequence
+    rows = [
+        {"id": "BATCH-1/001-jira-create", "ticket": "BATCH-1", "type": "jira-create", "status": "endorsed", "created_at": "2026-01-02T00:00:00Z"},
+        {"id": "BATCH-1/002-pr-edit", "ticket": "BATCH-1", "type": "pr-edit", "status": "endorsed", "created_at": "2026-01-01T00:00:00Z"},
+        {"id": "BATCH-1/003-push-branch", "ticket": "BATCH-1", "type": "push-branch", "status": "pending", "created_at": "2026-01-03T00:00:00Z"},
+        {"id": "TASK-7/001-push-branch", "ticket": "TASK-7", "type": "push-branch", "status": "endorsed", "created_at": "2026-01-01T00:00:00Z"},
+        {"id": "TASK-8/001-push-branch", "ticket": "TASK-8", "type": "push-branch", "status": "published", "created_at": "2026-01-01T00:00:00Z"},
+    ]
+    monkeypatch.setattr(intents, "all_intents", lambda: rows)
+    monkeypatch.setattr(sequence, "waits", lambda item, _pack=None: {"id": "x"} if item["id"].endswith("002-pr-edit") else None)
+    made = boardview.waiting_cards({}, [{"ticket": "TASK-7", "status": "running"}, {"ticket": "BATCH-1", "status": "done"}])
+    assert [card["id"] for card in made] == ["yours:BATCH-1"]   # TASK-7 has a lane at work, TASK-8 has nothing open
+    card = made[0]
+    assert card["status"] == "review" and card["lane"] == "you" and card["yours"] and card["created"] == "2026-01-01T00:00:00Z"
+    assert card["question"] == "1 for you now · 1 later stage(s) · 1 with the gatekeeper"
+    assert [(item["id"][-11:], item["when"]) for item in card["items"]] == [("jira-create", "now"), ("002-pr-edit", "later"), ("push-branch", "gate")]

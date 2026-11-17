@@ -236,6 +236,18 @@ def _retry_probe(pack, intent) -> bool:
     return True
 
 
+FOREIGN_HOLD = "the pushed range has commits by "   # outbox._probe's words for a push with another author's commits
+
+
+def _foreign_declared(pack, intent) -> bool:
+    """The hold is the foreign-commit one, asks nothing, and every author it named is in the pack's forge.human_emails now."""
+    hold = intent.get("hold") or {}
+    foreign = (intent.get("payload") or {}).get("foreign") or []
+    mine = set((((pack or {}).get("forge") or {}).get("human_emails")) or [])
+    return bool(intent.get("type") == "push-branch" and hold.get("waits") == "human" and not hold.get("ask")
+                and str(hold.get("reason") or "").startswith(FOREIGN_HOLD) and foreign and set(foreign) <= mine)
+
+
 def resweep_held(pack) -> str:
     """A hold that waits on the lanes goes back to pending once a card of its ticket completes after it; with no card
     left to deliver it becomes the human's. A hold over a probe error has its git read again (_retry_probe)."""
@@ -246,6 +258,17 @@ def resweep_held(pack) -> str:
         if intent.get("status") == "held" and (intent.get("payload") or {}).get("probe_error"):
             if _retry_probe(pack, intent):
                 moved.append(intent["id"])
+            continue
+        if intent.get("status") == "held" and _foreign_declared(pack, intent):
+            # held only for commits by someone the pack has since named as the human's own (forge.human_emails): the
+            # hold asks nothing any more, so the intent is the gatekeeper's again instead of a row the human confirms
+            intent.setdefault("history", []).append({"time": iso(), "event": "hold re-checked: the pack names those authors as the human's",
+                                                     "previous_hold": hold})
+            intent.pop("hold", None)
+            intent["payload"]["foreign"] = []
+            advance(intent, "pending", "resweep")
+            save(intent)
+            moved.append(intent["id"])
             continue
         if intent.get("status") != "held" or hold.get("waits") != "lane":
             continue
