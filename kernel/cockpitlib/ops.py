@@ -6,7 +6,7 @@ import time
 
 from .intents import all_intents
 from .paths import platform_dir, watch_dir
-from .worktree import add, list_worktrees
+from .worktree import add, list_worktrees, repo_source
 
 
 def _write(path, data):
@@ -229,7 +229,12 @@ def worktree_add(pack, ticket, repo="", branch_from=""):
                 setup = item
                 source = item.get("path") or ""
                 if source and not os.path.isabs(source):
-                    source = os.path.join(root, source)
+                    beside = os.path.join(root, source)
+                    # a pack kept inside the records folder (<workspace>/hermes/pack) is not beside the repos: the
+                    # folder above it is the records folder, and add answered "no repo at <workspace>/hermes/<repo>"
+                    # (2026-11-17, a reviewer got its checkout only by setting COCKPIT_ROOT). Every other reader takes
+                    # a relative repo path from the root (repo_source), so that is where it is looked for next.
+                    source = beside if os.path.exists(os.path.join(beside, ".git")) else repo_source(pack, name)
         if source:
             made.append(add(ticket, name, pack.get("branch_prefix") or "work", source, branch_from=branch_from,
                             base=setup.get("base") or pack.get("base_branch") or "", setup=setup))
