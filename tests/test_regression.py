@@ -11698,6 +11698,13 @@ def test_the_gate_commands_and_their_edges(env, pack_file, monkeypatch, capsys):
     unsent = {"ticket": ticket, "type": "push-branch", "status": "held", "payload": {"repo": repo, "sha": "d" * 40}}
     assert _stale_head(stale, _awaiting_push([unsent, {"type": "push-branch", "status": "held"}])) is None
     assert _stale_head(stale, _awaiting_push([{**unsent, "status": "published"}])) == {"reviewed": "d" * 9, "now": "e" * 9}
+    # The push is out and the watch still shows the head it replaced: not stale. Another head is a move.
+    sent = {**unsent, "status": "published", "payload": {**unsent["payload"], "remote_sha": "e" * 40}}
+    assert _stale_head(stale, _awaiting_push([sent])) is None
+    assert _stale_head(stale, _awaiting_push([{**sent, "payload": {**sent["payload"], "remote_sha": "f" * 40}}])) == {"reviewed": "d" * 9, "now": "e" * 9}
+    from cockpitlib.health import reason as why
+    assert why({"ok": False, "output": "forge x: For more on scraping GitHub ... (HTTP 403)"}).startswith("GitHub refused a burst")
+    assert why({"ok": False, "output": "forge x: Bad credentials (HTTP 401)"}) == "the forge rejected the token"
     assert _stale_head(stale, _awaiting_push([{**unsent, "ticket": "OTHER-1"}])) == {"reviewed": "d" * 9, "now": "e" * 9}
     assert gate._since("not a time") == 0.0
     open(kanban.db_path(pack["board"]), "w", encoding="utf-8").write("not a database")

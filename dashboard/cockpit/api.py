@@ -178,18 +178,29 @@ def _rendered(record, keys) -> dict:
     return found
 
 
-def _awaiting_push(items) -> set:
-    """(ticket, repo, sha) of every push that has not gone out yet: the commit it will put on its branch."""
-    from cockpitlib.intents import OPEN_STATUSES
-    return {(item.get("ticket"), (item.get("payload") or {}).get("repo"), (item.get("payload") or {}).get("sha"))
-            for item in items if item.get("type") == "push-branch" and item.get("status") in OPEN_STATUSES
-            and (item.get("payload") or {}).get("sha")}
+def _awaiting_push(items) -> dict:
+    """(ticket, repo, sha) of the ticket's own pushes -> the PR head the watch may still show for it: any head ("") while
+    the push has not gone out, and the head the push replaced (its lease) once it is published, until the watch reads
+    the PR again."""
+    from cockpitlib.intents import OPEN_STATUSES, PUBLISHED
+    found = {}
+    for item in items:
+        payload = item.get("payload") or {}
+        if item.get("type") != "push-branch" or not payload.get("sha"):
+            continue
+        key = (item.get("ticket"), payload.get("repo"), payload["sha"])
+        if item.get("status") in OPEN_STATUSES:
+            found[key] = ""
+        elif item.get("status") in PUBLISHED and payload.get("remote_sha"):
+            found.setdefault(key, str(payload["remote_sha"]))
+    return found
 
 
-def _stale_head(item, awaiting=()) -> dict:
+def _stale_head(item, awaiting=None) -> dict:
     """A review whose PR head moved after it was written: publishing would mis-anchor its lines. A review of a commit
-    that one of the ticket's own pushes still has to send is not that: the head has not moved, it has not got there yet
-    (a bump batch reviews the rebased commit before its push stage is out)."""
+    that one of the ticket's own pushes sends is not that: the head has not moved, it has not got there yet (a bump
+    batch reviews the rebased commit before its push stage is out), or the push is out and the watch's record still
+    shows the head it replaced. Any other head is a move."""
     from cockpitlib.outbox import _pr_state
     payload = item.get("payload") or {}
     if item.get("type") != "pr-review-submit" or item.get("status") not in ("pending", "endorsed", "held", "returned"):
@@ -198,7 +209,8 @@ def _stale_head(item, awaiting=()) -> dict:
     sha = payload.get("sha") or ""
     if not head or not sha or head.startswith(sha) or sha.startswith(head):
         return None
-    if (item.get("ticket"), payload.get("repo"), sha) in awaiting:
+    before = (awaiting or {}).get((item.get("ticket"), payload.get("repo"), sha))
+    if before is not None and (before == "" or head.startswith(before) or before.startswith(head)):
         return None
     return {"reviewed": sha[:9], "now": head[:9]}
 
