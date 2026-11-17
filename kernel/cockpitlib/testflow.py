@@ -23,6 +23,14 @@ COVERED_ROW = re.compile(r"covered by row\s*#?(\d+)", re.I)
 PROOF = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".mcp.json")   # a screenshot, or the call an API-only row kept
 
 
+def rows_failed(text: str) -> bool:
+    """A row of the results failed. The mark counts in the tables' rows, not in the prose around them: a counts line
+    "12 ✅ Pass, 0 ❌ Fail" named the mark with no failure, and a run of twelve passes could not be posted as Tested and Ok
+    (2026-11-17, SA-12417). Results written without a table are read whole, as before."""
+    rows = [line for line in (text or "").splitlines() if line.strip().startswith("|")]
+    return any(FAIL.search(line) for line in rows) if rows else bool(FAIL.search(text or ""))
+
+
 def results_still_open(text: str) -> bool:
     """A row is still open, blocked, or waiting on the human. A cleared row is not: a 👤 row the human gave a verdict, a row
     another row covers."""
@@ -405,7 +413,7 @@ def post_problems(pack, intent) -> list:
         return ["the ticket has no test results to post"]
     if results_still_open(text):
         return ["a row is still open, blocked or waiting on the human"]
-    want = "Tested and Not Ok" if FAIL.search(text) else "Tested and Ok"
+    want = "Tested and Not Ok" if rows_failed(text) else "Tested and Ok"
     if said != want:
         return [f"the post says {said!r} but the rows call for {want!r}"]
     return []

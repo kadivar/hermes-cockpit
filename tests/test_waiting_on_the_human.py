@@ -177,3 +177,13 @@ def test_a_rework_a_lane_asks_for_while_the_board_is_closed_is_queued_and_made_b
     assert acts.rework_queued({}) == "1" and retired == [("TASK-9", "c-1", "rework")]
     assert calls[-1] == ("TASK-9", "TASK-9: rework", "b", "fix it", ["api"], True)
     assert read_json(acts._rework_queue_path()) == [] and acts.rework_queued({}) == "0" and lines == ["REWORK-QUEUED TASK-9 → c-1"]
+
+
+def test_a_fail_mark_in_the_counts_line_is_no_failed_row():
+    from cockpitlib.testflow import rows_failed
+    table = "| # | Scenario | Result |\n|---|---|---|\n| 1 | a | ✅ Pass |\n| 2 | b | ✅ Pass |\n"
+    assert rows_failed(table + "\n**Counts**: 2 rows — 2 ✅ Pass, 0 ❌ Fail. Failures: none.\n") is False
+    assert rows_failed(table + "| 3 | c | ❌ Fail |\n") is True
+    assert rows_failed("| AC | Verdict |\n|---|---|\n| AC1 | ❌ |\n") is True
+    assert rows_failed("Row 2 failed ❌: the button stays hidden.") is True   # results without a table: read whole
+    assert rows_failed("All good ✅") is False and rows_failed("") is False
