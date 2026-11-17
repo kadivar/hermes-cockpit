@@ -11693,6 +11693,12 @@ def test_the_gate_commands_and_their_edges(env, pack_file, monkeypatch, capsys):
     rows = {row["id"]: row for row in _client().get("/list").json()["rows"]}
     assert set(rows[filed["id"]]["files"]) == {"body_file", "attach_0"} and rows[filed["id"]]["files"]["attach_0"].endswith("s.png")
     assert rows[stale["id"]]["stale_head"] == {"reviewed": "d" * 9, "now": "e" * 9}
+    # A review of the commit one of the ticket's own pushes still has to send is not stale: the head has not got there yet.
+    from dashboard.cockpit.api import _awaiting_push, _stale_head
+    unsent = {"ticket": ticket, "type": "push-branch", "status": "held", "payload": {"repo": repo, "sha": "d" * 40}}
+    assert _stale_head(stale, _awaiting_push([unsent, {"type": "push-branch", "status": "held"}])) is None
+    assert _stale_head(stale, _awaiting_push([{**unsent, "status": "published"}])) == {"reviewed": "d" * 9, "now": "e" * 9}
+    assert _stale_head(stale, _awaiting_push([{**unsent, "ticket": "OTHER-1"}])) == {"reviewed": "d" * 9, "now": "e" * 9}
     assert gate._since("not a time") == 0.0
     open(kanban.db_path(pack["board"]), "w", encoding="utf-8").write("not a database")
     assert gate._ticket_cards(pack, ticket) == []

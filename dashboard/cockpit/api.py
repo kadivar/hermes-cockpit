@@ -178,8 +178,18 @@ def _rendered(record, keys) -> dict:
     return found
 
 
-def _stale_head(item) -> dict:
-    """A review whose PR head moved after it was written: publishing would mis-anchor its lines."""
+def _awaiting_push(items) -> set:
+    """(ticket, repo, sha) of every push that has not gone out yet: the commit it will put on its branch."""
+    from cockpitlib.intents import OPEN_STATUSES
+    return {(item.get("ticket"), (item.get("payload") or {}).get("repo"), (item.get("payload") or {}).get("sha"))
+            for item in items if item.get("type") == "push-branch" and item.get("status") in OPEN_STATUSES
+            and (item.get("payload") or {}).get("sha")}
+
+
+def _stale_head(item, awaiting=()) -> dict:
+    """A review whose PR head moved after it was written: publishing would mis-anchor its lines. A review of a commit
+    that one of the ticket's own pushes still has to send is not that: the head has not moved, it has not got there yet
+    (a bump batch reviews the rebased commit before its push stage is out)."""
     from cockpitlib.outbox import _pr_state
     payload = item.get("payload") or {}
     if item.get("type") != "pr-review-submit" or item.get("status") not in ("pending", "endorsed", "held", "returned"):
@@ -187,6 +197,8 @@ def _stale_head(item) -> dict:
     head = _pr_state(item.get("ticket"), payload.get("repo"), payload.get("number")).get("head_sha") or ""
     sha = payload.get("sha") or ""
     if not head or not sha or head.startswith(sha) or sha.startswith(head):
+        return None
+    if (item.get("ticket"), payload.get("repo"), sha) in awaiting:
         return None
     return {"reviewed": sha[:9], "now": head[:9]}
 
@@ -203,7 +215,9 @@ def _rows(pack) -> list:
     counts = {}
     numbered = numbers()
     inbox = inbox_rows()
-    for item in all_intents():
+    items = all_intents()
+    awaiting = _awaiting_push(items)
+    for item in items:
         status = item.get("status") or "pending"
         counts[status] = counts.get(status, 0) + 1
         payload = item.get("payload") or {}
@@ -237,7 +251,7 @@ def _rows(pack) -> list:
             "evidence": item.get("evidence") or [],
             "files": _files(payload),
             "skills": _skills(pack, item),
-            "stale_head": _stale_head(item),
+            "stale_head": _stale_head(item, awaiting),
             "waits": waits(item, pack),
         })
     rows = _with_chain(rows)

@@ -385,6 +385,11 @@ test('inbox: held, waits human → resolve hold (warning)', () => {
   assert.deepEqual([r.action, r.color], ['resolve hold', WARN])
   assert.match(r.what, /needs a product call/)
 })
+test('inbox: a confirm-only hold on a later stage waits its turn; a question is offered whenever it is asked', () => {
+  const waits = { id: 'TASK-208/001-pr-edit', type: 'pr-edit', status: 'endorsed' }
+  none(inbox([intent({ ticket: 'TASK-208', status: 'held', waits, hold: { waits: 'human', reason: 'the pushed range has commits by a bot', time: ago(30) } })]))
+  assert.equal(only(inbox([intent({ ticket: 'TASK-208', status: 'held', waits, hold: { waits: 'human', ask: 'Which base?', reason: 'a product call', time: ago(30) } })])).action, 'decide')
+})
 test('inbox: held with a question → decide, and the row shows the question', () => {
   const r = only(inbox([intent({ ticket: 'TASK-207', status: 'held', hold: { waits: 'human', ask: 'Fix the group schedule mail now, or a follow-up?', rework: 'set after to 007', reason: 'Q3 is a product call', time: ago(30) } })]))
   assert.deepEqual([r.action, r.color], ['decide', WARN])
