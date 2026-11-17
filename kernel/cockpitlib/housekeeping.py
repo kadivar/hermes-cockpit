@@ -735,6 +735,13 @@ def unblock_logins(pack) -> str:
     return str(sent)
 
 
+def published_seen() -> set:
+    """The blocks unblock_published has answered (card and block key): each is answered once."""
+    from .paths import watch_dir
+    from .store import read_json
+    return set(read_json(os.path.join(watch_dir(), "publish-unblocked.json")) or [])
+
+
 def unblock_published(pack) -> str:
     """A card blocked until the human publishes an intent carries on when that intent is out: each block is answered
     once, with a comment naming what left. While a named intent has not left, the card waits."""
@@ -745,7 +752,7 @@ def unblock_published(pack) -> str:
     if connection is None:
         return "0"
     path = os.path.join(watch_dir(), "publish-unblocked.json")
-    seen = set(read_json(path) or [])
+    seen = published_seen()
     writes = BoardWrites(pack["board"])
     sent = 0
     try:

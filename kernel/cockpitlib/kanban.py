@@ -384,7 +384,16 @@ def open_card_rows(slug: str, pack=None) -> list:
                 # blocked until the human publishes an intent that has not left yet: that intent's Publish row is the
                 # act, and the card is unblocked when it is out, so the Inbox makes no second row of the card
                 from .gate import publish_wait
-                card["waits_publish"] = (publish_wait(card["block_reason"], row["id"])["open"] or [""])[0] if row["status"] == "blocked" else ""
+                card["waits_publish"] = ""
+                if row["status"] == "blocked":
+                    wait = publish_wait(card["block_reason"], row["id"])
+                    card["waits_publish"] = (wait["open"] or [""])[0]
+                    if not wait["open"] and wait["out"]:
+                        # everything it waited for is out: the housekeeping's next pass unblocks it (once per block),
+                        # so it is no row for that minute either
+                        from .housekeeping import _block_key, published_seen
+                        if _block_key(connection, row["id"]) not in published_seen():
+                            card["waits_publish"] = wait["out"][0]
                 from .asks import row as ask_row
                 card["pack_ask"] = ask_row(pack, card["question"])   # one of the pack's own approvals (pack.yaml asks)
                 # A tester asking for the review of a run that is not finished: the Inbox offers Send back, not go.
