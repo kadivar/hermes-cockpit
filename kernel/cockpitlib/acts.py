@@ -1062,7 +1062,20 @@ def continue_ticket(pack, ticket: str, prompt: str, evidence=None, kind: str = "
                                          evidence="\n".join(f"- {item}" for item in paths) or "- none attached")
     made = []
     if mode == "rework":
-        made = _rework_per_repo(pack, ticket, title, card_body, text, repos, chain)
+        try:
+            made = _rework_per_repo(pack, ticket, title, card_body, text, repos, chain)
+        except CockpitError as exc:
+            # Hermes closes the board to a command a lane runs itself, so the cards cannot be made from here. The
+            # request is kept and the housekeeping makes them on its next pass (rework_queued), as it does for a
+            # returned intent's card; the lane is told so instead of "failed" (2026-10-26, a reviewer's rework).
+            if not os.environ.get("COCKPIT_LANE") or "helper failed" not in str(exc):
+                raise
+            _queue_rework({"ticket": ticket, "title": title, "body": card_body, "instruction": text, "repos": list(repos or []),
+                           "chain": bool(chain)})
+            return {"ok": True, "queued": True, "card_id": "", "title": title, "status": status, "lane": "", "path": path,
+                    "closed": closed, "cards": [], "reopened": [],
+                    "out": f"rework {ticket} is queued: the board is closed to a lane's own command, the housekeeping makes the "
+                           "card(s) within a minute"}
         card_id, lane = made[0]["card"], made[0]["lane"]
     else:
         card_id = place_card(pack["board"], title, lane, status, body=card_body, kind="reopened", ticket=ticket, pack=pack)
@@ -1103,6 +1116,39 @@ def _retire_done_rows(pack, ticket: str, card: str, kind: str) -> list:
                                                           f"on card {card}; a new done row follows the next merge")
         moved.append(intent["id"])
     return moved
+
+
+def _rework_queue_path() -> str:
+    from .paths import watch_dir
+    return os.path.join(watch_dir(), "rework-queue.json")
+
+
+def _queue_rework(request: dict) -> None:
+    from .store import read_json, write_json
+    waiting = [row for row in (read_json(_rework_queue_path()) or []) if isinstance(row, dict)]
+    waiting.append(request)
+    write_json(_rework_queue_path(), waiting)
+
+
+def rework_queued(pack) -> str:
+    """Make the rework cards a lane asked for while the board was closed to its command. A request that fails again
+    stays queued, with what the board said, and is tried on the next pass."""
+    from .store import log, read_json, write_json
+    waiting = [row for row in (read_json(_rework_queue_path()) or []) if isinstance(row, dict)]
+    if not waiting:
+        return "0"
+    left, made = [], 0
+    for row in waiting:
+        try:
+            cards = _rework_per_repo(pack, row["ticket"], row["title"], row["body"], row["instruction"], row.get("repos") or None,
+                                     bool(row.get("chain", True)))
+            _retire_done_rows(pack, row["ticket"], cards[0]["card"], "rework")
+            log(f"REWORK-QUEUED {row['ticket']} → {' '.join(card['card'] for card in cards)}")
+            made += 1
+        except (CockpitError, KeyError) as exc:
+            left.append({**row, "error": str(exc)[-200:]})
+    write_json(_rework_queue_path(), left)
+    return str(made)
 
 
 def _ticket_repos(pack, ticket: str) -> list:

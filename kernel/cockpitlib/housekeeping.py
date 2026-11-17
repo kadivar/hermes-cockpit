@@ -948,6 +948,7 @@ STEPS = (
     ("unblock-logins", unblock_logins),
     ("unblock-published", unblock_published),
     ("retry-sweeps", retry_sweeps),
+    ("rework-queued", lambda pack: __import__("cockpitlib.acts", fromlist=["rework_queued"]).rework_queued(pack)),
     ("warm-waiting", warm_waiting),
     ("slot-assign", slot_assign),
     ("staging-audit", staging_audit),

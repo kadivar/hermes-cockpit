@@ -148,3 +148,32 @@ def test_a_blocked_sweep_is_run_again_once_and_a_second_block_is_the_humans(monk
     assert housekeeping.retry_sweeps({"board": "b"}) == "1"
     assert done == [("comment", "s-1", "cockpit"), ("unblock", "s-1")]   # the worker's block is a question, not a sweep
     assert housekeeping.retry_sweeps({"board": "b"}) == "0" and len(done) == 2   # blocked again: left for the human
+
+
+def test_a_rework_a_lane_asks_for_while_the_board_is_closed_is_queued_and_made_by_the_housekeeping(monkeypatch, tmp_path):
+    from cockpitlib import acts
+    from cockpitlib.errors import CockpitError
+    import cockpitlib.paths as paths
+    monkeypatch.setattr(paths, "watch_dir", lambda: str(tmp_path))
+    request = {"ticket": "TASK-9", "title": "TASK-9: rework", "body": "b", "instruction": "fix it", "repos": ["api"], "chain": True}
+    acts._queue_rework(request)
+    calls, retired, lines = [], [], []
+    closed = {"refuse": True}
+
+    def per_repo(_pack, ticket, title, body, instruction, repos, chain):
+        calls.append((ticket, title, body, instruction, repos, chain))
+        if closed["refuse"]:
+            raise CockpitError("hermes board helper failed: PermissionError")
+        return [{"repo": "api", "card": "c-1", "lane": "worker-1", "chain": []}]
+
+    monkeypatch.setattr(acts, "_rework_per_repo", per_repo)
+    monkeypatch.setattr(acts, "_retire_done_rows", lambda _pack, ticket, card, mode: retired.append((ticket, card, mode)) or [])
+    import cockpitlib.store as store
+    monkeypatch.setattr(store, "log", lines.append)
+    assert acts.rework_queued({}) == "0"   # still refused: it stays queued with what the board said
+    from cockpitlib.store import read_json
+    assert read_json(acts._rework_queue_path())[0]["error"].startswith("hermes board helper failed")
+    closed["refuse"] = False
+    assert acts.rework_queued({}) == "1" and retired == [("TASK-9", "c-1", "rework")]
+    assert calls[-1] == ("TASK-9", "TASK-9: rework", "b", "fix it", ["api"], True)
+    assert read_json(acts._rework_queue_path()) == [] and acts.rework_queued({}) == "0" and lines == ["REWORK-QUEUED TASK-9 → c-1"]
