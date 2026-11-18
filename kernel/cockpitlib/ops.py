@@ -183,7 +183,11 @@ def standup_draft(pack, after_send: str = "refuse"):
     hour, days, minute = pack_standup(pack)
     start = window_start(hour=hour, working=days, minute=minute)
     day = start.date().isoformat()
-    if _standup_sent().get("day") == day:
+    sent = _standup_sent()
+    # A note sent on the day its window opened (an afternoon send, hours into the window) is not the next morning's
+    # standup: the morning's draft covers the whole window and is made. Read as "already sent", the morning after
+    # had no note at all (sent 2026-11-17 14:29 for the window opened at 11:00, nothing drafted on the 18th).
+    if sent.get("day") == day and str(sent.get("sent_on") or _time.strftime("%Y-%m-%d")) == _time.strftime("%Y-%m-%d"):
         if after_send == "skip":
             _health("standup", f"sent for {day}")
             return f"standup for {day} already sent"
