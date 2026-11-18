@@ -6,7 +6,7 @@ import sqlite3
 import time
 
 from .errors import CockpitError
-from .gate import auto_publish, closeout_returned, recard, resweep_held, sweep, ticket_ready
+from .gate import auto_publish, base_gone, closeout_returned, recard, resweep_held, sweep, ticket_ready
 from .kanban import BoardWrites, block_reason, db_path, ticket_of
 from .lend import take_back
 from .ops import _health, _health_hold
@@ -955,6 +955,7 @@ STEPS = (
     ("auto-publish", auto_publish),
     ("sweep", sweep),
     ("resweep-held", resweep_held),
+    ("base-gone", base_gone),
     ("recard", recard),
     ("closeout-returned", closeout_returned),
     ("ticket-ready", ticket_ready),

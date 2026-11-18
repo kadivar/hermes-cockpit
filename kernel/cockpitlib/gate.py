@@ -453,6 +453,63 @@ def return_intent(pack, iid: str, instruction: str, assignee: str = "", evidence
     return intent
 
 
+BASE_GONE = ("{base} is no longer on the remote: the PR this one was stacked on has landed (or its branch was removed), so a pull "
+             "request into it cannot be opened. Rebase {branch} onto origin/{own} so that only this ticket's commits remain "
+             "(a commit of the landed PR is dropped: {own} has it), then amend the push with the new commit and the pull request "
+             "with base {own}, taking any line about the stack out of its body. Say in the amend whether the change against "
+             "{own} is the same files and lines as before: if it is, no new test or review is needed.")
+
+
+def _base_gone_seen() -> str:
+    from .paths import watch_dir
+    return os.path.join(watch_dir(), "base-gone.json")
+
+
+def base_gone(pack) -> str:
+    """The housekeeping step for a stacked pull request whose base is gone. A PR may be opened into another PR's branch
+    (the human's choice, to get a fix that is not on the repo's branch yet). When that PR lands and its branch is
+    removed, the open one can no longer be opened and its branch carries commits the repo's branch now has in another
+    form: nobody saw it before the human's Publish failed (SA-13500 on #4703, 2026-11-18). Its push, else the pull
+    request itself, goes back to its writer with the rebase to do; once per intent and base.
+
+    A base that an open push of the pack is still to send is not gone: it is not there yet."""
+    from .gitpush import checkout, publish_name, remote_tip, repo_branch
+    from .store import read_json, write_json
+    rows = all_intents()
+    coming = {(str((row.get("payload") or {}).get("repo")), publish_name(pack, (row.get("payload") or {}).get("repo") or "",
+                                                                         str((row.get("payload") or {}).get("publish_as") or (row.get("payload") or {}).get("branch") or "")))
+              for row in rows if row.get("type") in PUSHES and row.get("status") in OPEN_STATUSES and (row.get("payload") or {}).get("repo")}
+    seen = set(read_json(_base_gone_seen()) or [])
+    sent = 0
+    for intent in rows:
+        payload = intent.get("payload") or {}
+        repo, base = str(payload.get("repo") or ""), str(payload.get("base") or "")
+        if intent.get("type") != "open-pr" or intent.get("status") not in ("pending", "held", "endorsed") or not repo or not base:
+            continue
+        own = repo_branch(pack, repo)
+        mark = f"{intent['id']}|{base}"
+        if base == own or mark in seen or (repo, base) in coming:
+            continue
+        try:
+            if remote_tip(checkout(pack, intent["ticket"], repo), base):
+                continue
+            first = load(payload["after"]) if payload.get("after") else None
+            target = first if first and first.get("status") in ("pending", "held", "endorsed") else intent
+            if first and first.get("status") == "returned":
+                continue   # its push is already back with a lane: looked at again when that is over
+            return_intent(pack, target["id"], BASE_GONE.format(base=base, own=own, branch=payload.get("head") or payload.get("branch") or "the branch"),
+                          chain=False, actor="cockpit")
+        except (CockpitError, FileNotFoundError, OSError) as exc:
+            log(f"BASE-GONE? {intent['id']} :: {str(exc)[-200:]}")
+            continue
+        seen.add(mark)
+        sent += 1
+        log(f"BASE-GONE {intent['id']} base {base} → {target['id']} returned")
+    if sent:
+        write_json(_base_gone_seen(), sorted(seen))
+    return str(sent)
+
+
 def recard(pack) -> str:
     """A returned intent whose rework card was never made gets it now, from the instruction the return kept."""
     from .paths import workspace
