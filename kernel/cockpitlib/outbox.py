@@ -525,6 +525,25 @@ def reprobe(iid: str, pack=None, actor: str = "human") -> dict:
     return intent
 
 
+def staged_pair_refusal(iid: str, payload: dict) -> str:
+    """Why an amend with --after is not taken: the intent is a stage (it waits for another intent), and a stage is not
+    also a pair. The amend used to answer "amended" and drop --after without a word; a worker asked to pair a staged
+    pull request with its push tried, saw the link stay empty, and blocked on it (SA-13505/004, 2026-11-18)."""
+    after = str((payload or {}).get("after") or "").strip()
+    if not after:
+        return ""
+    try:
+        intent = load(iid)
+    except FileNotFoundError:
+        return ""
+    stage = str(payload["waits_for"] if "waits_for" in payload else (intent.get("payload") or {}).get("waits_for") or "").strip()
+    if not stage:
+        return ""
+    same = " That is the order asked for: nothing to change." if stage == after else ""
+    return (f"{iid} is a stage: it waits for {stage} and goes out only once that is out. A stage is not also paired, so --after "
+            f"{after} is not taken.{same} To pair it instead (publish both as one act), amend with --waits-for '' --after {after}.")
+
+
 def relink(iid: str, waits_for: str, pack=None) -> dict:
     """Put an open intent into its sequence after the fact: it waits for `waits_for` and is no longer paired (--after).
     Only the order changes, never what goes out, so an endorsement stays. The human's act, or the gatekeeper's; a lane

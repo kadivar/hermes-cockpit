@@ -379,6 +379,11 @@ def cmd_outbox(argv) -> int:
     if action == "amend":
         payload = _payload_of(found)
         payload.update({flag[2:].replace("-", "_"): True for flag in found if flag in switches})
+        from .outbox import staged_pair_refusal
+        refusal = staged_pair_refusal(words[0], payload)
+        if refusal:
+            print(refusal)
+            return 1
         intent = amend(words[0], summary=found.get("--summary", ""), payload=payload, created_by=lane, pack=data,
                        top_level=bool(found.get("--top-level")))
         print(f"amended {intent['id']} → {intent['status']}")
