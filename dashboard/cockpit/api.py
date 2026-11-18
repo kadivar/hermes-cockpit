@@ -362,7 +362,12 @@ def publish(body: dict):
             # `approve`: the human pressed Publish on this one review and its confirmation named the proposed APPROVE,
             # as naming its number does in a digest reply. Without it an APPROVE a lane proposed is refused, and the
             # Desktop had no way to send one at all ("APPROVE must be named by the human", every bump approval).
-            receipt = execute(row, forge_for(pack, dry), dry_run=dry, pack=pack, explicit_approve=bool(body.get("approve")))
+            forge = forge_for(pack, dry)
+            receipt = execute(row, forge, dry_run=dry, pack=pack, explicit_approve=bool(body.get("approve")))
+            if not dry and receipt.get("ok"):
+                from cockpitlib.publish import link_siblings
+                save(row)   # first, so the fill reads this PR as out
+                link_siblings(forge, row, receipt)   # the ticket's PRs name each other once the second one is open
     except CockpitError as exc:
         raise HTTPException(400, str(exc)) from exc
     if not dry:

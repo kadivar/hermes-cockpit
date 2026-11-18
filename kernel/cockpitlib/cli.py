@@ -536,11 +536,15 @@ def cmd_publish(argv) -> int:
         return 0 if all(receipt.get("ok") for receipt in receipts) else 1
     intent = load(ident)
     try:
-        receipt = execute(intent, forge_for(pack, dry), dry_run=dry, explicit_approve=approve, pack=pack, confirm=ident)
+        forge = forge_for(pack, dry)
+        receipt = execute(intent, forge, dry_run=dry, explicit_approve=approve, pack=pack, confirm=ident)
     except CockpitError as exc:
         print(str(exc))
         return 1
     if not dry:
+        from .publish import link_siblings
+        save(intent)   # first, so the fill reads this PR as out
+        link_siblings(forge, intent, receipt)
         save(intent)
     print(json.dumps(receipt))
     return 0 if receipt.get("ok") or receipt.get("dry_run") else 1
