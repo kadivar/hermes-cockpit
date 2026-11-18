@@ -193,6 +193,34 @@ def _comments(forge, repo: str, number) -> list:
     return sorted(rows, key=lambda row: (row["at"], row["id"]))
 
 
+# A folded section of a review's body that its own writer files as an aside: a review bot's "Nitpick comments: 1".
+ASIDES = ("nitpick comment",)
+_FOLD = re.compile(r"<(/?)details\b[^>]*>", re.I)
+_SUMMARY = re.compile(r"<summary\b[^>]*>(.*?)</summary>", re.I | re.S)
+
+
+def without_asides(body: str) -> str:
+    """The body without its outermost folded sections (`<details>`) whose summary names an aside. What such a section
+    holds is not asked of anyone: a review made of one alone was counted as new work because the aside inside carried
+    a finding tag ("NTH:"), and came to the human as comments to treat (SA-13500, survey-api#4704, 2026-11-18)."""
+    kept, depth, start, last = [], 0, 0, 0
+    for mark in _FOLD.finditer(body or ""):
+        if not mark.group(1):
+            if depth == 0:
+                start = mark.start()
+            depth += 1
+        elif depth:
+            depth -= 1
+            if depth == 0:
+                block = body[start:mark.end()]
+                summary = _SUMMARY.search(block)
+                if summary and any(word in re.sub(r"<[^>]+>", " ", summary.group(1)).lower() for word in ASIDES):
+                    kept.append(body[last:start])
+                    last = mark.end()
+    kept.append((body or "")[last:])
+    return "".join(kept)
+
+
 def _skip(pack, me: str, comment: dict, closed=None) -> str:
     """Why a comment is not work for the human: their own, a bot's (unless it names a mention tag), bare praise or an
     acknowledgement, an approval (it feeds the merge row), a verdict whose body carries no finding tag and no suggestion
@@ -211,6 +239,9 @@ def _skip(pack, me: str, comment: dict, closed=None) -> str:
             return "a verdict without a body: its inline comments are counted"
         if not _tag_pattern(pack).search(body) and not SUGGESTION.search(body):
             return "no finding tag and no suggestion: informational, its inline comments are counted"
+        asked = without_asides(body)
+        if not _tag_pattern(pack).search(asked) and not SUGGESTION.search(asked):
+            return "only nitpicks in its body: nothing is asked"
         return ""
     if closed and comment.get("id") in closed:
         if comment.get("id") in getattr(closed, "outdated", ()):
