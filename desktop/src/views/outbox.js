@@ -85,7 +85,7 @@ function PrBox({ pr, ticket, repo, refresh }) {
   const [busy, setBusy] = useState(false)
   const treat = async () => {
     setBusy(true)
-    try { const res = await post('/pr-treat', { ticket, repo, number: pr.number }); host.notify({ kind: 'success', message: res.out }); refresh() }
+    try { const res = await post('/pr-treat', { ticket, repo, number: pr.number }); host.notify({ kind: 'success', title: `${ticket} ${repo}#${pr.number}`, message: `comments sent to a worker (card ${res.card_id})` }); refresh() }
     catch (e) { host.notifyError(e, 'treat failed') } finally { setBusy(false) }
   }
   const color = pr.new_count ? 'var(--ui-warning, #c98a00)' : stroke

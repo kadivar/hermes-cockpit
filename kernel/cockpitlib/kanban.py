@@ -190,7 +190,11 @@ def open_twin(slug: str, kind: str, ticket: str = "", key: str = "", title: str 
             continue
         if statuses.get(card) in OPEN_STATUSES:
             return card
-    return open_same(slug, title) if title else ""
+    # The title is the way to a card made before the index only. A card the index knows under another key is another
+    # card with the same words: a ticket's two PRs each get "<ticket>: review the PR", and the second one's Treat
+    # comments was refused as "already open" for the first (SA-13500, survey-api#4704 after survey-editor#3230).
+    same = open_same(slug, title) if title else ""
+    return "" if same and isinstance((_index().get(slug) or {}).get(same), dict) else same
 
 
 def open_holder(slug: str, intent: str) -> str:

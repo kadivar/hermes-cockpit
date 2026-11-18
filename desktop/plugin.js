@@ -1379,7 +1379,7 @@ function PrBox({ pr, ticket, repo, refresh }) {
     setBusy(true);
     try {
       const res = await post("/pr-treat", { ticket, repo, number: pr.number });
-      host.notify({ kind: "success", message: res.out });
+      host.notify({ kind: "success", title: `${ticket} ${repo}#${pr.number}`, message: `comments sent to a worker (card ${res.card_id})` });
       refresh();
     } catch (e) {
       host.notifyError(e, "treat failed");
