@@ -329,6 +329,35 @@ def _since_review(forge, repo: str, record: dict, previous: dict) -> dict:
     return found
 
 
+HEAL_SECONDS = 86400
+
+
+def opened_here(ticket: str, repo: str, number) -> bool:
+    """This pipeline opened the PR: an open-pr intent of the ticket went out and its receipt is this PR."""
+    from .intents import all_intents
+    for intent in all_intents(ticket):
+        url = str((intent.get("receipt") or {}).get("url") or "")
+        if intent.get("type") == "open-pr" and str(intent.get("status")).startswith("published") \
+                and (intent.get("payload") or {}).get("repo") == repo and url.endswith(f"/pull/{number}"):
+            return True
+    return False
+
+
+def first_baseline(previous: dict, ids: list, opened: bool, created: float, now: float) -> set:
+    """The comment ids that are not news on this read.
+
+    At first sight of a PR someone else opened, or the human opened by hand, what is on it is what the pipeline worked
+    from. On a PR this pipeline opened nothing is: a review bot answers within minutes, before the watch's next pass,
+    and its findings were taken for the baseline and never became a "treat comments" row (SA-13500, both PRs,
+    2026-11-18). A record such a first read already wrote is read once more from nothing while the PR is a day old."""
+    known = "ids" in previous or "baseline" in previous
+    if not known:
+        return set() if opened else set(ids)
+    if opened and not previous.get("first_sight") and not (previous.get("new") or []) and created and now - created < HEAL_SECONDS:
+        return set()
+    return known_ids(previous)
+
+
 def read(pack, forge, ticket: str, repo: str, number, now: float) -> dict:
     """Read one PR and merge it into its record."""
     path = record_path(ticket, repo, number)
@@ -344,10 +373,8 @@ def read(pack, forge, ticket: str, repo: str, number, now: float) -> dict:
     record["state"] = "merged" if record["merged"] else str(pull.get("state") or "open").lower()
     record["role"] = previous.get("role") or ("author" if record["author"] in ("", me) else "reviewer")
     ids = [comment["id"] for comment in comments]
-    if "ids" not in previous and "baseline" not in previous:
-        baseline = set(ids)   # first sight: what is on the PR is what the pipeline worked from
-    else:
-        baseline = known_ids(previous)
+    baseline = first_baseline(previous, ids, opened_here(ticket, repo, number), _epoch(pull.get("created_at")), now)
+    record["first_sight"] = previous.get("first_sight") or iso()
     threads = forge.threads(repo, number)
     closed = thread_marks(threads, bool(((pack or {}).get("forge") or {}).get("skip_outdated")))
     news = [comment for comment in comments if comment["id"] not in baseline]
