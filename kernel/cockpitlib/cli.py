@@ -595,11 +595,11 @@ def cmd_flow(argv) -> int:
     _own_ticket(argv[1])
     if argv[0] == "decompose":
         import yaml
-        from .decompose import decompose
+        from .decompose import decompose_or_queue
         if not os.path.isfile(argv[2]):
             _header(f"no breakdown file {argv[2]}", EXAMPLES["flow"])
             return 2
-        print(json.dumps(decompose(pack, argv[1], yaml.safe_load(open(argv[2], encoding="utf-8")))))
+        print(json.dumps(decompose_or_queue(pack, argv[1], yaml.safe_load(open(argv[2], encoding="utf-8")))))
         return 0
     from .acts import continue_ticket
     print(json.dumps(continue_ticket(pack, argv[1], argv[2])))
@@ -758,7 +758,7 @@ def cmd_migrate(argv) -> int:
     return 0
 
 
-SLOT_USAGE = ("cockpit slot status [--json] | free | gc | up N TICKET | down N | reset N | ready N | exec N -- ARGS | "
+SLOT_USAGE = ("cockpit slot status [--json] | free | gc | up N TICKET | down N | release N | reset N | ready N | exec N -- ARGS | "
               "run VERB N [-- ARGS] | toggle NAME on|off|status N")
 
 
@@ -785,8 +785,8 @@ def cmd_slot(argv) -> int:
         _header("missing argument", EXAMPLES["slot"])
         return 2
     words, passed = (argv[:argv.index("--")], argv[argv.index("--") + 1:]) if "--" in argv else (argv, [])
-    shapes = {"gc": 1, "free": 1, "status": (1, 2), "up": 3, "down": 2, "reset": 2, "ready": 2, "exec": 2, "run": 3, "toggle": 4,
-              "bringup": 2}
+    shapes = {"gc": 1, "free": 1, "status": (1, 2), "up": 3, "down": 2, "release": 2, "reset": 2, "ready": 2, "exec": 2, "run": 3,
+              "toggle": 4, "bringup": 2}
     verb = words[0]
     if verb not in shapes:
         _header("invalid value", SLOT_USAGE)
@@ -795,7 +795,7 @@ def cmd_slot(argv) -> int:
     if not low <= len(words) <= high or (verb == "status" and words[1:] not in ([], ["--json"])) or (passed and verb not in ("exec", "run")):
         _header("missing argument" if len(words) < low else "stray argument", SLOT_USAGE)
         return 2
-    number = words[-1] if verb in ("down", "reset", "ready", "exec", "run", "toggle", "bringup") else (words[1] if verb == "up" else "")
+    number = words[-1] if verb in ("down", "release", "reset", "ready", "exec", "run", "toggle", "bringup") else (words[1] if verb == "up" else "")
     if number and not str(number).isdigit():
         _header("invalid value", SLOT_USAGE)
         return 2
@@ -821,8 +821,20 @@ def cmd_slot(argv) -> int:
         provider.up(slot, words[2])
         print("up")
         return 0
+    if verb == "release":
+        from .slots import release
+        try:
+            print(release(slot, data, provider))
+        except CockpitError as exc:
+            print(str(exc))
+            return 1
+        return 0
     if verb in ("down", "reset"):
-        getattr(provider, verb)(slot)
+        held = getattr(provider, verb)(slot)
+        if verb == "down":
+            from .slots import down_said
+            print(down_said(slot, held))
+            return 0
         print(verb)
         return 0
     if verb == "ready":
