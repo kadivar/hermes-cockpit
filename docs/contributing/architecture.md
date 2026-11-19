@@ -113,6 +113,11 @@ House rules that explain the shape of the code:
   `scripts/check --quick` runs the steps before the suite. [AGENTS.md](../../AGENTS.md) and
   [CONTRIBUTING.md](../../CONTRIBUTING.md) say how a change is proposed.
 
+Two parsers read text someone else wrote, and a seeded generator holds them to it
+(`tests/test_hostile_input_never_crashes_the_shell_reader_or_the_pack_loader.py`): the fence's shell reader never raises,
+ends within a bound and never allows a line a kernel deny matches; the pack loader answers a damaged pack with a pack or
+a `PackError`. A failure names its seed and case. `FUZZ_CASES` and `FUZZ_SEED` in the environment run a longer hunt.
+
 ## Generated files
 
 `scripts/gen` writes `docs/reference/*.md` and `kernel/schema/*.schema.json` from the code, and `scripts/gen --check`

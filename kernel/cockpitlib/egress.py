@@ -949,7 +949,8 @@ def protected(real: str) -> bool:
 
 def _secret_read(text: str) -> str:
     """A tool may not read the slot login, a vault, Hermes's credentials, or the board database."""
-    raw = str(text or "").strip()
+    # a shell drops a NUL byte from its input, so the path it would open is the token without one (and no path holds one)
+    raw = str(text or "").replace("\x00", "").strip()
     if not raw:
         return ""
     for token in re.split(r"[\s=<>]+", raw):

@@ -171,6 +171,8 @@ def load(path: str) -> dict:
     _TRAIL.seen = set()
     try:
         data = _load(path)
+    except Exception as exc:  # noqa: BLE001 - a pack someone else wrote is refused as a pack, whatever shape its damage has
+        raise _refusal(exc) from exc
     finally:
         trail, _TRAIL.seen = _TRAIL.seen, outer
     stamp = _stamp(path, trail)
@@ -179,6 +181,27 @@ def load(path: str) -> dict:
     else:
         _LOADED.pop(path, None)
     return data
+
+
+def _refusal(exc: Exception) -> Exception:
+    """What a failed load raises: the kernel's own errors as they are; a file that is not YAML and a value whose shape no
+    check expected as a PackError that names the file, or the check that met the value. A pack never crashes its reader."""
+    from .errors import CockpitError
+    if isinstance(exc, CockpitError):
+        return exc
+    if isinstance(exc, yaml.YAMLError):
+        mark = getattr(exc, "problem_mark", None)
+        where = f"{os.path.basename(mark.name)}, line {mark.line + 1}: " if mark is not None and mark.name else ""
+        return PackError(f"{where}not valid YAML: {getattr(exc, 'problem', None) or ' '.join(str(exc).split())[:160]}")
+    step = exc.__traceback__
+    inner = None
+    while step is not None:   # the innermost check of this package that met the value
+        if os.path.dirname(step.tb_frame.f_code.co_filename) == os.path.dirname(os.path.abspath(__file__)):
+            inner = step.tb_frame.f_code
+        step = step.tb_next
+    place = f"{os.path.splitext(os.path.basename(inner.co_filename))[0]}.{inner.co_name.lstrip('_')}" if inner is not None else "the loader"
+    return PackError(f"a value in the pack has a shape {place} cannot read ({type(exc).__name__}: {' '.join(str(exc).split())[:160]}): "
+                     "`cockpit pack explain <key>` shows the shape a key takes")
 
 
 def _load(path: str) -> dict:

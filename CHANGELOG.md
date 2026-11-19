@@ -92,6 +92,9 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
 - **Text from outside is quoted as data** on cards and in prompts, and cockpit reads no option out of a quote.
 - The kernel's push deny reads git's own arguments, so an option between `git` and the verb does not carry a push past
   it.
+- A pack file that is not YAML, or a value whose shape no check expected, is refused as a pack error that names the
+  file or the check; it raised a raw error before.
+- A command holding a NUL byte is checked by the fence like any other; it raised an error out of the check before.
 - A changed file named like an option reaches a pack's verify command as a path.
 - A link's target in rendered markdown is never scanned again, so it cannot grow a second link or an attribute.
 - The Desktop hands an address from a record to the system only when it is a web address.
