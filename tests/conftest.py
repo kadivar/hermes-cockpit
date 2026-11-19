@@ -80,13 +80,15 @@ def plain_git(monkeypatch, tmp_path_factory):
 
 @pytest.fixture(autouse=True)
 def forge_transcript(request, monkeypatch):
-    """With FORGE_TRANSCRIPT_DIR set, each test's forge calls and watcher records are kept there (tests/forge_transcript.py)."""
+    """With FORGE_TRANSCRIPT_DIR set, each test's forge calls, tracker requests and watcher records are kept there (tests/forge_transcript.py)."""
     if not os.environ.get("FORGE_TRANSCRIPT_DIR"):   # not recording: nothing to load, in this suite or in a copy of this file
         yield
         return
     from tests import forge_transcript as recorder
     started = __import__("time").time()
     stem = recorder.begin(request.node.nodeid, monkeypatch.setenv)
+    if stem:
+        recorder.watch_commands(monkeypatch.setattr)
     yield
     if stem:
         recorder.end(stem, started)

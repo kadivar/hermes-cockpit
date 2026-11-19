@@ -103,6 +103,15 @@ class Jira:
         return 404, {"errorMessages": [f"no route {method} {route}"]}
 
 
+def _transcript(method, path, body, raw, headers) -> None:
+    """When a transcript is being recorded (tests/forge_transcript.py), every request is kept there, answered or not."""
+    import os
+    if not os.environ.get("COCKPIT_FORGE_TRANSCRIPT"):
+        return
+    from tests.forge_transcript import tracker_request
+    tracker_request(method, path, body, raw, headers)
+
+
 def serve(jira: Jira):
     """Start the stand-in; (url, stop)."""
 
@@ -115,6 +124,7 @@ def serve(jira: Jira):
                 body = json.loads(raw)
             jira.requests.append({"method": method, "path": self.path, "body": body, "auth": self.headers.get("Authorization"),
                                   "token_check": self.headers.get("X-Atlassian-Token")})
+            _transcript(method, self.path, body, raw, {"auth": self.headers.get("Authorization"), "token_check": self.headers.get("X-Atlassian-Token")})
             code, answer = jira.handle(method, self.path, body, raw)
             data = json.dumps(answer).encode()
             self.send_response(code)
