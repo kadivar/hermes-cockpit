@@ -9,12 +9,9 @@ import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 README_LINES = 150
 
-# Files a page links to that another part of this programme adds. A link to one is allowed only while the file is
-# missing: once it is there the link is checked like any other. Remove an entry when its file lands; add none.
-FORWARD = {
-    "AGENTS.md",          # the contribution guide for a coding assistant
-    "CONTRIBUTING.md",    # the contribution guide for a person
-}
+# Files a page may link to before they are in the tree. A link to one is allowed only while the file is missing: once
+# it is there the link is checked like any other. Empty today: every file the pages link to exists. Add none.
+FORWARD = set()
 RECIPE_HEADINGS = ["Goal", "The pack lines", "The script contract", "A copy-paste example", "How to test it"]
 # Modules the architecture page describes without their file name (a name the docs do not print).
 UNNAMED_MODULES = {"claude_oauth"}

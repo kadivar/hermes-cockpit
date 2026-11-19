@@ -59,7 +59,8 @@ Desktop's packages itself.
 | `skills/`, `souls/`, `prompts/` | what every adopter's lanes are told: a change here is a kernel change |
 | `packs/` | the two fixture packs, for tests only |
 | `tests/` | the suite; `tests/reports/` holds the open bug reports |
-| `docs/` | how-to pages and proposals |
+| `docs/` | the documentation: `docs/customize/` has a recipe per extension point, `docs/security.md` the invariants, `docs/reference/` is written by `scripts/gen` |
+| `starter/` | what `cockpit init` copies into a first pack: generic skills, a soul, one script per command contract |
 
 ## When you are stuck
 
