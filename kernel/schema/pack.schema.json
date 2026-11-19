@@ -429,6 +429,13 @@
           "description": "The watch also finds the human's PRs it was never told about.",
           "type": "boolean"
         },
+        "host": {
+          "description": "The forge's own host, for a GitHub Enterprise server: pages, `gh` and the fence use it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "human_emails": {
           "description": "The human's own author addresses besides the checkout's: a push with commits by them is not foreign.",
           "type": "array"
@@ -439,6 +446,28 @@
             "string",
             "null"
           ]
+        },
+        "kind": {
+          "description": "Which forge the pack publishes to.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "github",
+            "local",
+            null
+          ]
+        },
+        "local": {
+          "description": "The file-backed forge's own settings, for forge.kind local.",
+          "type": "object",
+          "properties": {
+            "root": {
+              "description": "The folder the local forge keeps its pull requests and bare repositories in; forge/ in the records folder when unset.",
+              "type": "string"
+            }
+          }
         },
         "mention_tags": {
           "description": "Texts that make a bot's comment one addressed to the human.",

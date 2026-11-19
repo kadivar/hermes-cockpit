@@ -340,6 +340,10 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 | Key | Type | Notes | Default | What it does | Example |
 |---|---|---|---|---|---|
 | `forge` | map |  |  | Who the human is on the forge and how reviews and bumps are handled there. | `{"human_login": "example-dev"}` |
+| `forge.kind` | str | one of `github`, `local`; security | `"github"` (also when empty or 0) | Which forge the pack publishes to. | `github` |
+| `forge.host` | str | security | `"github.com"` (also when empty or 0) | The forge's own host, for a GitHub Enterprise server: pages, `gh` and the fence use it. | `github.example.test` |
+| `forge.local` | map |  |  | The file-backed forge's own settings, for forge.kind local. | `{"root": "/srv/forge"}` |
+| `forge.local.root` | str | security |  | The folder the local forge keeps its pull requests and bare repositories in; forge/ in the records folder when unset. | `/srv/forge` |
 | `forge.org` | str | older spelling: `github_org` | the value of `github_org` (also when empty or 0) | The forge organisation the pack's repos live under; a pack gives it here or as github_org. | `example-org` |
 | `forge.human_login` | str |  | `""` (also when empty or 0) | The human's login on the forge: their PRs and comments are theirs. | `example-dev` |
 | `forge.human_emails` | list | security |  | The human's own author addresses besides the checkout's: a push with commits by them is not foreign. | `["dev@example.test"]` |
