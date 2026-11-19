@@ -206,9 +206,21 @@ ${p.url}`,
     style: { borderColor: p.merged ? "var(--ui-text-quaternary)" : p.approvals && p.approvals.length ? "var(--ui-success, #2a9d5c)" : stroke, color: p.merged ? "var(--ui-text-tertiary)" : "var(--ui-text-secondary)" }
   },
   `${p.repo} #${p.number} \u2197`,
-  p.role === "reviewer" ? h("span", { style: sub }, p.my_threads ? ` \xB7 you review \xB7 ${p.my_threads.resolved}/${p.my_threads.total} resolved` : " \xB7 you review") : null,
-  p.merged ? h("span", { style: sub }, " merged") : p.approvals && p.approvals.length ? h("span", { style: { color: "var(--ui-success, #2a9d5c)" } }, " \u{1F44D}") : null,
-  p.new_count ? h("span", { className: "ml-1 rounded px-1", style: { background: "var(--ui-warning, #c98a00)", color: "#fff" } }, `${p.new_count} new`) : null
+  p.role === "reviewer" ? h(
+    "span",
+    { style: sub },
+    p.my_threads ? ` \xB7 you review \xB7 ${p.my_threads.resolved}/${p.my_threads.total} resolved` : " \xB7 you review"
+  ) : null,
+  p.merged ? h("span", { style: sub }, " merged") : p.approvals && p.approvals.length ? h(
+    "span",
+    { style: { color: "var(--ui-success, #2a9d5c)" } },
+    " \u{1F44D}"
+  ) : null,
+  p.new_count ? h(
+    "span",
+    { className: "ml-1 rounded px-1", style: { background: "var(--ui-warning, #c98a00)", color: "#fff" } },
+    `${p.new_count} new`
+  ) : null
 ))) : null;
 var prList = (prs) => {
   const open = (prs || []).filter((p) => !p.closed);
@@ -720,12 +732,42 @@ function Run({ run, ticket, onView, selected, names }) {
             h("div", { key: "e" + row.n, className: "flex flex-wrap gap-1" }, ...row.evidence.map((e) => {
               const f = resolve(e.rel);
               const active = selected && selected.path === f.path;
-              return h("button", { key: e.rel, type: "button", onClick: () => onView(f), title: f.path, className: "rounded border px-1 text-[0.6875rem]", style: { borderColor: active ? "var(--ui-accent)" : stroke, color: f.kind === "image" ? "var(--ui-accent)" : f.kind === "video" ? "var(--ui-success, #2a9d5c)" : "var(--ui-text-secondary)" } }, (f.kind === "image" ? "\u{1F5BC} " : f.kind === "video" ? "\u25B6 " : f.kind === "pdf" ? "\u{1F4C4} " : "") + e.label);
+              return h(
+                "button",
+                {
+                  key: e.rel,
+                  type: "button",
+                  onClick: () => onView(f),
+                  title: f.path,
+                  className: "rounded border px-1 text-[0.6875rem]",
+                  style: {
+                    borderColor: active ? "var(--ui-accent)" : stroke,
+                    color: f.kind === "image" ? "var(--ui-accent)" : f.kind === "video" ? "var(--ui-success, #2a9d5c)" : "var(--ui-text-secondary)"
+                  }
+                },
+                (f.kind === "image" ? "\u{1F5BC} " : f.kind === "video" ? "\u25B6 " : f.kind === "pdf" ? "\u{1F4C4} " : "") + e.label
+              );
             }))
           ];
         })
       ) : null,
-      media.length ? h("div", { className: "flex flex-wrap gap-1 text-xs" }, h("span", { style: sub }, "all media:"), ...media.map((f) => h("button", { key: f.rel, type: "button", onClick: () => onView(f), title: `${f.rel} \xB7 ${fmtSize(f.size)}`, className: "rounded border px-1 text-[0.6875rem]", style: { borderColor: selected && selected.path === f.path ? "var(--ui-accent)" : stroke } }, (f.kind === "image" ? "\u{1F5BC} " : f.kind === "video" ? "\u25B6 " : "\u{1F4C4} ") + f.rel.split("/").pop()))) : null,
+      media.length ? h(
+        "div",
+        { className: "flex flex-wrap gap-1 text-xs" },
+        h("span", { style: sub }, "all media:"),
+        ...media.map((f) => h(
+          "button",
+          {
+            key: f.rel,
+            type: "button",
+            onClick: () => onView(f),
+            title: `${f.rel} \xB7 ${fmtSize(f.size)}`,
+            className: "rounded border px-1 text-[0.6875rem]",
+            style: { borderColor: selected && selected.path === f.path ? "var(--ui-accent)" : stroke }
+          },
+          (f.kind === "image" ? "\u{1F5BC} " : f.kind === "video" ? "\u25B6 " : "\u{1F4C4} ") + f.rel.split("/").pop()
+        ))
+      ) : null,
       run.readme ? h(RichMd, { className: "text-xs", html: run.readme }) : null,
       r ? Object.entries(r.sections).map(([k, html]) => h("details", { key: k, className: "text-xs" }, h("summary", { className: "cursor-pointer", style: sub }, k), h(RichMd, { className: "pl-2", html }))) : null
     ) : null
@@ -773,7 +815,21 @@ function QaIndex() {
   if (q2.error) return h("div", { className: "p-3 text-xs", style: { color: "var(--ui-danger, #d33)" } }, String(q2.error.message || q2.error));
   return h(SplitList, {
     cols: QA_COLS,
-    labels: ["ticket", ">runs", "last run", "date", h("div", { className: "grid gap-x-3", style: { gridTemplateColumns: "3rem 3rem 3rem 3.5rem" } }, h("div", { className: "text-right" }, "pass"), h("div", { className: "text-right" }, "fail"), h("div", { className: "text-right" }, "partial"), h("div", { className: "text-right" }, "total")), ">age"],
+    labels: [
+      "ticket",
+      ">runs",
+      "last run",
+      "date",
+      h(
+        "div",
+        { className: "grid gap-x-3", style: { gridTemplateColumns: "3rem 3rem 3rem 3.5rem" } },
+        h("div", { className: "text-right" }, "pass"),
+        h("div", { className: "text-right" }, "fail"),
+        h("div", { className: "text-right" }, "partial"),
+        h("div", { className: "text-right" }, "total")
+      ),
+      ">age"
+    ],
     rows: q2.data.tickets,
     selected,
     onSelect: setSelected,
@@ -1160,15 +1216,37 @@ post({ type: 'ready' }); sendSize();
         h("span", { className: "font-medium" }, ticket === "own" ? "coding tool \xB7 yours" : `${ticket} \xB7 coding tool`),
         st.session ? h("span", { style: mono, title: "your session for this ticket; it persists until the flow ends" }, st.session.slice(0, 8)) : null,
         st.forked_from ? h("span", { style: sub }, `forked from the run ${st.forked_from.slice(0, 8)}`) : st.cwd ? h("span", { style: { ...mono, ...sub }, title: st.cwd }, st.cwd) : null,
-        st.phase === "open" ? h("span", { style: { color: st.alive ? "var(--ui-success, #2a9d5c)" : "var(--ui-warning, #c98a00)" } }, st.attached ? "\u25CF re-attached" : "\u25CF started") : st.phase === "ended" ? h("span", { style: { color: "var(--ui-warning, #c98a00)" } }, "the process ended \xB7 open again to resume") : st.phase === "error" ? h("span", { style: { color: "var(--ui-danger, #d33)" } }, st.error) : h("span", { style: sub }, "opening"),
+        st.phase === "open" ? h(
+          "span",
+          { style: { color: st.alive ? "var(--ui-success, #2a9d5c)" : "var(--ui-warning, #c98a00)" } },
+          st.attached ? "\u25CF re-attached" : "\u25CF started"
+        ) : st.phase === "ended" ? h(
+          "span",
+          { style: { color: "var(--ui-warning, #c98a00)" } },
+          "the process ended \xB7 open again to resume"
+        ) : st.phase === "error" ? h("span", { style: { color: "var(--ui-danger, #d33)" } }, st.error) : h(
+          "span",
+          { style: sub },
+          "opening"
+        ),
         h(
           "span",
           { className: "ml-auto flex items-center gap-1" },
           st.phase === "ended" ? btn("Resume", () => open(false), { accent: true }) : null,
-          confirmReset ? h("span", { className: "flex items-center gap-1" }, h("span", { style: { color: "var(--ui-warning, #c98a00)" } }, "start a new chat from the latest run? this one stays on disk"), btn("Yes", () => {
-            setConfirmReset(false);
-            open(true);
-          }, { danger: true }), btn("No", () => setConfirmReset(false))) : btn("Start over from latest run", () => setConfirmReset(true), { title: "fork a fresh chat from the latest run of this ticket; the current conversation stays on disk" }),
+          confirmReset ? h(
+            "span",
+            { className: "flex items-center gap-1" },
+            h("span", { style: { color: "var(--ui-warning, #c98a00)" } }, "start a new chat from the latest run? this one stays on disk"),
+            btn("Yes", () => {
+              setConfirmReset(false);
+              open(true);
+            }, { danger: true }),
+            btn("No", () => setConfirmReset(false))
+          ) : btn(
+            "Start over from latest run",
+            () => setConfirmReset(true),
+            { title: "fork a fresh chat from the latest run of this ticket; the current conversation stays on disk" }
+          ),
           btn("End process", async () => {
             try {
               await post("/chat-end", { ticket });
@@ -1547,7 +1625,23 @@ function statusMark(r) {
   if (r.status.startsWith("published")) return { text: "\u2197 published", color: "var(--ui-text-quaternary)" };
   return { text: r.status, color: "var(--ui-text-quaternary)" };
 }
-var rebaseBadge = (r) => r.type === "push-branch" && r.payload && r.payload.rebase_only ? h("span", { className: "ml-1 rounded px-1 text-[0.6875rem] font-medium align-middle whitespace-nowrap", style: { background: "rgba(56,139,253,.18)", color: "var(--ui-accent)", border: "1px solid var(--ui-accent)" }, title: "rebase only: same patches, new base \u2014 CI watch ignores it; publish it before the content push" }, "\u27F3 rebase") : r.type === "push-branch" && r.payload && r.payload.after ? h("span", { className: "ml-1 rounded px-1 text-[0.6875rem] align-middle whitespace-nowrap", style: { background: "rgba(56,139,253,.12)", color: "var(--ui-accent)" }, title: "two steps in one publish: " + r.payload.after + " (rebase only) then this change" + (r.chain ? " \xB7 step 1 is " + r.chain.step1_status : "") }, "\u27F3 rebase + change" + (r.chain && r.chain.step1_status !== "endorsed" && !String(r.chain.step1_status).startsWith("published") ? " \xB7 step 1 " + r.chain.step1_status : "")) : null;
+var rebaseBadge = (r) => r.type === "push-branch" && r.payload && r.payload.rebase_only ? h(
+  "span",
+  {
+    className: "ml-1 rounded px-1 text-[0.6875rem] font-medium align-middle whitespace-nowrap",
+    style: { background: "rgba(56,139,253,.18)", color: "var(--ui-accent)", border: "1px solid var(--ui-accent)" },
+    title: "rebase only: same patches, new base \u2014 CI watch ignores it; publish it before the content push"
+  },
+  "\u27F3 rebase"
+) : r.type === "push-branch" && r.payload && r.payload.after ? h(
+  "span",
+  {
+    className: "ml-1 rounded px-1 text-[0.6875rem] align-middle whitespace-nowrap",
+    style: { background: "rgba(56,139,253,.12)", color: "var(--ui-accent)" },
+    title: "two steps in one publish: " + r.payload.after + " (rebase only) then this change" + (r.chain ? " \xB7 step 1 is " + r.chain.step1_status : "")
+  },
+  "\u27F3 rebase + change" + (r.chain && r.chain.step1_status !== "endorsed" && !String(r.chain.step1_status).startsWith("published") ? " \xB7 step 1 " + r.chain.step1_status : "")
+) : null;
 var riskColor = (risk) => ({ low: "var(--ui-success, #2a9d5c)", medium: "var(--ui-warning, #c98a00)", high: "var(--ui-danger, #d33)" })[risk] || "var(--ui-text-tertiary)";
 var publishLine = (r) => `cockpit publish --id ${r.id}`;
 var uploadFiles = async (ticket, fileList, setFiles) => {
@@ -1615,7 +1709,26 @@ function ReworkForm({ ticket, repos, delivered, onDone }) {
     { className: "flex flex-col gap-2 rounded border p-2 text-xs", style: { borderColor: "var(--ui-warning, #c98a00)" } },
     h("div", { className: "font-medium" }, `Rework ${ticket}: what is missing`),
     h("div", { style: sub }, "Goes straight to the worker on the branch, with a tester and a reviewer behind it; the push comes back as an Outbox row and updates the PR. For a change of plan use Reopen instead."),
-    repos.length > 1 ? h("div", { className: "flex flex-wrap gap-2" }, ...repos.map((r) => h("label", { key: r, className: "flex items-center gap-1", style: can.includes(r) ? {} : sub, title: can.includes(r) ? "" : "nothing delivered here: no PR, no commits of its own" }, h("input", { type: "checkbox", disabled: !can.includes(r), checked: chosen.includes(r), onChange: (e) => setChosen(e.target.checked ? [...chosen, r] : chosen.filter((x) => x !== r)) }), can.includes(r) ? r : `${r} (nothing delivered)`))) : null,
+    repos.length > 1 ? h(
+      "div",
+      { className: "flex flex-wrap gap-2" },
+      ...repos.map((r) => h(
+        "label",
+        {
+          key: r,
+          className: "flex items-center gap-1",
+          style: can.includes(r) ? {} : sub,
+          title: can.includes(r) ? "" : "nothing delivered here: no PR, no commits of its own"
+        },
+        h("input", {
+          type: "checkbox",
+          disabled: !can.includes(r),
+          checked: chosen.includes(r),
+          onChange: (e) => setChosen(e.target.checked ? [...chosen, r] : chosen.filter((x) => x !== r))
+        }),
+        can.includes(r) ? r : `${r} (nothing delivered)`
+      ))
+    ) : null,
     h(ClearableTextarea, { value: prompt, onChange: (e) => setPrompt(e.target.value), rows: 4, autoFocus: true, placeholder: "e.g. CS: slides.js:1045 uses if/else \u2014 the code-style rule asks for early returns and guard clauses", className: "rounded border bg-transparent px-1.5 py-1", style: { borderColor: stroke } }),
     h("div", { className: "flex gap-1.5" }, h("button", { type: "button", disabled: busy || !prompt.trim() || !chosen.length, onClick: go, className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-warning, #c98a00)", color: "#fff" } }, busy ? "working" : `Rework ${chosen.join(", ") || "\u2026"}`), btn("Cancel", () => onDone && onDone()))
   );
@@ -1658,7 +1771,16 @@ function ReopenForm({ ticket, onDone, title, initial }) {
     h("div", { className: "flex gap-1.5" }, h("button", { type: "button", disabled: busy || !prompt.trim(), onClick: go, className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? "working" : "Reopen \u2192 intake proposes, I confirm"), btn("Cancel", () => onDone && onDone()))
   );
 }
-var ciMark = (ci) => !ci ? null : ci.state === "none" ? { t: "no CI", c: "var(--ui-text-tertiary)" } : ci.state === "green" ? { t: "\u2713 green", c: "var(--ui-success, #2a9d5c)" } : ci.state === "failed" ? { t: ci.handled ? "\u2717 failed \xB7 analysed" : ci.analysing ? "\u2717 failed \xB7 analysing" : "\u2717 failed", c: ci.handled ? "var(--ui-text-tertiary)" : ci.analysing ? "var(--ui-warning, #c98a00)" : "var(--ui-danger, #d33)" } : { t: "\u25CF running", c: "var(--ui-warning, #c98a00)" };
+var ciMark = (ci) => !ci ? null : ci.state === "none" ? { t: "no CI", c: "var(--ui-text-tertiary)" } : ci.state === "green" ? {
+  t: "\u2713 green",
+  c: "var(--ui-success, #2a9d5c)"
+} : ci.state === "failed" ? {
+  t: ci.handled ? "\u2717 failed \xB7 analysed" : ci.analysing ? "\u2717 failed \xB7 analysing" : "\u2717 failed",
+  c: ci.handled ? "var(--ui-text-tertiary)" : ci.analysing ? "var(--ui-warning, #c98a00)" : "var(--ui-danger, #d33)"
+} : {
+  t: "\u25CF running",
+  c: "var(--ui-warning, #c98a00)"
+};
 function PrBox({ pr, ticket, repo, refresh }) {
   const [busy, setBusy] = useState9(false);
   const treat = async () => {
@@ -1705,27 +1827,43 @@ function PrBox({ pr, ticket, repo, refresh }) {
         btn("Forget", async () => {
           setBusy(true);
           try {
-            await post("/pr-forget", { ticket, repo, number: pr.number });
+            await post(
+              "/pr-forget",
+              { ticket, repo, number: pr.number }
+            );
             host.notify({ kind: "info", message: "watch file removed" });
             refresh();
           } catch (e) {
-            host.notifyError(e, "failed");
+            host.notifyError(
+              e,
+              "failed"
+            );
           } finally {
             setBusy(false);
           }
         }, { title: "delete this pull request's watch file" })
-      ) : pr.role === "reviewer" && !pr.merged ? h("div", { className: "ml-auto" }, btn("Re-review what changed", async () => {
-        setBusy(true);
-        try {
-          const res = await post("/pr-rereview", { ticket, repo, number: pr.number });
-          host.notify({ kind: "success", message: res.out });
-          refresh();
-        } catch (e) {
-          host.notifyError(e, "failed");
-        } finally {
-          setBusy(false);
-        }
-      }, { accent: true, title: "the author says it is addressed: verify your threads and review only the diff since your last review" })) : null
+      ) : pr.role === "reviewer" && !pr.merged ? h(
+        "div",
+        { className: "ml-auto" },
+        btn("Re-review what changed", async () => {
+          setBusy(true);
+          try {
+            const res = await post(
+              "/pr-rereview",
+              { ticket, repo, number: pr.number }
+            );
+            host.notify({ kind: "success", message: res.out });
+            refresh();
+          } catch (e) {
+            host.notifyError(
+              e,
+              "failed"
+            );
+          } finally {
+            setBusy(false);
+          }
+        }, { accent: true, title: "the author says it is addressed: verify your threads and review only the diff since your last review" })
+      ) : null
     ),
     pr.new_count ? h("div", { style: { color } }, pr.role === "reviewer" ? "The author moved on your threads:" : `${pr.new_count} comment(s) arrived after the pipeline's last pass:`) : h("div", { style: sub }, pr.role === "reviewer" ? "No answers to your review yet." : "Nothing new since the pipeline last worked on it."),
     ...(pr.new || []).map((c) => h(
@@ -1926,7 +2064,11 @@ function Detail({ id }) {
       "div",
       { className: "rounded border px-2 py-1 text-xs flex flex-col gap-0.5", style: { borderColor: "var(--ui-accent)" } },
       h("div", { className: "font-medium" }, "Two steps, one publish"),
-      h("div", null, h("span", { style: { color: String(r.chain.step1_status).startsWith("published") || r.chain.step1_status === "endorsed" ? "var(--ui-success, #2a9d5c)" : "var(--ui-warning, #c98a00)" } }, `1 \xB7 ${r.chain.step1_status}`), h("span", { style: sub }, r.chain.step1_rebase === false ? ` ${r.chain.step1_type} \xB7 ${r.chain.step1}` : ` \u27F3 rebase only \xB7 ${r.chain.step1} \xB7 ${r.chain.step1_proof || ""}`)),
+      h("div", null, h(
+        "span",
+        { style: { color: String(r.chain.step1_status).startsWith("published") || r.chain.step1_status === "endorsed" ? "var(--ui-success, #2a9d5c)" : "var(--ui-warning, #c98a00)" } },
+        `1 \xB7 ${r.chain.step1_status}`
+      ), h("span", { style: sub }, r.chain.step1_rebase === false ? ` ${r.chain.step1_type} \xB7 ${r.chain.step1}` : ` \u27F3 rebase only \xB7 ${r.chain.step1} \xB7 ${r.chain.step1_proof || ""}`)),
       h("div", null, h("span", { style: { color: r.status === "endorsed" ? "var(--ui-success, #2a9d5c)" : "var(--ui-warning, #c98a00)" } }, `2 \xB7 ${r.status}`), h("span", { style: sub }, ` \u2192 the change (this intent): ${r.target}`)),
       !(String(r.chain.step1_status).startsWith("published") || r.chain.step1_status === "endorsed") ? h("div", { style: { color: "var(--ui-warning, #c98a00)" } }, "step 1 is not endorsed yet: the gatekeeper must endorse both before Publish") : null
     ) : null,
@@ -1946,24 +2088,52 @@ function Detail({ id }) {
       "div",
       { className: "flex flex-wrap items-center gap-2 rounded border px-2 py-1.5 text-xs", style: { borderColor: "var(--ui-warning, #c98a00)" } },
       h("span", null, h("span", { className: "font-medium", style: { color: "var(--ui-warning, #c98a00)" } }, "PR head moved"), ` after this review was written: reviewed ${r.stale_head.reviewed}, now ${r.stale_head.now}. cockpit publish refuses it because line comments would mis-anchor.`),
-      h("button", { type: "button", disabled: busy, onClick: () => {
-        haptic("tap");
-        setBusy(true);
-        post("/pr-rereview", { ticket: r.ticket, repo: p.repo, number: p.number, supersede: r.id }).then((res) => {
-          host.notify({ kind: "success", title: `${r.ticket} re-review at ${r.stale_head.now}`, message: res.out });
-          refresh();
-        }).catch((e) => host.notifyError(e, "re-review failed")).finally(() => setBusy(false));
-      }, className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: "var(--ui-accent)", color: "#fff" }, title: "the reviewer lane re-verifies this review's findings at the new head and writes a fresh review intent; this one is dropped as superseded" }, busy ? "working" : "\u21BB Re-review at the new head"),
+      h(
+        "button",
+        {
+          type: "button",
+          disabled: busy,
+          onClick: () => {
+            haptic("tap");
+            setBusy(true);
+            post(
+              "/pr-rereview",
+              { ticket: r.ticket, repo: p.repo, number: p.number, supersede: r.id }
+            ).then((res) => {
+              host.notify({
+                kind: "success",
+                title: `${r.ticket} re-review at ${r.stale_head.now}`,
+                message: res.out
+              });
+              refresh();
+            }).catch((e) => host.notifyError(
+              e,
+              "re-review failed"
+            )).finally(() => setBusy(false));
+          },
+          className: "rounded px-2.5 py-0.5 text-xs font-medium",
+          style: { background: "var(--ui-accent)", color: "#fff" },
+          title: "the reviewer lane re-verifies this review's findings at the new head and writes a fresh review intent; this one is dropped as superseded"
+        },
+        busy ? "working" : "\u21BB Re-review at the new head"
+      ),
       btn("Diff since the reviewed head", () => setTab("diff"), { title: "what the author pushed after the review" })
     ) : null,
     r.status === "held" && r.hold && r.hold.ask ? h(DecidePanel, { r, onDone: refresh }) : null,
     isDone ? h(
       "div",
       { className: "flex flex-wrap items-center gap-1.5" },
-      r.status === "pending" ? h("button", { type: "button", disabled: busy, onClick: () => {
-        haptic("tap");
-        setAsk(ask === "ack" ? null : "ack");
-      }, className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" }, title: "Only you can do this: the ticket is merged, released and really done in dev. Nothing is published." }, "\u{1F3C1} Confirm done") : null,
+      r.status === "pending" ? h("button", {
+        type: "button",
+        disabled: busy,
+        onClick: () => {
+          haptic("tap");
+          setAsk(ask === "ack" ? null : "ack");
+        },
+        className: "rounded px-2.5 py-0.5 text-xs font-medium",
+        style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" },
+        title: "Only you can do this: the ticket is merged, released and really done in dev. Nothing is published."
+      }, "\u{1F3C1} Confirm done") : null,
       r.status !== "reopened" ? btn("Reopen with details", () => setAsk(ask === "reopen" ? null : "reopen"), { accent: true, title: "restart the flow on this ticket with your prompt and evidence; intake proposes and waits for your go" }) : null,
       r.pr ? h("a", { href: r.pr.url, onClick: (e) => {
         e.preventDefault();
@@ -1983,10 +2153,21 @@ function Detail({ id }) {
     !isDone ? h(
       "div",
       { className: "flex flex-wrap items-center gap-1.5" },
-      r.type === "pr-review-submit" && r.status === "posted" ? h("button", { type: "button", disabled: busy, onClick: () => {
-        haptic("tap");
-        setAsk(ask === "submit" ? null : "submit");
-      }, className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" }, title: "stage 2: submit the pending review with the verdict and a summary you confirm" }, "\u2713 Publish review") : null,
+      r.type === "pr-review-submit" && r.status === "posted" ? h(
+        "button",
+        {
+          type: "button",
+          disabled: busy,
+          onClick: () => {
+            haptic("tap");
+            setAsk(ask === "submit" ? null : "submit");
+          },
+          className: "rounded px-2.5 py-0.5 text-xs font-medium",
+          style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" },
+          title: "stage 2: submit the pending review with the verdict and a summary you confirm"
+        },
+        "\u2713 Publish review"
+      ) : null,
       r.type === "pr-review-submit" && r.status === "posted" && r.review ? h("a", { href: r.review.url, onClick: (e) => {
         e.preventDefault();
         openWeb(r.review.url);
@@ -2016,17 +2197,21 @@ function Detail({ id }) {
         style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" },
         title: "commit this patch on the ticket's checkout as yours and file its push"
       }, "Apply patch") : null,
-      canAct && r.status !== "posted" && !confirmable && r.type !== "infra-note" ? h("button", {
-        type: "button",
-        disabled: r.status !== "endorsed" || busy || Boolean(r.stale_head) || Boolean(r.waits) || r.chain && r.chain.role === "content" && !(r.chain.step1_status === "endorsed" || String(r.chain.step1_status).startsWith("published")),
-        onClick: () => {
-          haptic("tap");
-          setAsk("publish");
+      canAct && r.status !== "posted" && !confirmable && r.type !== "infra-note" ? h(
+        "button",
+        {
+          type: "button",
+          disabled: r.status !== "endorsed" || busy || Boolean(r.stale_head) || Boolean(r.waits) || r.chain && r.chain.role === "content" && !(r.chain.step1_status === "endorsed" || String(r.chain.step1_status).startsWith("published")),
+          onClick: () => {
+            haptic("tap");
+            setAsk("publish");
+          },
+          className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40",
+          style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" },
+          title: r.waits ? "A later stage: it is offered once the stage before it is out" : r.status === "endorsed" ? "Publish this intent now (cockpit publish --id <intent>). You confirm on the next step." : "Needs the gatekeeper's endorsement first (Inbox \u2192 Gate tools \u2192 Sweep now)"
         },
-        className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40",
-        style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" },
-        title: r.waits ? "A later stage: it is offered once the stage before it is out" : r.status === "endorsed" ? "Publish this intent now (cockpit publish --id <intent>). You confirm on the next step." : "Needs the gatekeeper's endorsement first (Inbox \u2192 Gate tools \u2192 Sweep now)"
-      }, r.chain && r.chain.role === "content" ? r.chain.step1_rebase === false ? `\u2713 Publish both (${r.chain.step1_type}, then ${r.type})` : "\u2713 Publish both (rebase, then change)" : r.type === "pr-review-submit" ? "\u2713 Post as pending review" : "\u2713 Publish") : null,
+        r.chain && r.chain.role === "content" ? r.chain.step1_rebase === false ? `\u2713 Publish both (${r.chain.step1_type}, then ${r.type})` : "\u2713 Publish both (rebase, then change)" : r.type === "pr-review-submit" ? "\u2713 Post as pending review" : "\u2713 Publish"
+      ) : null,
       canAct ? btn("Copy publish line", copy2, { title: publishLine(r) + "  \u2014 the same thing from your own shell" }) : null,
       btn("Open intent file", () => openIde({ id: r.id, file: r.path }), { title: r.path }),
       btn("Reveal", () => CTX.os.revealPath(r.path), { title: "show in Finder" }),
@@ -2034,11 +2219,20 @@ function Detail({ id }) {
       canAct ? btn("Verify sha", async () => {
         setBusy(true);
         try {
-          const res = await post("/verify", { id: r.id });
-          if (res && res.ok === false) host.notifyError(new Error((res.problems || ["not verified"]).join(" \xB7 ")), "verify: not ok");
+          const res = await post(
+            "/verify",
+            { id: r.id }
+          );
+          if (res && res.ok === false) host.notifyError(
+            new Error((res.problems || ["not verified"]).join(" \xB7 ")),
+            "verify: not ok"
+          );
           else host.notify({ kind: "success", message: res && res.out || "verified" });
         } catch (e) {
-          host.notifyError(e, "cockpit outbox: action failed");
+          host.notifyError(
+            e,
+            "cockpit outbox: action failed"
+          );
         } finally {
           setBusy(false);
         }
@@ -2129,7 +2323,10 @@ function Detail({ id }) {
           style: { borderColor: stroke },
           onKeyDown: (e) => {
             if (e.key === "Escape") setAsk(null);
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && reason.trim()) act("/return", { id: r.id, instruction: reason, evidence: files.map((f) => f.path), ...toWorker ? { assignee: "worker" } : {} });
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && reason.trim()) act(
+              "/return",
+              { id: r.id, instruction: reason, evidence: files.map((f) => f.path), ...toWorker ? { assignee: "worker" } : {} }
+            );
           }
         }),
         h(Attach, { ticket: r.ticket, files, setFiles }),
@@ -2203,10 +2400,28 @@ function Detail({ id }) {
               btn("Forget", () => act("/ci-forget", { ticket: r.ticket, sha: r.ci.sha }, "CI state forgotten"), { title: "delete this sha's check-watch state" })
             ) : null
           ),
-          ...r.ci.runs.map((x) => h("div", { key: x.id, className: "flex gap-2" }, h("span", { style: { color: x.conclusion === "success" ? "var(--ui-success, #2a9d5c)" : x.status !== "completed" ? "var(--ui-warning, #c98a00)" : "var(--ui-danger, #d33)" } }, x.conclusion || x.status), h("a", { href: x.url, onClick: (e) => {
-            e.preventDefault();
-            openWeb(x.url);
-          }, style: { color: "var(--ui-accent)" } }, `${x.workflow} / ${x.name}`), r.ci.cards[String(x.id)] ? h("span", { style: sub }, `\u2192 analyst card ${r.ci.cards[String(x.id)]}`) : null))
+          ...r.ci.runs.map((x) => h(
+            "div",
+            { key: x.id, className: "flex gap-2" },
+            h(
+              "span",
+              { style: { color: x.conclusion === "success" ? "var(--ui-success, #2a9d5c)" : x.status !== "completed" ? "var(--ui-warning, #c98a00)" : "var(--ui-danger, #d33)" } },
+              x.conclusion || x.status
+            ),
+            h(
+              "a",
+              { href: x.url, onClick: (e) => {
+                e.preventDefault();
+                openWeb(x.url);
+              }, style: { color: "var(--ui-accent)" } },
+              `${x.workflow} / ${x.name}`
+            ),
+            r.ci.cards[String(x.id)] ? h(
+              "span",
+              { style: sub },
+              `\u2192 analyst card ${r.ci.cards[String(x.id)]}`
+            ) : null
+          ))
         ) : null
       ) : null,
       h(
@@ -2424,7 +2639,11 @@ function Settings() {
       "Budget (stops new kickoffs; the lanes already running finish)",
       row("Monthly cap, $", `the Hermes stack's list-price estimate this month (the Usage page): \u2248$${(b.month_usd || 0).toFixed(2)}${b.cap_usd ? ` of $${b.cap_usd.toFixed(2)}` : " \xB7 0 = no cap"}`, field("budget.monthly_usd", form.budget.monthly_usd, { min: 0, step: 10 })),
       b.cap_usd ? bar(monthPct, 100) : null,
-      row("Plan window ceiling, %", w ? `the fullest provider plan window: ${w.name} ${w.used}% used, resets in ${w.resets_in}` : (b.unmetered || []).length && !b.error ? `no plan windows: Hermes reads none for ${b.unmetered.join(", ")} (not metered)` : "the provider plan windows (hermes usage) could not be read", field("budget.plan_window_max_pct", form.budget.plan_window_max_pct, { min: 1, max: 100, step: 5 })),
+      row(
+        "Plan window ceiling, %",
+        w ? `the fullest provider plan window: ${w.name} ${w.used}% used, resets in ${w.resets_in}` : (b.unmetered || []).length && !b.error ? `no plan windows: Hermes reads none for ${b.unmetered.join(", ")} (not metered)` : "the provider plan windows (hermes usage) could not be read",
+        field("budget.plan_window_max_pct", form.budget.plan_window_max_pct, { min: 1, max: 100, step: 5 })
+      ),
       w ? bar(w.used, form.budget.plan_window_max_pct) : null,
       (b.ignored || []).length ? h("div", { style: sub }, `not counted: ${b.ignored.join(", ")} \u2014 no Hermes lane runs that model (the lanes run ${(b.families || []).join(", ") || "\u2026"})`) : null
     ),
@@ -2608,7 +2827,19 @@ function LaneStream({ card }) {
   return h(
     "div",
     { className: "flex h-full flex-col gap-1" },
-    h("div", { className: "flex items-center gap-2 text-xs" }, h("span", { style: { color: running ? "var(--ui-success, #2a9d5c)" : sub.color } }, running ? "\u25CF live" : "\u25CB finished"), h(StreamError, { err }), h("span", { style: sub }, `${entries.length} entries`), h("label", { className: "ml-auto flex items-center gap-1 cursor-pointer", style: sub }, h("input", { type: "checkbox", checked: follow, onChange: (e) => setFollow(e.target.checked) }), "follow")),
+    h(
+      "div",
+      { className: "flex items-center gap-2 text-xs" },
+      h("span", { style: { color: running ? "var(--ui-success, #2a9d5c)" : sub.color } }, running ? "\u25CF live" : "\u25CB finished"),
+      h(StreamError, { err }),
+      h("span", { style: sub }, `${entries.length} entries`),
+      h(
+        "label",
+        { className: "ml-auto flex items-center gap-1 cursor-pointer", style: sub },
+        h("input", { type: "checkbox", checked: follow, onChange: (e) => setFollow(e.target.checked) }),
+        "follow"
+      )
+    ),
     h(
       "div",
       { ref: (el) => {
@@ -2665,7 +2896,19 @@ function LaneLog({ path }) {
   return h(
     "div",
     { className: "flex h-full flex-col gap-1" },
-    h("div", { className: "flex items-center gap-2 text-xs" }, h("span", { style: { color: running ? "var(--ui-success, #2a9d5c)" : sub.color } }, running ? "\u25CF live" : "\u25CB finished"), h(StreamError, { err }), h("label", { className: "ml-auto flex items-center gap-1 cursor-pointer", style: sub }, h("input", { type: "checkbox", checked: follow, onChange: (e) => setFollow(e.target.checked) }), "follow"), btn("Reveal", () => CTX.os.revealPath(path))),
+    h(
+      "div",
+      { className: "flex items-center gap-2 text-xs" },
+      h("span", { style: { color: running ? "var(--ui-success, #2a9d5c)" : sub.color } }, running ? "\u25CF live" : "\u25CB finished"),
+      h(StreamError, { err }),
+      h(
+        "label",
+        { className: "ml-auto flex items-center gap-1 cursor-pointer", style: sub },
+        h("input", { type: "checkbox", checked: follow, onChange: (e) => setFollow(e.target.checked) }),
+        "follow"
+      ),
+      btn("Reveal", () => CTX.os.revealPath(path))
+    ),
     h("pre", { ref: (el) => {
       boxRef.current = el;
     }, className: "flex-1 overflow-auto whitespace-pre-wrap rounded border p-2 text-xs", style: { ...mono, borderColor: stroke, minHeight: 0 }, onScroll: (e) => {
@@ -2782,7 +3025,20 @@ function Live() {
     if (Number.isNaN(d.getTime())) return "";
     return ago(d.toISOString());
   };
-  const row = (key, on, who, what, when, item) => trow(LIVE_COLS, { key, onClick: () => setSel(sel && sel.path === item.path ? null : item), selected: sel && sel.path === item.path, children: [h("div", { key: "d" }, dot(on)), h("div", { key: "w", className: "truncate", style: mono }, who), h("div", { key: "t", className: "truncate", title: what }, what), h("div", { key: "a", className: "text-right truncate", style: sub }, when)] });
+  const row = (key, on, who, what, when, item) => trow(
+    LIVE_COLS,
+    {
+      key,
+      onClick: () => setSel(sel && sel.path === item.path ? null : item),
+      selected: sel && sel.path === item.path,
+      children: [
+        h("div", { key: "d" }, dot(on)),
+        h("div", { key: "w", className: "truncate", style: mono }, who),
+        h("div", { key: "t", className: "truncate", title: what }, what),
+        h("div", { key: "a", className: "text-right truncate", style: sub }, when)
+      ]
+    }
+  );
   const bar = h(
     "div",
     { className: "flex items-center gap-3 px-3 py-1.5 border-b text-xs", style: { borderColor: stroke } },
@@ -2805,7 +3061,17 @@ function Live() {
     thead(LIVE_COLS, ["", "ticket", "session (first prompt)", ">age"]),
     ...ccRows.flatMap((s) => [
       row("c" + s.id, s.running, s.ticket || (s.dir || "").split("-").slice(-2).join("-"), (s.prompt || "(no prompt yet)").replace(/\s+/g, " "), whenOf(s.mtime), { kind: "coding", path: s.path, label: s.id, ticket: s.ticket || "", session: s.id }),
-      ...(s.subagents || []).map((a) => trow(LIVE_COLS, { key: "a" + a.name, onClick: () => setSel(sel && sel.path === a.path ? null : { kind: "coding", path: a.path, label: a.name }), selected: sel && sel.path === a.path, children: [h("div", { key: "d" }, ""), h("div", { key: "w", style: { ...mono, ...sub } }, "\u21B3 advisor"), h("div", { key: "t", className: "truncate", style: sub }, a.name), h("div", { key: "a", className: "text-right", style: sub }, whenOf(a.mtime))] }))
+      ...(s.subagents || []).map((a) => trow(LIVE_COLS, {
+        key: "a" + a.name,
+        onClick: () => setSel(sel && sel.path === a.path ? null : { kind: "coding", path: a.path, label: a.name }),
+        selected: sel && sel.path === a.path,
+        children: [
+          h("div", { key: "d" }, ""),
+          h("div", { key: "w", style: { ...mono, ...sub } }, "\u21B3 advisor"),
+          h("div", { key: "t", className: "truncate", style: sub }, a.name),
+          h("div", { key: "a", className: "text-right", style: sub }, whenOf(a.mtime))
+        ]
+      }))
     ]),
     !ccRows.length ? h("div", { className: "p-3 text-xs", style: sub }, scope === "pipeline" ? "No coding tool sessions in the worktrees yet (worker runs persist them from now on)." : "No sessions.") : null
   );
@@ -2830,7 +3096,18 @@ function LaneDetail({ sel }) {
   return h(
     "div",
     { className: "min-w-0 flex-1 flex flex-col gap-2 p-3", style: { minHeight: 0 } },
-    h("div", { className: "flex items-baseline gap-2" }, h("div", { className: "font-medium text-sm" }, sel.label), h("div", { className: "ml-auto flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, sel.transcript ? seg(mode, "transcript", "agent session", () => setRaw("transcript")) : null, seg(mode, "conv", "conversation", () => setRaw(false)), seg(mode, "raw", "raw run log", () => setRaw(true)))),
+    h(
+      "div",
+      { className: "flex items-baseline gap-2" },
+      h("div", { className: "font-medium text-sm" }, sel.label),
+      h(
+        "div",
+        { className: "ml-auto flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } },
+        sel.transcript ? seg(mode, "transcript", "agent session", () => setRaw("transcript")) : null,
+        seg(mode, "conv", "conversation", () => setRaw(false)),
+        seg(mode, "raw", "raw run log", () => setRaw(true))
+      )
+    ),
     mode === "transcript" ? h(Transcript, { path: sel.transcript }) : mode === "raw" ? h(LaneLog, { path: sel.path }) : h(LaneStream, { card: sel.card })
   );
 }
@@ -2956,7 +3233,18 @@ function AdvisoryPanel({ a, onDone }) {
         "div",
         { className: "flex items-center gap-2" },
         btn(busy ? "working" : "Acknowledge", () => act("/advisory-ack", { id: a.id, note }, `${a.id} acknowledged`), { accent: true, disabled: busy, title: "the row leaves the Inbox; the Platform tab keeps it with your note" }),
-        h("button", { type: "button", disabled: busy, onClick: () => act("/advisory-card", { id: a.id }, `${a.id}: analyst card made`), className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40", style: { background: ACCENT, color: "#fff" }, title: "an analyst assesses it: reachable in the stack, on production, the fix; the verdict lands as a card comment" }, busy ? "working" : "Make an analyst card"),
+        h(
+          "button",
+          {
+            type: "button",
+            disabled: busy,
+            onClick: () => act("/advisory-card", { id: a.id }, `${a.id}: analyst card made`),
+            className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40",
+            style: { background: ACCENT, color: "#fff" },
+            title: "an analyst assesses it: reachable in the stack, on production, the fix; the verdict lands as a card comment"
+          },
+          busy ? "working" : "Make an analyst card"
+        ),
         h("span", { style: sub }, "One card per advisory while it is open.")
       )
     )
@@ -3171,7 +3459,11 @@ function BlockedCard({ c, refresh }) {
         h(
           "div",
           { className: "flex flex-wrap items-center gap-2" },
-          primary(onlyShots(c) ? "Send back: take the screenshots" : "Send back: finish those rows", () => send(onlyShots(c) ? `take the screenshots of rows ${rowsOf(c).join(", ")} first (a screenshot from your browser_exec session, copied to evidences/), then ask for the review again` : `finish rows ${rowsOf(c).join(", ")} first: a run with blocked or not-run rows is not finished, so it is not ready for review`), { bg: "var(--ui-danger, #d33)" }),
+          primary(
+            onlyShots(c) ? "Send back: take the screenshots" : "Send back: finish those rows",
+            () => send(onlyShots(c) ? `take the screenshots of rows ${rowsOf(c).join(", ")} first (a screenshot from your browser_exec session, copied to evidences/), then ask for the review again` : `finish rows ${rowsOf(c).join(", ")} first: a run with blocked or not-run rows is not finished, so it is not ready for review`),
+            { bg: "var(--ui-danger, #d33)" }
+          ),
           onlyShots(c) ? primary("go without screenshots", () => send("go without screenshots: the text evidence is accepted for this run"), { title: "accept this run as it is: the text evidence stands for these rows, the results post may follow", bg: "var(--ui-success, #2a9d5c)" }) : null
         )
       ) : null,
@@ -3182,9 +3474,17 @@ function BlockedCard({ c, refresh }) {
       "div",
       { className: "mt-2 flex flex-col gap-2 rounded-md border px-3 py-2", style: { borderColor: "var(--ui-accent)", background: "rgba(56,139,253,.06)" } },
       h("div", { className: "cockpit-head" }, "your answer"),
-      h(ClearableTextarea, { value: text, onChange: (e) => setText(e.target.value), rows: 3, placeholder: "go \xB7 go with changes: <what to change> \xB7 the information the lane asked for \xB7 stop (closes the card)", className: "w-full rounded border bg-transparent px-2 py-1.5 text-xs", style: { borderColor: stroke, resize: "vertical" }, onKeyDown: (e) => {
-        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send();
-      } }),
+      h(ClearableTextarea, {
+        value: text,
+        onChange: (e) => setText(e.target.value),
+        rows: 3,
+        placeholder: "go \xB7 go with changes: <what to change> \xB7 the information the lane asked for \xB7 stop (closes the card)",
+        className: "w-full rounded border bg-transparent px-2 py-1.5 text-xs",
+        style: { borderColor: stroke, resize: "vertical" },
+        onKeyDown: (e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send();
+        }
+      }),
       h(
         "div",
         { className: "flex items-center gap-2" },
@@ -3264,7 +3564,16 @@ function ReReviewPanel({ ticket, pr, onDone }) {
       h(TicketTools, { ticket, part: "chat" }),
       (() => {
         const quiet = pr.last_activity ? (Date.now() - toMs(pr.last_activity)) / 6e4 : null;
-        const verdict = pr.re_requested ? ["The author re-requested your review: good time.", "var(--ui-success, #2a9d5c)"] : mt.total && mt.resolved === mt.total ? ["All your threads are resolved: good time.", "var(--ui-success, #2a9d5c)"] : quiet != null && quiet < 60 && (mt.replied || sr.commits) ? ["The author moved in the last hour: probably still patching.", "var(--ui-warning, #c98a00)"] : ["No signal that the author is done; re-review when you want a look anyway.", "var(--ui-text-tertiary)"];
+        const verdict = pr.re_requested ? [
+          "The author re-requested your review: good time.",
+          "var(--ui-success, #2a9d5c)"
+        ] : mt.total && mt.resolved === mt.total ? [
+          "All your threads are resolved: good time.",
+          "var(--ui-success, #2a9d5c)"
+        ] : quiet != null && quiet < 60 && (mt.replied || sr.commits) ? [
+          "The author moved in the last hour: probably still patching.",
+          "var(--ui-warning, #c98a00)"
+        ] : ["No signal that the author is done; re-review when you want a look anyway.", "var(--ui-text-tertiary)"];
         return h(Section, { title: "Brief", open: true, color: "var(--ui-accent)" }, h(BriefGrid, { fields: [
           { label: "Timing", text: verdict[0], color: verdict[1] },
           { label: "Your threads", text: `${mt.total || 0} opened \xB7 ${mt.resolved || 0} resolved \xB7 ${mt.replied || 0} replied by the author` },
@@ -3274,7 +3583,16 @@ function ReReviewPanel({ ticket, pr, onDone }) {
         ] }));
       })(),
       h(TicketTools, { ticket, part: "demo" }),
-      (pr.replies || []).length ? h(Section, { title: `The author's replies in your threads (${pr.replies.length})` }, ...pr.replies.map((c, i) => h("div", { key: i, className: "rounded border px-2 py-1", style: { borderColor: stroke } }, h("div", { style: sub }, `${c.author || ""} \xB7 ${c.at ? ago(c.at) + " ago" : ""}`), c.html ? h(RichMd, { html: c.html }) : h("div", { className: "whitespace-pre-wrap" }, (c.body || c.text || "").slice(0, 1200))))) : null,
+      (pr.replies || []).length ? h(
+        Section,
+        { title: `The author's replies in your threads (${pr.replies.length})` },
+        ...pr.replies.map((c, i) => h(
+          "div",
+          { key: i, className: "rounded border px-2 py-1", style: { borderColor: stroke } },
+          h("div", { style: sub }, `${c.author || ""} \xB7 ${c.at ? ago(c.at) + " ago" : ""}`),
+          c.html ? h(RichMd, { html: c.html }) : h("div", { className: "whitespace-pre-wrap" }, (c.body || c.text || "").slice(0, 1200))
+        ))
+      ) : null,
       h(ClearableTextarea, { value: note, onChange: (e) => setNote(e.target.value), rows: 3, placeholder: "optional note for the reviewer, e.g. the author says everything is addressed; focus on thread 2 and the new migration", className: "rounded border bg-transparent px-2 py-1", style: { borderColor: stroke } }),
       h("div", { className: "flex gap-1.5" }, h("button", { type: "button", disabled: busy, onClick: go, className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? "working" : "Re-review what changed"), btn("Open PR", () => openWeb(pr.url)))
     )
@@ -3392,7 +3710,12 @@ function memberStep(x) {
 }
 var stillOpen = (r) => OPEN.has(r.status) || r.status === "published" && (r.type === "push-branch" || r.type === "pr-patch-apply") && r.ci && (r.ci.state === "running" || r.ci.state === "failed" && !r.ci.handled);
 var DAY = 864e5;
-var GROUPS = [["flight", "In flight", "at the gate or in the pipeline: the gatekeeper's, a lane's, or publishing with the row it follows \u2014 not yours yet"], ["advisories", "Advisories", "every advisory the stack watch knows, the backlog included \u2014 the alerts are your rows above; a \u{1F916} pill means a bump PR already covers it"], ["published", "Published today", "what left the machine in the last 24 h; search for older ones"], ["dropped", "Dropped", ""]];
+var GROUPS = [
+  ["flight", "In flight", "at the gate or in the pipeline: the gatekeeper's, a lane's, or publishing with the row it follows \u2014 not yours yet"],
+  ["advisories", "Advisories", "every advisory the stack watch knows, the backlog included \u2014 the alerts are your rows above; a \u{1F916} pill means a bump PR already covers it"],
+  ["published", "Published today", "what left the machine in the last 24 h; search for older ones"],
+  ["dropped", "Dropped", ""]
+];
 function itemRow(it, selected, onClick, compact) {
   const r = it.row || it.group && it.group.members[0].row || null;
   const kind = it.group ? it.group.members.map((x) => x.row.type).filter((v, k, a) => a.indexOf(v) === k).join(" + ") : it.card ? `card \xB7 ${it.card.assignee}` : it.rereview ? "pr-review" : it.watcher ? "watcher" : it.bumps ? "dependency" : r ? r.type : "";
@@ -3446,7 +3769,25 @@ ${p.url}`, className: "rounded border px-2 py-0.5 text-xs whitespace-nowrap", st
     h(
       "div",
       { className: "flex gap-1.5" },
-      release ? btn("Release selected", () => act("/bumps-release", { repo, numbers: chosen }, `${repo}: released`), { title: "return the selected pull requests to the candidates", disabled: busy || !chosen.length }) : h("button", { type: "button", disabled: busy || !chosen.length, onClick: () => act("/kickoff", { mode: "bumps", repo, prs: chosen, prompt: note }, `${repo}: bumps started`), className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? "working" : `Start ${chosen.length} PR(s)`),
+      release ? btn(
+        "Release selected",
+        () => act("/bumps-release", { repo, numbers: chosen }, `${repo}: released`),
+        { title: "return the selected pull requests to the candidates", disabled: busy || !chosen.length }
+      ) : h(
+        "button",
+        {
+          type: "button",
+          disabled: busy || !chosen.length,
+          onClick: () => act(
+            "/kickoff",
+            { mode: "bumps", repo, prs: chosen, prompt: note },
+            `${repo}: bumps started`
+          ),
+          className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40",
+          style: { background: "var(--ui-accent)", color: "#fff" }
+        },
+        busy ? "working" : `Start ${chosen.length} PR(s)`
+      ),
       release ? null : btn("Dismiss selected", () => act("/bumps-dismiss", { repo, numbers: chosen }, `${repo}: dismissed`), { title: "hidden until the PR's head moves (a new bump)", disabled: busy || !chosen.length })
     )
   );
@@ -3479,7 +3820,14 @@ function StandupPanel({ d, onDone }) {
     h(
       "div",
       { className: "flex items-center gap-2" },
-      h("button", { type: "button", disabled: busy || !text.trim(), onClick: () => act("/standup-confirm", { day: d.day, text }, "standup sent"), className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" }, title: "sends this text through the pack notify command and closes the row" }, busy ? "working" : "Confirm & send"),
+      h("button", {
+        type: "button",
+        disabled: busy || !text.trim(),
+        onClick: () => act("/standup-confirm", { day: d.day, text }, "standup sent"),
+        className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40",
+        style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" },
+        title: "sends this text through the pack notify command and closes the row"
+      }, busy ? "working" : "Confirm & send"),
       btn("Update", () => act("/standup-update", {}, "standup drafted again"), { title: "draft again from the records, up to this minute (edits are lost)", disabled: busy })
     )
   );
@@ -3509,7 +3857,18 @@ function RefusalPanel({ r, onDone }) {
     h(
       "div",
       { className: "flex items-center gap-2" },
-      h("button", { type: "button", disabled: busy, onClick: () => act("/refusal-send-back", `${r.ticket}: sent back`), className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-accent)", color: "#fff" }, title: "a card to the same kind of lane with the refusal and your note: it fixes the cause and makes the act again, or asks you one question" }, "Send back to the lane"),
+      h(
+        "button",
+        {
+          type: "button",
+          disabled: busy,
+          onClick: () => act("/refusal-send-back", `${r.ticket}: sent back`),
+          className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40",
+          style: { background: "var(--ui-accent)", color: "#fff" },
+          title: "a card to the same kind of lane with the refusal and your note: it fixes the cause and makes the act again, or asks you one question"
+        },
+        "Send back to the lane"
+      ),
       btn("Dismiss", () => act("/refusal-dismiss", `${r.ticket}: dismissed`), { disabled: busy, title: "it is fine as it is: the row leaves (a new refusal brings it back)" })
     )
   );
@@ -3623,7 +3982,13 @@ function AnswerPanel({ a, onDone }) {
       h("div", { className: "cockpit-head" }, `References (${refs.length})`),
       h("div", { className: "flex flex-wrap gap-1" }, ...refs.map((f) => h(
         "span",
-        { key: f.path, className: "flex items-center gap-1 rounded border px-1", style: { borderColor: stroke, ...f.shared ? { borderStyle: "dashed" } : {} }, title: f.shared ? `${f.rel || f.path} \xB7 the ticket's file: a later card rewrote it, so it is listed here as shared` : f.rel || f.path, "data-shared": f.shared ? "1" : void 0 },
+        {
+          key: f.path,
+          className: "flex items-center gap-1 rounded border px-1",
+          style: { borderColor: stroke, ...f.shared ? { borderStyle: "dashed" } : {} },
+          title: f.shared ? `${f.rel || f.path} \xB7 the ticket's file: a later card rewrote it, so it is listed here as shared` : f.rel || f.path,
+          "data-shared": f.shared ? "1" : void 0
+        },
         h("button", { type: "button", onClick: () => openFile(f.path), style: { color: "var(--ui-accent)" } }, f.name),
         f.shared ? h("span", { style: sub }, "shared") : null,
         copyBtn(f.rel || f.path, "path")
@@ -3687,7 +4052,16 @@ function Inbox({ rows, refresh, openAll }) {
   const items = [];
   const privileged = q2.data && q2.data.privileged || [];
   const lendAsked = new Set(privileged.map((p) => p.card).filter(Boolean));
-  for (const c of cards.filter((x) => (x.status === "blocked" || x.status === "triage") && !x.waits_publish && !lendAsked.has(x.id) && !(notReady(x) && !x.parked && Date.now() / 1e3 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: "b" + c.id, icon: "\u2753", ticket: c.ticket || "", what: `${c.assignee}${c.status === "triage" ? " (asked twice)" : ""} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, " ").slice(0, 140)}`, action: notReady(c) ? "send back" : credentialAsk(c.question) ? "staging login" : "answer", ts: c.created_at ? new Date(c.created_at * 1e3).toISOString() : null, color: "var(--ui-warning, #c98a00)", card: c });
+  for (const c of cards.filter((x) => (x.status === "blocked" || x.status === "triage") && !x.waits_publish && !lendAsked.has(x.id) && !(notReady(x) && !x.parked && Date.now() / 1e3 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({
+    key: "b" + c.id,
+    icon: "\u2753",
+    ticket: c.ticket || "",
+    what: `${c.assignee}${c.status === "triage" ? " (asked twice)" : ""} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, " ").slice(0, 140)}`,
+    action: notReady(c) ? "send back" : credentialAsk(c.question) ? "staging login" : "answer",
+    ts: c.created_at ? new Date(c.created_at * 1e3).toISOString() : null,
+    color: "var(--ui-warning, #c98a00)",
+    card: c
+  });
   for (const a of q2.data && q2.data.answers || []) items.push({ key: "ans" + a.card, icon: "\u{1F4A1}", ticket: a.ticket || "", what: `${a.lane || a.mode || "the analyst"} answered: ${(a.summary || (a.references || []).map((f) => f.name).join(", ") || a.title || "").replace(/\s+/g, " ").slice(0, 140)}`, action: "use answer", ts: a.completed || null, color: "var(--ui-accent)", answer: a });
   for (const n of q2.data && q2.data.tracker_notes || []) items.push({ key: "tn" + n.id, icon: "\u{1F4AC}", ticket: n.ticket || "", what: `${word} comment ${n.kind === "edited" ? "edited" : "added"} by ${n.author || "someone"} while the done row waits: ${(n.text || "").replace(/\s+/g, " ").slice(0, 140)}`, action: "read", ts: n.at || null, color: "var(--ui-accent)", note: n });
   const seenPr = /* @__PURE__ */ new Set();
@@ -3714,7 +4088,13 @@ function Inbox({ rows, refresh, openAll }) {
     const reviewer = r.pr && r.pr.role === "reviewer";
     if (r.pr && !reviewer && !r.pr.merged && r.pr.approvals && r.pr.approvals.length && !seenPr.has("appr" + r.ticket + r.pr.number)) {
       seenPr.add("appr" + r.ticket + r.pr.number);
-      reasons.push({ icon: "\u{1F44D}", text: `PR #${r.pr.number} approved by ${r.pr.approvals.map((a) => a.author).join(", ")} \u2014 merge when you are ready; the final ack follows the merge`, action: "merge", ts: r.pr.approvals[r.pr.approvals.length - 1].at, color: "var(--ui-success, #2a9d5c)" });
+      reasons.push({
+        icon: "\u{1F44D}",
+        text: `PR #${r.pr.number} approved by ${r.pr.approvals.map((a) => a.author).join(", ")} \u2014 merge when you are ready; the final ack follows the merge`,
+        action: "merge",
+        ts: r.pr.approvals[r.pr.approvals.length - 1].at,
+        color: "var(--ui-success, #2a9d5c)"
+      });
     }
     if (r.pr && r.pr.new_count && !seenPr.has(r.ticket + r.pr.number)) {
       seenPr.add(r.ticket + r.pr.number);
@@ -3723,7 +4103,18 @@ function Inbox({ rows, refresh, openAll }) {
     }
     if (!reasons.length) continue;
     const first = reasons[0];
-    items.push({ key: "i" + r.id, icon: reasons.map((x) => x.icon).join(""), ticket: r.ticket, what: `${r.target}${r.payload && r.payload.rebase_only ? " \u27F3 REBASE ONLY" : r.payload && r.payload.after ? " \u2192 after " + afterShort(r.payload.after) : ""} \u2014 ` + reasons.map((x) => x.text).join(" \xB7 "), action: reasons.map((x) => x.action).join(" / "), ts: reasons.map((x) => x.ts || "").sort().pop(), color: first.color, intent: r.id, row: r, decide: reasons.some((x) => x.action === "decide") ? r : null });
+    items.push({
+      key: "i" + r.id,
+      icon: reasons.map((x) => x.icon).join(""),
+      ticket: r.ticket,
+      what: `${r.target}${r.payload && r.payload.rebase_only ? " \u27F3 REBASE ONLY" : r.payload && r.payload.after ? " \u2192 after " + afterShort(r.payload.after) : ""} \u2014 ` + reasons.map((x) => x.text).join(" \xB7 "),
+      action: reasons.map((x) => x.action).join(" / "),
+      ts: reasons.map((x) => x.ts || "").sort().pop(),
+      color: first.color,
+      intent: r.id,
+      row: r,
+      decide: reasons.some((x) => x.action === "decide") ? r : null
+    });
   }
   const doneFirst = (it) => /confirm done/.test(it.action || "") ? 0 : 1;
   items.splice(0, items.length, ...groupByPr(items));
@@ -3747,7 +4138,16 @@ function Inbox({ rows, refresh, openAll }) {
     const quiet = p.last_activity ? (Date.now() - toMs(p.last_activity)) / 6e4 : null;
     const ready = p.rereview_ready !== void 0 ? Boolean(p.rereview_ready) : p.re_requested || mt.total && mt.resolved === mt.total || quiet != null && quiet > 120 && (mt.replied || sr.commits);
     if (!ready && !(mt.replied || sr.commits || p.re_requested)) continue;
-    items.push({ key: "rr" + r.ticket + p.number, icon: "\u{1F50E}", ticket: r.ticket, what: `review in progress: ${p.repo} #${p.number} by ${r.pr && r.pr.author || "the author"} \u2014 ${mt.resolved || 0}/${mt.total || 0} of your threads resolved, ${mt.replied || 0} replied${sr.commits ? `, ${sr.commits} commit(s) since your review` : ", nothing pushed since"}${p.last_activity ? ` \xB7 last activity ${ago(p.last_activity)} ago` : ""}${p.re_requested ? " \xB7 AUTHOR RE-REQUESTED YOUR REVIEW" : ""}${ready ? "" : " \xB7 the author is still on it: the re-review starts by itself after two quiet hours"}`, action: "re-review", ts: p.last_activity || null, color: ready ? "var(--ui-accent)" : "var(--ui-text-tertiary)", rereview: { ticket: r.ticket, pr: p } });
+    items.push({
+      key: "rr" + r.ticket + p.number,
+      icon: "\u{1F50E}",
+      ticket: r.ticket,
+      what: `review in progress: ${p.repo} #${p.number} by ${r.pr && r.pr.author || "the author"} \u2014 ${mt.resolved || 0}/${mt.total || 0} of your threads resolved, ${mt.replied || 0} replied${sr.commits ? `, ${sr.commits} commit(s) since your review` : ", nothing pushed since"}${p.last_activity ? ` \xB7 last activity ${ago(p.last_activity)} ago` : ""}${p.re_requested ? " \xB7 AUTHOR RE-REQUESTED YOUR REVIEW" : ""}${ready ? "" : " \xB7 the author is still on it: the re-review starts by itself after two quiet hours"}`,
+      action: "re-review",
+      ts: p.last_activity || null,
+      color: ready ? "var(--ui-accent)" : "var(--ui-text-tertiary)",
+      rereview: { ticket: r.ticket, pr: p }
+    });
   }
   for (const r of rfq.data && rfq.data.refusals || []) items.push({ key: "rf" + r.key, icon: "\u26D4", ticket: r.ticket, what: `${r.type} refused for ${r.ticket} and nothing fixed it: ${r.reason}`, action: "refused", ts: r.time, color: "var(--ui-danger, #d33)", refusal: r });
   const su = stq.data || {};
@@ -3784,7 +4184,21 @@ function Inbox({ rows, refresh, openAll }) {
   const groupRows = { flight, advisories: advs, published: shown, dropped };
   const counts = { flight: flight.length, advisories: advs.length, published: needle ? `${shown.length} of ${published.length}` : `${shown.length} today \xB7 ${published.length} in all`, dropped: dropped.length };
   const openIntent = (id) => setSel(sel && sel.intent === id ? null : { key: "o" + id, intent: id });
-  for (const p of q2.data && q2.data.plugins || []) items.push({ key: "pl" + p.plugin + p.id, icon: p.icon || "\u2022", ticket: p.plugin, what: p.what, action: p.action_label || (p.detail ? "read" : "open"), ts: p.at ? new Date(p.at * 1e3).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || "", detail: p.detail || null, plugin: p.plugin, id: p.id, pticket: p.ticket || "", orphan: Boolean(p.orphan) });
+  for (const p of q2.data && q2.data.plugins || []) items.push({
+    key: "pl" + p.plugin + p.id,
+    icon: p.icon || "\u2022",
+    ticket: p.plugin,
+    what: p.what,
+    action: p.action_label || (p.detail ? "read" : "open"),
+    ts: p.at ? new Date(p.at * 1e3).toISOString() : null,
+    color: ROW_TONE[p.tone] || ROW_TONE.info,
+    href: p.href || "",
+    detail: p.detail || null,
+    plugin: p.plugin,
+    id: p.id,
+    pticket: p.ticket || "",
+    orphan: Boolean(p.orphan)
+  });
   for (const p of privileged) {
     const c = cards.find((x) => x.id === p.card) || null;
     items.push({
@@ -3862,7 +4276,14 @@ function Inbox({ rows, refresh, openAll }) {
         `Show security advisories${alerts.length ? ` (${alerts.length} alert${alerts.length === 1 ? "" : "s"})` : ""}`
       )
     ),
-    running.length || sweep && (sweep.running || sweep.requested) ? h("div", { className: "px-3 py-1 text-xs border-b", style: { ...sub, borderColor: stroke } }, "working now: " + [...running.map((c) => `${c.ticket || ""} ${c.assignee} (${c.status.replace("_", " ")})`), ...sweep && sweep.running ? ["gatekeeper sweep (endorsing)"] : sweep && sweep.requested ? ["gatekeeper sweep queued"] : []].join(" \xB7 ")) : null,
+    running.length || sweep && (sweep.running || sweep.requested) ? h(
+      "div",
+      { className: "px-3 py-1 text-xs border-b", style: { ...sub, borderColor: stroke } },
+      "working now: " + [
+        ...running.map((c) => `${c.ticket || ""} ${c.assignee} (${c.status.replace("_", " ")})`),
+        ...sweep && sweep.running ? ["gatekeeper sweep (endorsing)"] : sweep && sweep.requested ? ["gatekeeper sweep queued"] : []
+      ].join(" \xB7 ")
+    ) : null,
     h(SplitList, {
       cols: compact ? COMPACT_COLS : OUTBOX_COLS,
       labels: compact ? LABELS.compact : LABELS.full,
@@ -4118,7 +4539,20 @@ function PlanView({ path, sections }) {
   return h(
     "div",
     { className: "flex flex-col gap-2" },
-    h("div", { className: "flex flex-wrap items-center gap-2 text-xs" }, h("span", { style: sub }, "trail:"), ...stages.map((st) => h("span", { key: st, className: "rounded px-1.5", style: { background: done(st) ? "rgba(42,157,92,.18)" : "rgba(127,127,127,.12)", color: done(st) ? "var(--ui-success, #2a9d5c)" : "var(--ui-text-tertiary)" } }, (done(st) ? "\u2713 " : "\xB7 ") + st)), h("span", { className: "ml-auto flex gap-1" }, btn("Open", () => openFile(path)), btn("Reveal", () => CTX.os.revealPath(path)))),
+    h(
+      "div",
+      { className: "flex flex-wrap items-center gap-2 text-xs" },
+      h("span", { style: sub }, "trail:"),
+      ...stages.map((st) => h("span", {
+        key: st,
+        className: "rounded px-1.5",
+        style: {
+          background: done(st) ? "rgba(42,157,92,.18)" : "rgba(127,127,127,.12)",
+          color: done(st) ? "var(--ui-success, #2a9d5c)" : "var(--ui-text-tertiary)"
+        }
+      }, (done(st) ? "\u2713 " : "\xB7 ") + st)),
+      h("span", { className: "ml-auto flex gap-1" }, btn("Open", () => openFile(path)), btn("Reveal", () => CTX.os.revealPath(path)))
+    ),
     h(RichMd, { className: "rounded border px-3 py-1", style: { borderColor: stroke }, html: q2.data.html || "<pre>" + escapeHtml(q2.data.text || "") + "</pre>" })
   );
 }
@@ -4206,7 +4640,21 @@ function TicketDetail({ ticket, refresh }) {
       human ? h("div", { style: { color: "var(--ui-warning, #c98a00)" } }, `Slot ${t.slot.slot} is a manual session: close it first.`) : null,
       unpushed.length ? h("div", { style: { color: "var(--ui-warning, #c98a00)" } }, `Commits not on origin: ${unpushed.join(", ")}. ` + (ask === "delete" ? "Those branches are kept unless you tick force." : "Archive keeps the branches.")) : null,
       ask === "delete" && unpushed.length ? h("label", { className: "flex items-center gap-1" }, h("input", { type: "checkbox", checked: force, onChange: (e) => setForce(e.target.checked) }), "also delete the local branches with unpushed commits (irreversible)") : null,
-      h("div", { className: "flex gap-1.5" }, h("button", { type: "button", disabled: busy || human, onClick: () => act(ask === "archive" ? "/ticket-archive" : "/ticket-delete", { ticket: t.ticket, confirm: t.ticket, force: ask === "delete" && force }, `${t.ticket} ${ask}d`), className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40", style: { background: ask === "delete" ? "var(--ui-danger, #d33)" : "var(--ui-accent)", color: "#fff" } }, busy ? "working" : ask === "archive" ? "Archive now" : "Delete now"), btn("Cancel", () => setAsk(null)))
+      h("div", { className: "flex gap-1.5" }, h(
+        "button",
+        {
+          type: "button",
+          disabled: busy || human,
+          onClick: () => act(
+            ask === "archive" ? "/ticket-archive" : "/ticket-delete",
+            { ticket: t.ticket, confirm: t.ticket, force: ask === "delete" && force },
+            `${t.ticket} ${ask}d`
+          ),
+          className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40",
+          style: { background: ask === "delete" ? "var(--ui-danger, #d33)" : "var(--ui-accent)", color: "#fff" }
+        },
+        busy ? "working" : ask === "archive" ? "Archive now" : "Delete now"
+      ), btn("Cancel", () => setAsk(null)))
     ) : null,
     tabs(tab, setTab, [["overview", "Overview"], t.qa && t.qa.plan ? ["plan", "Plan"] : null, (t.worktrees || []).length ? ["diff", "Diff"] : null, ["evidence", "Evidence (QA runs)"]]),
     tab === "plan" ? h(PlanView, { path: t.qa.plan, sections: t.qa.plan_sections || [] }) : tab === "evidence" ? h(Evidence, { ticket: t.ticket }) : tab === "diff" ? h("div", { className: "flex flex-col gap-3" }, ...(t.worktrees || []).map((w) => h("div", { key: w.repo }, h("div", { className: "text-xs font-medium mb-1" }, `${w.repo} \xB7 ${w.branch}`), h(DiffPanel, { params: { ticket: t.ticket, repo: w.repo }, defaultMode: "origin" })))) : h(
@@ -4224,12 +4672,59 @@ function TicketDetail({ ticket, refresh }) {
         Section,
         { title: `Cards (${t.cards_total})` },
         h("div", { style: sub, className: "mb-1" }, "click one to read its comments and result"),
-        ...(t.card_list || []).slice().reverse().map((c) => h("div", { key: c.id, className: "flex gap-2 cursor-pointer cockpit-row rounded px-1", onClick: () => setCardId(cardId === c.id ? null : c.id), style: { background: cardId === c.id ? "var(--ui-bg-selected, rgba(127,127,127,.15))" : "transparent" } }, h("span", { style: { color: c.status === "blocked" ? "var(--ui-danger, #d33)" : c.status === "done" ? "var(--ui-success, #2a9d5c)" : c.status === "archived" ? "var(--ui-text-quaternary)" : "var(--ui-accent)", minWidth: "5rem" } }, c.status), h("span", { style: { ...mono, ...sub } }, c.id), h("span", { className: "truncate" }, c.title), h("span", { style: sub }, c.assignee))),
+        ...(t.card_list || []).slice().reverse().map((c) => h(
+          "div",
+          {
+            key: c.id,
+            className: "flex gap-2 cursor-pointer cockpit-row rounded px-1",
+            onClick: () => setCardId(cardId === c.id ? null : c.id),
+            style: { background: cardId === c.id ? "var(--ui-bg-selected, rgba(127,127,127,.15))" : "transparent" }
+          },
+          h("span", { style: {
+            color: c.status === "blocked" ? "var(--ui-danger, #d33)" : c.status === "done" ? "var(--ui-success, #2a9d5c)" : c.status === "archived" ? "var(--ui-text-quaternary)" : "var(--ui-accent)",
+            minWidth: "5rem"
+          } }, c.status),
+          h("span", { style: { ...mono, ...sub } }, c.id),
+          h("span", { className: "truncate" }, c.title),
+          h("span", { style: sub }, c.assignee)
+        )),
         !(t.card_list || []).length ? h("div", { style: sub }, "none") : null,
         cardId ? h("div", { className: "rounded border p-2 mt-1", style: { borderColor: stroke, maxHeight: "55vh", overflow: "auto" } }, cq.data ? h(CardView, { c: cq.data }) : h("div", { style: sub }, "loading")) : null
       ),
-      h(Section, { title: `Outbox (${t.intents_total})` }, ...(t.intent_list || []).map((i) => h("div", { key: i.id, className: "flex gap-2" }, h("span", { style: { minWidth: "5rem", color: i.status === "endorsed" ? "var(--ui-success, #2a9d5c)" : i.status === "pending" ? "var(--ui-text-tertiary)" : "var(--ui-text-quaternary)" } }, i.status), h("span", { style: mono }, i.id), h("span", { style: sub }, i.type))), !(t.intent_list || []).length ? h("div", { style: sub }, "none") : null),
-      h(Section, { title: "Worktrees" + (unpushed.length ? ` \xB7 ${unpushed.length} with unpushed commits` : "") }, ...(t.worktrees || []).map((w) => h("div", { key: w.repo, className: "flex gap-2" }, h("span", { style: mono }, w.repo), h("span", { style: mono }, w.branch), h("span", { style: { color: w.unpushed ? "var(--ui-accent)" : "var(--ui-text-tertiary)" } }, `${w.unpushed} unpushed`), h("span", { style: { color: w.dirty ? "var(--ui-warning, #c98a00)" : "var(--ui-text-tertiary)" } }, `${w.dirty} dirty`), h("span", { style: sub }, w.dir))), !(t.worktrees || []).length ? h("div", { style: sub }, "none") : null),
+      h(
+        Section,
+        { title: `Outbox (${t.intents_total})` },
+        ...(t.intent_list || []).map((i) => h(
+          "div",
+          { key: i.id, className: "flex gap-2" },
+          h(
+            "span",
+            { style: { minWidth: "5rem", color: i.status === "endorsed" ? "var(--ui-success, #2a9d5c)" : i.status === "pending" ? "var(--ui-text-tertiary)" : "var(--ui-text-quaternary)" } },
+            i.status
+          ),
+          h("span", { style: mono }, i.id),
+          h("span", { style: sub }, i.type)
+        )),
+        !(t.intent_list || []).length ? h("div", { style: sub }, "none") : null
+      ),
+      h(
+        Section,
+        { title: "Worktrees" + (unpushed.length ? ` \xB7 ${unpushed.length} with unpushed commits` : "") },
+        ...(t.worktrees || []).map((w) => h(
+          "div",
+          { key: w.repo, className: "flex gap-2" },
+          h("span", { style: mono }, w.repo),
+          h("span", { style: mono }, w.branch),
+          h(
+            "span",
+            { style: { color: w.unpushed ? "var(--ui-accent)" : "var(--ui-text-tertiary)" } },
+            `${w.unpushed} unpushed`
+          ),
+          h("span", { style: { color: w.dirty ? "var(--ui-warning, #c98a00)" : "var(--ui-text-tertiary)" } }, `${w.dirty} dirty`),
+          h("span", { style: sub }, w.dir)
+        )),
+        !(t.worktrees || []).length ? h("div", { style: sub }, "none") : null
+      ),
       t.qa && t.qa.dir ? h("div", { style: sub }, `QA: ${t.qa.runs} run(s), ${Math.round(t.qa.size / 1e3)} KB \xB7 ${t.qa.dir}`) : null
     )
   );
@@ -4246,7 +4741,25 @@ function Tickets() {
   const refresh = () => qc.invalidateQueries({ queryKey: ["cockpit"] });
   return h(SplitList, {
     cols: TICKET_COLS,
-    labels: ["ticket", "flow", "status", "cards", ">duration", "worktrees (unpushed\u2191 dirty\u270E)", "slot", "outbox \xB7 qa", h("label", { className: "flex items-center justify-end gap-1 cursor-pointer normal-case tracking-normal", title: "tickets that only have evidence folders" }, h("input", { type: "checkbox", checked: showAll, onChange: (e) => setShowAll(e.target.checked) }), "all")],
+    labels: [
+      "ticket",
+      "flow",
+      "status",
+      "cards",
+      ">duration",
+      "worktrees (unpushed\u2191 dirty\u270E)",
+      "slot",
+      "outbox \xB7 qa",
+      h(
+        "label",
+        {
+          className: "flex items-center justify-end gap-1 cursor-pointer normal-case tracking-normal",
+          title: "tickets that only have evidence folders"
+        },
+        h("input", { type: "checkbox", checked: showAll, onChange: (e) => setShowAll(e.target.checked) }),
+        "all"
+      )
+    ],
     rows,
     selected,
     onSelect: setSelected,
@@ -4259,8 +4772,21 @@ function Tickets() {
         h("div", { key: "f", className: "truncate", style: sub, title: (t.flows || []).length > 1 ? "flows, in order: " + t.flows.join(" \u2192 ") : "the flow the ticket came from" }, t.flow ? t.flow + ((t.flows || []).length > 1 ? ` +${t.flows.length - 1}` : "") : "\u2013"),
         h("div", { key: "p", className: "truncate", style: { color: phaseColor(t.phase) } }, t.phase),
         h("div", { key: "c", title: Object.entries(cc).map(([k, v]) => `${k}: ${v}`).join(", ") }, t.cards_total ? `${t.cards_open}/${t.cards_total}` + (cc.blocked ? " \u26A0" : "") : "\u2013"),
-        h("div", { key: "d", className: "text-right", style: { fontVariantNumeric: "tabular-nums", color: t.cards_open ? "var(--ui-accent)" : void 0 }, title: t.started ? `${t.cards_open ? "running" : "ran"} since ${t.started.replace("T", " ").slice(0, 16)}${t.ended ? " until " + t.ended.replace("T", " ").slice(0, 16) : ""} \xB7 the lanes' run time ${fmtDur(t.run_s)}` : "no card yet" }, t.started ? fmtDur(t.duration_s) : "\u2013"),
-        h("div", { key: "w", className: "truncate" }, (t.worktrees || []).length ? (t.worktrees || []).map((w) => h("span", { key: w.repo, className: "mr-2" }, h("span", { style: mono }, w.repo), h("span", { style: { color: w.unpushed ? "var(--ui-accent)" : "var(--ui-text-tertiary)" } }, ` ${w.unpushed}\u2191`), w.dirty ? h("span", { style: { color: "var(--ui-warning, #c98a00)" } }, ` ${w.dirty}\u270E`) : null)) : h("span", { style: sub }, "\u2013")),
+        h(
+          "div",
+          { key: "d", className: "text-right", style: {
+            fontVariantNumeric: "tabular-nums",
+            color: t.cards_open ? "var(--ui-accent)" : void 0
+          }, title: t.started ? `${t.cards_open ? "running" : "ran"} since ${t.started.replace("T", " ").slice(0, 16)}${t.ended ? " until " + t.ended.replace("T", " ").slice(0, 16) : ""} \xB7 the lanes' run time ${fmtDur(t.run_s)}` : "no card yet" },
+          t.started ? fmtDur(t.duration_s) : "\u2013"
+        ),
+        h("div", { key: "w", className: "truncate" }, (t.worktrees || []).length ? (t.worktrees || []).map((w) => h(
+          "span",
+          { key: w.repo, className: "mr-2" },
+          h("span", { style: mono }, w.repo),
+          h("span", { style: { color: w.unpushed ? "var(--ui-accent)" : "var(--ui-text-tertiary)" } }, ` ${w.unpushed}\u2191`),
+          w.dirty ? h("span", { style: { color: "var(--ui-warning, #c98a00)" } }, ` ${w.dirty}\u270E`) : null
+        )) : h("span", { style: sub }, "\u2013")),
         h("div", { key: "s", style: sub }, t.slot ? `${t.slot.slot} ${t.slot.owner === "human" ? "\u{1F464}" : ""}` : "\u2013"),
         h("div", { key: "o", className: "truncate", title: "outbox open/total \xB7 endorsed \u2713 \xB7 published \u2197 \xB7 qa runs" }, t.intents_total ? `${t.intents_open}/${t.intents_total}` + (ic.endorsed ? ` ${ic.endorsed}\u2713` : "") + (ic.published ? ` ${ic.published}\u2197` : "") : "\u2013", h("span", { style: sub }, t.qa && t.qa.runs ? ` \xB7 qa ${t.qa.runs}` : "")),
         h("div", { key: "a", className: "text-right truncate", style: sub }, t.last_card ? ago(t.last_card) : "")
@@ -4374,11 +4900,29 @@ function Usage() {
   const sp = d.split || { hermes: 0, outside: 0, hermes_pct: 0, total: 0, hermes_sessions: 0, outside_sessions: 0 };
   const pct = sp.hermes_pct || 0;
   const periodLabel = PERIOD_LABEL[period] || period;
-  const seg2 = (label, color, value, p) => h("span", { className: "flex items-center gap-1 whitespace-nowrap" }, h("span", { className: "inline-block h-2 w-2 rounded-sm", style: { background: color } }), h("span", { style: sub }, label), h("span", { className: "font-medium", style: { fontVariantNumeric: "tabular-nums" } }, `${p}%`), h("span", { style: { ...sub, fontVariantNumeric: "tabular-nums" } }, `\xB7 ${fmtN(value)}`));
+  const seg2 = (label, color, value, p) => h(
+    "span",
+    { className: "flex items-center gap-1 whitespace-nowrap" },
+    h("span", { className: "inline-block h-2 w-2 rounded-sm", style: { background: color } }),
+    h("span", { style: sub }, label),
+    h("span", { className: "font-medium", style: { fontVariantNumeric: "tabular-nums" } }, `${p}%`),
+    h("span", { style: { ...sub, fontVariantNumeric: "tabular-nums" } }, `\xB7 ${fmtN(value)}`)
+  );
   const splitBar = h(
     "div",
     { className: "flex flex-col gap-1 rounded border px-3 py-2", style: { borderColor: stroke } },
-    h("div", { className: "flex items-center gap-3" }, h("div", { className: "cockpit-head" }, `where the tokens went \xB7 ${periodLabel}`), h("div", { className: "ml-auto flex items-center gap-4 text-xs" }, seg2("Hermes stack", "var(--ui-accent)", sp.hermes, pct), seg2("outside (your coding tool)", "rgba(127,127,127,.55)", sp.outside, Math.round((100 - pct) * 10) / 10), h("span", { style: { ...sub, fontVariantNumeric: "tabular-nums" } }, `${fmtN(sp.total)} total`))),
+    h(
+      "div",
+      { className: "flex items-center gap-3" },
+      h("div", { className: "cockpit-head" }, `where the tokens went \xB7 ${periodLabel}`),
+      h(
+        "div",
+        { className: "ml-auto flex items-center gap-4 text-xs" },
+        seg2("Hermes stack", "var(--ui-accent)", sp.hermes, pct),
+        seg2("outside (your coding tool)", "rgba(127,127,127,.55)", sp.outside, Math.round((100 - pct) * 10) / 10),
+        h("span", { style: { ...sub, fontVariantNumeric: "tabular-nums" } }, `${fmtN(sp.total)} total`)
+      )
+    ),
     h(
       "div",
       { className: "flex h-2.5 w-full overflow-hidden rounded", style: { background: "rgba(127,127,127,.18)" } },
@@ -4412,7 +4956,25 @@ function Usage() {
       "div",
       { className: "cockpit-scroll rounded border", style: { borderColor: stroke } },
       thead(USAGE_COLS, [by === "who" ? "lane / source" : by === "ticket" ? "origin (ticket or where it came from)" : by, ">sessions", ">time", ">input", ">output", ">cache read", ">cache write", ">total", ">est cost (\u2248 list price)"]),
-      ...(d.groups || []).map((g) => trow(USAGE_COLS, { key: g.key, children: [h("div", { key: "k", className: "truncate font-medium", style: by === "model" ? mono : {} }, g.key), num2(g.sessions), h("div", { key: "d", className: "text-right", style: { fontVariantNumeric: "tabular-nums" }, title: "running time of the sessions (start to end, or to the last activity)" }, fmtDur(g.seconds)), num2(fmtN(g.input)), num2(fmtN(g.output)), num2(fmtN(g.cache_read)), num2(fmtN(g.cache_write)), num2(fmtN(g.total), "font-medium"), num2(fmt$(g.cost))] })),
+      ...(d.groups || []).map((g) => trow(USAGE_COLS, {
+        key: g.key,
+        children: [
+          h("div", { key: "k", className: "truncate font-medium", style: by === "model" ? mono : {} }, g.key),
+          num2(g.sessions),
+          h("div", {
+            key: "d",
+            className: "text-right",
+            style: { fontVariantNumeric: "tabular-nums" },
+            title: "running time of the sessions (start to end, or to the last activity)"
+          }, fmtDur(g.seconds)),
+          num2(fmtN(g.input)),
+          num2(fmtN(g.output)),
+          num2(fmtN(g.cache_read)),
+          num2(fmtN(g.cache_write)),
+          num2(fmtN(g.total), "font-medium"),
+          num2(fmt$(g.cost))
+        ]
+      })),
       !(d.groups || []).length ? h("div", { className: "p-4 text-center text-xs", style: sub }, "nothing in this period") : null
     ),
     h(
@@ -4423,7 +4985,18 @@ function Usage() {
         "div",
         { className: "cockpit-scroll mt-1 rounded border", style: { borderColor: stroke } },
         thead("8rem 7rem 6rem 1fr 5rem 6rem 5rem", ["when", "who", "ticket", "session", ">time", ">tokens", ">est"]),
-        ...(d.recent || []).map((r, i) => trow("8rem 7rem 6rem 1fr 5rem 6rem 5rem", { key: i, children: [h("div", { key: "w", style: sub }, r.when ? r.when.slice(5, 16).replace("T", " ") : ""), h("div", { key: "o", style: mono }, r.who), h("div", { key: "t" }, r.ticket || ""), h("div", { key: "d", className: "text-right", style: { fontVariantNumeric: "tabular-nums" } }, fmtDur(r.seconds)), h("div", { key: "s", className: "truncate", title: r.title }, r.title), num2(fmtN(r.input + r.output + r.cache_read + r.cache_write)), num2((r.estimate ? "\u2248" : "") + fmt$(r.cost))] }))
+        ...(d.recent || []).map((r, i) => trow(
+          "8rem 7rem 6rem 1fr 5rem 6rem 5rem",
+          { key: i, children: [
+            h("div", { key: "w", style: sub }, r.when ? r.when.slice(5, 16).replace("T", " ") : ""),
+            h("div", { key: "o", style: mono }, r.who),
+            h("div", { key: "t" }, r.ticket || ""),
+            h("div", { key: "d", className: "text-right", style: { fontVariantNumeric: "tabular-nums" } }, fmtDur(r.seconds)),
+            h("div", { key: "s", className: "truncate", title: r.title }, r.title),
+            num2(fmtN(r.input + r.output + r.cache_read + r.cache_write)),
+            num2((r.estimate ? "\u2248" : "") + fmt$(r.cost))
+          ] }
+        ))
       )
     )
   );
@@ -4908,7 +5481,14 @@ function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
             const row = typeof f === "string" ? {} : f || {};
             const ids = (c.attribution || {})[path];
             const fn = (c.functional || []).includes(path);
-            return h("div", { key: path, className: "flex gap-2" }, h("span", { style: { ...mono, color: fn ? void 0 : "var(--ui-text-quaternary)" } }, path), row.add == null ? null : h("span", { style: { color: "#2ea043" } }, `+${row.add}`), row.del_ == null ? null : h("span", { style: { color: "#f85149" } }, `\u2212${row.del_}`), h("span", { style: sub }, fn ? ids && ids.length ? ids.map(title).join(", ") : "unmapped" : "not functional"));
+            return h(
+              "div",
+              { key: path, className: "flex gap-2" },
+              h("span", { style: { ...mono, color: fn ? void 0 : "var(--ui-text-quaternary)" } }, path),
+              row.add == null ? null : h("span", { style: { color: "#2ea043" } }, `+${row.add}`),
+              row.del_ == null ? null : h("span", { style: { color: "#f85149" } }, `\u2212${row.del_}`),
+              h("span", { style: sub }, fn ? ids && ids.length ? ids.map(title).join(", ") : "unmapped" : "not functional")
+            );
           }))),
           h(Section, { key: "d", title: "PR description" }, h(RichMd, { html: c.body_html })),
           h(Section, { key: "x", title: "Diff (from the forge)" }, c.diff && c.diff.diff ? h(DiffView, { data: c.diff }) : h("div", { style: sub }, c.diff && c.diff.note || "no diff"))
@@ -5077,7 +5657,22 @@ function AnchorsCard({ node, root, days, base = "the base branch" }) {
     "div",
     { className: "flex flex-col gap-2" },
     h("div", { className: "flex items-center gap-1 self-start rounded border p-0.5", style: { borderColor: stroke } }, seg(tab, "anchors", "Anchors", setTab), seg(tab, "diff", `Diff on ${base} (${RANGE_LABEL[days] || days + " days"})`, setTab)),
-    tab === "anchors" ? h("div", { className: "flex flex-col gap-1" }, ...node.anchors.map((a, i) => h("div", { key: i }, h("div", { className: "font-medium", style: mono }, a.repo), ...a.paths.map((pth) => h("div", { key: pth, className: "flex items-center gap-2 pl-2" }, h("span", { style: mono }, pth), btn("Reveal", () => CTX.os.revealPath(`${root}/${a.repo}/${pth.replace(/\*.*$/, "")}`)))), a.key && a.key.length ? h("div", { className: "pl-2", style: sub }, "key: " + a.key.join(", ")) : null))) : h(NodeDiff, { id: node.id, days, base })
+    tab === "anchors" ? h(
+      "div",
+      { className: "flex flex-col gap-1" },
+      ...node.anchors.map((a, i) => h(
+        "div",
+        { key: i },
+        h("div", { className: "font-medium", style: mono }, a.repo),
+        ...a.paths.map((pth) => h(
+          "div",
+          { key: pth, className: "flex items-center gap-2 pl-2" },
+          h("span", { style: mono }, pth),
+          btn("Reveal", () => CTX.os.revealPath(`${root}/${a.repo}/${pth.replace(/\*.*$/, "")}`))
+        )),
+        a.key && a.key.length ? h("div", { className: "pl-2", style: sub }, "key: " + a.key.join(", ")) : null
+      ))
+    ) : h(NodeDiff, { id: node.id, days, base })
   );
 }
 function NodeDiff({ id, days, base = "the base branch" }) {
@@ -5191,13 +5786,31 @@ function Platform() {
       h("span", { style: mono }, `${c.repo} #${c.number}`),
       h("span", { className: "truncate", title: c.title }, !c.seen && c.status !== "skipped" ? h("span", { style: { color: "var(--ui-accent)" } }, "\u25CF ") : null, changeLabel(c)),
       h("span", { className: "truncate", style: sub }, (c.nodes || []).map((id) => byId[id] && byId[id].title || id).join(", ") || c.reason || ""),
-      h("span", { className: "flex items-center gap-1", style: { color: m[1] } }, m[0], !c.seen && c.status !== "skipped" ? h("button", { type: "button", onClick: (e) => {
-        e.stopPropagation();
-        markRead([c]);
-      }, title: "mark as read", className: "rounded px-1 text-[0.6875rem]", style: { border: `1px solid ${stroke}`, color: "var(--ui-accent)" } }, "\u2713") : null, c.seen ? h("button", { type: "button", onClick: (e) => {
-        e.stopPropagation();
-        markUnread([c]);
-      }, title: "undo seen", className: "rounded px-1 text-[0.6875rem]", style: { border: `1px solid ${stroke}` } }, "undo") : null)
+      h(
+        "span",
+        { className: "flex items-center gap-1", style: { color: m[1] } },
+        m[0],
+        !c.seen && c.status !== "skipped" ? h("button", {
+          type: "button",
+          onClick: (e) => {
+            e.stopPropagation();
+            markRead([c]);
+          },
+          title: "mark as read",
+          className: "rounded px-1 text-[0.6875rem]",
+          style: { border: `1px solid ${stroke}`, color: "var(--ui-accent)" }
+        }, "\u2713") : null,
+        c.seen ? h("button", {
+          type: "button",
+          onClick: (e) => {
+            e.stopPropagation();
+            markUnread([c]);
+          },
+          title: "undo seen",
+          className: "rounded px-1 text-[0.6875rem]",
+          style: { border: `1px solid ${stroke}` }
+        }, "undo") : null
+      )
     );
   };
   const markRead = async (cs) => {
@@ -5230,11 +5843,38 @@ function Platform() {
       { label: node.kind === "component" ? "Used by" : "Depends on", items: (node.kind === "component" ? node.used_by : node.depends || []).map((id) => byId[id] && byId[id].title || id) }
     ] })),
     (node.anchors || []).length ? h(Section, { title: `Code anchors (${node.anchors.reduce((n, a) => n + a.paths.length, 0)})`, open: true }, h(AnchorsCard, { node, root: d.root, days, base })) : null,
-    node.kind === "area" ? h(Section, { title: `Features (${nodes.filter((n) => n.parent === node.id).length})`, open: true }, ...nodes.filter((n) => n.parent === node.id).map((f) => h("div", { key: f.id, className: "flex gap-2 cockpit-row rounded px-1 cursor-pointer", onClick: () => setSel(f.id) }, h("span", { className: "font-medium" }, f.title), h("span", { className: "truncate", style: sub }, f.user)))) : null,
-    h(Section, { title: `Changes on ${base} (${nodeChanges.length} in the last ${RANGE_LABEL[days] || days + " days"})`, open: true, extra: (() => {
-      const unread = nodeChanges.filter((c) => !c.seen && c.status !== "skipped");
-      return unread.length ? h("button", { type: "button", onClick: () => markRead(unread), title: `mark the ${unread.length} unread change(s) of this node as read`, className: "rounded px-1.5 py-0.5 text-xs", style: { border: `1px solid ${stroke}`, color: "var(--ui-accent)" } }, `\u2713 read (${unread.length})`) : null;
-    })() }, nodeChanges.length ? h("div", { className: "flex flex-col" }, ...nodeChanges.map(changeRow)) : h("div", { style: sub }, "nothing landed here in this window"))
+    node.kind === "area" ? h(
+      Section,
+      { title: `Features (${nodes.filter((n) => n.parent === node.id).length})`, open: true },
+      ...nodes.filter((n) => n.parent === node.id).map((f) => h(
+        "div",
+        { key: f.id, className: "flex gap-2 cockpit-row rounded px-1 cursor-pointer", onClick: () => setSel(f.id) },
+        h("span", { className: "font-medium" }, f.title),
+        h("span", { className: "truncate", style: sub }, f.user)
+      ))
+    ) : null,
+    h(Section, {
+      title: `Changes on ${base} (${nodeChanges.length} in the last ${RANGE_LABEL[days] || days + " days"})`,
+      open: true,
+      extra: (() => {
+        const unread = nodeChanges.filter((c) => !c.seen && c.status !== "skipped");
+        return unread.length ? h(
+          "button",
+          {
+            type: "button",
+            onClick: () => markRead(unread),
+            title: `mark the ${unread.length} unread change(s) of this node as read`,
+            className: "rounded px-1.5 py-0.5 text-xs",
+            style: { border: `1px solid ${stroke}`, color: "var(--ui-accent)" }
+          },
+          `\u2713 read (${unread.length})`
+        ) : null;
+      })()
+    }, nodeChanges.length ? h("div", { className: "flex flex-col" }, ...nodeChanges.map(changeRow)) : h(
+      "div",
+      { style: sub },
+      "nothing landed here in this window"
+    ))
   ) : null;
   const pickedNode = picked ? byId[picked] : null;
   const canvas = h(
@@ -5263,18 +5903,29 @@ function Platform() {
       h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke }, title: "window for badges, the feed and each node's changes" }, ...[1, 7, 14, 30].map((v) => seg(days, v, RANGE_LABEL[v], setDays))),
       mode === "feed" ? h("label", { className: "flex items-center gap-1 cursor-pointer" }, h("input", { type: "checkbox", checked: showAll, onChange: (e) => setShowAll(e.target.checked) }), "include skipped") : null,
       h("span", { className: "ml-auto", style: sub }, lastScan ? `last scan ${ago(lastScan)} ago \xB7 map built ${d.map.built ? ago(d.map.built) + " ago" : "never"}` : "never scanned"),
-      btn(busy ? "scanning\u2026" : "Scan now", async () => {
-        setBusy(true);
-        try {
-          const r = await post("/platform-scan", { days: 7 });
-          host.notify({ kind: "info", title: `${r.base || base} scan`, message: (r.out || "").slice(-600) });
-          refresh();
-        } catch (e) {
-          host.notifyError(e, "scan failed");
-        } finally {
-          setBusy(false);
-        }
-      }, { title: `reads of merged pull requests on ${base}; an analyst card for the ones that need a verdict` }),
+      btn(
+        busy ? "scanning\u2026" : "Scan now",
+        async () => {
+          setBusy(true);
+          try {
+            const r = await post(
+              "/platform-scan",
+              { days: 7 }
+            );
+            host.notify({
+              kind: "info",
+              title: `${r.base || base} scan`,
+              message: (r.out || "").slice(-600)
+            });
+            refresh();
+          } catch (e) {
+            host.notifyError(e, "scan failed");
+          } finally {
+            setBusy(false);
+          }
+        },
+        { title: `reads of merged pull requests on ${base}; an analyst card for the ones that need a verdict` }
+      ),
       btn("Mark all seen", async () => {
         try {
           await post("/platform-seen", { all: true });
@@ -5290,23 +5941,43 @@ function Platform() {
       h("div", { className: "overflow-auto p-2", style: { width: "22rem", minWidth: "18rem", borderRight: `1px solid ${stroke}` } }, nodes.length ? tree : h("div", { className: "text-xs", style: sub }, d.hint || "no platform map yet. Ask the platform-map skill to write platform/map.yaml, then Scan now")),
       mode === "feed" ? h(Pane, { onClose: () => setMode("tree") }, feed) : node ? h(Pane, { onClose: () => setSel(null) }, detail) : canvas
     ),
-    openChange ? h(ChangeModal, { repo: openChange.repo, number: openChange.number, byId, onClose: () => setOpenChange(null), onSeen: async () => {
-      try {
-        await post("/platform-seen", openChange);
-        qc.invalidateQueries({ queryKey: ["cockpit", "platform-change", openChange.repo, openChange.number] });
-        refresh();
-      } catch (e) {
-        host.notifyError(e, "failed");
+    openChange ? h(ChangeModal, {
+      repo: openChange.repo,
+      number: openChange.number,
+      byId,
+      onClose: () => setOpenChange(null),
+      onSeen: async () => {
+        try {
+          await post("/platform-seen", openChange);
+          qc.invalidateQueries({ queryKey: [
+            "cockpit",
+            "platform-change",
+            openChange.repo,
+            openChange.number
+          ] });
+          refresh();
+        } catch (e) {
+          host.notifyError(e, "failed");
+        }
+      },
+      onUnseen: async () => {
+        try {
+          await post(
+            "/platform-unseen",
+            openChange
+          );
+          qc.invalidateQueries({ queryKey: [
+            "cockpit",
+            "platform-change",
+            openChange.repo,
+            openChange.number
+          ] });
+          refresh();
+        } catch (e) {
+          host.notifyError(e, "undo seen failed");
+        }
       }
-    }, onUnseen: async () => {
-      try {
-        await post("/platform-unseen", openChange);
-        qc.invalidateQueries({ queryKey: ["cockpit", "platform-change", openChange.repo, openChange.number] });
-        refresh();
-      } catch (e) {
-        host.notifyError(e, "undo seen failed");
-      }
-    } }) : null
+    }) : null
   );
 }
 
@@ -5375,7 +6046,16 @@ var statusChip = (status) => h("span", { className: "cockpit-kb-status", style: 
 var laneBadge = (lane, size) => {
   if (!lane) return null;
   const hue = laneHue(lane);
-  return h("span", { className: "cockpit-kb-lane", title: `lane ${lane}`, style: { color: hue, background: `color-mix(in srgb, ${hue} 14%, transparent)` } }, h("span", { className: "cockpit-kb-ava", style: { background: `color-mix(in srgb, ${hue} 22%, transparent)`, width: size || "1rem", height: size || "1rem" } }, initials(lane)), h("span", { className: "truncate" }, lane));
+  return h(
+    "span",
+    { className: "cockpit-kb-lane", title: `lane ${lane}`, style: { color: hue, background: `color-mix(in srgb, ${hue} 14%, transparent)` } },
+    h("span", { className: "cockpit-kb-ava", style: {
+      background: `color-mix(in srgb, ${hue} 22%, transparent)`,
+      width: size || "1rem",
+      height: size || "1rem"
+    } }, initials(lane)),
+    h("span", { className: "truncate" }, lane)
+  );
 };
 function RunClock({ card }) {
   useTick(Boolean(card.alive));
@@ -5673,8 +6353,19 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
     if (!ok || busy) return;
     setBusy(true);
     try {
-      const r = await post("/kickoff", mode === "bumps" ? { mode, repos, prompt } : { ticket: key, prompt, mode, evidence: files.map((f) => f.path), ...mode === "test" ? { env } : {}, ...mode === "test" && chrome ? { chrome: true } : {} });
-      host.notify({ kind: "success", title: `${mode === "bumps" ? repos.join(", ") : key} \u2192 ${mode}${mode === "test" ? " on " + env : ""}`, message: r.out });
+      const r = await post("/kickoff", mode === "bumps" ? { mode, repos, prompt } : {
+        ticket: key,
+        prompt,
+        mode,
+        evidence: files.map((f) => f.path),
+        ...mode === "test" ? { env } : {},
+        ...mode === "test" && chrome ? { chrome: true } : {}
+      });
+      host.notify({
+        kind: "success",
+        title: `${mode === "bumps" ? repos.join(", ") : key} \u2192 ${mode}${mode === "test" ? " on " + env : ""}`,
+        message: r.out
+      });
       qc.invalidateQueries({ queryKey: ["cockpit"] });
       onDone();
     } catch (e) {
@@ -5693,7 +6384,15 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
       "div",
       { className: "flex gap-2" },
       mode === "bumps" ? h("div", { className: "flex flex-wrap items-center gap-2 text-xs" }, ...REPOS.map((r) => h("label", { key: r, className: "flex items-center gap-1" }, h("input", { type: "checkbox", checked: repos.includes(r), onChange: (e) => setRepos(e.target.checked ? [...repos, r] : repos.filter((x) => x !== r)) }), r))) : h("input", { value: ticket, onChange: (e) => setTicket(e.target.value), placeholder: "TASK-100", autoFocus: true, className: "w-32 rounded border bg-transparent px-1.5 py-0.5", style: { ...mono, borderColor: ok || !ticket ? stroke : "var(--ui-danger, #d33)" } }),
-      h(ClearableTextarea, { value: prompt, onChange: (e) => setPrompt(e.target.value), rows: 2, placeholder: mode === "intake" ? "optional: what you already know, constraints, where to look, what not to touch" : mode === "test" ? "optional: scope, ACs to cover, test data to use, what not to touch" : mode === "review" ? 'optional note for the reviewer (e.g. focus on the PDF path; "findings only" to skip the intents)' : "your question", onPaste: ok ? onPasteImages(key, setFiles) : void 0, className: "min-w-0 flex-1 rounded border bg-transparent px-1.5 py-0.5", style: { borderColor: stroke } })
+      h(ClearableTextarea, {
+        value: prompt,
+        onChange: (e) => setPrompt(e.target.value),
+        rows: 2,
+        placeholder: mode === "intake" ? "optional: what you already know, constraints, where to look, what not to touch" : mode === "test" ? "optional: scope, ACs to cover, test data to use, what not to touch" : mode === "review" ? 'optional note for the reviewer (e.g. focus on the PDF path; "findings only" to skip the intents)' : "your question",
+        onPaste: ok ? onPasteImages(key, setFiles) : void 0,
+        className: "min-w-0 flex-1 rounded border bg-transparent px-1.5 py-0.5",
+        style: { borderColor: stroke }
+      })
     ),
     mode === "test" ? h(
       "label",
@@ -5712,7 +6411,22 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
     ) : null,
     ok && mode !== "bumps" ? h(Attach, { ticket: key, files, setFiles }) : null,
     full ? h("div", { className: "rounded border px-2 py-1 text-xs", style: { borderColor: "var(--ui-danger, #d33)", color: "var(--ui-danger, #d33)" }, title: full.why }, `No capacity for ${full.label} right now: ${full.why}`) : null,
-    h("div", { className: "flex gap-1.5" }, h("button", { type: "button", disabled: busy || !ok || mode === "analyst" && !prompt.trim(), onClick: go, className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? "working" : mode === "intake" ? "Hand to intake" : mode === "test" ? `Hand to a tester (${env})` : mode === "review" ? "Ask for the review" : "Ask the analyst"), btn("Cancel", onDone))
+    h(
+      "div",
+      { className: "flex gap-1.5" },
+      h(
+        "button",
+        {
+          type: "button",
+          disabled: busy || !ok || mode === "analyst" && !prompt.trim(),
+          onClick: go,
+          className: "rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40",
+          style: { background: "var(--ui-accent)", color: "#fff" }
+        },
+        busy ? "working" : mode === "intake" ? "Hand to intake" : mode === "test" ? `Hand to a tester (${env})` : mode === "review" ? "Ask for the review" : "Ask the analyst"
+      ),
+      btn("Cancel", onDone)
+    )
   );
 }
 function OutboxPage({ initialView, openGroups } = {}) {
@@ -5766,9 +6480,45 @@ function OutboxPage({ initialView, openGroups } = {}) {
   const toolbar = h(
     "div",
     { className: "flex items-center gap-3 px-3 py-2 border-b", style: { borderColor: stroke } },
-    h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(view, "inbox", "Inbox", setView), seg(view, "board", "Board", setView), seg(view, "live", "Live", setView), seg(view, "worktrees", "Tickets", setView), seg(view, "qa", "QA evidence", setView), seg(view, "platform", "Platform", setView), seg(view, "usage", "Usage", setView), seg(view, "vault", "Vault", setView), seg(view, "settings", "Settings", setView)),
+    h(
+      "div",
+      { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } },
+      seg(view, "inbox", "Inbox", setView),
+      seg(view, "board", "Board", setView),
+      seg(view, "live", "Live", setView),
+      seg(view, "worktrees", "Tickets", setView),
+      seg(view, "qa", "QA evidence", setView),
+      seg(view, "platform", "Platform", setView),
+      seg(view, "usage", "Usage", setView),
+      seg(view, "vault", "Vault", setView),
+      seg(view, "settings", "Settings", setView)
+    ),
     h(PluginPages, {}),
-    view === "inbox" || view === "board" ? null : view === "qa" ? h("div", { className: "text-xs", style: sub }, "every ticket with test runs under qa/") : view === "live" ? h("div", { className: "text-xs", style: sub }, "the bots at work: lane run logs and coding tool transcripts, following the tail") : view === "usage" ? h("div", { className: "text-xs", style: sub }, "tokens and estimated cost: every lane and every coding tool run, against the plan windows") : view === "platform" ? h("div", { className: "text-xs", style: sub }, "what the platform does, down to the code; what landed on the base branch per area, explained") : view === "vault" ? h("div", { className: "text-xs", style: sub }, "vaults and the logins, keys and notes they hold; values open only when you ask") : h("div", { className: "text-xs", style: sub }, "every ticket this machine holds"),
+    view === "inbox" || view === "board" ? null : view === "qa" ? h(
+      "div",
+      { className: "text-xs", style: sub },
+      "every ticket with test runs under qa/"
+    ) : view === "live" ? h(
+      "div",
+      { className: "text-xs", style: sub },
+      "the bots at work: lane run logs and coding tool transcripts, following the tail"
+    ) : view === "usage" ? h(
+      "div",
+      { className: "text-xs", style: sub },
+      "tokens and estimated cost: every lane and every coding tool run, against the plan windows"
+    ) : view === "platform" ? h(
+      "div",
+      { className: "text-xs", style: sub },
+      "what the platform does, down to the code; what landed on the base branch per area, explained"
+    ) : view === "vault" ? h(
+      "div",
+      { className: "text-xs", style: sub },
+      "vaults and the logins, keys and notes they hold; values open only when you ask"
+    ) : h(
+      "div",
+      { className: "text-xs", style: sub },
+      "every ticket this machine holds"
+    ),
     h(
       "div",
       { className: "ml-auto flex items-center gap-1.5" },

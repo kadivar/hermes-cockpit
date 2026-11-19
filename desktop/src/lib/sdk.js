@@ -116,7 +116,9 @@ const CSS = `
 .cockpit-kb-chip{border-radius:9999px;border:1px solid;padding:.05rem .5rem;font-size:.6875rem;transition:background-color .15s,color .15s,border-color .15s}
 .cockpit-kb-input{min-width:14rem}
 @property --cockpit-kb-arc{syntax:'<angle>';inherits:false;initial-value:0deg}
-.cockpit-kb-arc{pointer-events:none;position:absolute;inset:-1px;border-radius:inherit;padding:1.5px;background:conic-gradient(from var(--cockpit-kb-arc),transparent 0deg,var(--cockpit-kb-tone,var(--ui-stroke-primary)) 55deg,transparent 110deg);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:cockpitKbArc 2.2s linear infinite}
+.cockpit-kb-arc{pointer-events:none;position:absolute;inset:-1px;border-radius:inherit;padding:1.5px;background:conic-gradient(from var(--cockpit-kb-arc),transparent 0deg,var(--cockpit-kb-tone,var(--ui-stroke-primary)) 55deg,transparent 110deg);\
+-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);\
+mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:cockpitKbArc 2.2s linear infinite}
 .cockpit-kb-arc.stale{--cockpit-kb-tone:#fbbf24;animation-duration:6s}
 @keyframes cockpitKbArc{to{--cockpit-kb-arc:360deg}}
 .cockpit-input{border:1px solid var(--ui-stroke-secondary);border-radius:4px;background:var(--ui-bg-elevated,transparent);color:var(--ui-text-primary);padding:.1rem .4rem;font-size:.75rem}
@@ -152,7 +154,11 @@ const openFile = async (path) => { try { await post('/open-file', { path }); } c
 const prButtons = (prs) => (prs || []).length ? h('span', { className: 'flex flex-wrap items-center gap-1' }, ...prs.map((p) =>
   h('button', { key: p.repo + p.number, type: 'button', onClick: (e) => { e.stopPropagation(); haptic('tap'); openWeb(p.url) }, title: `${p.title || ''}\n${p.url}`,
     className: 'rounded border px-2 py-0.5 text-xs whitespace-nowrap', style: { borderColor: p.merged ? 'var(--ui-text-quaternary)' : p.approvals && p.approvals.length ? 'var(--ui-success, #2a9d5c)' : stroke, color: p.merged ? 'var(--ui-text-tertiary)' : 'var(--ui-text-secondary)' } },
-    `${p.repo} #${p.number} ↗`, p.role === 'reviewer' ? h('span', { style: sub }, p.my_threads ? ` · you review · ${p.my_threads.resolved}/${p.my_threads.total} resolved` : ' · you review') : null, p.merged ? h('span', { style: sub }, ' merged') : p.approvals && p.approvals.length ? h('span', { style: { color: 'var(--ui-success, #2a9d5c)' } }, ' 👍') : null, p.new_count ? h('span', { className: 'ml-1 rounded px-1', style: { background: 'var(--ui-warning, #c98a00)', color: '#fff' } }, `${p.new_count} new`) : null))) : null
+    `${p.repo} #${p.number} ↗`, p.role === 'reviewer' ? h('span', { style: sub },
+      p.my_threads ? ` · you review · ${p.my_threads.resolved}/${p.my_threads.total} resolved` : ' · you review') : null,
+      p.merged ? h('span', { style: sub }, ' merged') : p.approvals && p.approvals.length ? h('span', { style: { color: 'var(--ui-success, #2a9d5c)' } },
+      ' 👍') : null, p.new_count ? h('span', { className: 'ml-1 rounded px-1', style: { background: 'var(--ui-warning, #c98a00)', color: '#fff' } },
+      `${p.new_count} new`) : null))) : null
 // a card's or a ticket's PRs: the open ones as buttons, the merged and closed ones under a collapsed "closed (n)" line
 const prList = (prs) => { const open = (prs || []).filter((p) => !p.closed); const shut = (prs || []).filter((p) => p.closed)
   return open.length || shut.length ? h('span', { className: 'flex flex-wrap items-center gap-1' }, prButtons(open),

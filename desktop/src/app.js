@@ -65,7 +65,11 @@ function KickoffForm({ onDone, initialMode = 'intake' }) {
   const ok = (mode === 'bumps' ? repos.length > 0 : /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)+$/.test(key)) && !full
   const go = async () => {
     if (!ok || busy) return; setBusy(true)
-    try { const r = await post('/kickoff', mode === 'bumps' ? { mode, repos, prompt } : { ticket: key, prompt, mode, evidence: files.map((f) => f.path), ...(mode === 'test' ? { env } : {}), ...(mode === 'test' && chrome ? { chrome: true } : {}) }); host.notify({ kind: 'success', title: `${mode === 'bumps' ? repos.join(', ') : key} → ${mode}${mode === 'test' ? ' on ' + env : ''}`, message: r.out }); qc.invalidateQueries({ queryKey: ['cockpit'] }); onDone() }
+    try { const r = await post('/kickoff', mode === 'bumps' ? { mode, repos, prompt } : { ticket: key, prompt, mode,
+      evidence: files.map((f) => f.path), ...(mode === 'test' ? { env } : {}),
+      ...(mode === 'test' && chrome ? { chrome: true } : {}) }); host.notify({ kind: 'success',
+      title: `${mode === 'bumps' ? repos.join(', ') : key} → ${mode}${mode === 'test' ? ' on ' + env : ''}`,
+      message: r.out }); qc.invalidateQueries({ queryKey: ['cockpit'] }); onDone() }
     catch (e) { host.notifyError(e, 'kickoff failed') } finally { setBusy(false) }
   }
   return h('div', { className: 'flex flex-col gap-2 border-b px-3 py-2 text-xs', style: { borderColor: 'var(--ui-accent)' } },
@@ -73,8 +77,12 @@ function KickoffForm({ onDone, initialMode = 'intake' }) {
     mode === 'test' ? h('div', { className: 'flex items-center gap-2' }, h('span', { style: sub }, 'where'), tabs(env, setEnv, envs.map((e) => [e.name, e.slot ? `${e.name} (a slot of this machine)` : `${e.name} (test accounts)`]))) : null,
     h('div', { style: sub }, mode === 'intake' ? 'A tracker key is enough: intake reads the ticket, reproduces on a free slot, proposes the plan on a card and asks you "go?" here. For an issue without a ticket, pick a key like ' + localKey(PROJECT) + ' and describe it; intake proposes the ticket too.'
       : mode === 'test' ? (!slotted
-        ? 'A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on staging with the test accounts in its vault (it never sees a password; a failed login asks you here in a masked form). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. Nothing destructive, nothing outside the test accounts; the test data it creates is kept as the reference and the evidence.'
-        : 'A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on its local slot (the ticket\'s worktree branches when there are any, else the base branch). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. The test data it creates is kept as the reference and the evidence.')
+        ? 'A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on staging with the test accounts in its vault (it never sees ' +
+          'a password; a failed login asks you here in a masked form). Every run comes back for your review with its results and evidence (failures recorded on video); only after ' +
+          'you accept does the post wait in the Outbox for you to publish. Nothing destructive, nothing outside the test accounts; the test data it creates is kept as the reference and the evidence.'
+        : 'A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on its local slot (the ticket\'s worktree branches when there ' +
+          'are any, else the base branch). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait ' +
+          'in the Outbox for you to publish. The test data it creates is kept as the reference and the evidence.')
       : mode === 'review' ? hintsOf(info.hints).review
       : mode === 'bumps' ? hintsOf(info.hints).bumps
       : plugged ? plugged.text || plugged.label
@@ -82,13 +90,19 @@ function KickoffForm({ onDone, initialMode = 'intake' }) {
     h('div', { className: 'flex gap-2' },
       mode === 'bumps' ? h('div', { className: 'flex flex-wrap items-center gap-2 text-xs' }, ...REPOS.map((r) => h('label', { key: r, className: 'flex items-center gap-1' }, h('input', { type: 'checkbox', checked: repos.includes(r), onChange: (e) => setRepos(e.target.checked ? [...repos, r] : repos.filter((x) => x !== r)) }), r))) :
       h('input', { value: ticket, onChange: (e) => setTicket(e.target.value), placeholder: 'TASK-100', autoFocus: true, className: 'w-32 rounded border bg-transparent px-1.5 py-0.5', style: { ...mono, borderColor: ok || !ticket ? stroke : 'var(--ui-danger, #d33)' } }),
-      h(ClearableTextarea, { value: prompt, onChange: (e) => setPrompt(e.target.value), rows: 2, placeholder: mode === 'intake' ? 'optional: what you already know, constraints, where to look, what not to touch' : mode === 'test' ? 'optional: scope, ACs to cover, test data to use, what not to touch' : mode === 'review' ? 'optional note for the reviewer (e.g. focus on the PDF path; "findings only" to skip the intents)' : 'your question', onPaste: ok ? onPasteImages(key, setFiles) : undefined, className: 'min-w-0 flex-1 rounded border bg-transparent px-1.5 py-0.5', style: { borderColor: stroke } })),
+      h(ClearableTextarea, { value: prompt, onChange: (e) => setPrompt(e.target.value), rows: 2,
+        placeholder: mode === 'intake' ? 'optional: what you already know, constraints, where to look, what not to touch' : mode === 'test' ? 'optional: scope, ACs to cover, test data to use, what not to touch' : mode === 'review' ? 'optional note for the reviewer (e.g. focus on the PDF path; "findings only" to skip the intents)' : 'your question',
+        onPaste: ok ? onPasteImages(key, setFiles) : undefined, className: 'min-w-0 flex-1 rounded border bg-transparent px-1.5 py-0.5',
+        style: { borderColor: stroke } })),
     mode === 'test' ? h('label', { className: 'flex items-center gap-1.5', title: 'this test kickoff drives the external browser (Chrome on its DevTools port, through Chrome MCP) for a few hours (Settings) instead of the built-in one; every other flow, and every supervisor card, runs on the built-in browser' },
       h('input', { type: 'checkbox', checked: chrome, disabled: Boolean(lent && lent.ticket !== key), onChange: (e) => setChrome(e.target.checked) }), 'use the external browser (my Chrome) for this test',
       lent ? h('span', { style: sub }, ` · lent to ${lent.ticket} until ${new Date(lent.until * 1000).toTimeString().slice(0, 5)} `, h('a', { href: '#', onClick: async (e) => { e.preventDefault(); try { await post('/shared-chrome-release', {}); scq.refetch && scq.refetch() } catch (err) { host.notifyError(err, 'release failed') } } }, 'release')) : null) : null,
     ok && mode !== 'bumps' ? h(Attach, { ticket: key, files, setFiles }) : null,
     full ? h('div', { className: 'rounded border px-2 py-1 text-xs', style: { borderColor: 'var(--ui-danger, #d33)', color: 'var(--ui-danger, #d33)' }, title: full.why }, `No capacity for ${full.label} right now: ${full.why}`) : null,
-    h('div', { className: 'flex gap-1.5' }, h('button', { type: 'button', disabled: busy || !ok || (mode === 'analyst' && !prompt.trim()), onClick: go, className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : mode === 'intake' ? 'Hand to intake' : mode === 'test' ? `Hand to a tester (${env})` : mode === 'review' ? 'Ask for the review' : 'Ask the analyst'), btn('Cancel', onDone)))
+    h('div', { className: 'flex gap-1.5' }, h('button', { type: 'button', disabled: busy || !ok || (mode === 'analyst' && !prompt.trim()),
+      onClick: go, className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' } },
+      busy ? 'working' : mode === 'intake' ? 'Hand to intake' : mode === 'test' ? `Hand to a tester (${env})` : mode === 'review' ? 'Ask for the review' : 'Ask the analyst'),
+      btn('Cancel', onDone)))
 }
 
 function OutboxPage({ initialView, openGroups } = {}) {   // initialView / openGroups: tests only; the page keeps reading the stored view
@@ -114,9 +128,18 @@ function OutboxPage({ initialView, openGroups } = {}) {   // initialView / openG
   const renumber = async () => { try { await post('/digest'); host.notify({ kind: 'info', message: 'Digest renumbered' }); refresh() } catch (e) { host.notifyError(e, 'renumber failed') } }
   const sweep = async () => { try { const r = await post('/sweep'); host.notify({ kind: 'info', title: 'Gatekeeper', message: r.out }) } catch (e) { host.notifyError(e, 'sweep failed') } }
   const toolbar = h('div', { className: 'flex items-center gap-3 px-3 py-2 border-b', style: { borderColor: stroke } },
-    h('div', { className: 'flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, seg(view, 'inbox', 'Inbox', setView), seg(view, 'board', 'Board', setView), seg(view, 'live', 'Live', setView), seg(view, 'worktrees', 'Tickets', setView), seg(view, 'qa', 'QA evidence', setView), seg(view, 'platform', 'Platform', setView), seg(view, 'usage', 'Usage', setView), seg(view, 'vault', 'Vault', setView), seg(view, 'settings', 'Settings', setView)),
+    h('div', { className: 'flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, seg(view, 'inbox', 'Inbox', setView),
+      seg(view, 'board', 'Board', setView), seg(view, 'live', 'Live', setView), seg(view, 'worktrees', 'Tickets', setView),
+      seg(view, 'qa', 'QA evidence', setView), seg(view, 'platform', 'Platform', setView), seg(view, 'usage', 'Usage', setView),
+      seg(view, 'vault', 'Vault', setView), seg(view, 'settings', 'Settings', setView)),
     h(PluginPages, {}),
-    view === 'inbox' || view === 'board' ? null : view === 'qa' ? h('div', { className: 'text-xs', style: sub }, 'every ticket with test runs under qa/') : view === 'live' ? h('div', { className: 'text-xs', style: sub }, 'the bots at work: lane run logs and coding tool transcripts, following the tail') : view === 'usage' ? h('div', { className: 'text-xs', style: sub }, 'tokens and estimated cost: every lane and every coding tool run, against the plan windows') : view === 'platform' ? h('div', { className: 'text-xs', style: sub }, 'what the platform does, down to the code; what landed on the base branch per area, explained') : view === 'vault' ? h('div', { className: 'text-xs', style: sub }, 'vaults and the logins, keys and notes they hold; values open only when you ask') : h('div', { className: 'text-xs', style: sub }, 'every ticket this machine holds'),
+    view === 'inbox' || view === 'board' ? null : view === 'qa' ? h('div', { className: 'text-xs', style: sub },
+      'every ticket with test runs under qa/') : view === 'live' ? h('div', { className: 'text-xs', style: sub },
+      'the bots at work: lane run logs and coding tool transcripts, following the tail') : view === 'usage' ? h('div', { className: 'text-xs', style: sub },
+      'tokens and estimated cost: every lane and every coding tool run, against the plan windows') : view === 'platform' ? h('div',
+      { className: 'text-xs', style: sub }, 'what the platform does, down to the code; what landed on the base branch per area, explained') : view === 'vault' ? h('div',
+      { className: 'text-xs', style: sub }, 'vaults and the logins, keys and notes they hold; values open only when you ask') : h('div',
+      { className: 'text-xs', style: sub }, 'every ticket this machine holds'),
     h('div', { className: 'ml-auto flex items-center gap-1.5' },
       h(CapacityPills, {}),
       btn(kick ? 'Close' : '+ Kick off', () => setKick(!kick), { accent: !kick, title: 'a ticket key (or a described issue) → intake proposes a plan and asks you "go?" here' }),

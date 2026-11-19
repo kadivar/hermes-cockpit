@@ -64,7 +64,11 @@ function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
             h('textarea', { value: text, onChange: (e) => setText(e.target.value), rows: 3, className: 'rounded border bg-transparent px-2 py-1', style: { borderColor: stroke, resize: 'vertical' } }),
             h('div', null, h('button', { type: 'button', disabled: busy || !String(text).trim(), onClick: saveVerdict, className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'saving…' : 'Save verdict'))),
           h(Section, { key: 'f', title: `Files by area (${(c.functional || []).length} functional of ${(c.files || []).length})` }, h('div', { className: 'flex flex-col gap-0.5' }, ...(c.files || []).map((f) => { const path = fileOf(f); const row = typeof f === 'string' ? {} : (f || {}); const ids = (c.attribution || {})[path]; const fn = (c.functional || []).includes(path)
-            return h('div', { key: path, className: 'flex gap-2' }, h('span', { style: { ...mono, color: fn ? undefined : 'var(--ui-text-quaternary)' } }, path), row.add == null ? null : h('span', { style: { color: '#2ea043' } }, `+${row.add}`), row.del_ == null ? null : h('span', { style: { color: '#f85149' } }, `−${row.del_}`), h('span', { style: sub }, fn ? (ids && ids.length ? ids.map(title).join(', ') : 'unmapped') : 'not functional')) }))),
+            return h('div', { key: path, className: 'flex gap-2' },
+              h('span', { style: { ...mono, color: fn ? undefined : 'var(--ui-text-quaternary)' } }, path),
+              row.add == null ? null : h('span', { style: { color: '#2ea043' } }, `+${row.add}`),
+              row.del_ == null ? null : h('span', { style: { color: '#f85149' } }, `−${row.del_}`),
+              h('span', { style: sub }, fn ? (ids && ids.length ? ids.map(title).join(', ') : 'unmapped') : 'not functional')) }))),
           h(Section, { key: 'd', title: 'PR description' }, h(RichMd, { html: c.body_html })),
           h(Section, { key: 'x', title: 'Diff (from the forge)' }, c.diff && c.diff.diff ? h(DiffView, { data: c.diff }) : h('div', { style: sub }, (c.diff && c.diff.note) || 'no diff'))])))
 }
@@ -134,7 +138,9 @@ function MapPopover({ node, byId, changes, onDetails, onClose, onOpenChange, onR
       { label: 'HLD role', text: node.hld },
       { label: node.kind === 'component' ? 'Used by' : 'Depends on', items: (node.kind === 'component' ? node.used_by : node.depends || []).map(title) }] }),
     changes.length ? h('div', { className: 'flex flex-col gap-1' }, h('div', { className: 'cockpit-head' }, `changes on ${base} (${changes.length})`), ...changes.slice(0, 8).map((c) => h('div', { key: c.repo + c.number, className: 'flex items-center gap-2 cockpit-row rounded px-1 cursor-pointer', onClick: () => onOpenChange(c) },
-      !c.seen && c.status !== 'skipped' ? h('span', { style: { color: 'var(--ui-accent)' } }, '●') : h('span', { style: sub }, '·'), h('span', { style: mono }, `${c.repo} #${c.number}`), h('span', { className: 'truncate', title: c.title }, changeLabel(c)), h('span', { className: 'ml-auto whitespace-nowrap', style: { color: (STATUS_MARK[c.status] || [])[1] } }, (STATUS_MARK[c.status] || [c.status])[0]))),
+      !c.seen && c.status !== 'skipped' ? h('span', { style: { color: 'var(--ui-accent)' } }, '●') : h('span', { style: sub }, '·'),
+        h('span', { style: mono }, `${c.repo} #${c.number}`), h('span', { className: 'truncate', title: c.title }, changeLabel(c)),
+        h('span', { className: 'ml-auto whitespace-nowrap', style: { color: (STATUS_MARK[c.status] || [])[1] } }, (STATUS_MARK[c.status] || [c.status])[0]))),
       changes.length > 8 ? h('div', { style: sub }, `… ${changes.length - 8} more in Details`) : null) : h('div', { style: sub }, `no changes on ${base} in this window`))
 }
 // the anchors card: the anchor list (default) or, on its second tab, what changed on the base branch under those anchors in the window
@@ -142,7 +148,11 @@ function AnchorsCard({ node, root, days, base = 'the base branch' }) {
   const [tab, setTab] = useState('anchors')
   return h('div', { className: 'flex flex-col gap-2' },
     h('div', { className: 'flex items-center gap-1 self-start rounded border p-0.5', style: { borderColor: stroke } }, seg(tab, 'anchors', 'Anchors', setTab), seg(tab, 'diff', `Diff on ${base} (${RANGE_LABEL[days] || days + ' days'})`, setTab)),
-    tab === 'anchors' ? h('div', { className: 'flex flex-col gap-1' }, ...node.anchors.map((a, i) => h('div', { key: i }, h('div', { className: 'font-medium', style: mono }, a.repo), ...a.paths.map((pth) => h('div', { key: pth, className: 'flex items-center gap-2 pl-2' }, h('span', { style: mono }, pth), btn('Reveal', () => CTX.os.revealPath(`${root}/${a.repo}/${pth.replace(/\*.*$/, '')}`)))), a.key && a.key.length ? h('div', { className: 'pl-2', style: sub }, 'key: ' + a.key.join(', ')) : null)))
+    tab === 'anchors' ? h('div', { className: 'flex flex-col gap-1' },
+      ...node.anchors.map((a, i) => h('div', { key: i }, h('div', { className: 'font-medium', style: mono }, a.repo),
+      ...a.paths.map((pth) => h('div', { key: pth, className: 'flex items-center gap-2 pl-2' }, h('span', { style: mono }, pth),
+      btn('Reveal', () => CTX.os.revealPath(`${root}/${a.repo}/${pth.replace(/\*.*$/, '')}`)))),
+      a.key && a.key.length ? h('div', { className: 'pl-2', style: sub }, 'key: ' + a.key.join(', ')) : null)))
       : h(NodeDiff, { id: node.id, days, base }))
 }
 function NodeDiff({ id, days, base = 'the base branch' }) {
@@ -185,7 +195,12 @@ function Platform() {
   const changeRow = (c) => { const m = STATUS_MARK[c.status] || [c.status, undefined]
     return h('div', { key: c.repo + c.number, className: 'grid gap-2 cockpit-row rounded px-1 py-0.5 cursor-pointer items-center', style: { gridTemplateColumns: '5.5rem 9rem 1fr 10rem 6rem', opacity: c.seen && c.status !== 'pending' ? 0.75 : 1 }, onClick: () => setOpenChange({ repo: c.repo, number: c.number }) },
       h('span', { style: sub }, (c.merged_at || '').slice(5, 16).replace('T', ' ')), h('span', { style: mono }, `${c.repo} #${c.number}`), h('span', { className: 'truncate', title: c.title }, !c.seen && c.status !== 'skipped' ? h('span', { style: { color: 'var(--ui-accent)' } }, '● ') : null, changeLabel(c)),
-      h('span', { className: 'truncate', style: sub }, (c.nodes || []).map((id) => (byId[id] && byId[id].title) || id).join(', ') || c.reason || ''), h('span', { className: 'flex items-center gap-1', style: { color: m[1] } }, m[0], !c.seen && c.status !== 'skipped' ? h('button', { type: 'button', onClick: (e) => { e.stopPropagation(); markRead([c]) }, title: 'mark as read', className: 'rounded px-1 text-[0.6875rem]', style: { border: `1px solid ${stroke}`, color: 'var(--ui-accent)' } }, '✓') : null, c.seen ? h('button', { type: 'button', onClick: (e) => { e.stopPropagation(); markUnread([c]) }, title: 'undo seen', className: 'rounded px-1 text-[0.6875rem]', style: { border: `1px solid ${stroke}` } }, 'undo') : null)) }
+      h('span', { className: 'truncate', style: sub }, (c.nodes || []).map((id) => (byId[id] && byId[id].title) || id).join(', ') || c.reason || ''),
+        h('span', { className: 'flex items-center gap-1', style: { color: m[1] } }, m[0],
+        !c.seen && c.status !== 'skipped' ? h('button', { type: 'button', onClick: (e) => { e.stopPropagation(); markRead([c]) }, title: 'mark as read',
+        className: 'rounded px-1 text-[0.6875rem]', style: { border: `1px solid ${stroke}`, color: 'var(--ui-accent)' } }, '✓') : null,
+        c.seen ? h('button', { type: 'button', onClick: (e) => { e.stopPropagation(); markUnread([c]) }, title: 'undo seen',
+        className: 'rounded px-1 text-[0.6875rem]', style: { border: `1px solid ${stroke}` } }, 'undo') : null)) }
   const markRead = async (cs) => { try { for (const c of cs) await post('/platform-seen', { repo: c.repo, number: c.number }); refresh() } catch (e) { host.notifyError(e, 'failed') } }
   const markUnread = async (cs) => { try { for (const c of cs) await post('/platform-unseen', { repo: c.repo, number: c.number }); refresh() } catch (e) { host.notifyError(e, 'undo seen failed') } }
   const node = sel ? byId[sel] : null
@@ -199,8 +214,16 @@ function Platform() {
         { label: 'LLD', text: node.lld },
         { label: node.kind === 'component' ? 'Used by' : 'Depends on', items: (node.kind === 'component' ? node.used_by : node.depends || []).map((id) => (byId[id] && byId[id].title) || id) }] })),
       (node.anchors || []).length ? h(Section, { title: `Code anchors (${node.anchors.reduce((n, a) => n + a.paths.length, 0)})`, open: true }, h(AnchorsCard, { node, root: d.root, days, base })) : null,
-      node.kind === 'area' ? h(Section, { title: `Features (${nodes.filter((n) => n.parent === node.id).length})`, open: true }, ...nodes.filter((n) => n.parent === node.id).map((f) => h('div', { key: f.id, className: 'flex gap-2 cockpit-row rounded px-1 cursor-pointer', onClick: () => setSel(f.id) }, h('span', { className: 'font-medium' }, f.title), h('span', { className: 'truncate', style: sub }, f.user)))) : null,
-      h(Section, { title: `Changes on ${base} (${nodeChanges.length} in the last ${RANGE_LABEL[days] || days + ' days'})`, open: true, extra: (() => { const unread = nodeChanges.filter((c) => !c.seen && c.status !== 'skipped'); return unread.length ? h('button', { type: 'button', onClick: () => markRead(unread), title: `mark the ${unread.length} unread change(s) of this node as read`, className: 'rounded px-1.5 py-0.5 text-xs', style: { border: `1px solid ${stroke}`, color: 'var(--ui-accent)' } }, `✓ read (${unread.length})`) : null })() }, nodeChanges.length ? h('div', { className: 'flex flex-col' }, ...nodeChanges.map(changeRow)) : h('div', { style: sub }, 'nothing landed here in this window')))
+      node.kind === 'area' ? h(Section, { title: `Features (${nodes.filter((n) => n.parent === node.id).length})`, open: true },
+        ...nodes.filter((n) => n.parent === node.id).map((f) => h('div',
+        { key: f.id, className: 'flex gap-2 cockpit-row rounded px-1 cursor-pointer', onClick: () => setSel(f.id) },
+        h('span', { className: 'font-medium' }, f.title), h('span', { className: 'truncate', style: sub }, f.user)))) : null,
+      h(Section, { title: `Changes on ${base} (${nodeChanges.length} in the last ${RANGE_LABEL[days] || days + ' days'})`, open: true,
+        extra: (() => { const unread = nodeChanges.filter((c) => !c.seen && c.status !== 'skipped'); return unread.length ? h('button',
+        { type: 'button', onClick: () => markRead(unread), title: `mark the ${unread.length} unread change(s) of this node as read`,
+        className: 'rounded px-1.5 py-0.5 text-xs', style: { border: `1px solid ${stroke}`, color: 'var(--ui-accent)' } },
+        `✓ read (${unread.length})`) : null })() }, nodeChanges.length ? h('div', { className: 'flex flex-col' }, ...nodeChanges.map(changeRow)) : h('div',
+        { style: sub }, 'nothing landed here in this window')))
     : null
   const pickedNode = picked ? byId[picked] : null
   const canvas = h('div', { className: 'relative min-w-0 flex-1 min-h-0' },
@@ -216,12 +239,20 @@ function Platform() {
       h('div', { className: 'flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke }, title: 'window for badges, the feed and each node\'s changes' }, ...[1, 7, 14, 30].map((v) => seg(days, v, RANGE_LABEL[v], setDays))),
       mode === 'feed' ? h('label', { className: 'flex items-center gap-1 cursor-pointer' }, h('input', { type: 'checkbox', checked: showAll, onChange: (e) => setShowAll(e.target.checked) }), 'include skipped') : null,
       h('span', { className: 'ml-auto', style: sub }, lastScan ? `last scan ${ago(lastScan)} ago · map built ${d.map.built ? ago(d.map.built) + ' ago' : 'never'}` : 'never scanned'),
-      btn(busy ? 'scanning…' : 'Scan now', async () => { setBusy(true); try { const r = await post('/platform-scan', { days: 7 }); host.notify({ kind: 'info', title: `${r.base || base} scan`, message: (r.out || '').slice(-600) }); refresh() } catch (e) { host.notifyError(e, 'scan failed') } finally { setBusy(false) } }, { title: `reads of merged pull requests on ${base}; an analyst card for the ones that need a verdict` }),
+      btn(busy ? 'scanning…' : 'Scan now', async () => { setBusy(true); try { const r = await post('/platform-scan',
+        { days: 7 }); host.notify({ kind: 'info', title: `${r.base || base} scan`,
+        message: (r.out || '').slice(-600) }); refresh() } catch (e) { host.notifyError(e, 'scan failed') } finally { setBusy(false) } },
+        { title: `reads of merged pull requests on ${base}; an analyst card for the ones that need a verdict` }),
       btn('Mark all seen', async () => { try { await post('/platform-seen', { all: true }); refresh() } catch (e) { host.notifyError(e, 'failed') } })),
     mode === 'advisories' ? h(AdvisoriesTab, { data: aq.data, onDone: () => aq.refetch && aq.refetch() }) : h('div', { className: 'flex min-h-0 flex-1' },
       h('div', { className: 'overflow-auto p-2', style: { width: '22rem', minWidth: '18rem', borderRight: `1px solid ${stroke}` } }, nodes.length ? tree : h('div', { className: 'text-xs', style: sub }, d.hint || 'no platform map yet. Ask the platform-map skill to write platform/map.yaml, then Scan now')),
       mode === 'feed' ? h(Pane, { onClose: () => setMode('tree') }, feed) : node ? h(Pane, { onClose: () => setSel(null) }, detail) : canvas),
-    openChange ? h(ChangeModal, { repo: openChange.repo, number: openChange.number, byId, onClose: () => setOpenChange(null), onSeen: async () => { try { await post('/platform-seen', openChange); qc.invalidateQueries({ queryKey: ['cockpit', 'platform-change', openChange.repo, openChange.number] }); refresh() } catch (e) { host.notifyError(e, 'failed') } }, onUnseen: async () => { try { await post('/platform-unseen', openChange); qc.invalidateQueries({ queryKey: ['cockpit', 'platform-change', openChange.repo, openChange.number] }); refresh() } catch (e) { host.notifyError(e, 'undo seen failed') } } }) : null)
+    openChange ? h(ChangeModal, { repo: openChange.repo, number: openChange.number, byId, onClose: () => setOpenChange(null),
+      onSeen: async () => { try { await post('/platform-seen', openChange); qc.invalidateQueries({ queryKey: ['cockpit', 'platform-change', openChange.repo,
+      openChange.number] }); refresh() } catch (e) { host.notifyError(e, 'failed') } },
+      onUnseen: async () => { try { await post('/platform-unseen',
+      openChange); qc.invalidateQueries({ queryKey: ['cockpit', 'platform-change', openChange.repo,
+      openChange.number] }); refresh() } catch (e) { host.notifyError(e, 'undo seen failed') } } }) : null)
 }
 
 export { Platform, MapGraph, MapPopover, ChangeModal, layoutMap, STATUS_MARK, RANGE_LABEL, changeLabel, fileOf }

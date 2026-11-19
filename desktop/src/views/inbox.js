@@ -126,13 +126,18 @@ function BlockedCard({ c, refresh }) {
         h('div', { className: 'cockpit-head mb-1', style: { color: 'var(--ui-danger, #d33)' } }, 'not ready for your review'),
         h('div', { className: 'mb-2' }, c.not_ready.includes('(no results table)') ? 'No results table was found for this run (a table with a Result column).' : onlyShots(c) ? `Rows ${rowsOf(c).join(', ')} passed but link no screenshot of the verified state (text evidence only).` : `Rows ${rowsOf(c).join(', ')} are still blocked, not run or waiting for your result, so the run is not finished.`),
         h('div', { className: 'flex flex-wrap items-center gap-2' },
-          primary(onlyShots(c) ? 'Send back: take the screenshots' : 'Send back: finish those rows', () => send(onlyShots(c) ? `take the screenshots of rows ${rowsOf(c).join(', ')} first (a screenshot from your browser_exec session, copied to evidences/), then ask for the review again` : `finish rows ${rowsOf(c).join(', ')} first: a run with blocked or not-run rows is not finished, so it is not ready for review`), { bg: 'var(--ui-danger, #d33)' }),
+          primary(onlyShots(c) ? 'Send back: take the screenshots' : 'Send back: finish those rows',
+            () => send(onlyShots(c) ? `take the screenshots of rows ${rowsOf(c).join(', ')} first (a screenshot from your browser_exec session, copied to evidences/), then ask for the review again` : `finish rows ${rowsOf(c).join(', ')} first: a run with blocked or not-run rows is not finished, so it is not ready for review`),
+            { bg: 'var(--ui-danger, #d33)' }),
           onlyShots(c) ? primary('go without screenshots', () => send('go without screenshots: the text evidence is accepted for this run'), { title: 'accept this run as it is: the text evidence stands for these rows, the results post may follow', bg: 'var(--ui-success, #2a9d5c)' }) : null)) : null,
       h('div', { className: 'rounded-md border px-3 py-2', style: { borderColor: stroke } }, h('div', { className: 'cockpit-head mb-1' }, 'the card'), cq.data ? h(CardView, { c: cq.data }) : h('div', { className: 'text-xs', style: sub }, 'loading the card'))),
     // answer bar: pinned to the bottom of the pane (a staging login request gets the masked form instead)
     credentialAsk(c.question) ? h(CredentialsForm, { c, ask: credentialAsk(c.question), refresh }) : c.pack_ask && c.pack_ask.name ? h(PackAskForm, { c, refresh }) : h('div', { className: 'mt-2 flex flex-col gap-2 rounded-md border px-3 py-2', style: { borderColor: 'var(--ui-accent)', background: 'rgba(56,139,253,.06)' } },
       h('div', { className: 'cockpit-head' }, 'your answer'),
-      h(ClearableTextarea, { value: text, onChange: (e) => setText(e.target.value), rows: 3, placeholder: 'go · go with changes: <what to change> · the information the lane asked for · stop (closes the card)', className: 'w-full rounded border bg-transparent px-2 py-1.5 text-xs', style: { borderColor: stroke, resize: 'vertical' }, onKeyDown: (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send() } }),
+      h(ClearableTextarea, { value: text, onChange: (e) => setText(e.target.value), rows: 3,
+        placeholder: 'go · go with changes: <what to change> · the information the lane asked for · stop (closes the card)',
+        className: 'w-full rounded border bg-transparent px-2 py-1.5 text-xs', style: { borderColor: stroke, resize: 'vertical' },
+        onKeyDown: (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) send() } }),
       h('div', { className: 'flex items-center gap-2' },
         notReady(c) ? null : primary('go', () => send('go'), { title: 'the plan is approved: start', bg: 'var(--ui-success, #2a9d5c)' }),   // an unfinished run cannot be accepted
         primary('stop', () => send('stop: do not continue; I will take it from here.'), { title: 'closes the card; nothing re-runs', bg: 'var(--ui-danger, #d33)' }),
@@ -173,7 +178,10 @@ function ReReviewPanel({ ticket, pr, onDone }) {
     tab === 'diff' ? h(PrDiffPanel, { ticket, pr }) : h('div', { className: 'flex flex-col gap-3' },
     h(TicketTools, { ticket, part: 'chat' }),
     (() => { const quiet = pr.last_activity ? (Date.now() - toMs(pr.last_activity)) / 60000 : null
-      const verdict = pr.re_requested ? ['The author re-requested your review: good time.', 'var(--ui-success, #2a9d5c)'] : (mt.total && mt.resolved === mt.total) ? ['All your threads are resolved: good time.', 'var(--ui-success, #2a9d5c)'] : quiet != null && quiet < 60 && (mt.replied || sr.commits) ? ['The author moved in the last hour: probably still patching.', 'var(--ui-warning, #c98a00)'] : ['No signal that the author is done; re-review when you want a look anyway.', 'var(--ui-text-tertiary)']
+      const verdict = pr.re_requested ? ['The author re-requested your review: good time.',
+        'var(--ui-success, #2a9d5c)'] : (mt.total && mt.resolved === mt.total) ? ['All your threads are resolved: good time.',
+        'var(--ui-success, #2a9d5c)'] : quiet != null && quiet < 60 && (mt.replied || sr.commits) ? ['The author moved in the last hour: probably still patching.',
+        'var(--ui-warning, #c98a00)'] : ['No signal that the author is done; re-review when you want a look anyway.', 'var(--ui-text-tertiary)']
       return h(Section, { title: 'Brief', open: true, color: 'var(--ui-accent)' }, h(BriefGrid, { fields: [
         { label: 'Timing', text: verdict[0], color: verdict[1] },
         { label: 'Your threads', text: `${mt.total || 0} opened · ${mt.resolved || 0} resolved · ${mt.replied || 0} replied by the author` },
@@ -181,7 +189,10 @@ function ReReviewPanel({ ticket, pr, onDone }) {
         { label: 'Last activity', text: pr.last_activity ? ago(pr.last_activity) + ' ago' : '–' },
         { label: 'Re-review does', text: hints.rereview }] })) })(),
     h(TicketTools, { ticket, part: 'demo' }),
-    (pr.replies || []).length ? h(Section, { title: `The author's replies in your threads (${pr.replies.length})` }, ...pr.replies.map((c, i) => h('div', { key: i, className: 'rounded border px-2 py-1', style: { borderColor: stroke } }, h('div', { style: sub }, `${c.author || ''} · ${c.at ? ago(c.at) + ' ago' : ''}`), (c.html ? h(RichMd, { html: c.html }) : h('div', { className: 'whitespace-pre-wrap' }, (c.body || c.text || '').slice(0, 1200)))))) : null,
+    (pr.replies || []).length ? h(Section, { title: `The author's replies in your threads (${pr.replies.length})` },
+      ...pr.replies.map((c, i) => h('div', { key: i, className: 'rounded border px-2 py-1', style: { borderColor: stroke } },
+      h('div', { style: sub }, `${c.author || ''} · ${c.at ? ago(c.at) + ' ago' : ''}`),
+      (c.html ? h(RichMd, { html: c.html }) : h('div', { className: 'whitespace-pre-wrap' }, (c.body || c.text || '').slice(0, 1200)))))) : null,
     h(ClearableTextarea, { value: note, onChange: (e) => setNote(e.target.value), rows: 3, placeholder: 'optional note for the reviewer, e.g. the author says everything is addressed; focus on thread 2 and the new migration', className: 'rounded border bg-transparent px-2 py-1', style: { borderColor: stroke } }),
     h('div', { className: 'flex gap-1.5' }, h('button', { type: 'button', disabled: busy, onClick: go, className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : 'Re-review what changed'), btn('Open PR', () => openWeb(pr.url)))))
 }
@@ -254,7 +265,9 @@ function memberStep(x) {
 // "Open" = waiting at the gate, plus a published push whose CI is still running or failed and not yet handled (it is not over until CI is)
 const stillOpen = (r) => OPEN.has(r.status) || (r.status === 'published' && (r.type === 'push-branch' || r.type === 'pr-patch-apply') && r.ci && (r.ci.state === 'running' || (r.ci.state === 'failed' && !r.ci.handled)))
 const DAY = 86400000
-const GROUPS = [['flight', 'In flight', 'at the gate or in the pipeline: the gatekeeper\'s, a lane\'s, or publishing with the row it follows — not yours yet'], ['advisories', 'Advisories', 'every advisory the stack watch knows, the backlog included — the alerts are your rows above; a 🤖 pill means a bump PR already covers it'], ['published', 'Published today', 'what left the machine in the last 24 h; search for older ones'], ['dropped', 'Dropped', '']]
+const GROUPS = [['flight', 'In flight', 'at the gate or in the pipeline: the gatekeeper\'s, a lane\'s, or publishing with the row it follows — not yours yet'],
+  ['advisories', 'Advisories', 'every advisory the stack watch knows, the backlog included — the alerts are your rows above; a 🤖 pill means a bump PR already covers it'],
+  ['published', 'Published today', 'what left the machine in the last 24 h; search for older ones'], ['dropped', 'Dropped', '']]
 // the row of an Inbox item: the Outbox's columns — the type (and its skills mark, PR, CI when an intent is behind it), the action as the status
 function itemRow(it, selected, onClick, compact) {
   const r = it.row || (it.group && it.group.members[0].row) || null
@@ -282,7 +295,11 @@ function BumpsPanel({ repo, prs, onDone, release }) {
       h('a', { href: p.url, onClick: (e) => { e.preventDefault(); openWeb(p.url) }, style: mono }, `#${p.number}`), h('span', null, p.title), h('span', { style: sub }, p.head)))),
     h(ClearableTextarea, { value: note, onChange: (e) => setNote(e.target.value), rows: 2, placeholder: 'optional: a note for the lane (skip the major bump, …)', className: 'rounded border bg-transparent px-1.5 py-1', style: { borderColor: stroke } }),
     h('div', { className: 'flex gap-1.5' },
-      release ? btn('Release selected', () => act('/bumps-release', { repo, numbers: chosen }, `${repo}: released`), { title: 'return the selected pull requests to the candidates', disabled: busy || !chosen.length }) : h('button', { type: 'button', disabled: busy || !chosen.length, onClick: () => act('/kickoff', { mode: 'bumps', repo, prs: chosen, prompt: note }, `${repo}: bumps started`), className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : `Start ${chosen.length} PR(s)`),
+      release ? btn('Release selected', () => act('/bumps-release', { repo, numbers: chosen }, `${repo}: released`),
+        { title: 'return the selected pull requests to the candidates', disabled: busy || !chosen.length }) : h('button',
+        { type: 'button', disabled: busy || !chosen.length, onClick: () => act('/kickoff', { mode: 'bumps', repo, prs: chosen, prompt: note },
+        `${repo}: bumps started`), className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40',
+        style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : `Start ${chosen.length} PR(s)`),
       release ? null : btn('Dismiss selected', () => act('/bumps-dismiss', { repo, numbers: chosen }, `${repo}: dismissed`), { title: 'hidden until the PR\'s head moves (a new bump)', disabled: busy || !chosen.length })))
 }
 // the day's standup note: the cron's draft, editable; Update drafts again from the records, Confirm sends it (the human's act)
@@ -296,7 +313,9 @@ function StandupPanel({ d, onDone }) {
     h(Section, { title: 'Preview', open: true }, h(RichMd, { html: d.markdown_html || '' })),
     h(ClearableTextarea, { value: text, onChange: (e) => setText(e.target.value), rows: 12, className: 'w-full rounded border bg-transparent px-2 py-1.5 text-xs', style: { borderColor: stroke, resize: 'vertical', fontFamily: 'var(--ui-font-mono, ui-monospace, Menlo, monospace)' } }),
     h('div', { className: 'flex items-center gap-2' },
-      h('button', { type: 'button', disabled: busy || !text.trim(), onClick: () => act('/standup-confirm', { day: d.day, text }, 'standup sent'), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' }, title: 'sends this text through the pack notify command and closes the row' }, busy ? 'working' : 'Confirm & send'),
+      h('button', { type: 'button', disabled: busy || !text.trim(), onClick: () => act('/standup-confirm', { day: d.day, text }, 'standup sent'),
+        className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' },
+        title: 'sends this text through the pack notify command and closes the row' }, busy ? 'working' : 'Confirm & send'),
       btn('Update', () => act('/standup-update', {}, 'standup drafted again'), { title: 'draft again from the records, up to this minute (edits are lost)', disabled: busy })))
 }
 // a gate's refusal nobody resolved (cockpitlib.refusals): the reason, the card that ended with it, Send back to its lane or Dismiss
@@ -310,7 +329,10 @@ function RefusalPanel({ r, onDone }) {
     h('div', { style: sub }, `${r.card_lane || r.lane} tried it on card ${r.card || '?'} (${r.card_title || '?'}), which ended ${r.card_status || ''} without fixing it${r.intent ? `; intent ${r.intent}` : ''}. Nothing reached the forge or tracker.`),
     h(ClearableTextarea, { value: note, onChange: (e) => setNote(e.target.value), rows: 3, placeholder: 'optional: your decision or a hint for the lane', className: 'w-full rounded border bg-transparent px-2 py-1 text-xs', style: { borderColor: stroke } }),
     h('div', { className: 'flex items-center gap-2' },
-      h('button', { type: 'button', disabled: busy, onClick: () => act('/refusal-send-back', `${r.ticket}: sent back`), className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' }, title: 'a card to the same kind of lane with the refusal and your note: it fixes the cause and makes the act again, or asks you one question' }, 'Send back to the lane'),
+      h('button', { type: 'button', disabled: busy, onClick: () => act('/refusal-send-back', `${r.ticket}: sent back`),
+        className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' },
+        title: 'a card to the same kind of lane with the refusal and your note: it fixes the cause and makes the act again, or asks you one question' },
+        'Send back to the lane'),
       btn('Dismiss', () => act('/refusal-dismiss', `${r.ticket}: dismissed`), { disabled: busy, title: 'it is fine as it is: the row leaves (a new refusal brings it back)' })))
 }
 // card: the blocked card that asked, when the board row is known (its ❓ row is folded into this one); openCard opens that
@@ -373,7 +395,11 @@ function AnswerPanel({ a, onDone }) {
       h('div', { className: 'cockpit-head mb-1' }, 'the answer'),
       a.summary_html ? h(RichMd, { html: a.summary_html, className: 'leading-relaxed' }) : h('div', { style: sub }, 'the card ended without a summary; the files below are the answer')),
     refs.length ? h('div', { className: 'flex flex-col gap-1' }, h('div', { className: 'cockpit-head' }, `References (${refs.length})`),
-      h('div', { className: 'flex flex-wrap gap-1' }, ...refs.map((f) => h('span', { key: f.path, className: 'flex items-center gap-1 rounded border px-1', style: { borderColor: stroke, ...(f.shared ? { borderStyle: 'dashed' } : {}) }, title: f.shared ? `${f.rel || f.path} · the ticket's file: a later card rewrote it, so it is listed here as shared` : (f.rel || f.path), 'data-shared': f.shared ? '1' : undefined },
+      h('div', { className: 'flex flex-wrap gap-1' }, ...refs.map((f) => h('span',
+        { key: f.path, className: 'flex items-center gap-1 rounded border px-1',
+        style: { borderColor: stroke, ...(f.shared ? { borderStyle: 'dashed' } : {}) },
+        title: f.shared ? `${f.rel || f.path} · the ticket's file: a later card rewrote it, so it is listed here as shared` : (f.rel || f.path),
+        'data-shared': f.shared ? '1' : undefined },
         h('button', { type: 'button', onClick: () => openFile(f.path), style: { color: 'var(--ui-accent)' } }, f.name), f.shared ? h('span', { style: sub }, 'shared') : null, copyBtn(f.rel || f.path, 'path')))))
       : h('div', { style: sub }, 'no file under qa/ was written by this card'),
     a.report_html ? h(Section, { title: `Report · ${a.report_name || ''}` }, h(RichMd, { html: a.report_html, className: 'leading-relaxed' })) : null,
@@ -413,7 +439,10 @@ function Inbox({ rows, refresh, openAll }) {
   // thing a second time, and the human who only wanted to lend the login had two rows for one decision
   const privileged = (q.data && q.data.privileged) || []
   const lendAsked = new Set(privileged.map((p) => p.card).filter(Boolean))
-  for (const c of cards.filter((x) => (x.status === 'blocked' || x.status === 'triage') && !x.waits_publish && !lendAsked.has(x.id) && !(notReady(x) && !x.parked && Date.now() / 1000 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: 'b' + c.id, icon: '❓', ticket: c.ticket || '', what: `${c.assignee}${c.status === 'triage' ? ' (asked twice)' : ''} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, ' ').slice(0, 140)}`, action: notReady(c) ? 'send back' : credentialAsk(c.question) ? 'staging login' : 'answer', ts: c.created_at ? new Date(c.created_at * 1000).toISOString() : null, color: 'var(--ui-warning, #c98a00)', card: c })
+  for (const c of cards.filter((x) => (x.status === 'blocked' || x.status === 'triage') && !x.waits_publish && !lendAsked.has(x.id) && !(notReady(x) && !x.parked && Date.now() / 1000 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: 'b' + c.id,
+    icon: '❓', ticket: c.ticket || '', what: `${c.assignee}${c.status === 'triage' ? ' (asked twice)' : ''} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, ' ').slice(0, 140)}`,
+    action: notReady(c) ? 'send back' : credentialAsk(c.question) ? 'staging login' : 'answer',
+    ts: c.created_at ? new Date(c.created_at * 1000).toISOString() : null, color: 'var(--ui-warning, #c98a00)', card: c })
   // a finished question card: the answer and its files, until you use them (reopen, rework, kick off) or dismiss the row
   for (const a of (q.data && q.data.answers) || []) items.push({ key: 'ans' + a.card, icon: '💡', ticket: a.ticket || '', what: `${a.lane || a.mode || 'the analyst'} answered: ${(a.summary || (a.references || []).map((f) => f.name).join(', ') || a.title || '').replace(/\s+/g, ' ').slice(0, 140)}`, action: 'use answer', ts: a.completed || null, color: 'var(--ui-accent)', answer: a })
   // a tracker comment added or edited while a ticket's done row waits: read and dismiss
@@ -447,13 +476,18 @@ function Inbox({ rows, refresh, openAll }) {
     // PR comments and CI belong to the PR, not to each intent: report them once per PR / sha
     if (r.ci && r.ci.state === 'failed' && !r.ci.handled && !r.ci.analysing && !seenCi.has(r.ticket + r.ci.sha)) { seenCi.add(r.ticket + r.ci.sha); reasons.push({ icon: '✗', text: `CI failed on ${r.ci.branch} @ ${r.ci.sha}: ${r.ci.summary} — no analyst card could be created; dismiss or diagnose by hand`, action: 'diagnose', ts: r.ci.last_check, color: 'var(--ui-danger, #d33)' }) }
     const reviewer = r.pr && r.pr.role === 'reviewer'
-    if (r.pr && !reviewer && !r.pr.merged && r.pr.approvals && r.pr.approvals.length && !seenPr.has('appr' + r.ticket + r.pr.number)) { seenPr.add('appr' + r.ticket + r.pr.number); reasons.push({ icon: '👍', text: `PR #${r.pr.number} approved by ${r.pr.approvals.map((a) => a.author).join(', ')} — merge when you are ready; the final ack follows the merge`, action: 'merge', ts: r.pr.approvals[r.pr.approvals.length - 1].at, color: 'var(--ui-success, #2a9d5c)' }) }
+    if (r.pr && !reviewer && !r.pr.merged && r.pr.approvals && r.pr.approvals.length && !seenPr.has('appr' + r.ticket + r.pr.number)) { seenPr.add('appr' + r.ticket + r.pr.number); reasons.push({ icon: '👍',
+      text: `PR #${r.pr.number} approved by ${r.pr.approvals.map((a) => a.author).join(', ')} — merge when you are ready; the final ack follows the merge`,
+      action: 'merge', ts: r.pr.approvals[r.pr.approvals.length - 1].at, color: 'var(--ui-success, #2a9d5c)' }) }
     if (r.pr && r.pr.new_count && !seenPr.has(r.ticket + r.pr.number)) { seenPr.add(r.ticket + r.pr.number)
       if (reviewer) { /* feeds the standing review-in-progress item; no separate row */ }
       else reasons.push({ icon: '💬', text: `${r.pr.new_count} new PR comment(s) on #${r.pr.number} since the pipeline's pass`, action: 'treat comments', ts: r.pr.new[0] && r.pr.new[0].at, color: 'var(--ui-warning, #c98a00)' }) }
     if (!reasons.length) continue
     const first = reasons[0]
-    items.push({ key: 'i' + r.id, icon: reasons.map((x) => x.icon).join(''), ticket: r.ticket, what: `${r.target}${r.payload && r.payload.rebase_only ? ' ⟳ REBASE ONLY' : r.payload && r.payload.after ? ' → after ' + afterShort(r.payload.after) : ''} — ` + reasons.map((x) => x.text).join(' · '), action: reasons.map((x) => x.action).join(' / '), ts: reasons.map((x) => x.ts || '').sort().pop(), color: first.color, intent: r.id, row: r, decide: reasons.some((x) => x.action === 'decide') ? r : null })
+    items.push({ key: 'i' + r.id, icon: reasons.map((x) => x.icon).join(''), ticket: r.ticket,
+      what: `${r.target}${r.payload && r.payload.rebase_only ? ' ⟳ REBASE ONLY' : r.payload && r.payload.after ? ' → after ' + afterShort(r.payload.after) : ''} — ` + reasons.map((x) => x.text).join(' · '),
+      action: reasons.map((x) => x.action).join(' / '), ts: reasons.map((x) => x.ts || '').sort().pop(), color: first.color, intent: r.id, row: r,
+      decide: reasons.some((x) => x.action === 'decide') ? r : null })
   }
   const doneFirst = (it) => (/confirm done/.test(it.action || '') ? 0 : 1)   // the final ack always sits on top
   items.splice(0, items.length, ...groupByPr(items))   // one row per PR
@@ -470,7 +504,13 @@ function Inbox({ rows, refresh, openAll }) {
     const quiet = p.last_activity ? (Date.now() - toMs(p.last_activity)) / 60000 : null
     const ready = p.rereview_ready !== undefined ? Boolean(p.rereview_ready) : p.re_requested || (mt.total && mt.resolved === mt.total) || (quiet != null && quiet > 120 && (mt.replied || sr.commits))   // cockpit watch-pr.rereview_ready, the one rule; older states: the same rule here
     if (!ready && !(mt.replied || sr.commits || p.re_requested)) continue   // nothing moved since your review: nothing to look at yet
-    items.push({ key: 'rr' + r.ticket + p.number, icon: '🔎', ticket: r.ticket, what: `review in progress: ${p.repo} #${p.number} by ${r.pr && r.pr.author || 'the author'} — ${mt.resolved || 0}/${mt.total || 0} of your threads resolved, ${mt.replied || 0} replied${sr.commits ? `, ${sr.commits} commit(s) since your review` : ', nothing pushed since'}${p.last_activity ? ` · last activity ${ago(p.last_activity)} ago` : ''}${p.re_requested ? ' · AUTHOR RE-REQUESTED YOUR REVIEW' : ''}${ready ? '' : ' · the author is still on it: the re-review starts by itself after two quiet hours'}`, action: 're-review', ts: p.last_activity || null, color: ready ? 'var(--ui-accent)' : 'var(--ui-text-tertiary)', rereview: { ticket: r.ticket, pr: p } })
+    items.push({ key: 'rr' + r.ticket + p.number, icon: '🔎', ticket: r.ticket,
+      what: `review in progress: ${p.repo} #${p.number} by ${r.pr && r.pr.author || 'the author'} — ${mt.resolved || 0}/${mt.total || 0} of your threads resolved, ${mt.replied || 0} replied${
+        sr.commits ? `, ${sr.commits} commit(s) since your review` : ', nothing pushed since'}${
+        p.last_activity ? ` · last activity ${ago(p.last_activity)} ago` : ''}${
+        p.re_requested ? ' · AUTHOR RE-REQUESTED YOUR REVIEW' : ''}${
+        ready ? '' : ' · the author is still on it: the re-review starts by itself after two quiet hours'}`,
+      action: 're-review', ts: p.last_activity || null, color: ready ? 'var(--ui-accent)' : 'var(--ui-text-tertiary)', rereview: { ticket: r.ticket, pr: p } })
   }
   for (const r of (rfq.data && rfq.data.refusals) || []) items.push({ key: 'rf' + r.key, icon: '⛔', ticket: r.ticket, what: `${r.type} refused for ${r.ticket} and nothing fixed it: ${r.reason}`, action: 'refused', ts: r.time, color: 'var(--ui-danger, #d33)', refusal: r })
   const su = stq.data || {}
@@ -502,7 +542,10 @@ function Inbox({ rows, refresh, openAll }) {
   const advs = (aq.data && aq.data.advisories) || []
   const groupRows = { flight, advisories: advs, published: shown, dropped }; const counts = { flight: flight.length, advisories: advs.length, published: needle ? `${shown.length} of ${published.length}` : `${shown.length} today · ${published.length} in all`, dropped: dropped.length }
   const openIntent = (id) => setSel(sel && sel.intent === id ? null : { key: 'o' + id, intent: id })   // the detail opens; no group opens for it
-  for (const p of (q.data && q.data.plugins) || []) items.push({ key: 'pl' + p.plugin + p.id, icon: p.icon || '•', ticket: p.plugin, what: p.what, action: p.action_label || (p.detail ? 'read' : 'open'), ts: p.at ? new Date(p.at * 1000).toISOString() : null, color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || '', detail: p.detail || null, plugin: p.plugin, id: p.id, pticket: p.ticket || '', orphan: Boolean(p.orphan) })
+  for (const p of (q.data && q.data.plugins) || []) items.push({ key: 'pl' + p.plugin + p.id, icon: p.icon || '•', ticket: p.plugin, what: p.what,
+    action: p.action_label || (p.detail ? 'read' : 'open'), ts: p.at ? new Date(p.at * 1000).toISOString() : null,
+    color: ROW_TONE[p.tone] || ROW_TONE.info, href: p.href || '', detail: p.detail || null, plugin: p.plugin, id: p.id, pticket: p.ticket || '',
+    orphan: Boolean(p.orphan) })
   for (const p of privileged) {
     const c = cards.find((x) => x.id === p.card) || null
     items.push({ key: 'priv' + (p.card || p.reason), icon: '🔑', ticket: (c && c.ticket) || p.card || 'login', what: `${c ? c.assignee + ' asks: ' : ''}${(p.reason || 'privileged login').replace(/\s+/g, ' ').slice(0, 140)}`, action: 'approve or deny',
@@ -553,7 +596,10 @@ function Inbox({ rows, refresh, openAll }) {
       h('label', { className: 'ml-auto flex items-center gap-1.5 cursor-pointer select-none', 'data-security-toggle': security ? 'on' : 'off' },
         h('input', { type: 'checkbox', checked: security, onChange: (e) => setSecurity(e.target.checked) }),
         `Show security advisories${alerts.length ? ` (${alerts.length} alert${alerts.length === 1 ? '' : 's'})` : ''}`)),
-    running.length || (sweep && (sweep.running || sweep.requested)) ? h('div', { className: 'px-3 py-1 text-xs border-b', style: { ...sub, borderColor: stroke } }, 'working now: ' + [...running.map((c) => `${c.ticket || ''} ${c.assignee} (${c.status.replace('_', ' ')})`), ...(sweep && sweep.running ? ['gatekeeper sweep (endorsing)'] : sweep && sweep.requested ? ['gatekeeper sweep queued'] : [])].join(' · ')) : null,
+    running.length || (sweep && (sweep.running || sweep.requested)) ? h('div',
+      { className: 'px-3 py-1 text-xs border-b', style: { ...sub, borderColor: stroke } },
+      'working now: ' + [...running.map((c) => `${c.ticket || ''} ${c.assignee} (${c.status.replace('_', ' ')})`),
+      ...(sweep && sweep.running ? ['gatekeeper sweep (endorsing)'] : sweep && sweep.requested ? ['gatekeeper sweep queued'] : [])].join(' · ')) : null,
     h(SplitList, { cols: compact ? COMPACT_COLS : OUTBOX_COLS, labels: compact ? LABELS.compact : LABELS.full, rows: items, selected: sel, onSelect: pick, onClose: () => setSel(null), empty: 'Nothing for you. The lanes are either working or idle.', detailWidth: '46%', footer: gate,
       renderRow: (it) => itemRow(it, sel && sel.key === it.key, () => pick(it), compact),
       detail: sel && sel.group ? h(PrGroupPanel, { g: sel.group, ticket: sel.ticket, goOutbox: openIntent, onDone: () => { refresh(); setSel(null) } })

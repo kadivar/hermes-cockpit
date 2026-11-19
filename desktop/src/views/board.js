@@ -51,7 +51,10 @@ const ticketChip = (ticket) => (ticket ? h('span', { className: 'cockpit-kb-tick
 const ENV = { 'test·local': 'local', 'test·staging': 'stg' }
 const flowPill = (flow) => (flow && flow !== 'card' ? h('span', { className: 'cockpit-kb-flow', title: ENV[flow] ? `test on ${flow === 'test·staging' ? 'staging' : 'the local slot'}` : 'flow: ' + flow }, ENV[flow] || flow) : null)
 const statusChip = (status) => h('span', { className: 'cockpit-kb-status', style: { color: tone(status), background: `color-mix(in srgb, ${tone(status)} 15%, transparent)` } }, h('span', { className: 'cockpit-kb-dot', style: { background: tone(status) } }), statusLabel(status))
-const laneBadge = (lane, size) => { if (!lane) return null; const hue = laneHue(lane); return h('span', { className: 'cockpit-kb-lane', title: `lane ${lane}`, style: { color: hue, background: `color-mix(in srgb, ${hue} 14%, transparent)` } }, h('span', { className: 'cockpit-kb-ava', style: { background: `color-mix(in srgb, ${hue} 22%, transparent)`, width: size || '1rem', height: size || '1rem' } }, initials(lane)), h('span', { className: 'truncate' }, lane)) }
+const laneBadge = (lane, size) => { if (!lane) return null; const hue = laneHue(lane); return h('span',
+  { className: 'cockpit-kb-lane', title: `lane ${lane}`, style: { color: hue, background: `color-mix(in srgb, ${hue} 14%, transparent)` } },
+  h('span', { className: 'cockpit-kb-ava', style: { background: `color-mix(in srgb, ${hue} 22%, transparent)`, width: size || '1rem',
+  height: size || '1rem' } }, initials(lane)), h('span', { className: 'truncate' }, lane)) }
 function RunClock({ card }) {
   useTick(Boolean(card.alive))
   const since = card.started || card.heartbeat || card.created

@@ -17,7 +17,11 @@ function PlanView({ path, sections }) {
   const stages = ['Decision', 'Worker plan', 'Delivered', 'Tested', 'Reviewed']
   const done = (st) => sections.some((x) => x.toLowerCase().startsWith(st.toLowerCase()))
   return h('div', { className: 'flex flex-col gap-2' },
-    h('div', { className: 'flex flex-wrap items-center gap-2 text-xs' }, h('span', { style: sub }, 'trail:'), ...stages.map((st) => h('span', { key: st, className: 'rounded px-1.5', style: { background: done(st) ? 'rgba(42,157,92,.18)' : 'rgba(127,127,127,.12)', color: done(st) ? 'var(--ui-success, #2a9d5c)' : 'var(--ui-text-tertiary)' } }, (done(st) ? '✓ ' : '· ') + st)), h('span', { className: 'ml-auto flex gap-1' }, btn('Open', () => openFile(path)), btn('Reveal', () => CTX.os.revealPath(path)))),
+    h('div', { className: 'flex flex-wrap items-center gap-2 text-xs' }, h('span', { style: sub }, 'trail:'),
+      ...stages.map((st) => h('span', { key: st, className: 'rounded px-1.5',
+      style: { background: done(st) ? 'rgba(42,157,92,.18)' : 'rgba(127,127,127,.12)',
+      color: done(st) ? 'var(--ui-success, #2a9d5c)' : 'var(--ui-text-tertiary)' } }, (done(st) ? '✓ ' : '· ') + st)),
+      h('span', { className: 'ml-auto flex gap-1' }, btn('Open', () => openFile(path)), btn('Reveal', () => CTX.os.revealPath(path)))),
     h(RichMd, { className: 'rounded border px-3 py-1', style: { borderColor: stroke }, html: q.data.html || ('<pre>' + escapeHtml(q.data.text || '') + '</pre>') }))
 }
 
@@ -66,11 +70,18 @@ function TicketDetail({ ticket, refresh }) {
     ask === 'rework' ? h(ReworkForm, { ticket: t.ticket, repos: (t.worktrees || []).map((w) => w.repo), delivered: (t.worktrees || []).filter((w) => w.unpushed || (t.prs || []).some((p) => p.repo === w.repo && p.state === 'open')).map((w) => w.repo), onDone: () => setAsk(null) }) : null,
     ask === 'archive' || ask === 'delete' ? h('div', { className: 'flex flex-col gap-1 rounded border p-2 text-xs', style: { borderColor: ask === 'delete' ? 'var(--ui-danger, #d33)' : stroke } },
       h('div', { className: 'font-medium' }, ask === 'archive' ? `Archive ${t.ticket} on this machine` : `Delete everything local for ${t.ticket}`),
-      h('div', { style: sub }, ask === 'archive' ? `Archives ${t.cards_open} open card(s), removes ${(t.worktrees || []).length} worktree(s), frees slot ${t.slot ? t.slot.slot : '–'}. Keeps outbox/${t.ticket}, qa/${t.ticket} and the local branches. Nothing leaves this machine.` : `Everything in Archive, plus outbox/${t.ticket} (${t.intents_total} intents), qa/${t.ticket} (${t.qa && t.qa.runs ? t.qa.runs + ' runs' : 'nothing'}) and the local branches. Origin, the forge, tracker are not touched.`),
+      h('div', { style: sub }, ask === 'archive'
+        ? `Archives ${t.cards_open} open card(s), removes ${(t.worktrees || []).length} worktree(s), frees slot ${t.slot ? t.slot.slot : '–'}. Keeps outbox/${t.ticket}, qa/${t.ticket} and the local branches. Nothing leaves this machine.`
+        : `Everything in Archive, plus outbox/${t.ticket} (${t.intents_total} intents), qa/${t.ticket} (${t.qa && t.qa.runs ? t.qa.runs + ' runs' : 'nothing'}) and the local branches. Origin, the forge, tracker are not touched.`),
       human ? h('div', { style: { color: 'var(--ui-warning, #c98a00)' } }, `Slot ${t.slot.slot} is a manual session: close it first.`) : null,
       unpushed.length ? h('div', { style: { color: 'var(--ui-warning, #c98a00)' } }, `Commits not on origin: ${unpushed.join(', ')}. ` + (ask === 'delete' ? 'Those branches are kept unless you tick force.' : 'Archive keeps the branches.')) : null,
       ask === 'delete' && unpushed.length ? h('label', { className: 'flex items-center gap-1' }, h('input', { type: 'checkbox', checked: force, onChange: (e) => setForce(e.target.checked) }), 'also delete the local branches with unpushed commits (irreversible)') : null,
-      h('div', { className: 'flex gap-1.5' }, h('button', { type: 'button', disabled: busy || human, onClick: () => act(ask === 'archive' ? '/ticket-archive' : '/ticket-delete', { ticket: t.ticket, confirm: t.ticket, force: ask === 'delete' && force }, `${t.ticket} ${ask}d`), className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40', style: { background: ask === 'delete' ? 'var(--ui-danger, #d33)' : 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : (ask === 'archive' ? 'Archive now' : 'Delete now')), btn('Cancel', () => setAsk(null)))) : null,
+      h('div', { className: 'flex gap-1.5' }, h('button', { type: 'button', disabled: busy || human,
+        onClick: () => act(ask === 'archive' ? '/ticket-archive' : '/ticket-delete',
+        { ticket: t.ticket, confirm: t.ticket, force: ask === 'delete' && force }, `${t.ticket} ${ask}d`),
+        className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40',
+        style: { background: ask === 'delete' ? 'var(--ui-danger, #d33)' : 'var(--ui-accent)', color: '#fff' } },
+        busy ? 'working' : (ask === 'archive' ? 'Archive now' : 'Delete now')), btn('Cancel', () => setAsk(null)))) : null,
     tabs(tab, setTab, [['overview', 'Overview'], t.qa && t.qa.plan ? ['plan', 'Plan'] : null, (t.worktrees || []).length ? ['diff', 'Diff'] : null, ['evidence', 'Evidence (QA runs)']]),
     tab === 'plan' ? h(PlanView, { path: t.qa.plan, sections: t.qa.plan_sections || [] }) :
     tab === 'evidence' ? h(Evidence, { ticket: t.ticket }) :
@@ -81,10 +92,23 @@ function TicketDetail({ ticket, refresh }) {
       h(TicketTools, { ticket: t.ticket, part: 'demo' }),
       (t.plan_parts || []).length ? h(Section, { title: `Plan trail · ${(t.plan_parts || []).map((x) => x.title).join(' · ')}`, extra: btn('Open plan', () => openFile(t.qa.plan)) },
         ...(t.plan_parts || []).map((part) => h(Section, { key: part.title, title: part.title }, h(RichMd, { html: part.html })))) : null,
-      h(Section, { title: `Cards (${t.cards_total})` }, h('div', { style: sub, className: 'mb-1' }, 'click one to read its comments and result'), ...(t.card_list || []).slice().reverse().map((c) => h('div', { key: c.id, className: 'flex gap-2 cursor-pointer cockpit-row rounded px-1', onClick: () => setCardId(cardId === c.id ? null : c.id), style: { background: cardId === c.id ? 'var(--ui-bg-selected, rgba(127,127,127,.15))' : 'transparent' } }, h('span', { style: { color: c.status === 'blocked' ? 'var(--ui-danger, #d33)' : c.status === 'done' ? 'var(--ui-success, #2a9d5c)' : c.status === 'archived' ? 'var(--ui-text-quaternary)' : 'var(--ui-accent)', minWidth: '5rem' } }, c.status), h('span', { style: { ...mono, ...sub } }, c.id), h('span', { className: 'truncate' }, c.title), h('span', { style: sub }, c.assignee))), !(t.card_list || []).length ? h('div', { style: sub }, 'none') : null,
+      h(Section, { title: `Cards (${t.cards_total})` }, h('div', { style: sub, className: 'mb-1' }, 'click one to read its comments and result'),
+        ...(t.card_list || []).slice().reverse().map((c) => h('div',
+        { key: c.id, className: 'flex gap-2 cursor-pointer cockpit-row rounded px-1', onClick: () => setCardId(cardId === c.id ? null : c.id),
+        style: { background: cardId === c.id ? 'var(--ui-bg-selected, rgba(127,127,127,.15))' : 'transparent' } },
+        h('span', { style: { color: c.status === 'blocked' ? 'var(--ui-danger, #d33)' : c.status === 'done' ? 'var(--ui-success, #2a9d5c)' : c.status === 'archived' ? 'var(--ui-text-quaternary)' : 'var(--ui-accent)',
+        minWidth: '5rem' } }, c.status), h('span', { style: { ...mono, ...sub } }, c.id), h('span', { className: 'truncate' }, c.title),
+        h('span', { style: sub }, c.assignee))), !(t.card_list || []).length ? h('div', { style: sub }, 'none') : null,
         cardId ? h('div', { className: 'rounded border p-2 mt-1', style: { borderColor: stroke, maxHeight: '55vh', overflow: 'auto' } }, cq.data ? h(CardView, { c: cq.data }) : h('div', { style: sub }, 'loading')) : null),
-      h(Section, { title: `Outbox (${t.intents_total})` }, ...(t.intent_list || []).map((i) => h('div', { key: i.id, className: 'flex gap-2' }, h('span', { style: { minWidth: '5rem', color: i.status === 'endorsed' ? 'var(--ui-success, #2a9d5c)' : i.status === 'pending' ? 'var(--ui-text-tertiary)' : 'var(--ui-text-quaternary)' } }, i.status), h('span', { style: mono }, i.id), h('span', { style: sub }, i.type))), !(t.intent_list || []).length ? h('div', { style: sub }, 'none') : null),
-      h(Section, { title: 'Worktrees' + (unpushed.length ? ` · ${unpushed.length} with unpushed commits` : '') }, ...(t.worktrees || []).map((w) => h('div', { key: w.repo, className: 'flex gap-2' }, h('span', { style: mono }, w.repo), h('span', { style: mono }, w.branch), h('span', { style: { color: w.unpushed ? 'var(--ui-accent)' : 'var(--ui-text-tertiary)' } }, `${w.unpushed} unpushed`), h('span', { style: { color: w.dirty ? 'var(--ui-warning, #c98a00)' : 'var(--ui-text-tertiary)' } }, `${w.dirty} dirty`), h('span', { style: sub }, w.dir))), !(t.worktrees || []).length ? h('div', { style: sub }, 'none') : null),
+      h(Section, { title: `Outbox (${t.intents_total})` }, ...(t.intent_list || []).map((i) => h('div', { key: i.id, className: 'flex gap-2' },
+        h('span', { style: { minWidth: '5rem', color: i.status === 'endorsed' ? 'var(--ui-success, #2a9d5c)' : i.status === 'pending' ? 'var(--ui-text-tertiary)' : 'var(--ui-text-quaternary)' } },
+        i.status), h('span', { style: mono }, i.id), h('span', { style: sub }, i.type))),
+        !(t.intent_list || []).length ? h('div', { style: sub }, 'none') : null),
+      h(Section, { title: 'Worktrees' + (unpushed.length ? ` · ${unpushed.length} with unpushed commits` : '') },
+        ...(t.worktrees || []).map((w) => h('div', { key: w.repo, className: 'flex gap-2' }, h('span', { style: mono }, w.repo),
+        h('span', { style: mono }, w.branch), h('span', { style: { color: w.unpushed ? 'var(--ui-accent)' : 'var(--ui-text-tertiary)' } },
+        `${w.unpushed} unpushed`), h('span', { style: { color: w.dirty ? 'var(--ui-warning, #c98a00)' : 'var(--ui-text-tertiary)' } }, `${w.dirty} dirty`),
+        h('span', { style: sub }, w.dir))), !(t.worktrees || []).length ? h('div', { style: sub }, 'none') : null),
       t.qa && t.qa.dir ? h('div', { style: sub }, `QA: ${t.qa.runs} run(s), ${Math.round(t.qa.size / 1000)} KB · ${t.qa.dir}`) : null))
 }
 function Tickets() {
@@ -97,7 +121,10 @@ function Tickets() {
   const all = q.data.tickets || []
   const rows = showAll ? all : all.filter((t) => t.phase !== 'evidence only')
   const refresh = () => qc.invalidateQueries({ queryKey: ['cockpit'] })
-  return h(SplitList, { cols: TICKET_COLS, labels: ['ticket', 'flow', 'status', 'cards', '>duration', 'worktrees (unpushed↑ dirty✎)', 'slot', 'outbox · qa', h('label', { className: 'flex items-center justify-end gap-1 cursor-pointer normal-case tracking-normal', title: 'tickets that only have evidence folders' }, h('input', { type: 'checkbox', checked: showAll, onChange: (e) => setShowAll(e.target.checked) }), 'all')],
+  return h(SplitList, { cols: TICKET_COLS, labels: ['ticket', 'flow', 'status', 'cards', '>duration', 'worktrees (unpushed↑ dirty✎)', 'slot',
+    'outbox · qa', h('label', { className: 'flex items-center justify-end gap-1 cursor-pointer normal-case tracking-normal',
+    title: 'tickets that only have evidence folders' }, h('input', { type: 'checkbox', checked: showAll, onChange: (e) => setShowAll(e.target.checked) }),
+    'all')],
     rows, selected, onSelect: setSelected, empty: 'No tickets in flight on this machine.',
     renderRow: (t) => { const ic = t.intents || {}; const cc = t.cards || {}
       return trow(TICKET_COLS, { key: t.ticket, onClick: () => setSelected(selected === t.ticket ? null : t.ticket), selected: selected === t.ticket, children: [
@@ -105,8 +132,13 @@ function Tickets() {
         h('div', { key: 'f', className: 'truncate', style: sub, title: (t.flows || []).length > 1 ? 'flows, in order: ' + t.flows.join(' → ') : 'the flow the ticket came from' }, t.flow ? t.flow + ((t.flows || []).length > 1 ? ` +${t.flows.length - 1}` : '') : '–'),
         h('div', { key: 'p', className: 'truncate', style: { color: phaseColor(t.phase) } }, t.phase),
         h('div', { key: 'c', title: Object.entries(cc).map(([k, v]) => `${k}: ${v}`).join(', ') }, t.cards_total ? `${t.cards_open}/${t.cards_total}` + (cc.blocked ? ' ⚠' : '') : '–'),
-        h('div', { key: 'd', className: 'text-right', style: { fontVariantNumeric: 'tabular-nums', color: t.cards_open ? 'var(--ui-accent)' : undefined }, title: t.started ? `${t.cards_open ? 'running' : 'ran'} since ${t.started.replace('T', ' ').slice(0, 16)}${t.ended ? ' until ' + t.ended.replace('T', ' ').slice(0, 16) : ''} · the lanes' run time ${fmtDur(t.run_s)}` : 'no card yet' }, t.started ? fmtDur(t.duration_s) : '–'),
-        h('div', { key: 'w', className: 'truncate' }, (t.worktrees || []).length ? (t.worktrees || []).map((w) => h('span', { key: w.repo, className: 'mr-2' }, h('span', { style: mono }, w.repo), h('span', { style: { color: w.unpushed ? 'var(--ui-accent)' : 'var(--ui-text-tertiary)' } }, ` ${w.unpushed}↑`), w.dirty ? h('span', { style: { color: 'var(--ui-warning, #c98a00)' } }, ` ${w.dirty}✎`) : null)) : h('span', { style: sub }, '–')),
+        h('div', { key: 'd', className: 'text-right', style: { fontVariantNumeric: 'tabular-nums',
+          color: t.cards_open ? 'var(--ui-accent)' : undefined }, title: t.started ? `${t.cards_open ? 'running' : 'ran'} since ${t.started.replace('T', ' ').slice(0, 16)}${t.ended ? ' until ' + t.ended.replace('T', ' ').slice(0, 16) : ''} · the lanes' run time ${fmtDur(t.run_s)}` : 'no card yet' },
+          t.started ? fmtDur(t.duration_s) : '–'),
+        h('div', { key: 'w', className: 'truncate' }, (t.worktrees || []).length ? (t.worktrees || []).map((w) => h('span',
+          { key: w.repo, className: 'mr-2' }, h('span', { style: mono }, w.repo),
+          h('span', { style: { color: w.unpushed ? 'var(--ui-accent)' : 'var(--ui-text-tertiary)' } }, ` ${w.unpushed}↑`),
+          w.dirty ? h('span', { style: { color: 'var(--ui-warning, #c98a00)' } }, ` ${w.dirty}✎`) : null)) : h('span', { style: sub }, '–')),
         h('div', { key: 's', style: sub }, t.slot ? `${t.slot.slot} ${t.slot.owner === 'human' ? '👤' : ''}` : '–'),
         h('div', { key: 'o', className: 'truncate', title: 'outbox open/total · endorsed ✓ · published ↗ · qa runs' }, t.intents_total ? `${t.intents_open}/${t.intents_total}` + (ic.endorsed ? ` ${ic.endorsed}✓` : '') + (ic.published ? ` ${ic.published}↗` : '') : '–', h('span', { style: sub }, t.qa && t.qa.runs ? ` · qa ${t.qa.runs}` : '')),
         h('div', { key: 'a', className: 'text-right truncate', style: sub }, t.last_card ? ago(t.last_card) : '')] }) },

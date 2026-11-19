@@ -68,7 +68,10 @@ function AdvisoryPanel({ a, onDone }) {
           h(ClearableTextarea, { value: note, onChange: (e) => setNote(e.target.value), rows: 2, placeholder: 'why this is fine, or what was done (kept with the advisory)', className: 'rounded border bg-transparent px-1.5 py-1 text-xs', style: { borderColor: stroke } }),
           h('div', { className: 'flex items-center gap-2' },
             btn(busy ? 'working' : 'Acknowledge', () => act('/advisory-ack', { id: a.id, note }, `${a.id} acknowledged`), { accent: true, disabled: busy, title: 'the row leaves the Inbox; the Platform tab keeps it with your note' }),
-            h('button', { type: 'button', disabled: busy, onClick: () => act('/advisory-card', { id: a.id }, `${a.id}: analyst card made`), className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40', style: { background: ACCENT, color: '#fff' }, title: 'an analyst assesses it: reachable in the stack, on production, the fix; the verdict lands as a card comment' }, busy ? 'working' : 'Make an analyst card'),
+            h('button', { type: 'button', disabled: busy, onClick: () => act('/advisory-card', { id: a.id }, `${a.id}: analyst card made`),
+              className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40', style: { background: ACCENT, color: '#fff' },
+              title: 'an analyst assesses it: reachable in the stack, on production, the fix; the verdict lands as a card comment' },
+              busy ? 'working' : 'Make an analyst card'),
             h('span', { style: sub }, 'One card per advisory while it is open.'))))
 }
 

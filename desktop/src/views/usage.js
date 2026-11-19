@@ -62,9 +62,15 @@ function Usage() {
   const periodCell = (k, label) => h('div', { className: 'rounded border px-3 py-2 text-xs cursor-pointer', onClick: () => setPeriod(k), style: { borderColor: period === k ? 'var(--ui-accent)' : stroke, background: period === k ? 'rgba(56,139,253,.06)' : 'transparent' } },
     h('div', { className: 'cockpit-head' }, label), h('div', { className: 'text-sm font-medium', style: { fontVariantNumeric: 'tabular-nums' } }, fmtN(periodOf(k).total) + ' tokens'), h('div', { style: sub }, `${periodOf(k).sessions} sessions · est ${fmt$(periodOf(k).cost)} · ${fmtN(periodOf(k).output)} out · ${fmtN(periodOf(k).cache_read)} cached`))
   const sp = d.split || { hermes: 0, outside: 0, hermes_pct: 0, total: 0, hermes_sessions: 0, outside_sessions: 0 }; const pct = sp.hermes_pct || 0; const periodLabel = PERIOD_LABEL[period] || period
-  const seg2 = (label, color, value, p) => h('span', { className: 'flex items-center gap-1 whitespace-nowrap' }, h('span', { className: 'inline-block h-2 w-2 rounded-sm', style: { background: color } }), h('span', { style: sub }, label), h('span', { className: 'font-medium', style: { fontVariantNumeric: 'tabular-nums' } }, `${p}%`), h('span', { style: { ...sub, fontVariantNumeric: 'tabular-nums' } }, `· ${fmtN(value)}`))
+  const seg2 = (label, color, value, p) => h('span', { className: 'flex items-center gap-1 whitespace-nowrap' },
+    h('span', { className: 'inline-block h-2 w-2 rounded-sm', style: { background: color } }), h('span', { style: sub }, label),
+    h('span', { className: 'font-medium', style: { fontVariantNumeric: 'tabular-nums' } }, `${p}%`),
+    h('span', { style: { ...sub, fontVariantNumeric: 'tabular-nums' } }, `· ${fmtN(value)}`))
   const splitBar = h('div', { className: 'flex flex-col gap-1 rounded border px-3 py-2', style: { borderColor: stroke } },
-    h('div', { className: 'flex items-center gap-3' }, h('div', { className: 'cockpit-head' }, `where the tokens went · ${periodLabel}`), h('div', { className: 'ml-auto flex items-center gap-4 text-xs' }, seg2('Hermes stack', 'var(--ui-accent)', sp.hermes, pct), seg2('outside (your coding tool)', 'rgba(127,127,127,.55)', sp.outside, Math.round((100 - pct) * 10) / 10), h('span', { style: { ...sub, fontVariantNumeric: 'tabular-nums' } }, `${fmtN(sp.total)} total`))),
+    h('div', { className: 'flex items-center gap-3' }, h('div', { className: 'cockpit-head' }, `where the tokens went · ${periodLabel}`),
+      h('div', { className: 'ml-auto flex items-center gap-4 text-xs' }, seg2('Hermes stack', 'var(--ui-accent)', sp.hermes, pct),
+      seg2('outside (your coding tool)', 'rgba(127,127,127,.55)', sp.outside, Math.round((100 - pct) * 10) / 10),
+      h('span', { style: { ...sub, fontVariantNumeric: 'tabular-nums' } }, `${fmtN(sp.total)} total`))),
     h('div', { className: 'flex h-2.5 w-full overflow-hidden rounded', style: { background: 'rgba(127,127,127,.18)' } },
       h('div', { className: 'h-2.5', style: { width: pct + '%', background: 'var(--ui-accent)' }, title: `Hermes stack: ${fmtN(sp.hermes)} tokens in ${sp.hermes_sessions} sessions` }),
       h('div', { className: 'h-2.5', style: { width: (100 - pct) + '%', background: 'rgba(127,127,127,.55)' }, title: `outside Hermes: ${fmtN(sp.outside)} tokens in ${sp.outside_sessions} sessions` })))
@@ -84,11 +90,20 @@ function Usage() {
     h('div', { className: 'flex items-center gap-2 text-xs' }, h('span', { style: sub }, `${PERIOD_LABEL[period] || period}, by`), tabs(by, setBy, [['who', 'lane'], ['ticket', 'origin'], ['day', 'day'], ['model', 'model']]), h('span', { className: 'ml-auto', style: sub }, d.note)),
     h('div', { className: 'cockpit-scroll rounded border', style: { borderColor: stroke } },
       thead(USAGE_COLS, [by === 'who' ? 'lane / source' : by === 'ticket' ? 'origin (ticket or where it came from)' : by, '>sessions', '>time', '>input', '>output', '>cache read', '>cache write', '>total', '>est cost (≈ list price)']),
-      ...(d.groups || []).map((g) => trow(USAGE_COLS, { key: g.key, children: [h('div', { key: 'k', className: 'truncate font-medium', style: by === 'model' ? mono : {} }, g.key), num(g.sessions), h('div', { key: 'd', className: 'text-right', style: { fontVariantNumeric: 'tabular-nums' }, title: 'running time of the sessions (start to end, or to the last activity)' }, fmtDur(g.seconds)), num(fmtN(g.input)), num(fmtN(g.output)), num(fmtN(g.cache_read)), num(fmtN(g.cache_write)), num(fmtN(g.total), 'font-medium'), num(fmt$(g.cost))] })),
+      ...(d.groups || []).map((g) => trow(USAGE_COLS, { key: g.key,
+        children: [h('div', { key: 'k', className: 'truncate font-medium', style: by === 'model' ? mono : {} }, g.key), num(g.sessions),
+        h('div', { key: 'd', className: 'text-right', style: { fontVariantNumeric: 'tabular-nums' },
+        title: 'running time of the sessions (start to end, or to the last activity)' }, fmtDur(g.seconds)), num(fmtN(g.input)), num(fmtN(g.output)),
+        num(fmtN(g.cache_read)), num(fmtN(g.cache_write)), num(fmtN(g.total), 'font-medium'), num(fmt$(g.cost))] })),
       !(d.groups || []).length ? h('div', { className: 'p-4 text-center text-xs', style: sub }, 'nothing in this period') : null),
     h('details', { className: 'text-xs' }, h('summary', { className: 'cursor-pointer', style: sub }, `recent sessions in this period (${(d.recent || []).length})`),
       h('div', { className: 'cockpit-scroll mt-1 rounded border', style: { borderColor: stroke } }, thead('8rem 7rem 6rem 1fr 5rem 6rem 5rem', ['when', 'who', 'ticket', 'session', '>time', '>tokens', '>est']),
-        ...(d.recent || []).map((r, i) => trow('8rem 7rem 6rem 1fr 5rem 6rem 5rem', { key: i, children: [h('div', { key: 'w', style: sub }, r.when ? r.when.slice(5, 16).replace('T', ' ') : ''), h('div', { key: 'o', style: mono }, r.who), h('div', { key: 't' }, r.ticket || ''), h('div', { key: 'd', className: 'text-right', style: { fontVariantNumeric: 'tabular-nums' } }, fmtDur(r.seconds)), h('div', { key: 's', className: 'truncate', title: r.title }, r.title), num(fmtN(r.input + r.output + r.cache_read + r.cache_write)), num((r.estimate ? '≈' : '') + fmt$(r.cost))] })))))
+        ...(d.recent || []).map((r, i) => trow('8rem 7rem 6rem 1fr 5rem 6rem 5rem',
+          { key: i, children: [h('div', { key: 'w', style: sub }, r.when ? r.when.slice(5, 16).replace('T', ' ') : ''),
+          h('div', { key: 'o', style: mono }, r.who), h('div', { key: 't' }, r.ticket || ''),
+          h('div', { key: 'd', className: 'text-right', style: { fontVariantNumeric: 'tabular-nums' } }, fmtDur(r.seconds)),
+          h('div', { key: 's', className: 'truncate', title: r.title }, r.title), num(fmtN(r.input + r.output + r.cache_read + r.cache_write)),
+          num((r.estimate ? '≈' : '') + fmt$(r.cost))] })))))
 }
 
 export { Usage, PacePanel, fmtN, fmt$, USAGE_COLS, PERIOD_LABEL }

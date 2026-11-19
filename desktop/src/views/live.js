@@ -72,7 +72,10 @@ function LaneStream({ card }) {
   }, [card, last])
   useEffect(() => { if (follow && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight })
   return h('div', { className: 'flex h-full flex-col gap-1' },
-    h('div', { className: 'flex items-center gap-2 text-xs' }, h('span', { style: { color: running ? 'var(--ui-success, #2a9d5c)' : sub.color } }, running ? '● live' : '○ finished'), h(StreamError, { err }), h('span', { style: sub }, `${entries.length} entries`), h('label', { className: 'ml-auto flex items-center gap-1 cursor-pointer', style: sub }, h('input', { type: 'checkbox', checked: follow, onChange: (e) => setFollow(e.target.checked) }), 'follow')),
+    h('div', { className: 'flex items-center gap-2 text-xs' },
+      h('span', { style: { color: running ? 'var(--ui-success, #2a9d5c)' : sub.color } }, running ? '● live' : '○ finished'), h(StreamError, { err }),
+      h('span', { style: sub }, `${entries.length} entries`), h('label', { className: 'ml-auto flex items-center gap-1 cursor-pointer', style: sub },
+      h('input', { type: 'checkbox', checked: follow, onChange: (e) => setFollow(e.target.checked) }), 'follow')),
     h('div', { ref: (el) => { boxRef.current = el }, className: 'flex-1 overflow-auto rounded border px-2', style: { borderColor: stroke, minHeight: 0 }, onScroll: (e) => { const el = e.target; if (el.scrollHeight - el.scrollTop - el.clientHeight > 40 && follow) setFollow(false) } },
       ...entries.map((e, i) => h(TranscriptEntry, { key: i, e, showThinking: false })), !entries.length ? h('div', { className: 'p-3 text-xs', style: sub }, 'no conversation recorded for this card yet') : null))
 }
@@ -88,7 +91,11 @@ function LaneLog({ path }) {
   }, [path, off])
   useEffect(() => { if (follow && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight })
   return h('div', { className: 'flex h-full flex-col gap-1' },
-    h('div', { className: 'flex items-center gap-2 text-xs' }, h('span', { style: { color: running ? 'var(--ui-success, #2a9d5c)' : sub.color } }, running ? '● live' : '○ finished'), h(StreamError, { err }), h('label', { className: 'ml-auto flex items-center gap-1 cursor-pointer', style: sub }, h('input', { type: 'checkbox', checked: follow, onChange: (e) => setFollow(e.target.checked) }), 'follow'), btn('Reveal', () => CTX.os.revealPath(path))),
+    h('div', { className: 'flex items-center gap-2 text-xs' },
+      h('span', { style: { color: running ? 'var(--ui-success, #2a9d5c)' : sub.color } }, running ? '● live' : '○ finished'), h(StreamError, { err }),
+      h('label', { className: 'ml-auto flex items-center gap-1 cursor-pointer', style: sub },
+      h('input', { type: 'checkbox', checked: follow, onChange: (e) => setFollow(e.target.checked) }), 'follow'),
+      btn('Reveal', () => CTX.os.revealPath(path))),
     h('pre', { ref: (el) => { boxRef.current = el }, className: 'flex-1 overflow-auto whitespace-pre-wrap rounded border p-2 text-xs', style: { ...mono, borderColor: stroke, minHeight: 0 }, onScroll: (e) => { const el = e.target; if (el.scrollHeight - el.scrollTop - el.clientHeight > 40 && follow) setFollow(false) } }, text || 'waiting'))
 }
 // the newest `n` rows of each lane, in order: one busy lane never pushes the others out of the stream (lanefeed.per_lane)
@@ -128,7 +135,10 @@ function Live() {
   const jobList = (jobs.data && jobs.data.jobs) || []; const activeJob = job
   const dot = (on) => h('span', { style: { color: on ? 'var(--ui-success, #2a9d5c)' : 'var(--ui-text-quaternary)' } }, on ? '●' : '○')
   const whenOf = (mtime) => { const n = Number(mtime); if (!Number.isFinite(n) || n <= 0) return ''; const d = new Date(n * 1000); if (Number.isNaN(d.getTime())) return ''; return ago(d.toISOString()) }
-  const row = (key, on, who, what, when, item) => trow(LIVE_COLS, { key, onClick: () => setSel(sel && sel.path === item.path ? null : item), selected: sel && sel.path === item.path, children: [h('div', { key: 'd' }, dot(on)), h('div', { key: 'w', className: 'truncate', style: mono }, who), h('div', { key: 't', className: 'truncate', title: what }, what), h('div', { key: 'a', className: 'text-right truncate', style: sub }, when)] })
+  const row = (key, on, who, what, when, item) => trow(LIVE_COLS,
+    { key, onClick: () => setSel(sel && sel.path === item.path ? null : item), selected: sel && sel.path === item.path,
+    children: [h('div', { key: 'd' }, dot(on)), h('div', { key: 'w', className: 'truncate', style: mono }, who),
+    h('div', { key: 't', className: 'truncate', title: what }, what), h('div', { key: 'a', className: 'text-right truncate', style: sub }, when)] })
   const bar = h('div', { className: 'flex items-center gap-3 px-3 py-1.5 border-b text-xs', style: { borderColor: stroke } },
     h('div', { className: 'flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, seg(sub2, 'all', 'All (one job, every lane)', setSub2), seg(sub2, 'hermes', 'Hermes (lane runs)', setSub2), seg(sub2, 'coding', 'coding tool (transcripts)', setSub2)),
     sub2 === 'all' ? h('div', { className: 'flex items-center gap-1' }, h('span', { style: sub }, 'job:'), selectBox(activeJob || 'all', setJob, [['all', `all jobs (${jobList.length})`], ...jobList.map((j) => [j.ticket, `${j.ticket} · ${ago(j.last)} ago`])], { style: mono })) : null,
@@ -140,7 +150,11 @@ function Live() {
         ...laneRows.map((r) => row('l' + (r.card || r.lane || ''), r.running, r.assignee || r.lane || '?', `${r.title || r.card || ''} · ${r.status || ''}`, whenOf(r.mtime), { kind: 'lane', path: r.path || '', card: r.card || '', label: r.title || r.card || '', transcript: r.transcript || '' })), !laneRows.length ? h('div', { className: 'p-3 text-xs', style: sub }, 'no lane runs yet') : null)
     : h('div', { className: 'cockpit-scroll flex min-w-0 flex-col overflow-auto', style: { flex: sel ? '0 0 40%' : '1 1 auto', borderRight: sel ? `1px solid ${stroke}` : 'none' } }, thead(LIVE_COLS, ['', 'ticket', 'session (first prompt)', '>age']),
         ...ccRows.flatMap((s) => [row('c' + s.id, s.running, s.ticket || (s.dir || '').split('-').slice(-2).join('-'), (s.prompt || '(no prompt yet)').replace(/\s+/g, ' '), whenOf(s.mtime), { kind: 'coding', path: s.path, label: s.id, ticket: s.ticket || '', session: s.id }),
-          ...(s.subagents || []).map((a) => trow(LIVE_COLS, { key: 'a' + a.name, onClick: () => setSel(sel && sel.path === a.path ? null : { kind: 'coding', path: a.path, label: a.name }), selected: sel && sel.path === a.path, children: [h('div', { key: 'd' }, ''), h('div', { key: 'w', style: { ...mono, ...sub } }, '↳ advisor'), h('div', { key: 't', className: 'truncate', style: sub }, a.name), h('div', { key: 'a', className: 'text-right', style: sub }, whenOf(a.mtime))] }))]),
+          ...(s.subagents || []).map((a) => trow(LIVE_COLS, { key: 'a' + a.name,
+            onClick: () => setSel(sel && sel.path === a.path ? null : { kind: 'coding', path: a.path, label: a.name }), selected: sel && sel.path === a.path,
+            children: [h('div', { key: 'd' }, ''), h('div', { key: 'w', style: { ...mono, ...sub } }, '↳ advisor'),
+            h('div', { key: 't', className: 'truncate', style: sub }, a.name),
+            h('div', { key: 'a', className: 'text-right', style: sub }, whenOf(a.mtime))] }))]),
         !ccRows.length ? h('div', { className: 'p-3 text-xs', style: sub }, scope === 'pipeline' ? 'No coding tool sessions in the worktrees yet (worker runs persist them from now on).' : 'No sessions.') : null)
   return h('div', { className: 'flex min-h-0 flex-1 flex-col' }, bar, h('div', { className: 'flex min-h-0 flex-1' }, list,
     sel ? h(Pane, { onClose: () => setSel(null) }, h(LaneDetail, { sel })) : null))
@@ -154,7 +168,10 @@ function LaneDetail({ sel }) {
     sel.ticket && sel.session ? h('div', { className: 'flex items-center gap-2 text-xs' }, h(ChatButton, { ticket: sel.ticket, from: sel.session }), h('span', { style: sub }, 'an interactive coding tool with this run\'s context; one chat per ticket, kept until the flow ends')) : null,
     h(Transcript, { path: sel.path }))
   return h('div', { className: 'min-w-0 flex-1 flex flex-col gap-2 p-3', style: { minHeight: 0 } },
-    h('div', { className: 'flex items-baseline gap-2' }, h('div', { className: 'font-medium text-sm' }, sel.label), h('div', { className: 'ml-auto flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, sel.transcript ? seg(mode, 'transcript', 'agent session', () => setRaw('transcript')) : null, seg(mode, 'conv', 'conversation', () => setRaw(false)), seg(mode, 'raw', 'raw run log', () => setRaw(true)))),
+    h('div', { className: 'flex items-baseline gap-2' }, h('div', { className: 'font-medium text-sm' }, sel.label),
+      h('div', { className: 'ml-auto flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } },
+      sel.transcript ? seg(mode, 'transcript', 'agent session', () => setRaw('transcript')) : null, seg(mode, 'conv', 'conversation', () => setRaw(false)),
+      seg(mode, 'raw', 'raw run log', () => setRaw(true)))),
     mode === 'transcript' ? h(Transcript, { path: sel.transcript }) : mode === 'raw' ? h(LaneLog, { path: sel.path }) : h(LaneStream, { card: sel.card }))
 }
 

@@ -60,8 +60,14 @@ function Run({ run, ticket, onView, selected, names }) {
           h('div', { key: 'n' + row.n, style: mono }, row.n), h('div', { key: 's' + row.n, title: row.note }, row.scenario, row.note ? h('span', { style: sub }, ' — ' + row.note) : null),
           h('div', { key: 'r' + row.n, style: { color: m.c } }, m.t),
           h('div', { key: 'e' + row.n, className: 'flex flex-wrap gap-1' }, ...row.evidence.map((e) => { const f = resolve(e.rel); const active = selected && selected.path === f.path
-            return h('button', { key: e.rel, type: 'button', onClick: () => onView(f), title: f.path, className: 'rounded border px-1 text-[0.6875rem]', style: { borderColor: active ? 'var(--ui-accent)' : stroke, color: f.kind === 'image' ? 'var(--ui-accent)' : f.kind === 'video' ? 'var(--ui-success, #2a9d5c)' : 'var(--ui-text-secondary)' } }, (f.kind === 'image' ? '🖼 ' : f.kind === 'video' ? '▶ ' : f.kind === 'pdf' ? '📄 ' : '') + e.label) }))] })) : null,
-      media.length ? h('div', { className: 'flex flex-wrap gap-1 text-xs' }, h('span', { style: sub }, 'all media:'), ...media.map((f) => h('button', { key: f.rel, type: 'button', onClick: () => onView(f), title: `${f.rel} · ${fmtSize(f.size)}`, className: 'rounded border px-1 text-[0.6875rem]', style: { borderColor: selected && selected.path === f.path ? 'var(--ui-accent)' : stroke } }, (f.kind === 'image' ? '🖼 ' : f.kind === 'video' ? '▶ ' : '📄 ') + f.rel.split('/').pop()))) : null,
+            return h('button', { key: e.rel, type: 'button', onClick: () => onView(f), title: f.path,
+              className: 'rounded border px-1 text-[0.6875rem]', style: { borderColor: active ? 'var(--ui-accent)' : stroke,
+              color: f.kind === 'image' ? 'var(--ui-accent)' : f.kind === 'video' ? 'var(--ui-success, #2a9d5c)' : 'var(--ui-text-secondary)' } },
+              (f.kind === 'image' ? '🖼 ' : f.kind === 'video' ? '▶ ' : f.kind === 'pdf' ? '📄 ' : '') + e.label) }))] })) : null,
+      media.length ? h('div', { className: 'flex flex-wrap gap-1 text-xs' }, h('span', { style: sub }, 'all media:'),
+        ...media.map((f) => h('button', { key: f.rel, type: 'button', onClick: () => onView(f), title: `${f.rel} · ${fmtSize(f.size)}`,
+        className: 'rounded border px-1 text-[0.6875rem]', style: { borderColor: selected && selected.path === f.path ? 'var(--ui-accent)' : stroke } },
+        (f.kind === 'image' ? '🖼 ' : f.kind === 'video' ? '▶ ' : '📄 ') + f.rel.split('/').pop()))) : null,
       run.readme ? h(RichMd, { className: 'text-xs', html: run.readme }) : null,
       r ? Object.entries(r.sections).map(([k, html]) => h('details', { key: k, className: 'text-xs' }, h('summary', { className: 'cursor-pointer', style: sub }, k), h(RichMd, { className: 'pl-2', html: html }))) : null) : null)
 }
@@ -93,7 +99,10 @@ function QaIndex() {
   const [selected, setSelected] = useState(null)
   if (q.isLoading) return h('div', { className: 'p-3 text-xs', style: sub }, 'loading')
   if (q.error) return h('div', { className: 'p-3 text-xs', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error))
-  return h(SplitList, { cols: QA_COLS, labels: ['ticket', '>runs', 'last run', 'date', h('div', { className: 'grid gap-x-3', style: { gridTemplateColumns: '3rem 3rem 3rem 3.5rem' } }, h('div', { className: 'text-right' }, 'pass'), h('div', { className: 'text-right' }, 'fail'), h('div', { className: 'text-right' }, 'partial'), h('div', { className: 'text-right' }, 'total')), '>age'], rows: q.data.tickets, selected, onSelect: setSelected, empty: 'No test runs under qa/.',
+  return h(SplitList, { cols: QA_COLS, labels: ['ticket', '>runs', 'last run', 'date',
+    h('div', { className: 'grid gap-x-3', style: { gridTemplateColumns: '3rem 3rem 3rem 3.5rem' } }, h('div', { className: 'text-right' }, 'pass'),
+    h('div', { className: 'text-right' }, 'fail'), h('div', { className: 'text-right' }, 'partial'), h('div', { className: 'text-right' }, 'total')),
+    '>age'], rows: q.data.tickets, selected, onSelect: setSelected, empty: 'No test runs under qa/.',
     renderRow: (t) => trow(QA_COLS, { key: t.ticket, onClick: () => setSelected(selected === t.ticket ? null : t.ticket), selected: selected === t.ticket, children: [
       h('div', { key: 't', className: 'font-medium truncate' }, (t.ticket || '').toUpperCase()), h('div', { key: 'r', className: 'text-right', style: mono }, t.runs || 0), h('div', { key: 'l', style: mono }, (t.last_run || '').replace('test_run_', '#')), h('div', { key: 'd', className: 'truncate', style: sub, title: t.date_detail || t.date }, t.date || '–'),
       h('div', { key: 's' }, h(Counts, { c: t.counts || {}, total: t.scenarios })),
