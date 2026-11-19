@@ -330,14 +330,6 @@
   },
   {
    "file": "kernel/cockpitlib/slots.py",
-   "function": "_acquire",
-   "form": "os.open",
-   "target": "path",
-   "count": 1,
-   "reason": "lock file: created exclusively, which is the lock"
-  },
-  {
-   "file": "kernel/cockpitlib/slots.py",
    "function": "warm_slot",
    "form": "open",
    "target": "os.path.join(folder, 'bringup.log')",

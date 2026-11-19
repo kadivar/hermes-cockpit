@@ -404,8 +404,8 @@ def _acquire(slot: int, wait: float = 0.0) -> bool:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     deadline = time.time() + max(0.0, wait)
     while True:
-        try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:   # the lock appears with its holder's name in it: nobody reads an empty lock and takes it for a dead one
+            write_text(path, _lock_token(), mode=0o600, exclusive=True)
         except FileExistsError:
             holder = _holder(slot)
             if holder == (os.getpid(), str(threading.get_ident())):
@@ -416,10 +416,6 @@ def _acquire(slot: int, wait: float = 0.0) -> bool:
                 raise CockpitError(f"slot {slot} lock is held")
             time.sleep(0.05)
             continue
-        try:
-            os.write(fd, _lock_token().encode())
-        finally:
-            os.close(fd)
         return True
 
 

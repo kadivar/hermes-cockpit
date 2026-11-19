@@ -10,6 +10,7 @@ import pytest
 import yaml
 
 from cockpitlib import intents
+from cockpitlib.store import scratch
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError, PackError
 from cockpitlib.pack import load
@@ -69,7 +70,8 @@ def test_outbox_new_writes_the_same_intent_file_under_either_name(env, pack_file
         assert main(["outbox", "new", ticket, name, "--card", "c", "--summary", "from the lane", *flags]) == 0
         written.append(capsys.readouterr().out.splitlines()[0])
     assert written == [f"TASK-100/001-{kind}", f"TASK-200/001-{kind}"]
-    assert [os.listdir(os.path.dirname(path_of(iid))) for iid in written] == [[f"001-{kind}.json"]] * 2
+    # the folder's lock is no record: it is left out, as every listing of records leaves it out
+    assert [[name for name in os.listdir(os.path.dirname(path_of(iid))) if not scratch(name)] for iid in written] == [[f"001-{kind}.json"]] * 2
     first, second = (open(path_of(iid), encoding="utf-8").read() for iid in written)
     assert json.loads(second)["type"] == kind and OTHER[kind] not in second
     # byte for byte the same file, but for the ticket it is under and the moment it was written
@@ -99,7 +101,7 @@ def test_a_record_written_before_lists_shows_endorses_and_dry_runs_as_it_did(env
     assert endorsed["status"] == "endorsed" and endorsed["type"] == "jira-create" and endorsed["id"] == record["id"]
     filed = execute(endorsed, pack=pack, dry_run=True)
     assert filed["dry_run"] is True and filed["actions"][0]["body"]["fields"]["summary"] == f"open {pack['name']}"
-    assert jira.issues == {} and os.listdir(os.path.dirname(path_of(record["id"]))) == ["001-jira-create.json"]
+    assert jira.issues == {} and [name for name in os.listdir(os.path.dirname(path_of(record["id"]))) if not scratch(name)] == ["001-jira-create.json"]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

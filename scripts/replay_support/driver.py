@@ -254,6 +254,8 @@ class Capture:
         for token, top in self.job["watched"].items():
             for folder, _dirs, files in os.walk(top):
                 for name in files:
+                    if name.startswith(".") and name.endswith((".lock", ".tmp")):   # a kernel's locks and temp files are no records
+                        continue
                     path = os.path.join(folder, name)
                     try:
                         seen = os.lstat(path)

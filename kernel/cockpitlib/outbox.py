@@ -3,7 +3,7 @@ import os
 import re
 
 from .errors import CockpitError
-from .intents import OPEN_STATUSES, PUSHES, TYPES, advance, all_intents, canonical, check_ticket, load, next_seq, save
+from .intents import OPEN_STATUSES, PUSHES, TYPES, advance, all_intents, canonical, check_ticket, load, release_seq, reserve_seq, save
 from .localrefs import find_local_refs
 from .refusals import record
 from .store import log
@@ -340,11 +340,15 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
             log(f"TICKET-DONE {ticket} already open as {waiting[-1]['id']}")
             return waiting[-1]
     payload = dict(payload or {})
-    seq = next_seq(ticket)
+    seq = reserve_seq(ticket, kind)   # the number is this intent's from here: the probes below may take long
     try:
         waits = _prepare(pack, ticket, kind, payload, seq, created_by=created_by)
     except CockpitError as exc:
+        release_seq(ticket, seq, kind)
         record(ticket, kind, card, created_by, str(exc))
+        raise
+    except BaseException:
+        release_seq(ticket, seq, kind)
         raise
     payload["after"] = payload.get("after") or ""
     intent = {
