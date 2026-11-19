@@ -180,8 +180,8 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 |---|---|---|---|---|---|
 | `standup` | map |  |  | How the standup note reads: its headings, the order of its sections and its chat-formatted file. | `{"sections": {"also": ""}}` |
 | `standup.sections` | map |  |  | The note's headings by section; a section left out keeps the kernel's heading. | `{"testings": "Tested:"}` |
-| `standup.sections.testings` | str |  | `"Testings:"` (also when the key has no value) | The standup note's heading for tickets tested for a colleague; empty hides the section. | `Tested:` |
-| `standup.sections.developments` | str |  | `"Developments:"` (also when the key has no value) | The standup note's heading for our own tickets with a push or a pull request; empty hides the section. | `Built:` |
+| `standup.sections.testings` | str |  | `"Testings:"` (also when the key has no value) | The standup note's heading for tickets tested for someone else; empty hides the section. | `Tested:` |
+| `standup.sections.developments` | str |  | `"Developments:"` (also when the key has no value) | The standup note's heading for the human's own tickets with a push or a pull request; empty hides the section. | `Built:` |
 | `standup.sections.opened` | str |  | `"Opened PRs:"` (also when the key has no value) | The standup note's heading for the opened half of the developments; empty hides the section. | `Opened:` |
 | `standup.sections.merged` | str |  | `"Merged:"` (also when the key has no value) | The standup note's heading for the merged half of the developments; empty hides the section. | `Landed:` |
 | `standup.sections.reviews` | str |  | `"PR reviews:"` (also when the key has no value) | The standup note's heading for pull requests reviewed; empty hides the section. | `Reviewed:` |

@@ -73,7 +73,7 @@ frames folder older than a day. The standard (one clip per Fail, a new test reco
 The video is mandatory on a test kickoff's run card (kind `test`; not its plan card, not a `<ticket>: tester` phase inside
 a dev flow, never a supervisor card). The lane's `kanban_complete` is refused (the card stays with its lane) until every
 Fail row of the run's `test-results.md` (the newest run folder with results) has a file in `<run>/evidences/videos/` named
-for its scenario (`<n>-…` or `s<n>-…`, `.mp4`, or a legacy `.mov`) that plays: `cockpit record`'s own check
+for its scenario (`<n>-…` or `s<n>-…`, `.mp4`, or `.mov`) that plays: `cockpit record`'s own check
 (h264/yuv420p/8 fps and a full decode; a `.mov` needs any video stream with a duration that decodes), cached by mtime and
 size in `watch/record-playable.json`. The refusal names the rows and the `cockpit record start`/`stop` lines.
 

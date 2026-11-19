@@ -70,7 +70,7 @@ Send `receipt.json`. Nothing else.
 ```
 views/outbox/list.json: 2 difference(s)
   $.result.rows[3].skills.required.length: 1 -> 2
-  $.result.rows[3].skills.required[1]: only in B: "open-prs"
+  $.result.rows[3].skills.required[1]: only in B: "open-pr"
 ```
 
 The file is the view (`views/outbox/list.json` is the Outbox list; `views/outbox/intent/<ticket>/<intent>.json` one intent; `views/fence/worker.json` the worker's fence). The path is where in that answer, as a JSON path. `A` is the first capture, `B` the second. The first five differences of a file are shown. Open the two files side by side for the rest; they are sorted and indented the same way, so a plain `diff` works.

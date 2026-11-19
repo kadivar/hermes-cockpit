@@ -60,8 +60,8 @@ tracker command, the accounts command) run with the human's environment, and sev
 deny lists are added to the kernel's and cannot remove them. A command line that exactly equals an entry of
 `allowed.reads` is past the pack's **own** rules only (its deny patterns, its hosts, its write roots): the kernel's deny
 list above is judged first (`egress.kernel_refusal`), so an entry that is a push or a code-host write is refused like any
-other, and doctor fails on it. Two narrowing checks, which are no kernel denies, still do not apply to an allowed read,
-as they never did: the refusal of a search over a home folder or the machine's root, and the fence that keeps a seat's
+other, and doctor fails on it. Two narrowing checks, which are no kernel denies, still do not apply to an allowed read:
+the refusal of a search over a home folder or the machine's root, and the fence that keeps a seat's
 writes inside its roots. So list reads there, and nothing that writes. Review a pack as you would review a shell script
 you are about to run.
 

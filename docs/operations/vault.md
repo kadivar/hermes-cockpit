@@ -18,13 +18,13 @@ cockpit vault init --key <fingerprint>
 ```
 
 The same fingerprint a second time does nothing, except to wrap `vault.key` when Hermes has created or replaced it since
-the last wrap. A different fingerprint re-wraps. `cockpit doctor` is red, and the Friday `export` cron posts an Inbox row,
+the last wrap. A different fingerprint re-wraps. `cockpit doctor` is red, and the weekly `export` cron posts an Inbox row,
 when a public key or a vault file is present and the wrap is missing. That is the reminder before a deleted `vault.key`
 becomes unrecoverable.
 
 ## Backup and restore
 
-The Friday export (`cockpit export --keep 4`) copies `vault.key.gpg`, `vault.json.enc`, the login entries, and
+The weekly export (`cockpit export --keep 4`) copies `vault.key.gpg`, `vault.json.enc`, the login entries, and
 `recipient` into `~/.hermes/backups/vault/<stamp>/`. That directory is outside the workspace, so `workspace-watch` cannot
 commit a credential. The export never copies the plaintext `vault.key`. Each stamp includes `RESTORE.txt`. Restore the
 newest stamp, and unwrap when the private key is on this machine:
@@ -62,7 +62,7 @@ The Desktop's **Vault** tab, before Settings, is the human's credential manager 
 ## The key never prompts on its own
 
 Every read the page makes runs with `--pinentry-mode error`. It reads a file by itself only when the key opens with
-nobody at the keyboard: no passphrase, or one gpg-agent already caches. The older paths the lanes use are unchanged.
+nobody at the keyboard: no passphrase, or one gpg-agent already caches. The paths the lanes use are not changed by this.
 
 - **Passphrase key.** **Unlock** hands the passphrase to gpg once over loopback, and gpg-agent caches it for its own
   `default-cache-ttl` / `max-cache-ttl`. Cockpit stores nothing. **Lock** clears the cache. In a terminal,

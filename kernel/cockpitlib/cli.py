@@ -54,7 +54,7 @@ EXAMPLES = {
     "perf": "cockpit perf",
     "helper": "cockpit helper run web start",
     "reply": "cockpit reply 'publish 1-3'",
-    "ci": "cockpit ci flaky TASK-100 <sha> --run-id 18234567890",
+    "ci": "cockpit ci flaky TASK-100 <sha> --run-id 42",
     "flow": "cockpit flow decompose TASK-100 breakdown.json | flow reopen TASK-100 'what changed'",
     "test": "cockpit test plan TASK-100 plan.md | test fail TASK-100 3 'what broke' | test run-dir TASK-100",
     "pace": "cockpit pace --json [--days 0,1,2,3,4] [--start HH:MM] [--end HH:MM] [--peak] [--fresh]",

@@ -47,7 +47,7 @@ Every `cockpit` command. A wrong argument prints the reason, the usage and an ex
 | [`perf`](#perf) | `cockpit perf` |
 | [`helper`](#helper) | `cockpit helper run web start` |
 | [`reply`](#reply) | `cockpit reply 'publish 1-3'` |
-| [`ci`](#ci) | `cockpit ci flaky TASK-100 <sha> --run-id 18234567890` |
+| [`ci`](#ci) | `cockpit ci flaky TASK-100 <sha> --run-id 42` |
 | [`test`](#test) | `cockpit test plan TASK-100 plan.md \| test fail TASK-100 3 'what broke' \| test run-dir TASK-100` |
 | [`flow`](#flow) | `cockpit flow decompose TASK-100 breakdown.json \| flow reopen TASK-100 'what changed'` |
 | [`pace`](#pace) | `cockpit pace --json [--days 0,1,2,3,4] [--start HH:MM] [--end HH:MM] [--peak] [--fresh]` |
@@ -551,7 +551,7 @@ cockpit ci flaky|real <ticket> <sha> [--run-id N] [--repo R]: the analyst's verd
 Example:
 
 ```
-cockpit ci flaky TASK-100 <sha> --run-id 18234567890
+cockpit ci flaky TASK-100 <sha> --run-id 42
 ```
 
 It checks its own options (the usage above lists them).

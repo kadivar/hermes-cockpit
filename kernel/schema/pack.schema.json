@@ -1466,7 +1466,7 @@
               ]
             },
             "developments": {
-              "description": "The standup note's heading for our own tickets with a push or a pull request; empty hides the section.",
+              "description": "The standup note's heading for the human's own tickets with a push or a pull request; empty hides the section.",
               "type": [
                 "string",
                 "null"
@@ -1494,7 +1494,7 @@
               ]
             },
             "testings": {
-              "description": "The standup note's heading for tickets tested for a colleague; empty hides the section.",
+              "description": "The standup note's heading for tickets tested for someone else; empty hides the section.",
               "type": [
                 "string",
                 "null"
