@@ -65,7 +65,7 @@ From your workspace folder (the one that holds, or sits beside, your repositorie
 ```sh
 cockpit init      # asks a few questions, writes the pack, binds the workspace
 cockpit setup     # creates the seats, the board, the scheduled jobs and the gateway
-cockpit doctor    # prints "doctor: OK", or one line per problem with what resolves it
+cockpit doctor    # prints "doctor: OK", or one line per problem (docs/reference/doctor.md resolves each)
 ```
 
 [docs/quickstart.md](docs/quickstart.md) walks through each step with what you should see.

@@ -38,6 +38,9 @@ stored secret still wait for the human ([operations/unattended-publishing.md](op
 - writes to Hermes's scheduled jobs, and cockpit's own human commands (publish, setup, update apply and rollback);
 - the pack's `production_hosts`, and destructive HTTP methods against the origins the pack marks.
 
+Each seat's Hermes config also carries an approvals deny list (`git push*`, `cockpit publish*`) that survives Hermes's
+unattended mode, as a second layer under the hook. Lanes may still *read* through the human's existing logins.
+
 The fence also keeps a worker inside its ticket's worktrees and its `write_roots`. These checks **narrow** a lane's reach.
 They read command lines and tool inputs; they do not watch system calls. Known gaps, by construction:
 
