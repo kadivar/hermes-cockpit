@@ -1216,9 +1216,9 @@ test('inbox: a finished question card is a row (use answer) with the lane\'s sum
   setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false } })
   assert.equal(table(render(createElement(OutboxPage, { initialView: 'inbox' }))).rows.length, 0)
 })
-test('inbox: a Jira comment added or edited while the done row waits is a read row; its pane renders the comment, opens Jira and has only Dismiss', () => {
+test('inbox: on a pack whose tracker is Jira, a comment added or edited while the done row waits is a read row; its pane renders the comment, opens Jira and has only Dismiss', () => {
   const note = { id: 'TASK-139-9001-new-1', ticket: 'TASK-139', comment: '9001', kind: 'new', author: 'Ann Reader', at: ago(12), text: 'Still wrong on **page 2** after the release.', text_html: '<p>Still wrong on <strong>page 2</strong> after the release.</p>', url: 'https://acme.atlassian.net/browse/TASK-139?focusedCommentId=9001' }
-  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], tracker_notes: [note] }, 'sweep-state': { running: false, requested: false } })
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], tracker_notes: [note] }, 'sweep-state': { running: false, requested: false }, repos: { tracker_kind: 'connector' } })
   const t = table(render(createElement(OutboxPage, { initialView: 'inbox' }))); assert.equal(t.rows.length, 1)
   const [tk, a, w] = t.rows[0]; assert.deepEqual([tk.text, a.text.replace(/^\S*\s/, ''), a.color], ['TASK-139', 'read', ACCENT])
   assert.match(w.text, /^Jira comment added by Ann Reader while the done row waits: Still wrong/)
@@ -1231,6 +1231,20 @@ test('inbox: a Jira comment added or edited while the done row waits is a read r
   const edited = render(createElement(TrackerNotePanel, { n: { ...note, kind: 'edited', text_html: '' }, onDone() {} }))
   assert.match(edited, /Jira comment edited/); assert.match(edited, /An existing comment was edited/); assert.match(edited, /Still wrong on \*\*page 2\*\*/)
   assert.equal(buttons(render(createElement(TrackerNotePanel, { n: { ...note, url: '' }, onDone() {} })), 'Open in Jira').length, 0)
+})
+test('inbox: a tracker note names the tracker only when the pack\'s tracker is Jira; any other kind, or none sent, reads "Tracker"', () => {
+  const { trackerWord } = mod.words
+  for (const kind of ['jira', 'rest', 'connector']) assert.equal(trackerWord(kind), 'Jira')
+  for (const kind of ['command', 'local', 'issues', '', undefined, null]) assert.equal(trackerWord(kind), 'Tracker')
+  const note = { id: 'TASK-139-7-new-1', ticket: 'TASK-139', comment: '7', kind: 'new', author: 'Ann Reader', at: ago(12), text: 'Still wrong.', url: 'https://tracker.example.test/TASK-139#7' }
+  for (const repos of [{ tracker_kind: 'command' }, {}]) {
+    setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], tracker_notes: [note] }, 'sweep-state': { running: false, requested: false }, repos })
+    const row = table(render(createElement(OutboxPage, { initialView: 'inbox' }))).rows[0]
+    assert.match(row[2].text, /^Tracker comment added by Ann Reader while the done row waits: Still wrong/)
+    const pane = render(createElement(TrackerNotePanel, { n: note, onDone() {} }))
+    assert.match(pane, /TASK-139 · Tracker comment added/); assert.doesNotMatch(pane, /Jira/)
+    assert.equal(buttons(pane, 'Open in tracker').length, 1); assert.match(pane, /title="copy tracker link"/)
+  }
 })
 test('inbox: a refusal\'s reason renders as markdown when the backend sends reason_html', () => {
   const r = { key: 'TASK-131|jira-comment|t_82|', ticket: 'TASK-131', type: 'jira-comment', card: 't_82', card_title: 'TASK-131: test', card_lane: 'tester-3', card_status: 'done', lane: 'tester-3', intent: '', reason: 'no `Summary` table', reason_html: '<p>no <code>Summary</code> table</p>', time: '2026-10-28T12:14:17+02:00' }

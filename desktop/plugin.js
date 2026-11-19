@@ -302,6 +302,8 @@ var HINTS = {
   "bumps_start": "Nothing has started. Pick the batch and Start: a reviewer card runs the organize-bumps skill (tracker ticket, retarget onto the base branch, rebase, the push, the approval once CI is green), every write comes back here for you to publish. Dismiss what a colleague takes."
 };
 var hintsOf = (hints) => ({ ...HINTS, ...Object.fromEntries(Object.entries(hints || {}).filter(([k, v]) => k in HINTS && typeof v === "string" && v)) });
+var JIRA_KINDS = ["jira", "rest", "connector"];
+var trackerWord = (kind) => JIRA_KINDS.includes(kind) ? "Jira" : "Tracker";
 var TOOL_PROFILE = "claude";
 var MODEL_PREFIX = "claude-";
 var LANES_BEFORE = ["intake", "orchestrator", "worker-1", "worker-2", "worker-3", "tester-1", "tester-2", "tester-3", "reviewer", "gatekeeper", "analyst", TOOL_PROFILE, "advisor", "default"];
@@ -3226,6 +3228,7 @@ function PrDiffPanel({ ticket, pr }) {
     q2.data ? h(DiffView, { data: q2.data }) : null
   );
 }
+var useTrackerWord = () => trackerWord((useQuery({ queryKey: ["cockpit", "repos"], queryFn: () => CTX.rest("/repos"), refetchInterval: POLL_MS * 6, retry: 0 }).data || {}).tracker_kind);
 var useHints = () => hintsOf((useQuery({ queryKey: ["cockpit", "repos"], queryFn: () => CTX.rest("/repos"), refetchInterval: POLL_MS * 6, retry: 0 }).data || {}).hints);
 function ReReviewPanel({ ticket, pr, onDone }) {
   const hints = useHints();
@@ -3544,6 +3547,8 @@ function PrivilegedPanel({ row, onDone, card = null, openCard = null }) {
 var TICKET_KEY = /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)+$/;
 function TrackerNotePanel({ n, onDone }) {
   const [busy, setBusy] = useState13(false);
+  const word = useTrackerWord();
+  const place = word === "Jira" ? "Jira" : "tracker";
   const dismiss = async () => {
     if (busy) return;
     setBusy(true);
@@ -3560,7 +3565,7 @@ function TrackerNotePanel({ n, onDone }) {
   return h(
     "div",
     { className: "flex h-full min-h-0 flex-col gap-2 overflow-auto p-3 text-xs", "data-tracker-note": n.id },
-    detailHead(`${n.ticket} \xB7 Jira comment ${n.kind === "edited" ? "edited" : "added"}`, { text: "for your information", color: "var(--ui-accent)" }, `${n.author || "someone"}${n.at ? " \xB7 " + ago(n.at) + " ago" : ""}`),
+    detailHead(`${n.ticket} \xB7 ${word} comment ${n.kind === "edited" ? "edited" : "added"}`, { text: "for your information", color: "var(--ui-accent)" }, `${n.author || "someone"}${n.at ? " \xB7 " + ago(n.at) + " ago" : ""}`),
     h("div", { style: sub }, `${n.kind === "edited" ? "An existing comment was edited" : "A comment was added"} while the ticket's done row waited for you. Nothing runs on it; read it, then dismiss.`),
     h(
       "div",
@@ -3570,8 +3575,8 @@ function TrackerNotePanel({ n, onDone }) {
     h(
       "div",
       { className: "flex items-center gap-2" },
-      n.url ? btn("Open in Jira", () => openWeb(n.url), { accent: true, title: n.url }) : null,
-      n.url ? copyBtn(n.url, "Jira link") : null,
+      n.url ? btn(`Open in ${place}`, () => openWeb(n.url), { accent: true, title: n.url }) : null,
+      n.url ? copyBtn(n.url, `${place} link`) : null,
       h("button", { type: "button", disabled: busy, onClick: dismiss, className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? "working" : "Dismiss")
     )
   );
@@ -3656,6 +3661,7 @@ function AnswerPanel({ a, onDone }) {
   );
 }
 function Inbox({ rows, refresh, openAll }) {
+  const word = useTrackerWord();
   const q2 = useQuery({ queryKey: ["cockpit", "needs-you"], queryFn: () => CTX.rest("/needs-you"), refetchInterval: POLL_MS, retry: 1 });
   const bq = useQuery({ queryKey: ["cockpit", "bumps"], queryFn: () => CTX.rest("/bumps"), refetchInterval: POLL_MS * 6, retry: 0 });
   const rfq = useQuery({ queryKey: ["cockpit", "refusals"], queryFn: () => CTX.rest("/refusals"), refetchInterval: POLL_MS * 2, retry: 0 });
@@ -3683,7 +3689,7 @@ function Inbox({ rows, refresh, openAll }) {
   const lendAsked = new Set(privileged.map((p) => p.card).filter(Boolean));
   for (const c of cards.filter((x) => (x.status === "blocked" || x.status === "triage") && !x.waits_publish && !lendAsked.has(x.id) && !(notReady(x) && !x.parked && Date.now() / 1e3 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: "b" + c.id, icon: "\u2753", ticket: c.ticket || "", what: `${c.assignee}${c.status === "triage" ? " (asked twice)" : ""} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, " ").slice(0, 140)}`, action: notReady(c) ? "send back" : credentialAsk(c.question) ? "staging login" : "answer", ts: c.created_at ? new Date(c.created_at * 1e3).toISOString() : null, color: "var(--ui-warning, #c98a00)", card: c });
   for (const a of q2.data && q2.data.answers || []) items.push({ key: "ans" + a.card, icon: "\u{1F4A1}", ticket: a.ticket || "", what: `${a.lane || a.mode || "the analyst"} answered: ${(a.summary || (a.references || []).map((f) => f.name).join(", ") || a.title || "").replace(/\s+/g, " ").slice(0, 140)}`, action: "use answer", ts: a.completed || null, color: "var(--ui-accent)", answer: a });
-  for (const n of q2.data && q2.data.tracker_notes || []) items.push({ key: "tn" + n.id, icon: "\u{1F4AC}", ticket: n.ticket || "", what: `Jira comment ${n.kind === "edited" ? "edited" : "added"} by ${n.author || "someone"} while the done row waits: ${(n.text || "").replace(/\s+/g, " ").slice(0, 140)}`, action: "read", ts: n.at || null, color: "var(--ui-accent)", note: n });
+  for (const n of q2.data && q2.data.tracker_notes || []) items.push({ key: "tn" + n.id, icon: "\u{1F4AC}", ticket: n.ticket || "", what: `${word} comment ${n.kind === "edited" ? "edited" : "added"} by ${n.author || "someone"} while the done row waits: ${(n.text || "").replace(/\s+/g, " ").slice(0, 140)}`, action: "read", ts: n.at || null, color: "var(--ui-accent)", note: n });
   const seenPr = /* @__PURE__ */ new Set();
   const seenCi = /* @__PURE__ */ new Set();
   for (const r of rows) {

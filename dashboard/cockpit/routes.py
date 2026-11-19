@@ -479,6 +479,7 @@ def mount(router):
     @router.get("/repos")
     def repos():
         from cockpitlib.pack import desktop_hints, forge_org, tracker_project, tracker_url
+        from cockpitlib.trackers import kind_of
         pack = _guard()
         staging = _staging(pack)
         return {
@@ -490,6 +491,8 @@ def mount(router):
             "origins": staging["origins"],
             "mermaid_url": (pack.get("desktop") or {}).get("mermaid_url") or "",
             "hints": desktop_hints(pack),
+            # which tracker the pack writes to, so a page names it by its own name or says "tracker"
+            "tracker_kind": kind_of(pack.get("tracker") or {}),
         }
 
     @router.get("/intent-types")

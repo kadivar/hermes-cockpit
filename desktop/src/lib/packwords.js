@@ -20,6 +20,12 @@ export const HINTS = {
 }
 export const hintsOf = (hints) => ({ ...HINTS, ...Object.fromEntries(Object.entries(hints || {}).filter(([k, v]) => k in HINTS && typeof v === 'string' && v)) })
 
+// ---------- the tracker's name on a page (the /repos route's `tracker_kind`) ----------
+// A pack on the Jira tracker (its kinds: jira, rest, and connector, which is the default) reads "Jira"; every other
+// tracker, and a route that names none, reads "Tracker".
+const JIRA_KINDS = ['jira', 'rest', 'connector']
+export const trackerWord = (kind) => (JIRA_KINDS.includes(kind) ? 'Jira' : 'Tracker')
+
 // ---------- the order of the lanes on the Live page (the /job-stream route's `lane_order`) ----------
 // The seats come from the kernel, in its order: the pack's own seats, each kind's in number order. A Hermes profile that
 // is no seat of the pack keeps the place it always had beside them: the two named here after the seats of a kind, the
