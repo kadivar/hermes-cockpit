@@ -727,8 +727,10 @@ def test_ci_is_watched_per_commit_one_card_per_failed_attempt_and_green_once_set
     shas = {sha for _ticket, _repo, sha, _branch in ciwatch.commits(pack)}
     assert "8" * 40 in shas and "9" * 40 not in shas
     assert ciwatch.forget(ticket, silent)["removed"] and not os.path.exists(ciwatch.record_path(ticket, repo, silent))
-    fakegh.fail("GET actions/runs\\?head_sha=8", f"forge down {pack['name']}")
+    # the whole sha: `head_sha=8` alone also fails the read of any real commit whose sha happens to start with 8
+    fakegh.fail("GET actions/runs\\?head_sha=8{40}", f"forge down {pack['name']}")
     assert any(f"forge down {pack['name']}" in error for error in ciwatch.watch(pack, now=5000)["errors"])
+    assert os.path.exists(ciwatch.record_path(ticket, repo, silent)), "the forgotten commit is read again: only the failing read is lost"
     assert main(["ci", "flaky", ticket, sha, "--run-id", "7001", "--repo", repo]) == 0 and '"verdict": "flaky"' in capsys.readouterr().out
     assert main(["ci", "maybe", ticket, sha]) == 2 and main(["ci", "flaky", ticket, sha, "--colour"]) == 2
 

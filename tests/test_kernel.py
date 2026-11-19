@@ -1374,7 +1374,9 @@ def test_gate_scan_finds_a_running_gate_without_proc(env, monkeypatch, tmp_path)
         rows = dict(gates._ps_processes())
         assert rows[held.pid] == ["bash", "-c", script]                      # the script stays one argv word
         assert os.path.realpath(gates._cwd_of(held.pid)) == os.path.realpath(str(inside))
-        monkeypatch.setattr(gates.os.path, "isdir", lambda path: False if path == "/proc" else os.path.isdir(path))
+        real_isdir = os.path.isdir   # gates.os.path is os.path: a stand-in that asked os.path.isdir would ask itself
+        monkeypatch.setattr(gates.os.path, "isdir", lambda path: False if path == "/proc" else real_isdir(path))
+        assert os.path.isdir(str(inside)) and not os.path.isdir("/proc")     # any other folder is still answered
         assert gates._outside(script, [str(inside)]) is True
         assert gates._outside(script, [str(elsewhere)]) is False            # the same command elsewhere does not count
         assert gates._outside("", [str(inside)]) is False
