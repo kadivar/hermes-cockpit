@@ -437,6 +437,62 @@ def stamp_from_transcript(pack, path: str, now=None) -> str:
     return ""
 
 
+DEAD_WORKER_GRACE = 600   # seconds past its claim before a running card with no worker is handed back
+
+
+def _alive(pid) -> bool:
+    try:
+        os.kill(int(pid), 0)
+    except (OSError, ValueError, TypeError, OverflowError):
+        return False
+    return True
+
+
+def reclaim_dead(pack, now=None) -> str:
+    """A card the board calls running whose worker is gone goes back to be started again.
+
+    A gateway restart or an interrupted session ends the worker; the card keeps `running`, its claim expires and
+    nothing starts it again, and the cards behind it wait for a card nobody works on (2026-11-18: SA-13019's worker
+    and SA-13505's tester stood still for seventeen hours, their chains with them). Handed back are cards whose claim
+    ran out more than ten minutes ago, with no heartbeat since, and whose worker process is not there. A card a plugin
+    owns is its plugin's."""
+    import time
+    moment = float(time.time() if now is None else now)
+    connection = _db(pack)
+    if connection is None:
+        return "0"
+    owned = _owned_cards(pack)
+    found = []
+    try:
+        columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
+        if not {"id", "status", "claim_expires", "worker_pid"} <= columns:
+            return "0"
+        beat = "last_heartbeat_at" if "last_heartbeat_at" in columns else "null"
+        for card, expires, pid, heartbeat in connection.execute(f"select id, claim_expires, worker_pid, {beat} from tasks where status = 'running'"):
+            try:
+                expired, last = float(expires or 0), float(heartbeat or 0)
+            except (TypeError, ValueError):
+                continue
+            if not expired or moment - expired < DEAD_WORKER_GRACE or moment - last < DEAD_WORKER_GRACE:
+                continue
+            if (pid and _alive(pid)) or _hand_over(owned, str(card)):
+                continue
+            found.append(str(card))
+    except sqlite3.Error:
+        return "0"
+    finally:
+        connection.close()
+    if not found:
+        return "0"
+    writes = BoardWrites(pack["board"])
+    for card in found:
+        writes.reclaim(card, "cockpit: the worker is gone (a restart or an interruption) and the claim ran out; started again")
+    writes.flush()
+    from .store import log
+    log(f"RECLAIM-DEAD {' '.join(found)}")
+    return str(len(found))
+
+
 def unstrand(pack, now=None) -> str:
     """A card parked on a stale rate-limit stamp becomes ready again. A fresh stamp stays."""
     import time
@@ -940,6 +996,7 @@ STEPS = (
     ("unfinished-runs", return_unfinished),
     ("own-session", clear_own_session),
     ("unstrand", unstrand),
+    ("reclaim-dead", reclaim_dead),
     # provider quotas: last good plan readings, provider-limit holds, ready cards wait at the ceiling (cockpitlib.quota)
     ("quota", lambda pack: __import__("cockpitlib.quota", fromlist=["step"]).step(pack)),
     ("unguard", unguard),
