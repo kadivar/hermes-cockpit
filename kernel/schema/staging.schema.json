@@ -5,7 +5,7 @@
   "type": "object",
   "properties": {
     "origins": {
-      "description": "The staging origins the lanes open, by name; doctor fails when there are none.",
+      "description": "The staging origins the lanes open, by name; doctor warns when none has a URL.",
       "type": "object",
       "additionalProperties": {
         "description": "The origin of that name.",

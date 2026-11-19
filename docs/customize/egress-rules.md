@@ -10,7 +10,7 @@ refuses, and a way to prove a rule does what you meant before an agent meets it.
 In `egress.yaml`:
 
 ```yaml
-production_hosts:                # regular expressions; doctor fails when the list is empty
+production_hosts:                # regular expressions; an empty list is a doctor error
   - 'app\.example\.test'
   - '\.prod\.example\.test\b'
 terminal_deny:                   # command patterns no lane may run

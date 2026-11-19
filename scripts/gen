@@ -6,7 +6,8 @@
                           list of the stale ones
 
 Each generator reads a table the kernel itself runs on (the key registry, the command table, the intent schemas, the
-pinned plugin API) or scans the source for what no table holds (the notify events, doctor's lines). Nothing here reads a
+pinned plugin API, doctor's checks) or scans the source for what no table holds (the notify events, the text of each
+line doctor prints). Nothing here reads a
 workspace, a pack or the machine's installation, and the same tree always gives the same bytes.
 """
 import ast
@@ -285,6 +286,10 @@ def intents_md() -> str:
     out.append(_table(["Type", "Required", "Optional", "At least one of", "Example payload"], rows))
     out.append("Never published by cockpit (the human acts and acknowledges): " + ", ".join(f"`{name}`" for name in intents.MANUAL_TYPES)
                + ". Pushes (a verify command runs on their range): " + ", ".join(f"`{name}`" for name in intents.PUSHES) + ".\n")
+    if intents.ALIASES:
+        out.append("A type is also accepted under another name, wherever a type is named (the command line, `skills.yaml`, "
+                   "`outbox.auto`): " + ", ".join(f"`{other}` for `{kind}`" for other, kind in intents.ALIASES.items())
+                   + ". The intent is stored, and shown, under the name in the table.\n")
     out.append("## Payload fields\n")
     shapes = {"text": "a text", "int": "a whole number", "list": "a list (comma-separated on the command line)",
               "files": "files (the option may repeat)", "file": "a file, copied beside the intent", "bool": "a switch",
@@ -406,62 +411,11 @@ def events_md() -> str:
 
 # ---- doctor
 
-# What resolves each line doctor prints, by the start of the line. A line with no entry here is printed with a blank fix
-# and tests/test_generated_docs_are_current.py fails, so a new check arrives with its fix.
-DOCTOR_FIXES = (
-    ("prompt ", "Create the file, or correct the path under `prompts` in `pack.yaml`."),
-    ("git push NOT blocked", "The kernel's own deny list is not in force: reinstall the plugin, then `cockpit setup`."),
-    ("gh pr create NOT blocked", "The kernel's own deny list is not in force: reinstall the plugin, then `cockpit setup`."),
-    ("git status blocked", "A deny pattern of the pack refuses a plain read: narrow `terminal_deny` in `egress.yaml` or `refused.commands`."),
-    ("auto_decompose is not false", "Run `cockpit setup`: it writes the setting into the Hermes config."),
-    ("review_dispatch is not false", "Run `cockpit setup`: it writes the setting into the Hermes config."),
-    ("board metadata missing", "Run `cockpit setup`: it creates the board the pack names."),
-    ("egress hook not allowlisted", "Run `cockpit setup`: it records the hook on the shell-hook allowlist of every home."),
-    ("<lane> not applied", "Run `cockpit setup`: the seat's profile has no config yet."),
-    ("<name> plugins/ lacks ", "Run `cockpit setup`: it links the plugin into that home."),
-    ("<name> plugins.enabled lacks ", "Run `cockpit setup`, or enable the plugin in that home's Hermes config."),
-    ("<name> skills/ lacks ", "Run `cockpit setup`: it links the seat's skills from `seat_config`."),
-    ("<lane> env lacks COCKPIT_LANE", "Run `cockpit setup --rerender --seat <lane>`."),
-    ("<lane> env lacks BH_HOME", "Run `cockpit setup --rerender --seat <lane>`."),
-    ("<lane> MEMORY.md not writable", "The seat's memory file has grown without Hermes's entry separator: shorten it or restore the seed, then `cockpit setup --rerender --seat <lane>`."),
-    ("egress production_hosts is empty", "List the production host patterns under `production_hosts` in `egress.yaml`."),
-    ("production host NOT blocked", "Correct the `production_hosts` pattern so the command (or the first host) is refused; `host_probes.refused` names the commands that must be."),
-    ("production_hosts refuses a command it must allow", "Narrow the `production_hosts` pattern, or remove the command from `host_probes.allowed`."),
-    ("<lane> ran its last two sessions on provider ", "Two Hermes provider plugins claim one provider id: remove or rename one, then `cockpit setup --rerender --seat <lane>`."),
-    ("provider dependencies not checked", "Hermes did not answer: start it once (`hermes --version`), then run doctor again."),
-    ("Hermes's environment lacks ", "Install the requirement into the environment Hermes runs in."),
-    ("cockpit's fence is not in ", "Run `cockpit setup`: `agent.cursor_hooks` asks for the editor hook."),
-    ("staging.yaml missing", "Create `staging.yaml` beside `pack.yaml` with an `origins` map."),
-    ("staging origins empty", "Name at least one origin under `origins` in `staging.yaml`."),
-    ("no repo gates", "Give at least one repo its test commands under `gates` in `repos.yaml`."),
-    ("agent home missing", "Create the folder `agent.home` names, or correct the key."),
-    ("skill router missing", "Create the file `router` names in `skills.yaml`, or correct the key."),
-    ("env file missing ", "Create the file a seat's `env_files` names, or remove the entry."),
-    ("env file <path> is readable by others", "`chmod 600` the file."),
-    ("env file <path> is inside a git tree", "Move the file out of every repository."),
-    ("<label>: <program> is not ", "Install the program, make it executable, or correct the command in `helpers.yaml` (the line names the helper)."),
-    ("plugins.<name>: the plugin is not installed", "Install the plugin (or name its folder under `extra_plugins`), or remove its block from `plugins`."),
-    ("vault locked", "Unlock the key (`cockpit vault unlock`), then `cockpit vault index`."),
-    ("vault key not sealed", "`cockpit vault init --key <fingerprint>`."),
-    ("resume hook missing", "Run `cockpit setup`: it installs the hook."),
-    ("resume hook not registered", "Run `cockpit setup`: it registers the hook."),
-    ("seat render failed", "The pack's `seat_config` cannot be rendered: read the reason on the line, correct the pack, then `cockpit pack check`."),
-    ("seat drift <lane> ", "Run `cockpit setup --rerender --seat <lane>` (the line names the seat)."),
-    ("seat drift ", "Run `cockpit setup`."),
-    ("gateway state unreadable", "Ask Hermes directly (`hermes gateway status`); `cockpit up` starts the gateway."),
-    ("<name> script missing", "Run `cockpit setup`: it writes each cron job's script."),
-    ("hermes not found", "Install Hermes, or put `hermes` on the PATH doctor runs with."),
-    ("hermes --version did not answer", "Run `hermes --version` once by hand (a new home prepares its runtime on the first call), then doctor again."),
-    ("hermes version unreadable", "Run `hermes --version` by hand and read what it prints; reinstall Hermes when it prints no version."),
-    ("hermes <version> is not a version this plugin was checked against", "Use a Hermes version on the list, or update cockpit; a newer minor is accepted by itself when its hooks answer the live probe."),
-    ("<action['name']> cron not registered", "Run `cockpit setup`: it registers the job."),
-    ("<action['name']> cron is registered but the pack turns it off", "Run `cockpit setup`: it removes the job."),
-    ("<action['name']> cron schedule differs", "Run `cockpit setup`: it re-registers the job on the pack's schedule."),
-    ("Desktop runs a stale copy", "Restart the Desktop: it copies the bundle again when it starts."),
-)
-# The functions whose lines doctor.run adds to its own.
-DOCTOR_SOURCES = (("doctor", None), ("prompts", "problems"), ("helpers", "problems"), ("setup", "seat_drift"), ("setup", "desktop_copy_stale"))
-DOCTOR_SKIP = ("last_providers", "provider_drift", "notes")
+# What stands on the page for each place a fix line names: doctor fills them in from the bound pack and the machine.
+DOCTOR_PLACES = {"subject": "<subject>", "pack": "<pack>", "home": "<Hermes home>", "plugin": "<plugin>"}
+DOCTOR_TIERS = (("error", "Errors", "An error fails doctor and `cockpit setup`."),
+                ("warning", "Warnings", "A warning is printed as `warning: …` and fails doctor only under `--strict`."),
+                ("info", "Notes", "A note is printed as `note: …` after the verdict and never changes it."))
 
 
 def _texts(node, names) -> list:
@@ -478,18 +432,19 @@ def _texts(node, names) -> list:
         return _texts(node.value, names)
     if isinstance(node, (ast.ListComp, ast.GeneratorExp)):
         return _texts(node.elt, names)
-    if isinstance(node, ast.Dict):
-        return [text for key, value in zip(node.keys, node.values) if isinstance(key, ast.Constant) and key.value == "problem"
-                for text in _texts(value, names)]
     return []
 
 
+def _named_texts(function) -> dict:
+    """{name: texts} of each name a function binds to a text."""
+    return {node.targets[0].id: _texts(node.value, {}) for node in ast.walk(function)
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+            and isinstance(node.value, (ast.JoinedStr, ast.Constant))}
+
+
 def _function_lines(function) -> list:
-    names, found = {}, []
-    for node in ast.walk(function):
-        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) \
-                and isinstance(node.value, (ast.JoinedStr, ast.Constant)):
-            names[node.targets[0].id] = _texts(node.value, {})
+    """Every text a function may hand back as a line: what it returns, appends, extends or builds as a list."""
+    names, found = _named_texts(function), []
     for node in ast.walk(function):
         if isinstance(node, ast.Return) and node.value is not None:
             found += _texts(node.value, names)
@@ -502,64 +457,181 @@ def _function_lines(function) -> list:
     return found
 
 
-def _doctor_scanned() -> list:
-    rows, seen = [], set()
-    for module, only in DOCTOR_SOURCES:
-        with open(os.path.join(KERNEL, module + ".py"), encoding="utf-8") as handle:
-            tree = ast.parse(handle.read())
-        for function in tree.body:
-            if not isinstance(function, ast.FunctionDef) or (only and function.name != only) or function.name in DOCTOR_SKIP:
-                continue
-            for text in _function_lines(function):
-                text = " ".join(text.split())
-                if not text or (module, text) in seen:
-                    continue
-                seen.add((module, text))
-                fix = next((fix for start, fix in DOCTOR_FIXES if text.startswith(start)), "")
-                rows.append({"id": "", "severity": "error", "message": text, "fix": fix, "site": f"{module}.{function.name}"})
-    order = [module for module, _only in DOCTOR_SOURCES]
-    return sorted(rows, key=lambda row: (order.index(row["site"].split(".")[0]), row["site"], row["message"]))
+def _module_functions(module: str) -> dict:
+    with open(os.path.join(KERNEL, module + ".py"), encoding="utf-8") as handle:
+        return {node.name: node for node in ast.parse(handle.read()).body if isinstance(node, ast.FunctionDef)}
 
 
-def _doctor_registered():
-    """The registered findings, when doctor carries a registry of them: each with an id, a severity, a message and a fix."""
-    from cockpitlib import doctor
-    registry = getattr(doctor, "findings", None) or getattr(doctor, "FINDINGS", None)
-    if registry is None:
+class _DoctorScan:
+    """The message of every `add("<id>", <message>)` call in doctor._collect, read from the source. A message written at
+    the call is taken as it stands; one a called function hands back is followed into that function, and the check it
+    lands on is asked of doctor's own sorter, so the page says what the code does."""
+
+    def __init__(self):
+        from cockpitlib import doctor
+        self.doctor = doctor
+        self.functions = _module_functions("doctor")
+        self.collect = self.functions["_collect"]
+        self.parents = {child: parent for parent in ast.walk(self.collect) for child in ast.iter_child_nodes(parent)}
+        self.imported = {alias.asname or alias.name: (node.module, alias.name) for node in ast.walk(self.collect)
+                         if isinstance(node, ast.ImportFrom) and node.level == 1 for alias in node.names}
+        self.messages = {}
+
+    def fail(self, call, why):
+        raise SystemExit(f"scripts/gen: doctor._collect line {call.lineno}: {why}")
+
+    def known(self, node) -> bool:
+        return isinstance(node, ast.Constant) and node.value in self.doctor.CHECKS
+
+    def function(self, name):
+        """The definition behind a name _collect calls: one it imported, or one of doctor's own."""
+        if name in self.imported:
+            module, real = self.imported[name]
+            return _module_functions(module).get(real)
+        return self.functions.get(name)
+
+    def source(self, node, name):
+        """(target, function) for a name that holds a function's result where it is used: the nearest loop over that
+        result, else the assignment in _collect. (None, None) for any other name."""
+        holds = (lambda target: name in [item.id for item in ast.walk(target) if isinstance(item, ast.Name)])
+        at, bound = node, None
+        while at in self.parents and bound is None:
+            at = self.parents[at]
+            if isinstance(at, ast.For) and holds(at.target):
+                bound = (at.target, at.iter)
+        if bound is None:
+            bound = next(((item.targets[0], item.value) for item in ast.walk(self.collect)
+                          if isinstance(item, ast.Assign) and holds(item.targets[0])), (None, None))
+        target, value = bound
+        if isinstance(value, ast.Call) and isinstance(value.func, ast.Name):
+            return target, value.func.id
+        return None, None
+
+    def keep(self, check_id, text):
+        text = " ".join(text.split())
+        if text and text not in self.messages.setdefault(check_id, []):
+            self.messages[check_id].append(text)
+
+    def answers(self, name) -> list:
+        """Each {key: text} a function may return, for one that returns a mapping of lines (what Hermes said)."""
+        function = self.function(name)
+        names = _named_texts(function)
+        return [{key.value: "".join(_texts(value, names)[:1]) for key, value in zip(node.value.keys, node.value.values)
+                 if isinstance(key, ast.Constant)}
+                for node in ast.walk(function) if isinstance(node, ast.Return) and isinstance(node.value, ast.Dict)]
+
+    def mapped(self, node):
+        """(function, key) when an expression is name["key"] over a function's returned mapping, else None."""
+        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name) and isinstance(node.slice, ast.Constant):
+            function = self.source(node, node.value.id)[1]
+            if function and self.function(function) is not None:
+                return function, node.slice.value
         return None
-    registry = getattr(registry, "REGISTRY", None) or getattr(registry, "FINDINGS", None) or registry
-    items = registry() if callable(registry) else registry
-    items = items.values() if isinstance(items, dict) else items
-    read = (lambda item, name: (item.get(name) if isinstance(item, dict) else getattr(item, name, "")) or "")
-    rows = [{"id": str(read(item, "id")), "severity": str(read(item, "severity") or "error"), "message": str(read(item, "message")),
-             "fix": str(read(item, "fix")), "site": "", "security": bool(read(item, "security"))} for item in items]
-    return sorted(rows, key=lambda row: (row["id"], row["message"]))
+
+    def from_mapping(self, call, first, message):
+        """A line out of a returned mapping: each answer the function can give is one case."""
+        function, key = self.mapped(message)
+        choice = isinstance(first, ast.IfExp) and self.mapped(first.test) and self.known(first.body) and self.known(first.orelse)
+        if not self.known(first) and not choice:
+            self.fail(call, "the check of a line from a mapping is neither an id nor a choice between two ids")
+        for answer in self.answers(function):
+            if self.known(first):
+                self.keep(first.value, answer.get(key, ""))
+            else:
+                self.keep(first.body.value if answer.get(self.mapped(first.test)[1]) else first.orelse.value, answer.get(key, ""))
+
+    def from_function(self, call, first, message):
+        """A line a called function hands back: every line that function can build, under the check doctor sorts it to."""
+        target, function = self.source(call, message.id)
+        definition = self.function(function) if function else None
+        if definition is None:
+            self.fail(call, f"the message {message.id} does not come from a function this script can read")
+        if isinstance(target, ast.Tuple):   # the function hands back (check, line) pairs
+            pairs = [node for node in ast.walk(definition) if isinstance(node, ast.Tuple) and len(node.elts) == 2 and self.known(node.elts[0])]
+            if not pairs:
+                self.fail(call, f"{function} hands back no (check, line) pair this script can read")
+            for node in pairs:
+                self.keep(node.elts[0].value, _shown(node.elts[1]))
+            return
+        sorter = None
+        if isinstance(first, ast.Call) and isinstance(first.func, ast.Name):
+            sorter = first.func.id
+        elif isinstance(first, ast.Name):
+            sorter = self.source(call, first.id)[1]
+        if not self.known(first) and not (sorter and callable(getattr(self.doctor, sorter, None))):
+            self.fail(call, "the check of a line is neither an id nor the answer of one of doctor's sorters")
+        lines = _function_lines(definition)
+        if not lines:
+            self.fail(call, f"{function} builds no line this script can read")
+        for text in lines:
+            if self.known(first):
+                self.keep(first.value, text)
+                continue
+            answer = getattr(self.doctor, sorter)(" ".join(text.split()))   # doctor's own sorter names the check
+            self.keep(answer if isinstance(answer, str) else answer[0], text)
+
+    def one(self, call):
+        first, message = call.args[0], call.args[1]
+        if self.mapped(message):
+            return self.from_mapping(call, first, message)
+        if isinstance(message, ast.Name):
+            return self.from_function(call, first, message)
+        texts = _texts(message, {})
+        if not texts:
+            self.fail(call, "the message is not a text this script can read")
+        if self.known(first):
+            ids = [first.value]
+        elif isinstance(first, ast.IfExp) and self.known(first.body) and self.known(first.orelse):
+            ids = [first.body.value, first.orelse.value]
+        else:
+            self.fail(call, "the check is not an id of doctor.CHECKS")
+        for check_id in ids:
+            self.keep(check_id, texts[0])
+
+    def run(self) -> dict:
+        for call in ast.walk(self.collect):
+            if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "add" and len(call.args) >= 2:
+                self.one(call)
+        return self.messages
 
 
-def doctor_rows() -> tuple:
-    registered = _doctor_registered()
-    return (registered, True) if registered is not None else (_doctor_scanned(), False)
+def doctor_rows() -> list:
+    """One row per registered check, in the registry's order: {id, severity, security, messages, fix}. The tier, the
+    security mark and the fix come from doctor.CHECKS; the lines come from doctor._collect. A registered check with no
+    line stops the generation, and so does a line under an id the registry lacks: the page never has a hole."""
+    from cockpitlib import doctor, notify
+    messages = _DoctorScan().run()
+    silent = [check_id for check_id in doctor.CHECKS if not messages.get(check_id)]
+    if silent:
+        raise SystemExit(f"scripts/gen: doctor: registered checks with no line in doctor._collect: {silent}")
+    places = {**DOCTOR_PLACES, "verified": " or ".join(doctor.HERMES_VERIFIED), "events": ", ".join(notify.EVENTS)}
+    return [{"id": check_id, "severity": spec["severity"], "security": spec["security"], "messages": messages[check_id],
+             "fix": spec["fix"].format(**places)} for check_id, spec in doctor.CHECKS.items()]
 
 
 def doctor_md() -> str:
     from cockpitlib import doctor
-    rows, registered = doctor_rows()
-    source = "the findings registered in kernel/cockpitlib/doctor.py" if registered else \
-        "the lines kernel/cockpitlib/doctor.py can print, found by a scan of its source (and of the functions it calls)"
-    out = [_header(source), "# Doctor\n",
-           "`cockpit doctor` checks the bound workspace and this machine's installation. It prints one line per problem and "
-           "exits 1, or `doctor: OK` and exits 0. A `note:` line never changes the verdict. `cockpit setup` ends with the same "
-           "checks.\n",
+    rows = doctor_rows()
+    out = [_header("kernel/cockpitlib/doctor.py (CHECKS, and the lines doctor._collect prints under each check)"), "# Doctor\n",
+           "`cockpit doctor` checks the bound workspace and this machine's installation. Every finding belongs to one "
+           "registered check with a fixed tier: no flag, environment variable or pack key changes the tier of a check. "
+           "Doctor prints the errors, then the warnings, each followed by a `fix:` line, and exits 1 when there is an error; "
+           "otherwise it prints `doctor: OK` (with the count of warnings) and exits 0. `--strict` makes a warning fail too, "
+           "`--online` adds the probes that need the network, and `--json` prints the verdict and every finding as data. "
+           "`cockpit setup` ends with the same checks.\n",
            f"Hermes versions this kernel was checked against: {', '.join(doctor.HERMES_VERIFIED)}. A newer minor is accepted, "
-           "with a note, only when a live probe of its hooks answers the recorded shapes.\n"]
-    if registered:
-        out.append(_table(["Id", "Severity", "Message", "Fix"],
-                          [[f"`{row['id']}`", row["severity"] + (" (security)" if row.get("security") else ""), _cell(row["message"]),
-                            _cell(row["fix"])] for row in rows]))
-    else:
-        out.append("A name in angle brackets is a value doctor fills in. Every line fails doctor.\n")
-        out.append(_table(["Line", "What resolves it", "Checked in"],
-                          [[_code(row["message"]), _cell(row["fix"]), f"`{row['site']}`"] for row in rows]))
+           "with a note, only when a live probe of its hooks answers the recorded shapes.\n",
+           "A check marked **security** guards a boundary (the fence, the stored secrets, a seat's isolation): each is an "
+           "error, and the list of them is pinned by `tests/contract/doctor-security.json`. In a line, a name in angle "
+           "brackets is a value doctor fills in. *What resolves it* is the `fix:` line doctor prints under the finding; in it, `<subject>` is what the line is about, `<pack>` the pack's "
+           "folder, `<Hermes home>` the Hermes home and `<plugin>` this plugin's folder.\n"]
+    for severity, title, meaning in DOCTOR_TIERS:
+        tier = [row for row in rows if row["severity"] == severity]
+        out.append(f"## {title}\n")
+        out.append(meaning + "\n")
+        out.append(_table(["Check", "Security", "Line", "What resolves it"],
+                          [[f"`{row['id']}`", "**security**" if row["security"] else "", "<br>".join(_code(text) for text in row["messages"]),
+                            _code(row["fix"]) if row["fix"] else ""] for row in tier]))
     return "\n".join(out)
 
 

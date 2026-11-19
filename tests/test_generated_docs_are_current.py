@@ -109,13 +109,40 @@ def test_the_events_are_the_ones_the_kernel_sends(gen):
         assert f"`{name}`" in page
 
 
-def test_every_line_doctor_can_print_has_what_resolves_it(gen):
-    rows, _registered = gen.doctor_rows()
-    assert len(rows) > 30
-    assert [row["message"] for row in rows if not row["fix"]] == []
+def test_every_registered_doctor_check_is_on_the_doctor_page_with_its_lines_and_what_resolves_it(gen):
+    from cockpitlib import doctor
+    rows = gen.doctor_rows()
+    assert [row["id"] for row in rows] == list(doctor.CHECKS)
+    assert [row["id"] for row in rows if not row["messages"]] == []
+    assert [row["id"] for row in rows if not row["fix"] and row["severity"] != "info"] == []
     page = gen.doctor_md()
     for row in rows:
+        assert f"| `{row['id']}` |" in page
         assert row["fix"].replace("|", "\\|") in page
+        for message in row["messages"]:
+            assert message.replace("|", "\\|") in page
+
+
+def test_the_doctor_page_sorts_each_check_under_its_tier_and_marks_the_pinned_security_checks(gen):
+    import json
+    from cockpitlib import doctor
+    pinned = json.load(open(os.path.join(ROOT, "tests", "contract", "doctor-security.json"), encoding="utf-8"))["security"]
+    page = gen.doctor_md()
+    parts = {"error": page.split("\n## Errors\n", 1)[1].split("\n## Warnings\n", 1)[0],
+             "warning": page.split("\n## Warnings\n", 1)[1].split("\n## Notes\n", 1)[0], "info": page.split("\n## Notes\n", 1)[1]}
+    for check_id, spec in doctor.CHECKS.items():
+        assert f"| `{check_id}` |" in parts[spec["severity"]], check_id
+    marked = sorted(line.split("`")[1] for line in page.splitlines() if line.startswith("| `") and "| **security** |" in line)
+    assert marked == sorted(pinned)
+    assert "| `coding.command-missing` |" in parts["warning"]
+
+
+def test_a_doctor_line_the_generator_cannot_read_stops_the_generation(gen, monkeypatch):
+    from cockpitlib import doctor
+    monkeypatch.setitem(doctor.CHECKS, "made-up.check", doctor._c("error", "nothing"))
+    with pytest.raises(SystemExit) as stopped:
+        gen.doctor_rows()
+    assert "made-up.check" in str(stopped.value)
 
 
 def test_a_line_doctor_prints_today_is_on_the_doctor_page(gen):

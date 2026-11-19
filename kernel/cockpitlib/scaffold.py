@@ -231,7 +231,9 @@ def files_for(found: dict) -> dict:
     provider = {"hermes_provider": found["provider"], "model": found["model"] or PLACEHOLDER_MODEL}
     pack = {
         "name": name, "board": name,
-        "github_org": found["org"], "jira_url": found["tracker_url"], "jira_project": found["project"],
+        "forge": {"org": found["org"]},
+        "tracker": {**({"kind": "command", "command": ["{pack}/bin/tracker"]} if found["tracker"] == "command" else {}),
+                    "url": found["tracker_url"], "project": found["project"]},
         "skills_dir": found["skills_dir"],
         "seats": {"slots": found["slots"], "intake": 1, "reviewer": 1, "analyst": 1},
         "slot_provider": "none",
@@ -246,9 +248,7 @@ def files_for(found: dict) -> dict:
     if not found["coding"]:
         notes["providers.coding.command"] = ["No known coding tool was found on PATH: `true` does nothing. Name yours here."]
     if found.get("host") and found["host"] != FORGE_HOST:
-        notes["github_org"] = [f"Detected on {found['host']}: the kernel's forge commands speak to {FORGE_HOST} today."]
-    if found["tracker"] == "command":
-        pack["tracker"] = {"kind": "command", "command": ["{pack}/bin/tracker"]}
+        notes["forge.org"] = [f"Detected on {found['host']}: the kernel's forge commands speak to {FORGE_HOST} today."]
     if found.get("soul"):
         pack["seat_config"] = {"_common": {"soul": "souls/common.md"}}
     repos, repo_notes = [], {}
@@ -309,7 +309,7 @@ def detect(directory: str = "", pack_dir: str = "", slots: int = 1, production_h
     if host and host != FORGE_HOST:
         notes.append(f"the repos' origin is {host}, not {FORGE_HOST}: org {org} is written as detected, and the kernel's forge commands speak to {FORGE_HOST} today")
     if not org:
-        notes.append("no repo has an origin on a forge: github_org is written as `example`; correct it in pack.yaml")
+        notes.append("no repo has an origin on a forge: forge.org is written as `example`; correct it in pack.yaml")
     if not model["provider"]:
         notes.append(f"no provider in {home}/config.yaml (model.provider) or {home}/known-providers: choose one in Hermes first (hermes model)")
     elif not model["model"]:

@@ -86,7 +86,7 @@ drop_inbox_row(plugin: str, row_id: str) -> bool
 halted(ticket: str) -> str
 ```
 
-'' when the ticket takes new cards; otherwise why it does not, in cockpit's words ("ACME-1 is halted ...").
+'' when the ticket takes new cards; otherwise why it does not, in cockpit's words ("TASK-123 is halted ...").
 
 ## hand_over_card
 

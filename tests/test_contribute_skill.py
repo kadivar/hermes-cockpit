@@ -17,15 +17,10 @@ GUIDE = "AGENTS.md"
 LIMIT = 450
 MODES = ("triage", "report", "fix", "feature", "check", "pr")
 
-# Paths other work in flight is adding. Each entry is a debt: remove it as soon as the path is in the tree, so a
-# citation of it is checked like every other. A folder covers what is under it.
+# Paths a document may cite before they are in the tree. Each entry is a debt: remove it as soon as the path exists, so
+# a citation of it is checked like every other. A folder covers what is under it.
 MAY_NOT_EXIST_YET = (
-    "docs/security.md",
-    "scripts/gen",
-    "docs/customize/",
-    "docs/reference/pack-keys.md",
-    "docs/proposals/",
-    "SECURITY.md",
+    "docs/proposals/",   # the first proposal of a kernel change creates it (the skill's ladder, rung 4)
 )
 # Written by scripts/check on request and never committed.
 NOT_IN_THE_TREE = ("check-result.json",)
@@ -89,7 +84,7 @@ def test_every_repository_path_a_document_cites_exists(document):
 def test_the_list_of_paths_that_may_not_exist_yet_only_shrinks():
     settled = [entry for entry in MAY_NOT_EXIST_YET if os.path.exists(os.path.join(ROOT, entry))]
     assert settled == [], f"these exist now: remove them from MAY_NOT_EXIST_YET so their citations are checked: {settled}"
-    assert len(MAY_NOT_EXIST_YET) <= 6
+    assert len(MAY_NOT_EXIST_YET) <= 1
 
 
 @pytest.mark.parametrize("document", [SKILL, GUIDE])
@@ -163,7 +158,7 @@ def test_the_path_reader_tells_a_citation_from_other_backticked_text():
               "```sh\n`tests/never_cited.py`\n```\n")
     assert _paths(sample) == ["README.md", "docs/proposals/<slug>.md", "kernel/cockpitlib/window.py", "scripts/check", "tests/conftest.py"]
     assert _concrete("docs/proposals/<slug>.md") == "docs/proposals/" and _concrete("tests/contract/*.json") == "tests/contract/"
-    assert _allowed_missing("docs/proposals/") and _allowed_missing("docs/customize/keys.md") and not _allowed_missing("docs/nope.md")
+    assert _allowed_missing("docs/proposals/") and _allowed_missing("docs/proposals/a-wish.md") and not _allowed_missing("docs/nope.md")
 
 
 @pytest.mark.parametrize("document", ["CONTRIBUTING.md", ".github/pull_request_template.md", "tests/reports/README.md", "evals/contribute/README.md"])

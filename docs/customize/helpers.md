@@ -65,7 +65,7 @@ Doctor fails when a helper's program is not on `PATH` or not an executable file.
 
 ## A copy-paste example
 
-`bin/helper` in the pack folder (make it executable; also in `starter/bin/`):
+`bin/helper` in the pack folder (make it executable; the starter pack has another example of this contract, `starter/bin/helper`):
 
 ```sh
 #!/bin/sh

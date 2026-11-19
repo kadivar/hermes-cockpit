@@ -21,8 +21,12 @@ Where things are, and the exact steps for the four changes people make most. For
 | `skills/` | Cockpit's own skills, which every seat reaches as `cockpit:<name>`. |
 | `packs/` | Two fixture packs for the tests. They are not examples to copy. |
 | `parity/` | The contract the Desktop page is held to: the routes it calls and its stylesheet. |
-| `scripts/` | `test` (the suite), `gen` (the generated references), `replay` (two kernels on the same records). |
-| `tests/` | The suite. A test name is a behaviour sentence; `tests/contract/` pins the shapes other code depends on. |
+| `scripts/` | `check` (everything CI runs, as one command), `test` (the suite), `gen` (the generated references and schemas), `gen-pointers` (the entry files other coding assistants read), `replay` (two kernels on the same records). |
+| `starter/` | The starter pack: the skills, the soul and the scripts `cockpit init` copies into a new pack. |
+| `AGENTS.md`, `.agents/` | The guide a coding assistant reads and the contribute skill; the other entry files are generated pointers to them. |
+| `evals/` | The scenarios the contribute skill is graded on. |
+| `.github/` | CI (it runs `scripts/check`), the comment that reports each check on a pull request, and the pull-request template. |
+| `tests/` | The suite. A test name is a behaviour sentence; `tests/contract/` pins the shapes other code depends on; `tests/reports/` holds the open bug reports. |
 | `docs/` | This documentation. `docs/reference/` is generated. |
 
 ## The kernel, by area
@@ -36,7 +40,7 @@ Each module's first docstring line says what it is. Grouped:
 | **The fence** | `egress`, `fence`, `scrub`, `quoted`, `browsercard`, `plangate` | The command and tool check; the editor guard; secret masking; marking outside text as data; which browser a card may drive. |
 | **Code host and tracker** | `forge`, `gh`, `tracker`, `connector`, `prwatch`, `ciwatch`, `trackerwatch`, `owners` | The code host through its command line; the tracker's three kinds; the pull-request, CI and tracker watches. |
 | **The board and cards** | `kanban`, `kickoff`, `decompose`, `capacity`, `lanes`, `halt`, `resume`, `answers`, `asks`, `lend`, `advise` | Reading and writing the board; starting a card; the breakdown after go; seats and capacity; questions, approvals, loans, the advisor. |
-| **Seats and setup** | `setup`, `doctor`, `hookprobe`, `hermesrt`, `migrate`, `migration` | Creating seats, the board and crons; the health check; the live probe of a newer Hermes; running helpers inside Hermes; migrations. |
+| **Seats and setup** | `scaffold`, `setup`, `doctor`, `hookprobe`, `hermesrt`, `migrate`, `migration` | Writing a first pack (`cockpit init`); creating seats, the board and crons; the health check and its registry of checks; the live probe of a newer Hermes; running helpers inside Hermes; migrations. |
 | **Slots and worktrees** | `slots`, `worktree`, `cleanup`, `gates`, `helpers` | Slot ownership and the pack's runtime commands; a ticket's checkouts; the stale-worktree pass; repo gates; helpers. |
 | **Testing** | `testflow`, `record`, `cdpws`, `qaview` | When a test run may leave the machine; failure videos; the DevTools client; QA evidence as the page reads it. |
 | **The vault** | `vault`, `vaultkey`, `vaultbook`, `lanevault`, `accounts` | The wrapped key; the private key's state; the human's vault book; a seat's own store; declared accounts. |
@@ -105,8 +109,21 @@ House rules that explain the shape of the code:
   installation.
 - The coverage gate is 99% of lines. Assert behaviour, not that lines ran.
 - Run a file with `scripts/test -q tests/<file>.py`; `scripts/test` alone runs the suite on several workers.
+- `scripts/check` runs everything CI runs, cheapest first, and ends with `CHECK pass` or `CHECK fail · <ids>`;
+  `scripts/check --quick` runs the steps before the suite. [AGENTS.md](../../AGENTS.md) and
+  [CONTRIBUTING.md](../../CONTRIBUTING.md) say how a change is proposed.
 
 ## Generated files
 
 `scripts/gen` writes `docs/reference/*.md` and `kernel/schema/*.schema.json` from the code, and `scripts/gen --check`
-fails when a committed one is stale. Never edit them by hand: change the table they come from.
+fails when a committed one is stale. Never edit them by hand: change the table they come from. `scripts/gen-pointers`
+does the same for the entry files that point a coding assistant at `AGENTS.md`. The `generated` step of `scripts/check`
+runs both checks.
+
+## Adding a doctor check
+
+1. Register it in `CHECKS` in `doctor.py`: an id, its tier, whether it guards a boundary, and the fix line.
+2. Add its line in `doctor._collect` with `add("<id>", <message>)`.
+3. A security check is an error and goes on `tests/contract/doctor-security.json`; a check never leaves that list
+   without the owner.
+4. Run `scripts/gen`: `docs/reference/doctor.md` follows the registry and the messages.

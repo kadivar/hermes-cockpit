@@ -28,7 +28,7 @@ The words cockpit uses, in an order where each is defined before it is used.
 | **Workspace** | The directory the pack and the records live in. `~/.hermes/cockpit.yaml` binds the installation to it. |
 | **Records** | What cockpit writes in the workspace, under one folder (`hermes/` unless the pack's `records_dir` names another): `outbox/` (intents), `qa/<ticket>/` (plan, notes, test runs), `watch/` (watcher state), `platform/` (map, summaries, standup), `chat/`. |
 | **Setup** | One idempotent command, `cockpit setup`, that creates every seat, the board, the crons and the gateway. |
-| **Doctor** | `cockpit doctor`: the health check of the bound workspace and the installation. A red doctor is a failed setup. |
+| **Doctor** | `cockpit doctor`: the health check of the bound workspace and the installation. It sorts what it finds into errors, warnings and notes; an error fails doctor and setup. |
 
 ## Who does the work
 

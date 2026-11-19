@@ -27,7 +27,7 @@ EXAMPLES = {
     "plan": "cockpit plan show TASK-100",
     "migrate": "cockpit migrate discover",
     "slot": "cockpit slot status",
-    "live": "cockpit live ACME-123 --no-tools",
+    "live": "cockpit live TASK-123 --no-tools",
     "board": "cockpit board --watch",
     "advise": "cockpit advise C0 note",
     "ticket": "cockpit ticket list",

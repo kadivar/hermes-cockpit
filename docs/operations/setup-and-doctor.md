@@ -4,8 +4,9 @@ What `cockpit setup` creates, where things live afterwards, and how doctor decid
 
 ## Binding a workspace
 
-`~/.hermes/cockpit.yaml` binds the installation to a workspace and its pack. Point it at a pack you already checked, then
-run setup by its path, from any directory:
+`~/.hermes/cockpit.yaml` binds the installation to a workspace and its pack. `cockpit init --write` writes it, last,
+once the pack it wrote loads ([quickstart.md](../quickstart.md)); or point it by hand at a pack you already checked.
+Then run setup by its path, from any directory:
 
 ```sh
 ~/.hermes/plugins/cockpit/bin/cockpit setup
@@ -80,15 +81,38 @@ out of the advisories only.
 
 ## Doctor
 
-`cockpit doctor` prints `doctor: OK`, or one line per problem, and exits 1 on any. A red doctor means, for example, that
-the agent home or the skill router file is missing, staging or egress is empty, no repo has a gate, or the vault key is
-not sealed. Fix the pack, or run `cockpit vault init`, then doctor again. Every line and what resolves it:
+`cockpit doctor` checks the bound workspace and this machine's installation. Every finding belongs to one registered
+check, and a check's tier is fixed in the kernel: no flag, environment variable or pack key changes it.
+
+| Tier | Printed as | Verdict |
+|---|---|---|
+| error | the line, first | fails doctor (exit 1) and `cockpit setup` |
+| warning | `warning: <line>`, after the errors | does not fail doctor or setup; fails doctor under `--strict` |
+| note | `note: <line>`, after the verdict | never changes it |
+
+Under each error and warning doctor prints `  fix: <what resolves it>`. With no error the last line is `doctor: OK`,
+or `doctor: OK (2 warnings)`.
+
+```sh
+cockpit doctor            # errors, warnings, the verdict, notes
+cockpit doctor --strict   # a warning fails too; no flag makes an error pass
+cockpit doctor --online   # adds the checks that need the network: whether the code host's command line is signed in
+cockpit doctor --json     # {ok, errors, warnings, pack, hermes, findings: [{id, severity, security, subject, message, fix}]}
+```
+
+An error is what stops work or opens a boundary: the agent home or the skill router file is missing, the production
+hosts are not answered, a seat is not applied or has drifted from its pack, a seat's secrets file is readable by
+others. A warning is what you should look at and can work without for now: no `staging.yaml` or no origin in it, no
+repo with a gate, a helper's program or the program of `providers.coding.command` that is not installed, a notify key
+no kernel code sends, `ffmpeg` missing for failure videos. A check that guards a boundary is marked **security**: each
+is an error, the list of them is pinned in `tests/contract/doctor-security.json`, and none is ever downgraded
+([security.md](../security.md#invariants)). Every check, its tier, its lines and its fix:
 [reference/doctor.md](../reference/doctor.md).
 
 ### A newer Hermes
 
 Cockpit rides on Hermes's hooks, and it was checked against named Hermes minors (`doctor.HERMES_VERIFIED`). A Hermes older
-than those, another major, or one whose version cannot be read is a red doctor.
+than those, another major, or one whose version cannot be read is an error.
 
 A newer minor is asked instead of refused: doctor runs a small read-only helper inside Hermes's own interpreter (30
 seconds at most) and compares what it offers with the shapes recorded in `tests/contract/hermes-hooks.json`: the three
@@ -97,8 +121,8 @@ with every recorded keyword, a block with a message is still honoured, and a she
 
 - All of it matches: doctor stays green and prints one `note:` line saying the version was accepted on a live probe, and
   that the board, delegation and config shapes were not probed.
-- Anything differs, or the probe cannot run (no contract file in the install, no answer from Hermes): the version is a
-  red doctor as before, with a `note:` line saying why.
+- Anything differs, or the probe cannot run (no contract file in the install, no answer from Hermes): the version is an
+  error (a security one: the fence itself is in doubt), with a `note:` line saying why.
 
 ## Reading the pack as it is in force
 

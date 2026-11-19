@@ -23,6 +23,8 @@ An intent is one outward act, written as a file in the outbox. A lane writes it 
 
 Never published by cockpit (the human acts and acknowledges): `infra-note`, `ticket-done`. Pushes (a verify command runs on their range): `push-branch`, `pr-patch-apply`.
 
+A type is also accepted under another name, wherever a type is named (the command line, `skills.yaml`, `outbox.auto`): `tracker-comment` for `jira-comment`, `tracker-create` for `jira-create`, `tracker-transition` for `jira-transition`. The intent is stored, and shown, under the name in the table.
+
 ## Payload fields
 
 | Field | Option | Shape |

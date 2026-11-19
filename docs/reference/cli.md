@@ -7,12 +7,13 @@ Every `cockpit` command. A wrong argument prints the reason, the usage and an ex
 | Command | Example |
 |---|---|
 | [`fence-check`](#fence-check) |  |
+| [`init`](#init) | `cockpit init --no-production \| cockpit init ~/work/shop --production-host 'app\.example\.test' --write` |
 | [`pack`](#pack) | `cockpit pack check \| cockpit pack effective [--json] [--sources] \| cockpit pack explain forge.bump_batch [--json]` |
 | [`describe`](#describe) | `cockpit describe --json` |
 | [`setup`](#setup) | `cockpit setup` |
 | [`update`](#update) | `cockpit update check \| cockpit update apply [--to <commit>] [--no-restart] \| cockpit update rollback [--to <commit>] [--no-restart]` |
 | [`apply`](#apply) | `cockpit apply` |
-| [`doctor`](#doctor) | `cockpit doctor` |
+| [`doctor`](#doctor) | `cockpit doctor [--strict] [--json] [--online]` |
 | [`up`](#up) | `cockpit up` |
 | [`down`](#down) | `cockpit down` |
 | [`status`](#status) | `cockpit status` |
@@ -22,7 +23,7 @@ Every `cockpit` command. A wrong argument prints the reason, the usage and an ex
 | [`plan`](#plan) | `cockpit plan show TASK-100` |
 | [`migrate`](#migrate) | `cockpit migrate discover` |
 | [`slot`](#slot) | `cockpit slot status` |
-| [`live`](#live) | `cockpit live ACME-123 --no-tools` |
+| [`live`](#live) | `cockpit live TASK-123 --no-tools` |
 | [`board`](#board) | `cockpit board --watch` |
 | [`advise`](#advise) | `cockpit advise C0 note` |
 | [`ticket`](#ticket) | `cockpit ticket list` |
@@ -56,6 +57,19 @@ Every `cockpit` command. A wrong argument prints the reason, the usage and an ex
 The worker write fence's decision for one path as a card's lane would get it, and why. Reads only.
 
 It checks its own options (the usage above lists them).
+
+## init
+
+cockpit init [DIR]: a first pack for a workspace. It prints what it detected and the files it would write, and writes nothing without --write. It never replaces a file, and it never guesses what production is: that takes --production-host REGEX (repeatable) or --no-production. The binding file is written last, once the pack loads.
+
+Example:
+
+```
+cockpit init --no-production
+cockpit init ~/work/shop --production-host 'app\.example\.test' --write
+```
+
+Options: `--accept-gates`, `--json`, `--no-bind`, `--no-production`, `--no-starter`, `--pack`, `--production-host`, `--project`, `--rebind`, `--slots`, `--staging-origin`, `--tracker`, `--tracker-url`, `--write`, `--yes`.
 
 ## pack
 
@@ -119,13 +133,15 @@ It takes no argument.
 
 ## doctor
 
+cockpit doctor [--strict] [--json] [--online]: the errors, then the warnings, each with the line that resolves it. Only an error fails it; --strict makes a warning fail too, and no flag makes an error pass. --online adds the probes that need the network. A note is printed after the verdict and never changes it.
+
 Example:
 
 ```
-cockpit doctor
+cockpit doctor [--strict] [--json] [--online]
 ```
 
-It takes no argument.
+Options: `--json`, `--online`, `--strict`.
 
 ## up
 
@@ -260,7 +276,7 @@ Options: `--json`.
 Example:
 
 ```
-cockpit live ACME-123 --no-tools
+cockpit live TASK-123 --no-tools
 ```
 
 Options: `--json`, `--lane`, `--minutes`, `--no-tools`, `--once`.

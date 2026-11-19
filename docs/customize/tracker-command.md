@@ -10,23 +10,24 @@ yours. Every tracker write still goes through the outbox and the human's publish
 In `pack.yaml`:
 
 ```yaml
-jira_url: https://tracker.example.test     # the tracker's base URL: a ticket's link starts here
-jira_project: TASK
 tracker:
   kind: command
   command: ["{pack}/bin/tracker"]
+  url: https://tracker.example.test     # the tracker's base URL: a ticket's link starts here
+  project: TASK
 ```
 
-`tracker.kind` is `connector` (the default: Hermes's hosted connector), `rest` (the tracker's REST API with the two
-environment names in `tracker.auth_env`; `jira` is its older name) or `command`. Naming `tracker.command` alone makes
+`tracker.kind` is `connector` (the default: Hermes's hosted connector), `jira` (Jira's REST API with the two
+environment names in `tracker.auth_env`; `rest` is accepted as another name for it) or `command`. Naming `tracker.command` alone makes
 the kind `command`; `kind: command` without a command is refused. `{pack}` is the pack's folder.
 
 ## The script contract
 
 Implemented in `kernel/cockpitlib/tracker.py` (`CommandTracker`).
 
-- **When:** a tracker intent is published (`jira-comment`, `jira-create`, `jira-transition`: the type names are the
-  kernel's, whatever your tracker is), and when cockpit needs a ticket's title.
+- **When:** a tracker intent is published (`tracker-comment`, `tracker-create`, `tracker-transition`), and when cockpit
+  needs a ticket's title. An intent is stored under the type's first name (`jira-comment`, `jira-create`,
+  `jira-transition`), whatever your tracker is: that is the `type` your script reads and the name in an intent's id.
 - **Arguments:** the command as written, nothing added.
 - **Environment:** the caller's, plus `COCKPIT_TRACKER_ACTION`: `comment`, `create`, `transition` or `summary`.
 - **Standard input:** the whole intent as JSON: `id`, `ticket`, `type`, `summary`, `payload` and the rest of the
@@ -51,7 +52,7 @@ text inline.
 
 ## A copy-paste example
 
-`bin/tracker` in the pack folder (make it executable; also in `starter/bin/`). It keeps a tracker in a JSON-lines file:
+`bin/tracker` in the pack folder (make it executable; the starter pack has another example of this contract, `starter/bin/tracker`). It keeps a tracker in a JSON-lines file:
 
 ```python
 #!/usr/bin/env python3

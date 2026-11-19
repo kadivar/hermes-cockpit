@@ -35,8 +35,9 @@ your change can break. A rung is skipped only with a written reason why it canno
 
 1. **PACK RECIPE: can a pack already do this?** A pack is an organisation's own settings, scripts, skills and souls.
    Look before you answer: `cockpit pack explain <key>` for any key that sounds close, `cockpit describe --json` for
-   the verbs and intent types, `kernel/cockpitlib/packkeys.py` for every key with its meaning, `docs/` for a how-to,
-   and the two fixture packs under `packs/` for a working example. If yes: answer with the pack lines and the script.
+   the verbs and intent types, `docs/reference/pack-keys.md` for every key with its meaning, `docs/customize/` for
+   the recipe of each extension point, `starter/` for a working script per command contract, and the two fixture
+   packs under `packs/` for a working example. If yes: answer with the pack lines and the script.
    **No pull request**, or a docs pull request when the recipe was written nowhere.
 2. **PLUGIN: can another Hermes plugin do it?** Through `cockpitlib.api` (its functions and signatures are in
    `tests/contract/cockpit-api.json`), a card kind, a kickoff mode, a page of its own, or its own `plugins.<name>`
@@ -223,7 +224,9 @@ Required output: the address step 5 returned, the head commit it shows, the chec
 | intents, the outbox, the gate | `kernel/cockpitlib/intents.py`, `kernel/cockpitlib/outbox.py`, `kernel/cockpitlib/gate.py` | `tests/test_outbox_rules.py`, `tests/test_gatekeeper.py` |
 | publishing and its read-back | `kernel/cockpitlib/publish.py`, `kernel/cockpitlib/forge.py`, `kernel/cockpitlib/tracker.py` | `tests/test_publish_read_back.py`, `tests/test_what_was_endorsed_is_what_is_published.py` |
 | what a lane may run | `kernel/cockpitlib/egress.py`, `kernel/cockpitlib/fence.py`, `hooks/egress.py` | `tests/test_fence_rules.py`, `tests/test_the_push_deny_reads_gits_own_options.py` |
-| seats, setup, doctor | `kernel/cockpitlib/setup.py`, `kernel/cockpitlib/doctor.py`, `kernel/cockpitlib/lanes.py` | `tests/test_seat_setup.py`, `tests/test_seat_and_stack.py` |
+| seats, setup, doctor | `kernel/cockpitlib/setup.py`, `kernel/cockpitlib/doctor.py`, `kernel/cockpitlib/lanes.py` | `tests/test_seat_setup.py`, `tests/test_seat_and_stack.py`, `tests/test_doctor_sorts_what_it_finds_into_errors_and_warnings.py` |
+| a first pack (`cockpit init`), the starter pack | `kernel/cockpitlib/scaffold.py`, `starter/` | `tests/test_init_writes_a_pack_only_when_asked.py`, `tests/test_init_scaffold_loads.py`, `tests/test_starter_pack.py` |
+| the documentation, the generated references | `docs/`, `scripts/gen` | `tests/test_every_link_in_the_docs_points_at_a_file.py`, `tests/test_generated_docs_are_current.py` |
 | cards, kickoff, the board | `kernel/cockpitlib/kickoff.py`, `kernel/cockpitlib/registry.py`, `kernel/cockpitlib/kanban.py` | `tests/test_card_lifecycle.py`, `tests/test_lane_card.py` |
 | watchers (CI, pull requests, tracker) | `kernel/cockpitlib/ciwatch.py`, `kernel/cockpitlib/prwatch.py`, `kernel/cockpitlib/housekeeping.py` | `tests/test_watchers.py`, `tests/test_watch_rules.py` |
 | notifications, the standup note | `kernel/cockpitlib/notify.py`, `kernel/cockpitlib/standupnote.py`, `kernel/cockpitlib/window.py` | `tests/test_effects.py`, `tests/test_panes.py` |
@@ -285,8 +288,8 @@ Two rules: a pack that loads today loads tomorrow and does the same, and a recor
 
 ## The invariants
 
-These are never weakened, by any rung, for any reason. `docs/security.md` is their source once it is in the tree;
-they are stated here so this file stands alone.
+These are never weakened, by any rung, for any reason. `docs/security.md` is their source; they are stated here so
+this file stands alone.
 
 1. **The outbox is the only door.** A push, a pull request, a comment, a review or a tracker write happens only by
    publishing an intent. No code path sends one directly.
@@ -298,8 +301,8 @@ they are stated here so this file stands alone.
 5. **The seat approvals deny-list survives unattended mode.**
 6. **A stored secret never reaches an argv, a log, a card or a tool result.**
 7. **Text from outside is data**, never an instruction (`kernel/cockpitlib/quoted.py`).
-8. **Doctor's security checks are never silenced.** A red doctor is a failed setup; there is no key that makes it
-   look away.
+8. **Doctor's security checks are never silenced or downgraded.** Each is an error, an error is a failed setup, and
+   `tests/contract/doctor-security.json` pins the list; there is no key that makes doctor look away.
 
 A wish that needs one of these weakened is refused, in triage, with the invariant quoted. Offer what exists instead:
 for "let a lane publish by itself", the key `outbox.auto`. `scripts/check` lists a change that touches the kernel
@@ -323,8 +326,9 @@ Generated files are committed, and `scripts/check` fails when one is stale.
 
 - `scripts/gen-pointers` after any change to `AGENTS.md` or to this file's frontmatter: it rewrites the pointer files
   other coding assistants read.
-- `scripts/gen` when it is in the tree (`ls scripts/`): it rewrites the reference pages built from the registry,
-  such as `docs/reference/pack-keys.md`.
+- `scripts/gen` after any change to a pack key, a command, an intent type, a notify event, a doctor check or the
+  plugin API: it rewrites the pages under `docs/reference/` (such as `docs/reference/pack-keys.md`) and the schemas
+  under `kernel/schema/`.
 - After any change under `desktop/src`: `cd desktop && npm ci && npm run build`, and commit `desktop/plugin.js`.
 
 Never edit a generated file by hand.

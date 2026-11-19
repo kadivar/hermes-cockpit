@@ -22,11 +22,36 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
   doctor's lines, the plugin API, and JSON schemas of the pack files for editor completion.
 - **Documentation**: a short README, concepts, a quickstart, the security model, operations pages, and one recipe per
   extension point.
+- **`cockpit init`** writes a first pack for a workspace: it detects the repos, their base branches and the test
+  commands their files suggest, prints the files it would write, and writes nothing without `--write`. It never
+  replaces a file, never guesses what production is (`--production-host` or `--no-production`), and binds the
+  workspace last, once the pack loads.
+- **A starter pack** under `starter/`: seven generic skills, a common soul and one working script for each of five
+  command contracts (notify, tracker, verify, helper, slot). `cockpit init` copies it into the new pack.
+- **Neutral spellings.** A pack may write `forge.org`, `tracker.url` and `tracker.project`; an intent may be typed
+  `tracker-comment`, `tracker-create` or `tracker-transition`; the tracker kind for Jira's REST API is `jira`; and a
+  diff may be asked against `base`. Every older spelling stays accepted and means the same, and a value given twice
+  with two answers is a doctor error.
+- **Doctor checks for a first installation**, each a warning: the coding tool's program, the programs a failure video
+  needs, the code host's command line (and, with `--online`, its sign-in), a notify key no kernel code sends, an
+  unset tracker credential variable, a repo folder that is not there, and a Python without PyYAML.
+- **`scripts/check`** runs everything CI runs as one command, cheapest first, and ends with `CHECK pass` or
+  `CHECK fail` and the failed steps. CI runs exactly that.
+- **A bug report is a pull request** that adds one failing test under `tests/reports/`; there is no issue tracker.
+  `CONTRIBUTING.md` and `CLA.md` say how a change is proposed and under what agreement.
+- **A contribute skill** and `AGENTS.md` for a coding assistant: every wish is placed on a ladder (a pack recipe, a
+  plugin, a pack key, a kernel change) before any code is written, with an evaluation set of ten scenarios.
 
 ### Changed
 
 - **Doctor probes a newer Hermes instead of refusing it.** A newer minor is accepted, with a note, when its hooks
   answer the recorded shapes in a live probe.
+- **Doctor sorts what it finds into errors, warnings and notes.** Only an error fails doctor and setup; `--strict`
+  makes a warning fail too, `--json` prints every finding as data, and each error and warning comes with the line
+  that resolves it. A line that failed doctor before and is now a warning: a missing or empty `staging.yaml`, no repo
+  gate, a helper's missing program, a full seat memory file, provider drift, a stale Desktop copy, a cron the pack
+  turned off or rescheduled, a provider dependency that could not be asked, a plugin block that is not checked, an
+  unsealed key with nothing stored.
 - **A plugin built for an older API version keeps working** on a newer kernel.
 - A default applied where a pack key is read must be on a reviewed list, so a new one cannot appear unseen.
 - The test suite passes on any machine: no test reads the installation, a time zone or a git author. The large
@@ -59,3 +84,5 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
 - A changed file named like an option reaches a pack's verify command as a path.
 - A link's target in rendered markdown is never scanned again, so it cannot grow a second link or an attribute.
 - The Desktop hands an address from a record to the system only when it is a web address.
+- **Doctor's security checks are a pinned list.** Each is an error, no flag or pack key downgrades one, and a change to
+  the list waits for the owner.

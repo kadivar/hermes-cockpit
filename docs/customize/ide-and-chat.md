@@ -62,7 +62,7 @@ Open IDE is implemented in `kernel/cockpitlib/ops.py` (`ide_open`, `ide_argv`, `
 
 ## A copy-paste example
 
-`bin/ide` in the pack folder (make it executable; also in `starter/bin/`):
+`bin/ide` in the pack folder (make it executable):
 
 ```sh
 #!/bin/sh

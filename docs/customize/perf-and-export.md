@@ -42,7 +42,7 @@ Implemented in `kernel/cockpitlib/ops.py` (`perf_sync`, `export_keep`).
 
 ## A copy-paste example
 
-`bin/perf` in the pack folder (make it executable; also in `starter/bin/`):
+`bin/perf` in the pack folder (make it executable):
 
 ```sh
 #!/bin/sh
