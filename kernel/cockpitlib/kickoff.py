@@ -129,9 +129,10 @@ def batch_key(pack, now=None) -> str:
     """The ticket a batch of dependency bumps is under: the pack's forge.bump_batch template ({project}, {week},
     {month}, {date}), else <project>-BUMPS."""
     import time
+    from .pack import batch_project
     stamp = time.gmtime(time.time() if now is None else now)
     template = ((pack.get("forge") or {}).get("bump_batch")) or "{project}-BUMPS"
-    return template.format(project=str(pack.get("jira_project") or "BATCH"), week=time.strftime("%GW%V", stamp),
+    return template.format(project=batch_project(pack), week=time.strftime("%GW%V", stamp),
                            month=time.strftime("%Y%m", stamp), date=time.strftime("%Y%m%d", stamp)).upper()
 
 

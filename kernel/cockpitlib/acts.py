@@ -17,6 +17,7 @@ from .gh import ForgeError, run_json
 from .halt import clear, write
 from .kanban import BoardWrites, archive_ticket_cards, board_cards, card_title, db_path, delete_ticket_cards, open_twin, ticket_of
 from .intents import check_ticket, ticket_folder
+from .pack import batch_project, forge_org
 from .paths import PLUGIN_ROOT, inside, outbox, platform_dir, qa, segment, watch_dir, within, wt
 from .worktree import dest, list_worktrees, repo_source
 
@@ -1507,7 +1508,7 @@ def bumps_path() -> str:
 
 def scan_bumps(pack, runner=None) -> str:
     previous = _read(bumps_path())
-    org = pack["github_org"]
+    org = forge_org(pack)
     repos = {}
     errors = []
     from .pack import bump_scanned, shipped
@@ -1847,7 +1848,7 @@ def scan_base(pack, runner=None, days=7, now=None) -> str:
     """PRs merged onto the base branch since the last scan of each repo, attributed to map anchors. Bumps, bots and
     noise-only changes are skipped. Each change gets one analyst card, on the platform ticket, so it is on the board."""
     import datetime
-    org = pack["github_org"]
+    org = forge_org(pack)
     base = pack.get("base_branch") or "main"
     bots = tuple((pack.get("forge") or {}).get("bots") or ())
     moment = datetime.datetime.fromtimestamp(time.time() if now is None else now, datetime.timezone.utc)
@@ -1891,7 +1892,7 @@ def scan_base(pack, runner=None, days=7, now=None) -> str:
             if previous.get("verdict") not in (None, "", {}, []):
                 record["verdict"] = previous["verdict"]
             if status != "skipped" and not record["seen"] and not record["card"]:
-                record["card"] = open_analyst(pack, "base", f"{pack.get('jira_project') or 'BATCH'}-PLATFORM", repos=[name],
+                record["card"] = open_analyst(pack, "base", f"{batch_project(pack)}-PLATFORM", repos=[name],
                                               change=f"{name}#{number}", url=record["url"],
                                               files="\n".join(f"- {item}" for item in files[:30]) + (f"\n- … {len(files) - 30} more" if len(files) > 30 else ""))
             _write(path, record)
@@ -1999,7 +2000,7 @@ def change_detail(repo, number) -> dict:
     if not (isinstance(current, dict) and current.get("diff")):
         from .pack import load
         from .paths import pack_path
-        org = load(pack_path()).get("github_org") or ""
+        org = forge_org(load(pack_path())) or ""
         text = pr_diff_text(org, repo, number) if org else ""
         if text:
             record["diff"] = {"diff": text}
@@ -2538,7 +2539,7 @@ def session_open(pack, slot, ticket, repos=()) -> str:
     for name in repos:
         worktree_add(pack, ticket, name)
     _session_command(pack, "open", number, ticket, human_only=True)
-    record = {"slot": number, "ticket": ticket, "org": pack["github_org"], "action": "open"}
+    record = {"slot": number, "ticket": ticket, "org": forge_org(pack), "action": "open"}
     _write(os.path.join(qa(), ticket, "session.json"), record)
     return f"session {ticket}"
 

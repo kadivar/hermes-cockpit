@@ -196,8 +196,9 @@ def _staging_write(texts, pack) -> str:
 def forge_hosts(pack) -> list:
     """The forge (GitHub, which the outbox publishes to) and the pack's tracker host."""
     from urllib.parse import urlsplit
+    from .pack import tracker_url
     hosts = ["github.com"]
-    tracker = urlsplit(str((pack or {}).get("jira_url") or "")).hostname
+    tracker = urlsplit(str(tracker_url(pack) or "")).hostname
     if tracker:
         hosts.append(tracker)
     return hosts

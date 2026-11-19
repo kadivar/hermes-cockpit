@@ -18,12 +18,13 @@ import urllib.request
 import uuid
 
 from .errors import CockpitError
+from .pack import tracker_project, tracker_url
 
 
 def _config(pack) -> dict:
     tracker = dict((pack or {}).get("tracker") or {})
-    tracker.setdefault("url", (pack or {}).get("jira_url") or "")
-    tracker.setdefault("project", (pack or {}).get("jira_project") or "")
+    tracker.setdefault("url", tracker_url(pack) or "")
+    tracker.setdefault("project", tracker_project(pack) or "")
     tracker["url"] = str(tracker["url"]).rstrip("/")
     return tracker
 

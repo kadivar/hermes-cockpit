@@ -283,6 +283,35 @@ def spelling_conflicts(pack) -> list:
     return found
 
 
+def forge_org(pack):
+    """The forge organisation the pack's repos live under, whichever spelling the pack gave it in."""
+    pack = pack or {}
+    if "github_org" in pack:
+        return pack["github_org"]
+    return (pack.get("forge") or {}).get("org") or ""
+
+
+def tracker_url(pack):
+    """The tracker's base URL as the pack wrote it, whichever spelling the pack gave it in."""
+    pack = pack or {}
+    if "jira_url" in pack:
+        return pack["jira_url"]
+    return (pack.get("tracker") or {}).get("url") or ""
+
+
+def tracker_project(pack):
+    """The tracker project key, whichever spelling the pack gave it in."""
+    pack = pack or {}
+    if "jira_project" in pack:
+        return pack["jira_project"]
+    return (pack.get("tracker") or {}).get("project") or ""
+
+
+def batch_project(pack) -> str:
+    """The project a batch ticket and a platform ticket are named under: the tracker project, BATCH for a pack with none."""
+    return str(tracker_project(pack) or "BATCH")
+
+
 def _require(data) -> None:
     newer = {old: f"{block}.{field}" for old, block, field in SPELLINGS}
     for key in ("name", "board", "github_org", "jira_url", "jira_project", "seats", "providers", "roles", "skills_dir"):
@@ -1410,7 +1439,7 @@ def _forge(data) -> None:
         raise PackError("forge.bump_push_prefix is a branch prefix such as dependabot/")
     if raw.get("bump_batch") is not None:
         try:
-            sample = str(raw["bump_batch"]).format(project=data.get("jira_project") or "BATCH", week="2026W01", month="202601", date="20260101")
+            sample = str(raw["bump_batch"]).format(project=batch_project(data), week="2026W01", month="202601", date="20260101")
         except (KeyError, IndexError, ValueError) as exc:
             raise PackError(f"forge.bump_batch: {exc} (fields: project, week, month, date)") from exc
         if not re.fullmatch(r"[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+", sample.upper()):

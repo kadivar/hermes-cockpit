@@ -25,7 +25,8 @@ def _ci(intent, pack) -> dict:
 def is_batch(pack, ticket: str) -> bool:
     """The ticket is a bump batch: the pack's forge.bump_batch template ({project}, {week}, {month}, {date})."""
     template = (((pack or {}).get("forge") or {}).get("bump_batch")) or "{project}-BUMPS"
-    shapes = {"project": re.escape(str((pack or {}).get("jira_project") or "BATCH")), "week": r"\d{4}W\d{2}", "month": r"\d{6}", "date": r"\d{8}"}
+    from .pack import batch_project
+    shapes = {"project": re.escape(batch_project(pack)), "week": r"\d{4}W\d{2}", "month": r"\d{6}", "date": r"\d{8}"}
     pattern = "".join(shapes.get(part[1:-1], re.escape(part)) if part.startswith("{") else re.escape(part)
                       for part in re.split(r"(\{\w+\})", template))
     return re.fullmatch(pattern, str(ticket or ""), re.I) is not None
