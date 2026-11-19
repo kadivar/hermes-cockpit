@@ -205,6 +205,9 @@
               }
             }
           }
+        },
+        "watch_id_prefixes": {
+          "description": "How an earlier pipeline wrote a comment id in a watch record: its prefix, and which of inline:, issue: or review: it stands for; an empty map means no such record is left."
         }
       }
     },

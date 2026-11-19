@@ -63,10 +63,14 @@ def watch_pr(pack=None, now=None):
     from .acts import acknowledge_closed
     from .pack import load
     from .paths import pack_path
-    from .prwatch import watch
+    from .prwatch import SpecUnreadable, watch
     if pack is None:
         pack = load(pack_path())
-    done = watch(pack, now=now)
+    try:
+        done = watch(pack, now=now)
+    except SpecUnreadable as exc:   # no pass ran: health says why, and the next pass runs once the file reads
+        _health_hold("pr-watch", f"pr-watch did not run: {exc}")
+        return f"pr-watch did not run: {exc}"
     done["acknowledged"] = acknowledge_closed(pack)
     _write(os.path.join(platform_dir(), "pr-watch.json"), done)
     if done["errors"]:

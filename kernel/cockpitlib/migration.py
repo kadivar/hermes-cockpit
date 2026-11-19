@@ -59,7 +59,13 @@ def load_spec(pack) -> dict:
     for block in root.get("soul_blocks") or []:
         if not isinstance(block, dict) or set(block) != {"start", "end"}:
             raise PackError("migrate.yaml legacy.root.soul_blocks lists {start, end}")
-    for row in (raw.get("records") or {}).get("map") or []:
+    records = raw.get("records") or {}
+    from .prwatch import ID_KINDS
+    prefixes = records.get("watch_id_prefixes")
+    if prefixes is not None and (not isinstance(prefixes, dict)
+                                 or not all(isinstance(old, str) and old.isalpha() and ours in ID_KINDS for old, ours in prefixes.items())):
+        raise PackError(f"migrate.yaml records.watch_id_prefixes maps a prefix of letters to one of {', '.join(ID_KINDS)}")
+    for row in records.get("map") or []:
         if not isinstance(row, dict) or set(row) - {"from", "to", "kind"} or row.get("kind", "dir") not in RECORD_KINDS:
             raise PackError(f"migrate.yaml records.map lists {{from, to, kind: {'|'.join(RECORD_KINDS)}}}")
         for side in ("from", "to"):

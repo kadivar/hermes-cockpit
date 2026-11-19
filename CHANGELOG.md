@@ -46,6 +46,9 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
   kernel wrote and read before, and a report is read back by the same words it is written with.
 - **A pack words its standup note**: `standup.sections` (a heading per section; an empty one hides it),
   `standup.order` and `standup.chat_file`. A pack without the block gets the note it always got, byte for byte.
+- **The comment ids of an earlier pipeline's watch records are read by the pack's mapping**: `migrate.yaml`
+  `records.watch_id_prefixes`, by default the three prefixes the kernel always read. A `migrate.yaml` that cannot be
+  read stops the PR watch's pass with a health line instead of announcing old comments as new.
 - **A bug report is a pull request** that adds one failing test under `tests/reports/`; there is no issue tracker.
   `CONTRIBUTING.md` and `CLA.md` say how a change is proposed and under what agreement.
 - **A contribute skill** and `AGENTS.md` for a coding assistant: every wish is placed on a ladder (a pack recipe, a

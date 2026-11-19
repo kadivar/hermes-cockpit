@@ -662,6 +662,9 @@ _MIGRATE = _in(
     _k("records.map[].to", "path", "The new place, relative to the workspace.", "hermes/qa"),
     _k("records.map[].kind", "str", "What is moved.", "dir", enum=("dir", "file", "intents"), default="dir", when=ABSENT,
        site="migration.load_spec"),
+    _k("records.watch_id_prefixes", "map", "How an earlier pipeline wrote a comment id in a watch record: its prefix, and which of "
+       "inline:, issue: or review: it stands for; an empty map means no such record is left.", {"rc": "inline:"},
+       default=Ref("prwatch:LEGACY_IDS"), when=NONE, open=True),
     _k("board", "map", "How the earlier board's cards are read.", {}),
     _k("board.flows", "list", "The flow a card title means, each {pattern, flow}.", [{"pattern": "^Review", "flow": "review"}]),
     _k("board.flows[].pattern", "regex", "The title pattern.", "^Review"),

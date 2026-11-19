@@ -725,6 +725,7 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 | `records.map[].from` | path |  |  | The earlier place, relative to the workspace. | `old/qa` |
 | `records.map[].to` | path |  |  | The new place, relative to the workspace. | `hermes/qa` |
 | `records.map[].kind` | str | one of `dir`, `file`, `intents` | `"dir"` | What is moved. | `dir` |
+| `records.watch_id_prefixes` | map |  | `{"rc": "inline:", "ic": "issue:", "rv": "review:"}` (also when the key has no value) | How an earlier pipeline wrote a comment id in a watch record: its prefix, and which of inline:, issue: or review: it stands for; an empty map means no such record is left. | `{"rc": "inline:"}` |
 
 ### board
 

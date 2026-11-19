@@ -11,6 +11,11 @@
    "reason": "today's text names review skills and sub-commands only one pack has"
   },
   {
+   "key": "migrate.yaml:records.watch_id_prefixes",
+   "planned": {},
+   "reason": "the three prefixes are one earlier pipeline's"
+  },
+  {
    "key": "standup.chat_file",
    "planned": "standup.chat",
    "reason": "the file is named after one chat product"
