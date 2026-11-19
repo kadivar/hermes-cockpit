@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The token guard, rule by rule: a planted example is caught with its rule, file and line, and the allowlisted line passes."""
 import importlib.util
 import os

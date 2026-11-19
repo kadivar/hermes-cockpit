@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The Desktop names the tracker on a note by the pack's tracker kind, which the /repos route sends as the kernel
 resolves it: a pack that names none is on the default kind, and one that only names a command is on the command kind."""
 import pytest

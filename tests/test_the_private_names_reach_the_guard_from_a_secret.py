@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The names of the places this tool was first used in are never a file of the repository. CI hands them to
 scripts/check as the text of a secret; the tokens step keeps them in a file of that run, names it to the guard, and
 fails a run that requires them and has none. No later step inherits them."""
