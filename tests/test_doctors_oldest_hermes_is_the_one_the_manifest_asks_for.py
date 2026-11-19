@@ -65,7 +65,7 @@ def test_a_manifest_that_asks_in_another_form_or_cannot_be_read_gives_doctor_no_
     assert doctor.required_hermes() == floor
 
 
-def test_without_a_floor_every_patch_release_of_a_checked_minor_is_accepted_as_before(tmp_path, monkeypatch):
+def test_without_a_floor_every_patch_release_of_a_checked_minor_is_accepted_as_before(env, tmp_path, monkeypatch):
     monkeypatch.setattr(doctor, "plugin_root", lambda: str(tmp_path))
     monkeypatch.setenv("COCKPIT_STUB_VERSION", "0.22.0")
     assert doctor.hermes_check()["problem"] == ""
