@@ -21,6 +21,12 @@ class Jira:
         self.next_id = 100
         self.flatten = False
         self.fail = {}
+        self.stamps = False   # with it, a comment carries its writer and when it was written and edited, as the real tracker's do
+        self.ticks = 0
+
+    def _stamp(self) -> dict:
+        self.ticks += 1
+        return {"updated": f"2026-01-01T00:{self.ticks // 60:02d}:{self.ticks % 60:02d}.000+0000"}
 
     def issue(self, key, status="Backlog"):
         self.issues.setdefault(key, {"key": key, "status": status, "comments": {}, "attachments": [], "fields": {}})
@@ -89,18 +95,32 @@ class Jira:
         if tail == "/comment":
             made = self._id()
             issue["comments"][made] = {"id": made, "body": body["body"]}
+            if self.stamps:
+                now = self._stamp()["updated"]
+                issue["comments"][made].update(author={"accountId": self.account, "displayName": "The human"}, created=now, updated=now)
             return 201, {"id": made}
         match = re.fullmatch(r"/comment/(\d+)", tail)
         if match and match.group(1) in issue["comments"]:
             comment = issue["comments"][match.group(1)]
             if method == "PUT":
                 comment["body"] = body["body"]
+                if self.stamps:
+                    comment.update(self._stamp())
                 return 200, {"id": comment["id"]}
             shown = dict(comment)
             if self.flatten and isinstance(shown["body"], dict):
                 shown["body"] = {"type": "doc", "content": []}
             return 200, shown
         return 404, {"errorMessages": [f"no route {method} {route}"]}
+
+
+def _transcript(method, path, body, raw, headers) -> None:
+    """When a transcript is being recorded (tests/forge_transcript.py), every request is kept there, answered or not."""
+    import os
+    if not os.environ.get("COCKPIT_FORGE_TRANSCRIPT"):
+        return
+    from tests.forge_transcript import tracker_request
+    tracker_request(method, path, body, raw, headers)
 
 
 def serve(jira: Jira):
@@ -115,6 +135,7 @@ def serve(jira: Jira):
                 body = json.loads(raw)
             jira.requests.append({"method": method, "path": self.path, "body": body, "auth": self.headers.get("Authorization"),
                                   "token_check": self.headers.get("X-Atlassian-Token")})
+            _transcript(method, self.path, body, raw, {"auth": self.headers.get("Authorization"), "token_check": self.headers.get("X-Atlassian-Token")})
             code, answer = jira.handle(method, self.path, body, raw)
             data = json.dumps(answer).encode()
             self.send_response(code)

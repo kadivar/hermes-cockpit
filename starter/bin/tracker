@@ -1,24 +1,30 @@
 #!/usr/bin/env python3
 """Example tracker command: a tracker kept in one JSON file, so a new workspace works before a real one is wired.
 
-Contract (pack.yaml `tracker: {kind: command, command: ["{pack}/bin/tracker"]}`): cockpit runs this once per act, with
-  - the intent as JSON on stdin: {"ticket": ..., "payload": {...}},
-  - COCKPIT_TRACKER_ACTION: comment, create, transition or summary.
-Answer one JSON object on stdout and exit 0:
-  comment     -> {"id": ..., "url": ...}
+Contract (pack.yaml `tracker: {kind: command, command: ["{pack}/bin/tracker"], reads: [comments, me, status]}`): cockpit
+runs this once per act, with COCKPIT_TRACKER_ACTION naming the act and one JSON object on stdin.
+The writes, and the title read, get the intent: {"ticket": ..., "payload": {...}}. Answer one JSON object and exit 0:
+  comment     -> {"id": ..., "url": ...}                (payload.comment_id: that comment gets the new text instead)
   create      -> {"key": ..., "url": ...}
   transition  -> {"status": ..., "url": ...}
   summary     -> {"summary": <the issue's title>}      (a read; payload.issue names the issue)
-Any other exit fails the act: the end of what you print is shown to the human, and nothing is recorded as published.
+The reads are run only when pack.yaml names them in tracker.reads; they are what the comment watch and the standup note use:
+  comments    <- {"key": ..., "since": <a moment or null>}   -> {"comments": [{"id", "author", "created", "updated", "body"}]}
+  me          <- {}                                           -> {"login": <who this command writes as>}
+  status      <- {"key": ...}                                 -> {"status": ...}
+Exit 2 for an action you do not implement: for a read that means "this tracker has none", not a failure. Any other
+exit fails the act: the end of what you print is shown to the human, and nothing is recorded as published.
 
-To use your own tracker, keep the four actions and replace the file with calls to it. Read credentials here, from the
-environment; never put them in pack.yaml.
+To use your own tracker, keep the actions you need and replace the file with calls to it. Read credentials here, from
+the environment; never put them in pack.yaml.
 """
+import datetime
 import json
 import os
 import sys
 
-ACTIONS = ("comment", "create", "transition", "summary")
+ACTIONS = ("comment", "create", "transition", "summary", "comments", "me", "status")
+ME = "me"
 
 
 def _path() -> str:
@@ -44,13 +50,17 @@ def main() -> int:
     except ValueError:
         print("tracker: stdin is not JSON", file=sys.stderr)
         return 2
+    if action == "me":
+        print(json.dumps({"login": ME}))
+        return 0
     payload = intent.get("payload") or {}
     path = _path()
     try:
         issues = json.load(open(path, encoding="utf-8"))
     except (OSError, ValueError):
         issues = {}
-    key = str(payload.get("issue") or intent.get("ticket") or "")
+    key = str(payload.get("issue") or intent.get("ticket") or intent.get("key") or "")
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
     url = f"file://{os.path.realpath(path)}#{key}"
     if action == "create":
         project = str(payload.get("project") or (key.split("-")[0] if key else "TASK"))
@@ -65,9 +75,27 @@ def main() -> int:
         if action == "summary":
             print(json.dumps({"summary": issue["summary"]}))
             return 0
+        if action == "status":
+            print(json.dumps({"status": issue["status"]}))
+            return 0
+        if action == "comments":
+            since = str(intent.get("since") or "")
+            rows = [{"id": str(row["id"]), "author": row.get("author") or ME, "created": row.get("created") or "",
+                     "updated": row.get("updated") or row.get("created") or "", "body": row["body"]} for row in issue["comments"]]
+            print(json.dumps({"comments": [row for row in rows if not since or row["updated"] >= since]}))
+            return 0
         if action == "comment":
-            issue["comments"].append({"id": len(issue["comments"]) + 1, "body": _text(payload), "attach": list(payload.get("attach") or [])})
-            answer = {"id": issue["comments"][-1]["id"], "url": url}
+            old = next((row for row in issue["comments"] if payload.get("comment_id") and str(row["id"]) == str(payload["comment_id"])), None)
+            if payload.get("comment_id") and old is None:
+                print(f"tracker: {key} has no comment {payload['comment_id']}", file=sys.stderr)
+                return 1
+            if old is not None:
+                old.update(body=_text(payload), updated=now, attach=list(old.get("attach") or []) + list(payload.get("attach") or []))
+                answer = {"id": old["id"], "url": url}
+            else:
+                issue["comments"].append({"id": len(issue["comments"]) + 1, "author": ME, "created": now, "updated": now, "body": _text(payload),
+                                          "attach": list(payload.get("attach") or [])})
+                answer = {"id": issue["comments"][-1]["id"], "url": url}
         else:
             if not payload.get("to"):
                 print("tracker: a transition names the status to move to (payload.to)", file=sys.stderr)

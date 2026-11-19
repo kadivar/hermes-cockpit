@@ -232,7 +232,7 @@ def files_for(found: dict) -> dict:
     pack = {
         "name": name, "board": name,
         "forge": {"org": found["org"]},
-        "tracker": {**({"kind": "command", "command": ["{pack}/bin/tracker"]} if found["tracker"] == "command" else {}),
+        "tracker": {**({"kind": "command", "command": ["{pack}/bin/tracker"], "reads": ["comments", "me", "status"]} if found["tracker"] == "command" else {}),
                     "url": found["tracker_url"], "project": found["project"]},
         "skills_dir": found["skills_dir"],
         "seats": {"slots": found["slots"], "intake": 1, "reviewer": 1, "analyst": 1},

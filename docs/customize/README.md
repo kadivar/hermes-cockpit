@@ -36,7 +36,7 @@ script for five of these contracts (`bin/notify`, `bin/tracker`, `bin/verify`, `
 | [Perf and export](perf-and-export.md) | a scheduled sync or archive of the records | `ops.py` |
 | [The advisor](advisor.md) | a second opinion at checkpoints of a worker's run | `advise.py` |
 | [IDE and chat commands](ide-and-chat.md) | Open IDE and Chat wired to your tools | `ops.py`, `chat.py` |
-| [A tracker by command](tracker-command.md) | a tracker cockpit has no client for | `tracker.py` |
+| [A tracker by command](tracker-command.md) | a tracker cockpit has no client for | `trackers/command.py` |
 | [The accounts command](accounts-command.md) | test accounts made and renewed for the lanes | `accounts.py` |
 
 ## Text and behaviour the pack shapes

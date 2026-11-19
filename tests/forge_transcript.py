@@ -13,17 +13,32 @@ The files are raw; `compare` reads them through `canonical`, which names what di
 code (the test's temp folder, commit ids, the moment of the run) so that only a real difference is left. `--calls`
 compares the calls alone, `--records` the records alone. Exit 0: identical. Exit 1: the first differences are printed.
 Keep the folders outside the repository.
+
+The tracker has the same proof. While a run records, each test also writes `<node id>.tracker.jsonl`: one line per
+request the Jira stand-in (tests/fakejira.py) received (method, path, query, the credentials header, a canonical body:
+an upload is its file name, size and digest, never its boundary) and one per run of a pack's tracker command (its argv,
+the action, what it was given on stdin). `compare` holds them to the same rule; `--tracker` compares them alone. The
+files a change to the tracker seam is proven on: tests/test_publish_read_back.py tests/test_tracker_connector.py
+tests/test_outbox_rules.py tests/test_test_flow.py tests/test_panes.py tests/test_gatekeeper.py tests/test_watchers.py
+tests/test_bumps_and_pr_cards.py tests/test_question_flow.py tests/test_ticket_pages.py tests/test_session_card.py
+tests/test_starter_pack.py tests/test_kernel.py tests/test_cov_group_a.py tests/test_cov_group_b.py
+tests/test_an_intent_type_is_accepted_under_its_tracker_name.py
+tests/test_the_rest_tracker_is_named_jira_and_still_answers_to_rest.py
 """
+import hashlib
 import json
 import os
 import re
 import sys
 import time
+import urllib.parse
 
 DIR = "FORGE_TRANSCRIPT_DIR"     # set by the person recording: the folder a run writes into
 FILE = "COCKPIT_FORGE_TRANSCRIPT"   # set per test by the fixture: the file the stand-in appends to
 RECORDED = ("watch", "platform")    # folders of the records folder kept whole
 PER_TICKET = ("pr", "ci")           # folders of qa/<ticket>/ kept whole
+SUFFIXES = (".calls.jsonl", ".tracker.jsonl", ".records.json")
+TRACKER_ACTION = "COCKPIT_TRACKER_ACTION"   # what a pack's tracker command is run with: the mark of such a run
 
 
 def node_file(node_id: str) -> str:
@@ -44,6 +59,47 @@ def call(argv: list) -> None:
             body = "<unreadable>"
     with open(path, "a", encoding="utf-8") as handle:
         handle.write(json.dumps({"argv": argv, "body": body}, sort_keys=True) + "\n")
+
+
+def _tracker_line(row: dict) -> None:
+    path = os.environ.get(FILE)
+    if not path:
+        return
+    with open(path[:-len(".calls.jsonl")] + ".tracker.jsonl", "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(row, sort_keys=True, default=str) + "\n")
+
+
+def tracker_request(method: str, path: str, body, raw: bytes, headers: dict) -> None:
+    """The Jira stand-in's side: append this request to the test's tracker transcript."""
+    if not os.environ.get(FILE):
+        return
+    parts = urllib.parse.urlsplit(path)
+    if body is None and raw:
+        name = re.search(rb'filename="([^"]+)"', raw)
+        content = raw.split(b"\r\n\r\n", 1)[-1].rsplit(b"\r\n--", 1)[0]
+        body = {"<upload>": {"filename": name.group(1).decode() if name else "", "size": len(content),
+                             "sha256": "sha256:" + hashlib.sha256(content).hexdigest()[:32]}}
+    _tracker_line({"via": "rest", "method": method, "path": parts.path, "query": urllib.parse.parse_qsl(parts.query, keep_blank_values=True),
+                   "body": body, "headers": headers})
+
+
+def watch_commands(setattr_) -> None:
+    """The fixture's side: every run of a pack's tracker command (a child given COCKPIT_TRACKER_ACTION) is kept too."""
+    import subprocess
+    real = subprocess.run
+
+    def run(*args, **kwargs):
+        action = (kwargs.get("env") or {}).get(TRACKER_ACTION)
+        if action:
+            given = kwargs.get("input")
+            try:
+                given = json.loads(given)
+            except (TypeError, ValueError):
+                pass
+            _tracker_line({"via": "command", "action": action, "argv": list(args[0]) if args else [], "stdin": given})
+        return real(*args, **kwargs)
+
+    setattr_(subprocess, "run", run)
 
 
 def _kept(relative: str) -> bool:
@@ -80,7 +136,7 @@ def begin(node_id: str, setenv) -> str:
         return ""
     os.makedirs(folder, exist_ok=True)
     stem = os.path.join(folder, node_file(node_id))
-    for suffix in (".calls.jsonl", ".records.json"):
+    for suffix in SUFFIXES:
         if os.path.exists(stem + suffix):
             os.remove(stem + suffix)
     setenv(FILE, stem + ".calls.jsonl")
@@ -92,7 +148,7 @@ def end(stem: str, started: float) -> None:
     workspace = os.environ.get("COCKPIT_WORKSPACE") or ""
     root = os.environ.get("COCKPIT_ROOT") or ""
     kept = records(workspace) if workspace and os.path.isdir(workspace) else {}
-    if not kept and not os.path.exists(stem + ".calls.jsonl"):
+    if not kept and not os.path.exists(stem + ".calls.jsonl") and not os.path.exists(stem + ".tracker.jsonl"):
         return
     meta = {"tmp": os.path.dirname(workspace) if workspace else "", "root": root, "started": started, "ended": time.time(),
             "plugin": os.path.dirname(os.path.dirname(os.path.abspath(__file__)))}
@@ -196,6 +252,12 @@ def canonical_calls(lines: list, canon: Canon) -> list:
     return out
 
 
+def canonical_tracker(lines: list, meta: dict) -> list:
+    """The tracker's requests as comparable lines, named apart from the forge's calls: a commit's number is this list's own."""
+    canon = Canon(meta)
+    return [canon.text(json.dumps(json.loads(line), sort_keys=True)) for line in lines]
+
+
 def _ordered(value, canon: Canon):
     """A JSON value with every name canonical and every dict as its pairs in the order of their canonical text: a record
     keyed by a card id or a commit reads the same whichever id the run drew."""
@@ -229,10 +291,10 @@ def canonical_records(kept: dict, canon: Canon) -> list:
 
 
 def load(folder: str) -> dict:
-    """A recorded run as {test: {"calls": [...], "records": {...}}}, canonical."""
+    """A recorded run as {test: {"calls": [...], "tracker": [...], "records": {...}}}, canonical."""
     tests = {}
     for name in sorted(os.listdir(folder)):
-        for suffix in (".calls.jsonl", ".records.json"):
+        for suffix in SUFFIXES:
             if name.endswith(suffix):
                 tests.setdefault(name[:-len(suffix)], {})
     for stem, held in tests.items():
@@ -245,20 +307,25 @@ def load(folder: str) -> dict:
         path = os.path.join(folder, stem + ".calls.jsonl")
         lines = [line for line in open(path, encoding="utf-8") if line.strip()] if os.path.isfile(path) else []
         held["calls"] = canonical_calls(lines, canon)
+        path = os.path.join(folder, stem + ".tracker.jsonl")
+        asked = [line for line in open(path, encoding="utf-8") if line.strip()] if os.path.isfile(path) else []
+        held["tracker"] = canonical_tracker(asked, meta)
         held["records"] = canonical_records(kept, canon)
     return tests
 
 
-def compare(before: dict, after: dict, calls: bool = True, kept: bool = True, limit: int = 20) -> list:
+def compare(before: dict, after: dict, calls: bool = True, kept: bool = True, limit: int = 20, tracker: bool = True) -> list:
     """Every difference between two runs, as lines a person can read: an empty list is the proof."""
     said = []
     for stem in sorted(set(before) | set(after)):
         one, two = before.get(stem), after.get(stem)
-        if calls:
-            first, second = (one or {}).get("calls") or [], (two or {}).get("calls") or []
+        for wanted, channel, label in ((calls, "calls", "CALLS"), (tracker, "tracker", "TRACKER")):
+            if not wanted:
+                continue
+            first, second = (one or {}).get(channel) or [], (two or {}).get(channel) or []
             if first != second:
                 at = next((index for index, (left, right) in enumerate(zip(first, second)) if left != right), min(len(first), len(second)))
-                said.append(f"CALLS {stem}: {len(first)} before, {len(second)} after; first difference at call {at + 1}\n"
+                said.append(f"{label} {stem}: {len(first)} before, {len(second)} after; first difference at call {at + 1}\n"
                             f"  before: {first[at] if at < len(first) else '(none)'}\n  after:  {second[at] if at < len(second) else '(none)'}")
         if kept:
             first, second = (one or {}).get("records") or [], (two or {}).get("records") or []
@@ -275,18 +342,21 @@ def compare(before: dict, after: dict, calls: bool = True, kept: bool = True, li
 
 def main(argv: list) -> int:
     if len(argv) < 3 or argv[0] != "compare":
-        print("usage: forge_transcript.py compare <before folder> <after folder> [--calls|--records]", file=sys.stderr)
+        print("usage: forge_transcript.py compare <before folder> <after folder> [--calls|--tracker|--records]", file=sys.stderr)
         return 2
     before, after = load(argv[1]), load(argv[2])
-    differences = compare(before, after, calls="--records" not in argv, kept="--calls" not in argv, limit=10 ** 6 if "--all" in argv else 20)
+    only = [flag for flag in ("--calls", "--tracker", "--records") if flag in argv]
+    differences = compare(before, after, calls=not only or "--calls" in only, kept=not only or "--records" in only,
+                          tracker=not only or "--tracker" in only, limit=10 ** 6 if "--all" in argv else 20)
     tests = len(set(before) | set(after))
     count = sum(len(held["calls"]) for held in before.values())
+    asked = sum(len(held["tracker"]) for held in before.values())
     files = sum(len(held["records"]) for held in before.values())
     if differences:
         print("\n".join(differences))
-        print(f"DIFFERENT: {len(differences)} difference(s) over {tests} tests ({count} calls, {files} record files before)")
+        print(f"DIFFERENT: {len(differences)} difference(s) over {tests} tests ({count} calls, {asked} tracker requests, {files} record files before)")
         return 1
-    print(f"identical: {tests} tests, {count} calls, {files} record files")
+    print(f"identical: {tests} tests, {count} calls, {asked} tracker requests, {files} record files")
     return 0
 
 

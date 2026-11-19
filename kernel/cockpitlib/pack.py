@@ -1223,8 +1223,11 @@ def _repo_setup(data, repo) -> None:
 VALIDATOR = "cockpit_pack.py"
 
 
-TRACKER_KEYS = {"kind", "url", "project", "auth_env", "issue_type", "command", "summary_max", "connector"}
-TRACKER_KINDS = ("connector", "rest", "jira", "command")
+TRACKER_KEYS = {"kind", "url", "project", "auth_env", "issue_type", "command", "summary_max", "connector", "browse_url", "reads", "local"}
+TRACKER_KINDS = ("connector", "rest", "jira", "command", "local")   # the trackers package's NAMES, spelled here so a load imports none
+TRACKER_READS = ("comments", "me", "status")
+TRACKER_PAGE_FIELDS = ("url", "key", "project")
+TRACKER_LOCAL_STATUSES = ("To Do", "In Progress", "In Review", "Done")   # the local tracker's STATUSES, for the same reason
 FORGE_KEYS = {"kind", "host", "local", "org", "human_login", "human_emails", "bots", "mention_tags", "review_labels", "ready_labels", "bump_batch",
               "skip_outdated", "rereview_at_once", "discover_prs", "bumps_shipped_only", "bump_push_prefix", "rereview_job",
               "tagged_comments_only"}
@@ -1259,6 +1262,34 @@ def _tracker(data) -> None:
         raise PackError("tracker.kind command needs tracker.command")
     if raw.get("summary_max") is not None and (not isinstance(raw["summary_max"], int) or raw["summary_max"] < 1):
         raise PackError("tracker.summary_max is a positive whole number")
+    # browse_url: a ticket's page as a template, for a tracker whose pages are not <url>/browse/<key>
+    page = raw.get("browse_url")
+    if page is not None and not (isinstance(page, str) and "{key}" in page
+                                 and set(re.findall(r"\{([^{}]*)\}", page)) <= set(TRACKER_PAGE_FIELDS)):
+        raise PackError("tracker.browse_url is a ticket's page with {key} in it, and {url} or {project} where they go, "
+                        "e.g. '{url}/issues/{key}'")
+    # reads: the read actions the pack's command answers besides summary; one it does not name is never run
+    reads = raw.get("reads")
+    if reads is not None:
+        if not isinstance(reads, list) or not reads or set(map(str, reads)) - set(TRACKER_READS) or not all(isinstance(name, str) for name in reads):
+            raise PackError(f"tracker.reads lists the read actions the tracker command answers: {', '.join(TRACKER_READS)}")
+        if not raw.get("command") or raw.get("kind", "command") != "command":
+            raise PackError("tracker.reads is for a tracker by command (tracker.command)")
+    local = raw.get("local")
+    if local is not None:
+        if not isinstance(local, dict) or set(local) - {"root", "statuses", "transitions"} or \
+                ("root" in local and not (isinstance(local["root"], str) and local["root"])):
+            raise PackError("tracker.local takes root (the folder the local tracker keeps its tickets in), statuses and transitions")
+        names = local.get("statuses")
+        if names is not None and (not isinstance(names, list) or not names or not all(isinstance(name, str) and name.strip() for name in names)
+                                  or len({name.lower() for name in names}) != len(names)):
+            raise PackError("tracker.local.statuses is a list of status names, the first a new ticket's, e.g. [To Do, Doing, Done]")
+        moves = local.get("transitions")
+        known = names or TRACKER_LOCAL_STATUSES
+        if moves is not None and (not isinstance(moves, dict) or not all(
+                name in known and isinstance(to, list) and all(item in known for item in to) for name, to in moves.items())):
+            raise PackError("tracker.local.transitions maps a status to the statuses it may move to, each one of tracker.local.statuses, "
+                            "e.g. {To Do: [Doing], Doing: [Done]}")
 
 
 def _outbox_policy(data) -> None:

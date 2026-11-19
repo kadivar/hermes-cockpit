@@ -293,23 +293,14 @@ def note(pack, acts, titles, since: float, until: float, fmt: str = "md", open_=
 
 def _statuses(pack, keys) -> dict:
     """The tracker's status per ticket, when the tracker answers; a tracker that cannot leaves every ticket open."""
-    from .tracker import tracker_for
-    found = {}
+    from . import tracker, trackers
     try:
-        reader = tracker_for(pack)
+        reader = trackers.seam(tracker.tracker_for(pack))
     except Exception:
-        return found
-    status_of = getattr(reader, "_status", None)
-    if status_of is None:
-        return found
-    for key in keys:
-        if key.startswith(BUMPS):
-            continue
-        try:
-            found[key] = status_of(key)
-        except Exception:
-            continue
-    return found
+        return {}
+    if trackers.base.STATUS not in reader.capabilities():
+        return {}
+    return reader.statuses([key for key in keys if not key.startswith(BUMPS)])
 
 
 def draft(pack, since: float, until: float) -> dict:

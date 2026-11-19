@@ -285,16 +285,24 @@
    "key": "testflow.run_dir"
   },
   {
-   "file": "tracker.py",
+   "file": "trackers/__init__.py",
+   "key": "tracker.kind"
+  },
+  {
+   "file": "trackers/base.py",
+   "key": "tracker.browse_url"
+  },
+  {
+   "file": "trackers/jira.py",
    "key": "tracker.connector"
   },
   {
-   "file": "tracker.py",
+   "file": "trackers/jira.py",
    "key": "tracker.issue_type"
   },
   {
-   "file": "tracker.py",
-   "key": "tracker.kind"
+   "file": "trackers/local.py",
+   "key": "tracker.local.statuses"
   }
  ]
 }

@@ -1477,6 +1477,13 @@
           "description": "The two environment names that hold the email and the API token of a REST tracker.",
           "type": "array"
         },
+        "browse_url": {
+          "description": "A ticket's page as a template with {key}, and {url} (tracker.url) or {project} (the key's project) where they go; <url>/browse/<key> when unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "command": {
           "description": "The pack's own tracker command ({pack} filled in), which receives each intent.",
           "type": "array"
@@ -1496,7 +1503,7 @@
           ]
         },
         "kind": {
-          "description": "How the tracker is reached: Hermes's connector, Jira's REST API (jira; rest is accepted as another name for it) or the pack's command.",
+          "description": "How the tracker is reached: Hermes's connector, Jira's REST API (jira; rest is accepted as another name for it), the pack's command, or tickets kept in files (local).",
           "type": [
             "string",
             "null"
@@ -1506,12 +1513,37 @@
             "rest",
             "jira",
             "command",
+            "local",
             null
           ]
+        },
+        "local": {
+          "description": "The file-backed tracker's own settings, for tracker.kind local.",
+          "type": "object",
+          "properties": {
+            "root": {
+              "description": "The folder the local tracker keeps its tickets in; tracker/ in the records folder when unset.",
+              "type": "string"
+            },
+            "statuses": {
+              "description": "The local tracker's statuses, the first a new ticket's.",
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "transitions": {
+              "description": "The statuses each status of the local tracker may move to; any may follow any when unset."
+            }
+          }
         },
         "project": {
           "description": "The tracker project key new tickets and the bump batch's ticket are made under; a pack gives it here or as jira_project.",
           "type": "string"
+        },
+        "reads": {
+          "description": "The read actions a tracker command answers besides summary (comments, me, status): the comment watch and the standup note's statuses use them; one not named is never run.",
+          "type": "array"
         },
         "summary_max": {
           "description": "The longest summary a created ticket may have.",
