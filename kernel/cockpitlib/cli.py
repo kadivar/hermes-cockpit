@@ -14,7 +14,7 @@ EXAMPLES = {
     "pack": "cockpit pack check",
     "describe": "cockpit describe --json",
     "setup": "cockpit setup",
-    "update": "cockpit update check | cockpit update apply [--to <commit>] [--no-restart]",
+    "update": "cockpit update check | cockpit update apply [--to <commit>] [--no-restart] | cockpit update rollback [--to <commit>] [--no-restart]",
     "apply": "cockpit apply",
     "doctor": "cockpit doctor",
     "up": "cockpit up",
@@ -184,8 +184,9 @@ def cmd_describe(argv) -> int:
 
 
 def cmd_update(argv) -> int:
-    """cockpit update check | status | apply [--to <commit>] [--no-restart]: the plugin against its own repository."""
-    from .selfupdate import apply, check, status
+    """cockpit update check | status | apply [--to <commit>] [--no-restart] | rollback [--to <commit>] [--no-restart]: the
+    plugin against its own repository."""
+    from .selfupdate import apply, check, rollback, status
     words, to, index = [], None, 0
     while index < len(argv):
         if argv[index] == "--to":
@@ -199,18 +200,18 @@ def cmd_update(argv) -> int:
             words.append(argv[index])
         index += 1
     verb = words[0] if words else "status"
-    if verb not in ("check", "status", "apply") or len(words) > 1 or (to is not None and verb != "apply"):
+    if verb not in ("check", "status", "apply", "rollback") or len(words) > 1 or (to is not None and verb not in ("apply", "rollback")):
         _header("invalid value", EXAMPLES["update"])
         return 2
-    if verb == "apply":
+    if verb in ("apply", "rollback"):
         import sys
-        done = apply(restart="--no-restart" not in argv, to=to or "")
+        done = (apply if verb == "apply" else rollback)(restart="--no-restart" not in argv, to=to or "")
         print(json.dumps(done, indent=2))
         for note in (done.get("preflight") or {}).get("notes") or []:
             print(f"# {note}", file=sys.stderr)
         line = (done.get("next") or {}).get("line") or ""
         if line:   # what is left to the human, one line for this shell, on stderr so the JSON above stays whole
-            print(f"# after the update, run:\n{line}", file=sys.stderr)
+            print(f"# after the {'update' if verb == 'apply' else 'rollback'}, run:\n{line}", file=sys.stderr)
         return 0
     print(json.dumps(check() if verb == "check" else status(), indent=2))
     return 0

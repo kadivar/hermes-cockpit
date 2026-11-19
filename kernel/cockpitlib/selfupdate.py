@@ -5,7 +5,11 @@ updater runs a security scan that calls a kernel built on subprocess "caution" a
 does the same work without it, for a plugin whose repository is the human's own.
 
 Before the checkout moves, the incoming tree is run against the live pack (the pre-flight): a pack that fails to load
-stops every lane, so a commit the live pack does not load under is never merged."""
+stops every lane, so a commit the live pack does not load under is never merged.
+
+The record (watch/plugin-update.json) also keeps `previous`, the commit the last update moved the checkout from, which
+is where `rollback` goes back to, and `rolled_back_from`, so a check after a rollback says that the commits it counts
+as ahead are the ones that were rolled back."""
 import json
 import os
 import shutil
@@ -18,6 +22,7 @@ from .errors import CockpitError
 
 CHECK_EVERY = 3600
 PREFLIGHT_TIMEOUT = 120
+FLOOR_FILE = "UPDATE-FLOOR"            # tracked, at the root: its first line is the commit a rollback never goes below
 CHANGES_FILE = "UPDATE-CHANGES.json"   # in a release's tree: {"effective_changes": [key, ...]}, the pack values it changes on purpose
 PYCACHE_ROOTS = ("kernel/cockpitlib", "kernel/cockpitlib/advisories", "dashboard/cockpit", "hooks", "hermes_side")
 
@@ -68,6 +73,20 @@ def _write_check(data: dict) -> None:
         json.dump(data, handle)
 
 
+KEPT = ("previous", "rolled_back_from")
+
+
+def _kept(root: str, head: str) -> dict:
+    """What a new check carries over from the last record: where the last update came from, and the commit a rollback
+    left, for as long as the checkout is still behind it."""
+    last = _read_check()
+    found = {"previous": last["previous"]} if last.get("previous") else {}
+    left = str(last.get("rolled_back_from") or "")
+    if left and not _is_ancestor(root, left, head):
+        found["rolled_back_from"] = left
+    return found
+
+
 def branch_of(root: str) -> str:
     name = _out(root, "rev-parse", "--abbrev-ref", "HEAD")
     return name if name and name != "HEAD" else "master"
@@ -102,7 +121,7 @@ def status(root: str = "") -> dict:
     date = _out(root, "log", "-1", "--format=%cI")
     dirty = bool(_out(root, "status", "--porcelain", "--untracked-files=no"))
     check = _read_check()
-    remote = {key: check.get(key) for key in ("sha", "short", "behind", "checked_at", "error", "branch") if key in check}
+    remote = {key: check.get(key) for key in ("sha", "short", "behind", "checked_at", "error", "branch", *KEPT) if key in check}
     if check.get("local") and check.get("local") != sha:
         remote["behind"] = None   # the checkout moved since the check: the count no longer means anything
     from .setup import desktop_copy_stale
@@ -118,7 +137,7 @@ def check(root: str = "", now=None) -> dict:
     branch = remote_branch(root)
     local = _out(root, "rev-parse", "HEAD")
     done = _git(root, "fetch", "-q", "origin", branch)
-    record = {"local": local, "branch": branch, "checked_at": moment}
+    record = {**_kept(root, local), "local": local, "branch": branch, "checked_at": moment}
     if done.returncode != 0:
         record.update(error=(done.stderr or done.stdout or "fetch failed").strip()[-200:], behind=None, sha="", short="")
         _write_check(record)
@@ -159,8 +178,10 @@ def inbox_row() -> dict:
     if check_.get("local") and check_.get("local") != current:
         return {}
     from .afterupdate import launcher
-    text = (f"cockpit is {behind} commit(s) behind its repository ({str(check_.get('short') or '')}): Settings → Update, "
-            f"or `{launcher('cockpit', _root())} update apply`")
+    left = str(check_.get("rolled_back_from") or "")
+    text = (f"cockpit is {behind} commit(s) behind its repository ({str(check_.get('short') or '')})"
+            + (f", after a rollback from {left[:7]} (an update brings those commits back)" if left else "")
+            + f": Settings → Update, or `{launcher('cockpit', _root())} update apply`")
     return {"name": "update", "update": True, "ok": False, "reason": text, "summary": text, "fails": 0, "last_ok": None, "last_error": None,
             "error": ""}   # `update`: an update to apply, not a watcher that failed (the Inbox offers the update, not a run)
 
@@ -371,9 +392,16 @@ def apply(root: str = "", restart: bool = True, now=None, to: str = "") -> dict:
     pulled = _git(root, "merge", "--ff-only", target)
     if pulled.returncode != 0:
         raise CockpitError("not a fast-forward: " + (pulled.stderr or pulled.stdout or "").strip()[-200:])
+    return _finish(root, before, branch, restart, now, checked)
+
+
+def _finish(root: str, before: str, branch: str, restart: bool, now, checked: dict, back: bool = False) -> dict:
+    """What follows a checkout that moved, forward or back: the kernel's dependencies when pyproject changed, no stale
+    bytecode, the Desktop bundle time, Hermes's record, the update record, the gateway restart, the line left to the human."""
     after = _out(root, "rev-parse", "HEAD")
     changed = _out(root, "diff", "--name-only", f"{before}..{after}").splitlines() if after != before else []
-    commits = _out(root, "log", "--no-decorate", "--format=%h %s", f"{before}..{after}").splitlines() if after != before else []
+    span = f"{after}..{before}" if back else f"{before}..{after}"   # a rollback lists the commits it left
+    commits = _out(root, "log", "--no-decorate", "--format=%h %s", span).splitlines() if after != before else []
     pip = ""
     if "pyproject.toml" in changed and os.path.exists(os.path.join(root, ".venv", "bin", "pip")):
         done = subprocess.run([os.path.join(root, ".venv", "bin", "pip"), "install", "-q", "-e", "."], cwd=root, capture_output=True, text=True, check=False)
@@ -382,11 +410,19 @@ def apply(root: str = "", restart: bool = True, now=None, to: str = "") -> dict:
     from .setup import desktop_refresh
     desktop = desktop_refresh(root) or any(name.startswith("desktop/") for name in changed)
     recorded = _record_hermes_revision(os.path.basename(root), after) if after != before else ""
-    # an update to a named commit may stop short of origin: the record says how far behind it stays, and of which commit
-    behind = int(_out(root, "rev-list", "--count", f"HEAD..origin/{branch}") or 0)
-    newest = _out(root, "rev-parse", f"origin/{branch}") if behind else after
-    _write_check({"local": after, "branch": branch, "checked_at": time.time() if now is None else now, "sha": newest, "short": newest[:7],
-                  "behind": behind, "error": ""})
+    # the checkout may now be short of origin (a named commit, a rollback): the record says how far, and of which commit
+    counted = _git(root, "rev-list", "--count", f"HEAD..origin/{branch}")
+    behind = int(counted.stdout.strip() or 0) if counted.returncode == 0 else None   # no origin branch here to count against
+    newest = _out(root, "rev-parse", f"origin/{branch}") if behind else "" if behind is None else after
+    record = {"local": after, "branch": branch, "checked_at": time.time() if now is None else now, "sha": newest, "short": newest[:7],
+              "behind": behind, "error": ""}
+    if after == before:
+        record.update(_kept(root, after))             # nothing moved: what the record knew still holds
+    elif back:
+        record["rolled_back_from"] = before           # and no `previous`: a second rollback names its commit
+    else:
+        record["previous"] = before                   # where `rollback` goes back to
+    _write_check(record)
     restarted = "skipped"
     if restart and after != before:
         hermes = shutil.which("hermes")
@@ -398,10 +434,57 @@ def apply(root: str = "", restart: bool = True, now=None, to: str = "") -> dict:
     result = {"ok": True, "from": before[:7], "to": after[:7], "changed": after != before, "commits": commits, "files": len(changed), "pip": pip,
               "bytecode_cleared": cleared, "desktop": bool(desktop), "hermes_record": recorded, "restart": restarted,
               "preflight": checked,
-              "out": (f"updated {before[:7]} → {after[:7]}: {len(commits)} commit(s)" if after != before else "already up to date")
+              "out": ((f"rolled back {before[:7]} → {after[:7]}: {len(commits)} commit(s) left" if back else
+                       f"updated {before[:7]} → {after[:7]}: {len(commits)} commit(s)") if after != before else
+                      f"already at {after[:7]}" if back else "already up to date")
               + (f"; {pip}" if pip else "") + ("; gateway restart requested" if restarted == "requested" else "")
               + ("; restart the Desktop to load the new UI" if desktop else "")}
     # what is left to the human, as one line for this machine's shell: the launcher resolved, the seats, doctor, the Desktop
     from .afterupdate import after as next_steps
     result["next"] = next_steps(result, root)
     return result
+
+
+def _floor(root: str) -> str:
+    """The commit a rollback never goes below, from the first line of FLOOR_FILE as the installed commit tracks it; empty
+    when that commit has no such file. A file that names no commit of this checkout refuses every rollback."""
+    if not _out(root, "ls-tree", "--name-only", "HEAD", "--", FLOOR_FILE):
+        return ""
+    lines = _out(root, "show", f"HEAD:{FLOOR_FILE}").splitlines()
+    try:
+        return _commit(root, lines[0] if lines else "")
+    except CockpitError as exc:
+        raise CockpitError(f"rollback refused: {FLOOR_FILE} names no commit of this checkout, so how far back is safe is unknown") from exc
+
+
+def rollback(root: str = "", restart: bool = True, now=None, to: str = "") -> dict:
+    """Move the checkout back to the commit its last update came from, or to the commit named: only to a commit behind
+    the installed one on its own history, never below the floor (FLOOR_FILE), never with local edits, and only to a
+    commit the live pack loads under (its own `pack check`, as before an update). Then what follows an update follows."""
+    root = _root(root)
+    seen = status(root)
+    if seen.get("error"):
+        raise CockpitError(seen["error"])
+    if seen["dirty"]:
+        raise CockpitError("the plugin checkout has local changes: commit or stash them before rolling back")
+    before = seen["installed"]["sha"]
+    name = to or str(_read_check().get("previous") or "")
+    if not name:
+        raise CockpitError("nothing to roll back to: no update is recorded since the last rollback; name the commit: "
+                           "`cockpit update rollback --to <commit>`")
+    target = _commit(root, name)
+    if not _is_ancestor(root, target, before):
+        raise CockpitError(f"{target[:7]} is not behind the installed {before[:7]}: a rollback only goes back along the checkout's own history")
+    floor = _floor(root)
+    if floor and not _is_ancestor(root, floor, target):
+        raise CockpitError(f"rollback refused: {target[:7]} is below the floor {floor[:7]} ({FLOOR_FILE}): this installation does not go back that far")
+    branch = remote_branch(root)
+    checked = {}
+    if target != before:
+        # the older code meets the same live pack: its own pack check, not the comparison of values (they differ on purpose)
+        checked = _preflight(root, target, compare=False)
+        on_branch = _out(root, "rev-parse", "--abbrev-ref", "HEAD") != "HEAD"
+        moved = _git(root, "checkout", "-q", "-B", branch_of(root), target) if on_branch else _git(root, "checkout", "-q", "--detach", target)
+        if moved.returncode != 0:
+            raise CockpitError("rollback failed: " + (moved.stderr or moved.stdout or "").strip()[-200:])
+    return _finish(root, before, branch, restart, now, checked, back=True)
