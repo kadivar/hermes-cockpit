@@ -124,6 +124,18 @@ def tokens(path):
 
 
 def files(skip=(), also=(), root=ROOT):
+    """Every file the word lists are read over: what git knows under the scanned places (tracked, or new and not
+    ignored), so a scratch file git ignores never fails the guard. A folder that is no checkout is walked instead."""
+    known = checkout(root)
+    if known is not None:
+        places = tuple(name for name in SCAN + tuple(also) if name not in skip)
+        for name in known:
+            inside = any(name == place or name.startswith(place + "/") for place in places)
+            skipped = any(name == place or name.startswith(place + "/") for place in skip)
+            path = os.path.join(root, name)
+            if inside and not skipped and os.path.basename(name) not in SKIP_FILES and os.path.isfile(path):
+                yield path
+        return
     for name in SCAN + tuple(also):
         if name in skip:
             continue
@@ -160,10 +172,22 @@ def lists(root=ROOT):
     return found
 
 
+def checkout(root=ROOT):
+    """Every file git knows under the root, as paths from it: the tracked ones, and the new ones it does not ignore, so
+    a file is read before its first commit. None when the root is not a checkout."""
+    done = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return sorted({name for name in done.stdout.split("\0") if name}) if done.returncode == 0 else None
+
+
 def tracked(root=ROOT) -> list:
-    """Every file git tracks under the root, as paths from it. Nothing when the root is not a checkout."""
-    done = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, text=True, check=False)
-    return sorted(name for name in done.stdout.split("\0") if name) if done.returncode == 0 else []
+    """The files every layer reads (checkout). Nothing when the root is not a checkout."""
+    return checkout(root) or []
 
 
 def allowed(root=ROOT) -> tuple:
