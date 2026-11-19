@@ -217,3 +217,55 @@ def _stop_test_gpg_agents(tmp_path_factory):
     homes = _running_agent_homes(base)
     for home in (_homes_with_keys(base) if homes is None else homes):
         _stop_agent(home)
+
+
+# ---------- bug reports ----------
+# A report is one test under tests/reports/ that states the rule the code breaks today:
+#     @pytest.mark.known_bug("kernel/cockpitlib/window.py:40", "a day without records crashes the note")
+# While its assertion fails the run stays green and the report is listed. Once it passes the run fails and asks for the
+# marker to be dropped. Anything but a failed assertion in the test's own body (an import, a fixture, a typo) is an
+# ordinary failure: a report that cannot run reports nothing.
+KNOWN_BUG = "known_bug"
+FIXED = ("the bug this report describes is fixed ({where}: {what}). Remove the known_bug marker and move the file from "
+         "tests/reports/ into tests/: it is a plain test now.")
+
+
+def _known_bug(item):
+    """(where, what) of a report's marker, or None; a marker without both texts is a usage error, not a report."""
+    mark = item.get_closest_marker(KNOWN_BUG)
+    if mark is None:
+        return None
+    if len(mark.args) != 2 or mark.kwargs or not all(isinstance(text, str) and text.strip() for text in mark.args):
+        raise pytest.UsageError(f"{item.nodeid}: known_bug takes two texts, e.g. "
+                                '@pytest.mark.known_bug("kernel/cockpitlib/window.py:40", "an empty day crashes the note")')
+    return mark.args[0].strip(), mark.args[1].strip()
+
+
+def pytest_collection_modifyitems(items):
+    for item in items:
+        _known_bug(item)
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    """A report's own failed assertion is the expected outcome and its pass fails the run; every other outcome stands."""
+    outcome = yield
+    report = outcome.get_result()
+    told = _known_bug(item)
+    if told is None or call.when != "call":
+        return
+    where, what = told
+    if call.excinfo is None:
+        report.outcome = "failed"
+        report.longrepr = "FIXED: " + FIXED.format(where=where, what=what)
+    elif isinstance(call.excinfo.value, AssertionError):
+        report.outcome = "skipped"
+        report.wasxfail = f"{KNOWN_BUG} ({where}): {what}"
+
+
+def pytest_terminal_summary(terminalreporter):
+    """One line per open report, so a run's output is also the list of known bugs."""
+    for report in terminalreporter.stats.get("xfailed", []):
+        told = str(getattr(report, "wasxfail", ""))
+        if told.startswith(KNOWN_BUG + " ("):
+            terminalreporter.write_line(f"BUG {report.nodeid} {told[len(KNOWN_BUG) + 1:]}")

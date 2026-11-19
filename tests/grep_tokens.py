@@ -4,7 +4,8 @@ import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCAN = ("README.md", "souls", "desktop", "kernel", "dashboard", "skills", "packs", "hooks", "bin", "prompts", "hermes_side")
+SCAN = ("README.md", "souls", "desktop", "kernel", "dashboard", "skills", "packs", "hooks", "bin", "prompts", "hermes_side",
+        "AGENTS.md", ".agents", "CONTRIBUTING.md", "CLA.md", "docs", "evals", ".github")
 SKIP_FILES = {"ui-vendor-names.txt", "forbidden-tokens.txt", "fence_markers.txt"}
 # Where the fixture packs' names are expected: the packs themselves and the test data that uses them.
 FIXTURE_HOMES = ("packs", "desktop/test", "desktop/node_modules")

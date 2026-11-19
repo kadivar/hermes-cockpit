@@ -10,3 +10,5 @@ htmlcov/
 desktop/node_modules
 desktop/.tmp/
 *.pyc
+check-result.json
+.tmp/
