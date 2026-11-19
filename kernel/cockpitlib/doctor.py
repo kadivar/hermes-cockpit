@@ -232,8 +232,9 @@ def host_problems(pack) -> list:
 
 def run(pack) -> list:
     """Return problem strings. Empty means green."""
+    from .pack import spelling_conflicts
     from .prompts import problems as prompt_problems
-    problems = list(prompt_problems(pack))
+    problems = [*prompt_problems(pack), *spelling_conflicts(pack)]
     if check("git push origin x"):
         pass
     else:

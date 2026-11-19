@@ -3,7 +3,7 @@ import os
 import re
 
 from .errors import CockpitError
-from .intents import OPEN_STATUSES, PUSHES, TYPES, advance, all_intents, check_ticket, load, next_seq, save
+from .intents import OPEN_STATUSES, PUSHES, TYPES, advance, all_intents, canonical, check_ticket, load, next_seq, save
 from .localrefs import find_local_refs
 from .refusals import record
 from .store import log
@@ -322,6 +322,7 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
     check_ticket(ticket, (pack or {}).get("ticket_pattern"))
     from .halt import refuse
     refuse(ticket)
+    kind = canonical(kind)
     if kind not in TYPES:
         raise CockpitError(f"unknown type {kind}")
     if kind == "pr-review-submit":

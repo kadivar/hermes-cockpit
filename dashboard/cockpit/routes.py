@@ -477,14 +477,15 @@ def _last_active(intents, cards) -> float:
 def mount(router):
     @router.get("/repos")
     def repos():
+        from cockpitlib.pack import forge_org, tracker_project, tracker_url
         pack = _guard()
         staging = _staging(pack)
         return {
             "repos": _repos(pack),
-            "org": pack["github_org"],
+            "org": forge_org(pack),
             "board": pack["board"],
-            "tracker": pack["jira_url"],
-            "project": pack.get("jira_project") or "",
+            "tracker": tracker_url(pack),
+            "project": tracker_project(pack) or "",
             "origins": staging["origins"],
             "mermaid_url": (pack.get("desktop") or {}).get("mermaid_url") or "",
         }
@@ -492,8 +493,8 @@ def mount(router):
     @router.get("/intent-types")
     def intent_types():
         _guard()
-        from cockpitlib.intents import TYPES
-        return {"types": list(TYPES)}
+        from cockpitlib.intents import ALIASES, TYPES
+        return {"types": list(TYPES), "aliases": dict(ALIASES)}
 
     @router.post("/hold")
     def hold(body: dict):
@@ -732,8 +733,9 @@ def mount(router):
 
     @router.get("/diff")
     def diff(id: str = "", ticket: str = "", repo: str = "", mode: str = "rc"):
-        """The diff pane: an intent's push against the base (rc), against origin (origin), the pair's real change after
-        its rebase step (change) or the rebase itself (rebase); or a ticket checkout against the base or origin. Read-only."""
+        """The diff pane: an intent's push against the base (base; rc is its older name and answers the same), against
+        origin (origin), the pair's real change after its rebase step (change) or the rebase itself (rebase); or a ticket
+        checkout against the base or origin. Read-only."""
         pack = _guard()
         # a read of a checkout by its folder name: a name no ticket has is an empty pane, as before; a path is refused
         ticket, repo = (_chat(ticket) if ticket else ""), _repo(repo)
@@ -993,8 +995,9 @@ def mount(router):
         pack = _guard()
         ticket, repo = _ticket(pack, ticket, blank=True), _repo(repo)
         from cockpitlib.acts import pr_state
+        from cockpitlib.pack import forge_org
         state = pr_state(ticket, repo, number)
-        state["org"] = pack["github_org"]
+        state["org"] = forge_org(pack)
         return state
 
     @router.get("/pr-diff")
@@ -1002,17 +1005,18 @@ def mount(router):
         pack = _guard()
         ticket, repo = _ticket(pack, ticket, blank=True), _repo(repo)
         from cockpitlib.acts import checkout_diff, compare_diff_text, pr_diff_text, pr_state
+        from cockpitlib.pack import forge_org
         state = pr_state(ticket, repo, number) if ticket else {}
         reviewed = str(state.get("reviewed_sha") or "")
         head = str(state.get("head_sha") or "")
         if mode == "since" and reviewed and head == reviewed:
             return {"repo": repo, "number": number, "ticket": ticket, "diff": "", "files": [], "commits": []}
         if mode == "since" and reviewed and head:
-            since = compare_diff_text(pack["github_org"], repo, reviewed, head)
+            since = compare_diff_text(forge_org(pack), repo, reviewed, head)
             if since.strip():   # only what the author pushed since my review; a rewritten history falls back to the whole PR
                 return {"repo": repo, "number": number, "ticket": ticket, "diff": since, "files": [], "commits": [f"{reviewed[:9]}..{head[:9]}"],
                         "note": f"since your review at {reviewed[:9]}"}
-        text = pr_diff_text(pack["github_org"], repo, number)
+        text = pr_diff_text(forge_org(pack), repo, number)
         if not text:
             text = checkout_diff(pack, ticket, repo)
         commits = [head or "diff"] if text.strip() else []

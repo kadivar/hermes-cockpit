@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 
 from .errors import CockpitError
+from .pack import forge_org
 
 THREADS = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100)"
            "{nodes{id isResolved isOutdated comments(first:100){nodes{databaseId url createdAt author{login}}}}}}}}")
@@ -21,7 +22,7 @@ GREEN = ("success", "skipped", "neutral")
 class Forge:
     def __init__(self, pack, dry_run: bool = False, runner=None):
         forge = (pack or {}).get("forge") or {}
-        self.org = forge.get("org") or (pack or {}).get("github_org") or ""
+        self.org = forge.get("org") or forge_org(pack) or ""
         self.human_login = forge.get("human_login") or ""
         self.dry_run = dry_run
         self.runner = runner or subprocess.run

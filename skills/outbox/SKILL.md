@@ -27,9 +27,9 @@ Attachments (`--attach`, repeatable) stay where they are and must live under the
 | `pr-patch-apply` | `--repo --number --branch --threads-file <manifest>`: the push, then one row per judged thread |
 | `pr-comment` | `--repo --number --body-file` · a thread reply: `--in-reply-to <comment id> [--thread <node id> --resolve] [--react]` |
 | `pr-review-submit` | `--repo --number --sha <reviewed head> --threads-file --body-file --event` · add to your pending review: `--review-id` |
-| `jira-comment` | `--body-file` (`.json` is a ready document) · `--issue --attach --probe-title --comment-id --comment-from` |
-| `jira-create` | `--summary` · `--body-file --labels --component --sprint active --assignee me --transition` |
-| `jira-transition` | `--to` · `--issue` or `--issue-from <the jira-create intent>` · `--assignee me` |
+| `jira-comment` (also accepted as `tracker-comment`) | `--body-file` (`.json` is a ready document) · `--issue --attach --probe-title --comment-id --comment-from` |
+| `jira-create` (also accepted as `tracker-create`) | `--summary` · `--body-file --labels --component --sprint active --assignee me --transition` |
+| `jira-transition` (also accepted as `tracker-transition`) | `--to` · `--issue` or `--issue-from <the jira-create intent>` · `--assignee me` |
 | `ci-rerun` | `--repo --run-id <the failed run>` |
 
 A push records its commits, files and the remote's tip (the lease) when you write it; amend after the branch moves.

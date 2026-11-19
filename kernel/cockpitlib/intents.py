@@ -25,6 +25,9 @@ ORDER = {name: index for index, name in enumerate([
     "pr-review-submit", "jira-create", "jira-comment", "jira-transition",
     "ci-rerun", "infra-note", "ticket-done",
 ])}
+# Other names a type is accepted under, wherever a type comes in from outside (the command line, a pack, a plugin).
+# The type itself, in memory and in every file name, id and `type` field written, is the one named on the right.
+ALIASES = {"tracker-comment": "jira-comment", "tracker-create": "jira-create", "tracker-transition": "jira-transition"}
 MANUAL_TYPES = ("infra-note", "ticket-done")
 PUSHES = ("push-branch", "pr-patch-apply")
 OPEN_STATUSES = ("pending", "endorsed", "held", "returned", "posted")
@@ -91,6 +94,11 @@ EXAMPLES = {
 ID_RE = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+/[0-9]{3}-[a-z-]+$")
 TICKET_RE = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$")
 FILE_KEYS = ("body_file", "threads_file", "patch_file", "patch_comments", "review_body_update")
+
+
+def canonical(kind):
+    """The type a name stands for: itself, or the type an accepted other name maps to. What is no name is left as it is."""
+    return ALIASES.get(kind, kind) if isinstance(kind, str) else kind
 
 
 def is_intent_file(name: str) -> bool:
@@ -183,6 +191,7 @@ def ticket_folder(root: str, ticket: str, pack=None) -> str:
 
 def check_payload(kind: str, payload) -> dict:
     """The payload this type takes, in its shapes. A missing or misshapen field is refused with an example."""
+    kind = canonical(kind)
     if kind not in SCHEMAS:
         raise CockpitError(f"unknown type {kind}")
     required, optional, one_of = SCHEMAS[kind]

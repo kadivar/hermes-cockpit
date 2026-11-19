@@ -10,10 +10,6 @@
   },
   {
    "file": "acts.py",
-   "key": "jira_project"
-  },
-  {
-   "file": "acts.py",
    "key": "outbox.amend_on_treat"
   },
   {
@@ -82,10 +78,6 @@
   },
   {
    "file": "gate.py",
-   "key": "jira_project"
-  },
-  {
-   "file": "gate.py",
    "key": "outbox.sweep_passes"
   },
   {
@@ -119,10 +111,6 @@
   {
    "file": "kickoff.py",
    "key": "forge.bump_batch"
-  },
-  {
-   "file": "kickoff.py",
-   "key": "jira_project"
   },
   {
    "file": "kickoff.py",
@@ -167,10 +155,6 @@
   {
    "file": "pack.py",
    "key": "environments[].slot"
-  },
-  {
-   "file": "pack.py",
-   "key": "jira_project"
   },
   {
    "file": "pack.py",
@@ -231,10 +215,6 @@
   {
    "file": "sequence.py",
    "key": "forge.bump_batch"
-  },
-  {
-   "file": "sequence.py",
-   "key": "jira_project"
   },
   {
    "file": "settings.py",

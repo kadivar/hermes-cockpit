@@ -33,6 +33,8 @@ function DiffFile({ f, repoDir, ticket, startOpen }) {
     open ? h('div', null, ...f.lines.map((l, i) => h('div', { key: i, className: 'l ' + l.k },
       h('span', { className: 'no' }, l.k === 'hk' ? '' : (l.o ?? '')), h('span', { className: 'no' }, l.k === 'hk' ? '' : (l.n ?? '')), h('span', { className: 't' }, l.t)))) : null)
 }
+// the commits a rebase brings under the branch: commits_base, or commits_rc from a kernel older than that name
+const baseCommits = (data) => data.commits_base || data.commits_rc || []
 function DiffView({ data, onFetch }) {
   // code files first (in diff order), every test file after them: the change reads top-down, the tests wait at the end
   const codeFirst = (fs) => [...fs.filter((f) => !isTestFile(f.path)), ...fs.filter((f) => isTestFile(f.path))]
@@ -69,7 +71,7 @@ function DiffView({ data, onFetch }) {
     data.mode === 'change' && data.range_diff ? h('details', { className: 'text-xs' }, h('summary', { className: 'cursor-pointer', style: sub }, 'per-commit range-diff: rebase step → this push (which commits changed, and how)'), h('pre', { className: 'whitespace-pre-wrap text-xs', style: mono }, data.range_diff)) : null,
     origin ? h('div', { className: 'text-xs font-medium' }, data.mode === 'change' ? `The branch's commits after this push (${(data.commits || []).length}); the file diff below is only what changed since the rebase step` : `This branch's own commits the push adds to origin (${(data.commits || []).length})`) : null,
     data.commits && data.commits.length ? h('pre', { className: 'whitespace-pre-wrap text-xs', style: mono }, data.commits.join('\n')) : (origin && data.remote_exists ? h('div', { className: 'text-xs', style: sub }, 'None: origin already has every own commit.') : null),
-    origin && data.commits_rc && data.commits_rc.length ? h('div', null, h('div', { className: 'text-xs font-medium', style: sub }, `Commits that arrive under the branch from the base branch through the rebase (${data.commits_rc.length}) — not this ticket's work`), h('pre', { className: 'whitespace-pre-wrap text-xs', style: { ...mono, ...sub } }, data.commits_rc.join('\n'))) : null,
+    origin && baseCommits(data).length ? h('div', null, h('div', { className: 'text-xs font-medium', style: sub }, `Commits that arrive under the branch from the base branch through the rebase (${baseCommits(data).length}) — not this ticket's work`), h('pre', { className: 'whitespace-pre-wrap text-xs', style: { ...mono, ...sub } }, baseCommits(data).join('\n'))) : null,
     data.mode === 'origin' && data.remote_exists ? h('div', { className: 'text-xs', style: sub }, 'The file diff below is origin\'s tip → the local tip: everything the force push changes on the branch.') : null,
     data.stat ? h('pre', { className: 'whitespace-pre-wrap text-xs', style: { ...mono, ...sub } }, data.stat) : null,
     ...files.flatMap((f, i) => [
@@ -82,7 +84,7 @@ function DiffView({ data, onFetch }) {
       ...unc.map((f) => h(DiffFile, { key: 'u' + f.path, f, repoDir: data.repo_dir, ticket: data.ticket, startOpen: !data.intent }))) : null)
 }
 function DiffPanel({ params, defaultMode, chained, rebaseOnly }) {
-  const [mode, setMode] = useState(defaultMode || 'rc')
+  const [mode, setMode] = useState(defaultMode || 'base')
   const qc = useQueryClient()
   const qs = Object.entries({ ...params, mode }).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&')
   const q = useQuery({ queryKey: ['cockpit', 'diff', qs], queryFn: () => CTX.rest('/diff?' + qs), staleTime: 15000, retry: 0 })
@@ -94,11 +96,11 @@ function DiffPanel({ params, defaultMode, chained, rebaseOnly }) {
   }
   const toggle = h('div', { className: 'flex items-center gap-1 self-start rounded border p-0.5', style: { borderColor: stroke } },
     chained ? seg(mode, 'change', 'the change (this push adds, rebase excluded)', setMode) : seg(mode, 'origin', rebaseOnly ? 'origin → local (the rebase)' : 'origin → local (what the push overwrites)', setMode),
-    seg(mode, 'rc', 'vs base (what the whole branch changes)', setMode),
+    seg(mode, 'base', 'vs base (what the whole branch changes)', setMode),
     chained ? seg(mode, 'rebase', 'the rebase (what the base branch brings under the branch)', setMode) : null)
   if (q.isLoading) return h('div', { className: 'flex flex-col gap-2' }, toggle, h('div', { className: 'text-xs p-2', style: sub }, 'computing diff'))
   if (q.error) return h('div', { className: 'flex flex-col gap-2' }, toggle, h('div', { className: 'text-xs p-2', style: { color: 'var(--ui-danger, #d33)' } }, String(q.error.message || q.error)))
   return h('div', { className: 'flex flex-col gap-2' }, toggle, h(DiffView, { data: q.data, onFetch: mode === 'origin' || mode === 'rebase' ? fetchOrigin : null }))
 }
 
-export { parseDiff, isTestFile, DiffFile, DiffView, DiffPanel }
+export { parseDiff, isTestFile, DiffFile, DiffView, DiffPanel, baseCommits }

@@ -39,7 +39,8 @@ def request_sweep(ticket: str = "") -> None:
 
 
 def _platform_ticket(pack, what: str) -> str:
-    return f"{pack.get('jira_project') or 'BATCH'}-{what}"
+    from .pack import batch_project
+    return f"{batch_project(pack)}-{what}"
 
 
 def _card_status(pack, card: str) -> str:

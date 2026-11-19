@@ -168,7 +168,7 @@ seat_config:
     soul: souls/root.md
 helpers: helpers.yaml
 tracker:
-  kind: rest   # Jira's REST API with the auth_env credentials; omit for Hermes's Jira connector
+  kind: rest   # Jira's REST API with the auth_env credentials (jira is this kind's documented name, rest another name for it); omit for Hermes's Jira connector
   auth_env: [NORTH_TICKETS_USER, NORTH_TICKETS_KEY]
   issue_type: Chore
 forge:

@@ -194,6 +194,7 @@ def _load(path: str) -> dict:
     data = dict(raw)
     data["_path"] = path
     data["_dir"] = os.path.dirname(path)
+    _resolve_spellings(data)
     _require(data)
     _ticket_pattern(data)
     _protected_branches(data)
@@ -250,10 +251,72 @@ def _load(path: str) -> dict:
     return data
 
 
+# A value with two spellings: (the older top-level key, the block, the block's key). Both are accepted for good.
+SPELLINGS = (("github_org", "forge", "org"), ("jira_url", "tracker", "url"), ("jira_project", "tracker", "project"))
+
+
+def _resolve_spellings(data) -> None:
+    """A value given under one spelling is written under the other too, so every reader finds it under the one it
+    reads. A value given under both is left as written: each reader keeps the spelling it has always read."""
+    for old, block, field in SPELLINGS:
+        inner = data.get(block)
+        if inner is not None and not isinstance(inner, dict):
+            continue   # the block's own validator says what is wrong with it
+        if old in data and field not in (inner or {}):
+            data[block] = {**(inner or {}), field: data[old]}
+        elif old not in data and field in (inner or {}):
+            data[old] = inner[field]
+
+
+def spelling_conflicts(pack) -> list:
+    """One line per value the pack gives under both spellings with two answers: the readers of each then disagree."""
+    found = []
+    for old, block, field in SPELLINGS:
+        inner = (pack or {}).get(block)
+        if old not in (pack or {}) or not isinstance(inner, dict) or field not in inner:
+            continue
+        first, second = pack[old], inner[field]
+        if field == "org" and not second:
+            continue   # an empty forge.org has always meant the top-level one
+        if str(first or "").rstrip("/") != str(second or "").rstrip("/"):
+            found.append(f"{block}.{field} is given twice with different values ({first} as {old} and {second} as {block}.{field})")
+    return found
+
+
+def forge_org(pack):
+    """The forge organisation the pack's repos live under, whichever spelling the pack gave it in."""
+    pack = pack or {}
+    if "github_org" in pack:
+        return pack["github_org"]
+    return (pack.get("forge") or {}).get("org") or ""
+
+
+def tracker_url(pack):
+    """The tracker's base URL as the pack wrote it, whichever spelling the pack gave it in."""
+    pack = pack or {}
+    if "jira_url" in pack:
+        return pack["jira_url"]
+    return (pack.get("tracker") or {}).get("url") or ""
+
+
+def tracker_project(pack):
+    """The tracker project key, whichever spelling the pack gave it in."""
+    pack = pack or {}
+    if "jira_project" in pack:
+        return pack["jira_project"]
+    return (pack.get("tracker") or {}).get("project") or ""
+
+
+def batch_project(pack) -> str:
+    """The project a batch ticket and a platform ticket are named under: the tracker project, BATCH for a pack with none."""
+    return str(tracker_project(pack) or "BATCH")
+
+
 def _require(data) -> None:
+    newer = {old: f"{block}.{field}" for old, block, field in SPELLINGS}
     for key in ("name", "board", "github_org", "jira_url", "jira_project", "seats", "providers", "roles", "skills_dir"):
         if key not in data:
-            raise PackError(f"missing {key}")
+            raise PackError(f"missing {newer[key]} (or its older spelling {key})" if key in newer else f"missing {key}")
 
 
 def _ticket_pattern(data) -> None:
@@ -747,7 +810,7 @@ def _grooming(data) -> None:
     """grooming: the acts a dependency bump needs before it leaves the bump flow. A name the human ticks, or
     {name, intent, field, event}: done once an intent of that type for the PR is published (with that payload field,
     with that review event)."""
-    from .intents import FIELDS, TYPES
+    from .intents import FIELDS, TYPES, canonical
     raw = data.get("grooming") or []
     if not isinstance(raw, list):
         raise PackError("grooming")
@@ -757,10 +820,11 @@ def _grooming(data) -> None:
             names.append(item.strip())
             continue
         if not isinstance(item, dict) or set(item) - {"name", "intent", "field", "event"} or not str(item.get("name") or "").strip() \
-                or item.get("intent") not in TYPES or (item.get("field") and item["field"] not in FIELDS):
+                or canonical(item.get("intent")) not in TYPES or (item.get("field") and item["field"] not in FIELDS):
             raise PackError("grooming lists act names, or {name, intent, field, event} with an intent type and a payload field")
         names.append(item["name"].strip())
-        rules.append({"name": item["name"].strip(), "intent": item["intent"], "field": item.get("field") or "", "event": item.get("event") or ""})
+        rules.append({"name": item["name"].strip(), "intent": canonical(item["intent"]), "field": item.get("field") or "",
+                      "event": item.get("event") or ""})
     data["grooming"] = names
     data["grooming_rules"] = rules
 
@@ -770,7 +834,7 @@ def _bump_sequence(data) -> None:
     {stages: [{name, intent, field, event, after}], barrier: <stage name>}. A stage is the intent type that performs it
     (a pr-edit stage names the payload fields that make it, an approval its review event); each stage waits for the one
     before it, or for one of `after`. The stages after the barrier wait until every PR of the repo's batch is through it."""
-    from .intents import EVENTS, FIELDS, TYPES
+    from .intents import EVENTS, FIELDS, TYPES, canonical
     raw = data.get("bump_sequence")
     if raw is None:
         return
@@ -779,7 +843,7 @@ def _bump_sequence(data) -> None:
     stages = []
     for item in raw["stages"]:
         if not isinstance(item, dict) or set(item) - {"name", "intent", "field", "event", "after"} or not str(item.get("name") or "").strip() \
-                or item.get("intent") not in TYPES:
+                or canonical(item.get("intent")) not in TYPES:
             raise PackError("bump_sequence stage: {name, intent, field, event, after} with an intent type")
         fields = item.get("field") or []
         fields = [fields] if isinstance(fields, str) else fields
@@ -794,7 +858,7 @@ def _bump_sequence(data) -> None:
             raise PackError(f"bump_sequence stage {item['name']}: after names earlier stages")
         if item["name"] in known:
             raise PackError(f"bump_sequence stage {item['name']} is named twice")
-        stages.append({"name": item["name"], "intent": item["intent"], "fields": fields, "event": item.get("event") or "", "after": after})
+        stages.append({"name": item["name"], "intent": canonical(item["intent"]), "fields": fields, "event": item.get("event") or "", "after": after})
     barrier = raw.get("barrier") or ""
     if barrier and barrier not in [stage["name"] for stage in stages]:
         raise PackError(f"bump_sequence barrier {barrier} is not a stage")
@@ -1157,9 +1221,9 @@ REREVIEW_FIELDS = {"ticket": "T-1", "repo": "api", "number": 1, "since": "abc", 
 
 def _tracker(data) -> None:
     """tracker: the tracker cockpit writes to. kind connector (the default): Hermes's hosted connector (tracker.connector,
-    default jira), signed in with `hermes connectors connect`. kind rest (jira is its older name): Jira's REST API with
-    the credentials the named environment variables hold. kind command: the pack's own command (argv, {pack} filled),
-    which then receives each intent."""
+    default jira), signed in with `hermes connectors connect`. kind jira (rest is accepted as another name for it):
+    Jira's REST API with the credentials the named environment variables hold. kind command: the pack's own command
+    (argv, {pack} filled), which then receives each intent."""
     raw = data.get("tracker")
     if raw is None:
         return
@@ -1190,7 +1254,7 @@ def _outbox_policy(data) -> None:
     raw = data.get("outbox")
     if raw is None:
         return
-    from .intents import TYPES
+    from .intents import TYPES, canonical
     if not isinstance(raw, dict) or set(raw) - {"auto", "amend_on_treat", "ci_rework_chain", "comment_card", "missing_skill", "ci_override", "supersede_reviews",
                                                "sweep_passes"} \
             or not isinstance(raw.get("auto", []), list):
@@ -1213,8 +1277,9 @@ def _outbox_policy(data) -> None:
     for rule in raw.get("auto") or []:
         if not isinstance(rule, dict) or set(rule) != {"scope", "types"} or not isinstance(rule["scope"], str) or not rule["scope"]:
             raise PackError("outbox.auto lists {scope, types}")
-        if not isinstance(rule["types"], list) or any(kind not in TYPES or kind in ("ticket-done", "infra-note") for kind in rule["types"]):
+        if not isinstance(rule["types"], list) or any(canonical(kind) not in TYPES or kind in ("ticket-done", "infra-note") for kind in rule["types"]):
             raise PackError(f"outbox.auto types are intent types that publish ({', '.join(kind for kind in TYPES if kind not in ('ticket-done', 'infra-note'))})")
+        rule["types"] = [canonical(kind) for kind in rule["types"]]
 
 
 def _watchers(data) -> None:
@@ -1376,7 +1441,7 @@ def _forge(data) -> None:
         raise PackError("forge.bump_push_prefix is a branch prefix such as dependabot/")
     if raw.get("bump_batch") is not None:
         try:
-            sample = str(raw["bump_batch"]).format(project=data.get("jira_project") or "BATCH", week="2026W01", month="202601", date="20260101")
+            sample = str(raw["bump_batch"]).format(project=batch_project(data), week="2026W01", month="202601", date="20260101")
         except (KeyError, IndexError, ValueError) as exc:
             raise PackError(f"forge.bump_batch: {exc} (fields: project, week, month, date)") from exc
         if not re.fullmatch(r"[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+", sample.upper()):
@@ -1547,7 +1612,19 @@ def _skill_names(data) -> list:
                 if not isinstance(value, str):
                     raise PackError(f"skills.yaml {group}: {value!r} is not a skill name")
                 names.append(value)
+    skills["intent"] = _by_type(skills["intent"])
     return names
+
+
+def _by_type(block) -> dict:
+    """skills.yaml intent, keyed by the type itself: the readers look a type up by its own name, and a miss there means
+    no skill is required. A type the pack lists under two names requires what both lists say."""
+    from .intents import canonical
+    found = {}
+    for name, values in block.items():
+        kind = canonical(name)
+        found[kind] = [*found[kind], *values] if kind in found else values
+    return found
 
 
 def find_skill(data, name: str):

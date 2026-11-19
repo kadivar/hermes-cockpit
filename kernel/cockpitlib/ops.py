@@ -5,6 +5,7 @@ import os
 import time
 
 from .intents import all_intents
+from .pack import forge_org
 from .paths import platform_dir, watch_dir
 from .worktree import add, list_worktrees, repo_source
 
@@ -211,7 +212,7 @@ def standup_draft(pack, after_send: str = "refuse"):
 def vault_put(pack, origin, email, password="", otp=None, lane=""):
     """The credentials form: a login for its owning lane, or for the seats a shared login names."""
     from .vault import store_login
-    return store_login(origin, email, password, pack.get("github_org") or "", otp=otp, lane=lane, pack=pack)
+    return store_login(origin, email, password, forge_org(pack) or "", otp=otp, lane=lane, pack=pack)
 
 
 def session_open(pack, slot, ticket):
@@ -247,7 +248,7 @@ def worktree_add(pack, ticket, repo="", branch_from=""):
 
 def ide_open(pack, ticket, file: str = "", worktrees=None):
     """Record the request (platform/ide-<ticket>.json) and run the pack's IDE command when it names one."""
-    record = {"ticket": ticket, "org": pack["github_org"], "repos": [repo["name"] for repo in _repos(pack)]}
+    record = {"ticket": ticket, "org": forge_org(pack), "repos": [repo["name"] for repo in _repos(pack)]}
     if worktrees is not None:
         record["worktrees"] = list(worktrees)
     if file:
@@ -507,7 +508,7 @@ def export_keep(pack, keep=None):
     keep = keep if keep is not None else int(((pack.get("export") or {}).get("keep")) or 4)
 
     def go():
-        record = {"keep": keep, "name": pack["name"], "org": pack["github_org"]}
+        record = {"keep": keep, "name": pack["name"], "org": forge_org(pack)}
         _write(os.path.join(platform_dir(), "export.json"), record)
         return backup_vault(keep)
 

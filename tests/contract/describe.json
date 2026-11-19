@@ -7,6 +7,7 @@
     "verbs": "dict",
     "verb_aliases": "dict",
     "intent_types": "list",
+    "intent_type_aliases": "dict",
     "kickoff_modes": "dict",
     "kickoff_mode_aliases": "dict",
     "card_kinds": "dict",
