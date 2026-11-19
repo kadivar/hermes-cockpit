@@ -407,16 +407,14 @@ def morning_digest(pack) -> str:
 def _review_news(pack) -> tuple:
     """(PRs that ask the human for a review, replies others wrote in the human's threads). A forge that does not answer
     leaves the first list empty; the digest still goes out."""
-    import urllib.parse
     from .errors import CockpitError
+    from .forges import seam
     from .publish import forge_for
-    forge = forge_for(pack)
+    forge = seam(forge_for(pack))
     requested = []
     try:
-        query = urllib.parse.quote(f"is:pr is:open review-requested:{forge.me()} org:{forge.org}")
-        for item in (forge.get(f"search/issues?q={query}&per_page=20") or {}).get("items") or []:
-            repo = str(item.get("repository_url") or "").rsplit("/", 1)[-1]
-            requested.append(f"- review {repo}#{item.get('number')} {item.get('title') or ''}".rstrip())
+        for item in forge.review_requests():
+            requested.append(f"- review {item['repo']}#{item['number']} {item['title']}".rstrip())
     except CockpitError:
         requested = []
     replies = []

@@ -768,9 +768,10 @@ def _publish_numbers(pack, chosen) -> list:
 
 def reconcile(pack, ticket: str = "") -> list:
     """Intents whose act the forge already shows (done by hand, or a publish whose answer was lost) are recorded so."""
+    from .forges import seam
     from .gitpush import remote_tip, source
     from .publish import forge_for
-    forge = forge_for(pack)
+    forge = seam(forge_for(pack))
     lines = []
     for intent in all_intents(ticket or None):
         payload = intent.get("payload") or {}
@@ -790,8 +791,7 @@ def reconcile(pack, ticket: str = "") -> list:
                 _manual(intent, found.get("html_url") or forge.url(payload["repo"], found.get("number")), "the PR is already open")
                 lines.append(f"{intent['id']}: published-manually")
         elif intent.get("status") == "posted" and (intent.get("review") or {}).get("id"):
-            path = f"repos/{forge.repo(payload['repo'])}/pulls/{payload['number']}/reviews/{intent['review']['id']}"
-            state = (forge.get(path) or {}).get("state")
+            state = forge.review(payload["repo"], payload["number"], intent["review"]["id"]).get("state")
             if state and state != "PENDING":
                 intent["review"]["state"] = state
                 _manual(intent, intent["review"].get("url") or "", f"the review was submitted on the forge ({state})")

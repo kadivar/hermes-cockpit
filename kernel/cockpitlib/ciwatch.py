@@ -89,13 +89,15 @@ def _dismissed(ticket: str, repo: str, sha: str) -> bool:
 
 def _tail(forge, repo: str, run: dict) -> str:
     """The last lines of each failed job's log."""
+    from .forges import seam
+    forge = seam(forge)
     lines = []
-    jobs = (forge.get(f"repos/{forge.repo(repo)}/actions/runs/{run['id']}/jobs") or {}).get("jobs") or []
+    jobs = forge.run_jobs(repo, run["id"])
     for job in jobs:
         if job.get("conclusion") not in ("failure", "timed_out"):
             continue
         try:
-            text = forge.get(f"repos/{forge.repo(repo)}/actions/jobs/{job['id']}/logs")
+            text = forge.job_log(repo, job["id"])
         except CockpitError as exc:
             text = f"(log unreadable: {exc})"
         tail = str(text if isinstance(text, str) else json.dumps(text)).splitlines()[-TAIL_LINES:]
@@ -212,20 +214,25 @@ def _newest(watched, records) -> dict:
 
 def _runs(forge, repo: str, sha: str, path: str, checks):
     """The commit's runs from the forge, or None when they are the same as at the last read (a conditional read)."""
-    url = f"repos/{forge.repo(repo)}/actions/runs?head_sha={sha}&per_page=100"
-    conditional = getattr(forge, "get_if_changed", None)
-    if conditional is None:
+    if not _conditional(forge):
         checks.mark(path)
-        return forge.get(url) or {}
-    found = conditional(url, checks.get(path).get("etag") or "")
+        return forge.runs(repo, sha)
+    found = forge.runs_if_changed(repo, sha, checks.get(path).get("etag") or "")
     checks.mark(path, found["etag"])
-    return (found["body"] or {}) if found["changed"] else None
+    return found["runs"] if found["changed"] else None
+
+
+def _conditional(forge) -> bool:
+    """The forge answers "unchanged since" for free."""
+    from .forges.base import CONDITIONAL_READS
+    return CONDITIONAL_READS in forge.capabilities()
 
 
 def watch(pack, now=None) -> dict:
     """One pass over every watched commit. {failed, cards, green, errors}."""
+    from .forges import seam
     from .publish import forge_for
-    forge = forge_for(pack)
+    forge = seam(forge_for(pack))
     moment = time.time() if now is None else now
     failing = failed_states(pack)
     done = {"failed": [], "cards": [], "green": [], "errors": [], "none": []}
@@ -240,7 +247,7 @@ def watch(pack, now=None) -> dict:
         if record.get("dismissed") or _dismissed(ticket, repo, sha):
             continue
         # a failed branch head is asked every pass when the forge can answer "unchanged" for free: a rerun shows at once
-        hot = record.get("state") == "failed" and newest.get((repo, branch)) == sha and hasattr(forge, "get_if_changed")
+        hot = record.get("state") == "failed" and newest.get((repo, branch)) == sha and _conditional(forge)
         if record.get("settled") and not hot:
             # a settled commit is read again every `hours.ci_reread_minutes` (a run started by hand on the forge is a new
             # attempt); without the setting a failed one is read every FAILED_REREAD_MINUTES and a green one not again
@@ -254,9 +261,7 @@ def watch(pack, now=None) -> dict:
             continue
         if listed is None and record.get("settled"):
             continue   # nothing new on a settled commit: no write, no card, no notice
-        if listed is None:
-            listed = {"workflow_runs": record.get("runs") or []}   # unchanged runs: the clocks below still move on
-        runs = listed.get("workflow_runs") or []
+        runs = (record.get("runs") or []) if listed is None else listed   # unchanged runs: the clocks below still move on
         previous = {run.get("id"): run for run in record.get("runs") or []}
         record["runs"] = []
         for run in runs:

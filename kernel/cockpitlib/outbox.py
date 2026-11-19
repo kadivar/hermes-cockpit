@@ -129,6 +129,12 @@ def _load_or_refuse(iid: str) -> dict:
 
 def _rules(pack, ticket: str, kind: str, payload: dict, self_id: str = "") -> None:
     """What the forge or the tracker would refuse, or would do wrongly, refused now with the reason."""
+    from .forges import make, missing, needs
+    if needs(kind, payload):   # an act the pack's forge has no operation for is refused here, never at publish
+        forge = make(pack)
+        lacking = missing(forge, kind, payload)
+        if lacking:
+            raise CockpitError(f"the pack's forge ({forge.kind}) has no {lacking[0]}: a {kind} cannot be published to it")
     if kind in PUSHES:
         head = payload.get("publish_as") or payload.get("branch")
         twin = [row for row in all_intents(ticket) if row.get("type") in PUSHES and row["id"] not in (self_id, payload.get("after"))
