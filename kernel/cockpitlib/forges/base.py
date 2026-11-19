@@ -75,6 +75,7 @@ class Forge:
     """One forge, as the human: reads at once, writes kept in `writes` and, in a dry run, not sent."""
 
     kind = ""
+    default_hosts = ()   # where this kind of forge lives when a pack names no host
     org = ""
     human_login = ""
     dry_run = False

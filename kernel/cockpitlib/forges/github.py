@@ -42,6 +42,7 @@ CLI_DENY = (
 
 class GitHubForge(Forge):
     kind = "github"
+    default_hosts = (HOST,)
     host = HOST
 
     def __init__(self, pack, dry_run: bool = False, runner=None):

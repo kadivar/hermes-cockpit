@@ -38,6 +38,14 @@ def seam(forge):
     return Wrapped(forge)
 
 
+def default_hosts() -> list:
+    """The hosts the built-in forges are reached at when a pack names none: a write to one goes through the outbox in every pack."""
+    found = []
+    for kind in KINDS:
+        found += [host for host in implementation(kind).default_hosts if host not in found]
+    return found
+
+
 def cli_deny() -> tuple:
     """The command patterns every built-in forge's CLI writes with, in one list: no pack setting takes one out."""
     found = []

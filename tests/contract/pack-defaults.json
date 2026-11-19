@@ -77,6 +77,14 @@
    "key": "environments[].slot"
   },
   {
+   "file": "forges/__init__.py",
+   "key": "forge.kind"
+  },
+  {
+   "file": "forges/github.py",
+   "key": "forge.host"
+  },
+  {
    "file": "forges/github.py",
    "key": "forge.org"
   },

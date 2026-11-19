@@ -194,9 +194,16 @@ def _staging_write(texts, pack) -> str:
 
 
 def forge_hosts(pack) -> list:
-    """The forge (GitHub, which the outbox publishes to) and the pack's tracker host."""
+    """The forge's hosts (every built-in forge's own, and the host of the forge this pack publishes to) and the pack's
+    tracker host. A pack's forge.kind or forge.host adds a host and takes none out."""
     from urllib.parse import urlsplit
-    hosts = ["github.com"]
+    from . import forges
+    hosts = forges.default_hosts()
+    try:
+        chosen = forges.make(pack or {}).hosts()
+    except Exception:   # noqa: BLE001 - a pack that names no forge the kernel has: the built-in hosts stay fenced
+        chosen = [str(((pack or {}).get("forge") or {}).get("host") or "")] if isinstance((pack or {}).get("forge"), dict) else []
+    hosts += [host for host in chosen if host and host not in hosts]
     tracker = urlsplit(str((pack or {}).get("jira_url") or "")).hostname
     if tracker:
         hosts.append(tracker)

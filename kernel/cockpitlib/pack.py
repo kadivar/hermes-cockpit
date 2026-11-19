@@ -1149,9 +1149,10 @@ VALIDATOR = "cockpit_pack.py"
 
 TRACKER_KEYS = {"kind", "url", "project", "auth_env", "issue_type", "command", "summary_max", "connector"}
 TRACKER_KINDS = ("connector", "rest", "jira", "command")
-FORGE_KEYS = {"org", "human_login", "human_emails", "bots", "mention_tags", "review_labels", "ready_labels", "bump_batch",
+FORGE_KEYS = {"kind", "host", "org", "human_login", "human_emails", "bots", "mention_tags", "review_labels", "ready_labels", "bump_batch",
               "skip_outdated", "rereview_at_once", "discover_prs", "bumps_shipped_only", "bump_push_prefix", "rereview_job",
               "tagged_comments_only"}
+FORGE_HOST = r"[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::\d{1,5})?"
 REREVIEW_FIELDS = {"ticket": "T-1", "repo": "api", "number": 1, "since": "abc", "head": "def", "head_ref": "work/x", "head_sha": "def0"}
 
 
@@ -1356,6 +1357,12 @@ def _forge(data) -> None:
         return
     if not isinstance(raw, dict) or set(raw) - FORGE_KEYS:
         raise PackError(f"forge takes {', '.join(sorted(FORGE_KEYS))}")
+    # kind: which forge the pack publishes to (github when unset); host: that forge's own host, for a GitHub Enterprise server
+    from .forges import KINDS
+    if raw.get("kind") is not None and raw["kind"] not in KINDS:
+        raise PackError(f"forge.kind is one of {', '.join(sorted(KINDS))}")
+    if raw.get("host") is not None and not (isinstance(raw["host"], str) and re.fullmatch(FORGE_HOST, raw["host"])):
+        raise PackError("forge.host is the forge's host name, e.g. github.example.test")
     # human_emails: the human's own author addresses besides the checkout's; a push with commits by them is not foreign
     for field in ("bots", "mention_tags", "ready_labels", "human_emails"):
         value = raw.get(field)
