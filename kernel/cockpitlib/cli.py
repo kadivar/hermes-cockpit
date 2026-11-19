@@ -12,6 +12,7 @@ from .setup import gateway_down, gateway_status, gateway_up, setup as do_setup
 
 EXAMPLES = {
     "pack": "cockpit pack check",
+    "describe": "cockpit describe --json",
     "setup": "cockpit setup",
     "update": "cockpit update check | cockpit update apply [--no-restart]",
     "apply": "cockpit apply",
@@ -64,6 +65,7 @@ FLAGS = {
     "ticket": {"--force"},
     "setup": {"--rerender", "--seat"},
     "update": {"--no-restart"},
+    "describe": {"--json"},
     "slot": {"--json"},
     "live": {"--lane", "--minutes", "--no-tools", "--once", "--json"},
     "board": {"--status", "--lane", "--all", "--watch", "--json"},
@@ -84,6 +86,10 @@ ZERO_ARGS = {
 }
 
 
+# Older names for two verbs, still accepted.
+VERB_ALIASES = {"watch-rc": "watch-base", "state-commit": "workspace-watch"}
+
+
 def parse_command(argv) -> str:
     """The command name only. Examples are parsed and not run."""
     if not argv or argv[0] not in COMMANDS:
@@ -102,7 +108,7 @@ def _unknown_flag(name, argv) -> str:
 
 
 def _print_help() -> None:
-    print("cockpit <pack|setup|apply|doctor|outbox|publish|plan|migrate|slot|live|board|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper|reply|ci|test|flow|pace|record>")
+    print("cockpit <pack|describe|setup|update|apply|doctor|outbox|publish|plan|migrate|slot|live|board|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper|reply|ci|test|flow|pace|record>")
     print("A wrong argument prints the reason, the usage, and an example, and does not run. This help is the longer explanation.")
     for example in EXAMPLES.values():
         print(f"  {example}")
@@ -122,10 +128,7 @@ def main(argv=None) -> int:
         _print_help()
         return 0
     try:
-        if argv[0] == "watch-rc":
-            argv[0] = "watch-base"
-        if argv[0] == "state-commit":
-            argv[0] = "workspace-watch"
+        argv[0] = VERB_ALIASES.get(argv[0], argv[0])
         handler = COMMANDS.get(argv[0])
         if handler is None:
             _header("unknown command " + argv[0], "cockpit doctor")
@@ -166,6 +169,17 @@ def cmd_pack(argv) -> int:
         from .paths import root
         check_repos(data, root())
     print(f"pack ok {data['name']}")
+    return 0
+
+
+def cmd_describe(argv) -> int:
+    """cockpit describe --json: this kernel's verbs, intent types, kickoff modes, card kinds and marks, as data. It reads
+    no workspace and no pack."""
+    if [word for word in argv if word != "--json"]:
+        _header("stray argument", EXAMPLES["describe"])
+        return 2
+    from .describe import describe
+    print(json.dumps(describe(), indent=2))
     return 0
 
 
@@ -1666,6 +1680,7 @@ def cmd_fence_check(argv) -> int:
 COMMANDS = {
     "fence-check": cmd_fence_check,
     "pack": cmd_pack,
+    "describe": cmd_describe,
     "setup": cmd_setup,
     "update": cmd_update,
     "apply": cmd_apply,
