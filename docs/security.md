@@ -69,6 +69,15 @@ Hermes host: by Hermes's behaviour, a loopback bind by default, a session token 
 check. That is Hermes's protection, not cockpit's; re-verify it for each Hermes release you run, and do not expose the
 dashboard beyond loopback. The routes do refuse human-only acts to a caller that carries a lane's environment.
 
+One check of cockpit's own can be switched on under that, as defence in depth: with `COCKPIT_ORIGIN_CHECK=1` in the
+environment the dashboard runs in, the router answers 403 to a request whose `Origin` header is another site's. A
+request with no `Origin` passes (the Desktop calls the routes from its own process and sends none; so do same-origin
+reads and a command line), as does a loopback origin on any port (`http(s)://localhost`, `127.0.0.1`, `[::1]`), the
+very address the request was sent to, and each origin listed in `COCKPIT_ALLOWED_ORIGINS` (comma-separated, for a
+dashboard served under a public URL by a proxy). It is off by default because what a proxied or hosted setup sends
+could not be established for every way Hermes serves a plugin; on a loopback installation it refuses nothing that
+cockpit's own pages send.
+
 **Some read routes have side effects.** `GET /ticket` asks the slot provider for its status, which runs the pack's slot
 status command. `GET /settings` reads the plan's usage windows, which writes the last good reading under the records'
 `watch/` folder. Treat a `GET` as able to run pack code.

@@ -2,12 +2,55 @@
 import os
 import re
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+from starlette.requests import HTTPConnection
 
 from cockpitlib.errors import NeedMigrate
 from cockpitlib.paths import pack_path
 
-router = APIRouter()
+LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
+OFF = ("", "0", "false", "no", "off")
+
+
+def allowed_origins(listed: str) -> tuple:
+    """The origins COCKPIT_ALLOWED_ORIGINS names (comma-separated, e.g. a configured public URL), without a closing slash."""
+    return tuple(item.strip().rstrip("/") for item in str(listed or "").split(",") if item.strip().rstrip("/"))
+
+
+def origin_refusal(origin: str, host: str, allowed=()) -> str:
+    """Why a request with that Origin header is another site's, or "": no Origin at all (the Desktop, a same-origin
+    read, a command line), a loopback origin on any port, the very address the request was sent to (this server's own
+    page behind a forward) and a listed origin are this installation's own."""
+    from urllib.parse import urlsplit
+    text = str(origin or "").strip()
+    if not text:
+        return ""
+    try:
+        parsed = urlsplit(text)
+        name, netloc = (parsed.hostname or "").lower(), parsed.netloc.lower()
+        parsed.port   # a port that is no number is no origin
+    except ValueError:
+        name, netloc, parsed = "", "", None
+    if parsed is not None and parsed.scheme in ("http", "https") and name:
+        if name in LOOPBACK_HOSTS or netloc == str(host or "").strip().lower():
+            return ""
+        if f"{parsed.scheme}://{netloc}" in [item.lower() for item in allowed]:
+            return ""
+    return f"a request from another site's origin ({text[:120]}) is refused: list it in COCKPIT_ALLOWED_ORIGINS if it is this dashboard's own address"
+
+
+def _own_origin(connection: HTTPConnection) -> None:
+    """Defence in depth under the host's own protection (its loopback bind, session token and host check), and off
+    unless COCKPIT_ORIGIN_CHECK is set: a request whose Origin is another site's is answered 403."""
+    if os.environ.get("COCKPIT_ORIGIN_CHECK", "").strip().lower() in OFF:
+        return
+    why = origin_refusal(connection.headers.get("origin", ""), connection.headers.get("host", ""),
+                         allowed_origins(os.environ.get("COCKPIT_ALLOWED_ORIGINS", "")))
+    if why:
+        raise HTTPException(403, why)
+
+
+router = APIRouter(dependencies=[Depends(_own_origin)])
 
 
 def code_stamp() -> float:
