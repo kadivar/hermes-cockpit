@@ -195,6 +195,16 @@ def _is_ancestor(root: str, older: str, newer: str) -> bool:
     return _git(root, "merge-base", "--is-ancestor", older, newer).returncode == 0
 
 
+def _commit(root: str, name: str) -> str:
+    """The commit a human named (a hash, a tag, a branch), as its full hash. A name git would read as an option, or one
+    that is no commit of this checkout, is refused."""
+    name = str(name or "").strip()
+    done = _git(root, "rev-parse", "--verify", "--quiet", name + "^{commit}") if name and not name.startswith("-") else None
+    if done is None or done.returncode != 0 or not done.stdout.strip():
+        raise CockpitError(f"{name or '(nothing)'} is not a commit of this checkout")
+    return done.stdout.strip()
+
+
 def _bound_pack() -> str:
     """The live pack's file, or empty on an installation with no workspace bound."""
     from .errors import NeedMigrate
@@ -333,10 +343,11 @@ def _preflight(root: str, commit: str, compare: bool = True) -> dict:
     return found
 
 
-def apply(root: str = "", restart: bool = True, now=None) -> dict:
-    """Fast-forward the checkout to origin, refresh the kernel's dependencies when they changed, drop stale bytecode,
-    bump the Desktop bundle time when the UI changed, record the revision with Hermes, restart the gateway (detached:
-    it drains running jobs). Refuses a checkout with local edits, and a commit the live pack does not load under."""
+def apply(root: str = "", restart: bool = True, now=None, to: str = "") -> dict:
+    """Fast-forward the checkout to origin, or to the commit named when it lies between the checkout and origin; refresh
+    the kernel's dependencies when they changed, drop stale bytecode, bump the Desktop bundle time when the UI changed,
+    record the revision with Hermes, restart the gateway (detached: it drains running jobs). Refuses a checkout with
+    local edits, and a commit the live pack does not load under."""
     root = _root(root)
     seen = status(root)
     if seen.get("error"):
@@ -349,6 +360,12 @@ def apply(root: str = "", restart: bool = True, now=None) -> dict:
     if fetched.returncode != 0:
         raise CockpitError((fetched.stderr or fetched.stdout or "fetch failed").strip()[-200:])
     target = _out(root, "rev-parse", f"origin/{branch}")
+    if to:
+        newest, target = target, _commit(root, to)
+        if not _is_ancestor(root, target, newest):
+            raise CockpitError(f"--to {to}: {target[:7]} is not on origin/{branch}, and an update only moves along its repository's line")
+        if not _is_ancestor(root, before, target):
+            raise CockpitError(f"--to {to}: {target[:7]} is not ahead of the installed {before[:7]}: `update rollback --to` goes back")
     # only a commit the checkout would move to is checked: one already here changes nothing, one off its line is refused below
     checked = _preflight(root, target) if target != before and _is_ancestor(root, before, target) else {}
     pulled = _git(root, "merge", "--ff-only", target)
@@ -365,7 +382,11 @@ def apply(root: str = "", restart: bool = True, now=None) -> dict:
     from .setup import desktop_refresh
     desktop = desktop_refresh(root) or any(name.startswith("desktop/") for name in changed)
     recorded = _record_hermes_revision(os.path.basename(root), after) if after != before else ""
-    _write_check({"local": after, "branch": branch, "checked_at": time.time() if now is None else now, "sha": after, "short": after[:7], "behind": 0, "error": ""})
+    # an update to a named commit may stop short of origin: the record says how far behind it stays, and of which commit
+    behind = int(_out(root, "rev-list", "--count", f"HEAD..origin/{branch}") or 0)
+    newest = _out(root, "rev-parse", f"origin/{branch}") if behind else after
+    _write_check({"local": after, "branch": branch, "checked_at": time.time() if now is None else now, "sha": newest, "short": newest[:7],
+                  "behind": behind, "error": ""})
     restarted = "skipped"
     if restart and after != before:
         hermes = shutil.which("hermes")

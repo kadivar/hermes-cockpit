@@ -14,7 +14,7 @@ EXAMPLES = {
     "pack": "cockpit pack check",
     "describe": "cockpit describe --json",
     "setup": "cockpit setup",
-    "update": "cockpit update check | cockpit update apply [--no-restart]",
+    "update": "cockpit update check | cockpit update apply [--to <commit>] [--no-restart]",
     "apply": "cockpit apply",
     "doctor": "cockpit doctor",
     "up": "cockpit up",
@@ -64,7 +64,7 @@ FLAGS = {
     "vault": {"--key", "--fix", "--lane", "--force"},
     "ticket": {"--force"},
     "setup": {"--rerender", "--seat"},
-    "update": {"--no-restart"},
+    "update": {"--no-restart", "--to"},
     "describe": {"--json"},
     "slot": {"--json"},
     "live": {"--lane", "--minutes", "--no-tools", "--once", "--json"},
@@ -184,16 +184,27 @@ def cmd_describe(argv) -> int:
 
 
 def cmd_update(argv) -> int:
-    """cockpit update check | status | apply [--no-restart]: the plugin against its own repository."""
+    """cockpit update check | status | apply [--to <commit>] [--no-restart]: the plugin against its own repository."""
     from .selfupdate import apply, check, status
-    words = [word for word in argv if not word.startswith("--")]
+    words, to, index = [], None, 0
+    while index < len(argv):
+        if argv[index] == "--to":
+            if to is not None or index + 1 >= len(argv) or not argv[index + 1].strip():
+                _header("missing argument", EXAMPLES["update"])
+                return 2
+            to = argv[index + 1]
+            index += 2
+            continue
+        if not argv[index].startswith("--"):
+            words.append(argv[index])
+        index += 1
     verb = words[0] if words else "status"
-    if verb not in ("check", "status", "apply") or len(words) > 1:
+    if verb not in ("check", "status", "apply") or len(words) > 1 or (to is not None and verb != "apply"):
         _header("invalid value", EXAMPLES["update"])
         return 2
     if verb == "apply":
         import sys
-        done = apply(restart="--no-restart" not in argv)
+        done = apply(restart="--no-restart" not in argv, to=to or "")
         print(json.dumps(done, indent=2))
         for note in (done.get("preflight") or {}).get("notes") or []:
             print(f"# {note}", file=sys.stderr)
