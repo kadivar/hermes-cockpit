@@ -39,7 +39,8 @@ IDS = (
     "desktop",
 )
 QUICK = IDS[: IDS.index("tests")]
-COVERAGE = ("--cov=cockpitlib", "--cov=dashboard.cockpit", "--cov-fail-under=99")
+# no figure is passed here: the one the run must reach is `fail_under` in pyproject.toml, the one place that writes it
+COVERAGE = ("--cov=cockpitlib", "--cov=dashboard.cockpit")
 TEST_LOCK = "requirements-test.lock"
 DEV_LOCK = "requirements-dev.lock"
 DEV_INSTALL = f"uv pip install --python .venv/bin/python --require-hashes -r {DEV_LOCK}"
@@ -179,9 +180,10 @@ def counts(output: str) -> str:
 
 
 def coverage_total(output: str):
-    """(reached, total) as pytest-cov states it, or None when the run never got that far."""
-    match = re.search(r"Required test coverage of [\d.]+% (not reached|reached)\. Total coverage: ([\d.]+)%", output)
-    return (match.group(1) == "reached", match.group(2)) if match else None
+    """(reached, total, required) as pytest-cov states it, or None when the run never got that far. The required
+    figure is the one pytest-cov read from pyproject.toml: this script holds no figure of its own."""
+    match = re.search(r"Required test coverage of ([\d.]+)% (not reached|reached)\. Total coverage: ([\d.]+)%", output)
+    return (match.group(2) == "reached", match.group(3), match.group(1)) if match else None
 
 
 def open_reports(output: str) -> int:
@@ -218,8 +220,12 @@ def suite_checks(code: int, output: str, junit: str, want_coverage: bool, enforc
             check(
                 "coverage",
                 "pass" if covered[0] else "fail",
-                f"{covered[1]}% of the 99% required",
-                [] if covered[0] else [failure("coverage", "", None, f"total coverage {covered[1]}% is under 99%")],
+                f"{covered[1]}% of the {covered[2]}% required",
+                []
+                if covered[0]
+                else [
+                    failure("coverage", "pyproject.toml", None, f"total coverage {covered[1]}% is under {covered[2]}%")
+                ],
             )
         )
     return rows

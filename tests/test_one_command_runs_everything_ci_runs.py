@@ -56,13 +56,13 @@ BUG tests/reports/test_other.py::test_other (kernel/x.py:3): it raises
 """
 
 OUTPUT_GREEN = """........
-Required test coverage of 99% reached. Total coverage: 99.79%
+Required test coverage of 97.5% reached. Total coverage: 98.12%
 BUG tests/reports/test_other.py::test_other (kernel/x.py:3): it raises
 ====================== 2689 passed, 2 skipped, 1 xfailed in 301.22s (0:05:01) ======================
 """
 
 OUTPUT_UNDER = """........
-FAIL Required test coverage of 99% not reached. Total coverage: 98.40%
+FAIL Required test coverage of 97.5% not reached. Total coverage: 96.40%
 ============================= 2689 passed in 301.22s =============================
 """
 
@@ -207,13 +207,14 @@ def test_the_summary_is_pytests_own_last_line_and_counts_the_open_reports():
 def test_a_green_suite_at_the_gate_passes_both_rows():
     tests, coverage = check.suite_checks(0, OUTPUT_GREEN, "", True, True)
     assert (tests["status"], tests["summary"]) == ("pass", "2689 passed, 2 skipped, 1 xfailed · 1 open reports")
-    assert (coverage["status"], coverage["summary"]) == ("pass", "99.79% of the 99% required")
+    assert (coverage["status"], coverage["summary"]) == ("pass", "98.12% of the 97.5% required")
 
 
 def test_a_green_suite_under_the_gate_fails_coverage_alone():
     tests, coverage = check.suite_checks(1, OUTPUT_UNDER, "", True, True)
     assert tests["status"] == "pass" and coverage["status"] == "fail"
-    assert coverage["failures"][0]["message"] == "total coverage 98.40% is under 99%"
+    assert coverage["failures"][0]["message"] == "total coverage 96.40% is under 97.5%"
+    assert coverage["failures"][0]["file"] == "pyproject.toml"
 
 
 def test_a_red_suite_fails_the_tests_row_with_the_junit_failures():
@@ -443,9 +444,9 @@ def test_the_coverage_gate_is_asked_of_the_suite_unless_the_run_says_not_to_enfo
     done = _check(tree, "--only", "coverage")
     assert (
         done.returncode == 0
-        and "workers=4 args=-rs --cov=cockpitlib --cov=dashboard.cockpit --cov-fail-under=99 --junitxml=" in done.stdout
+        and "workers=4 args=-rs --cov=cockpitlib --cov=dashboard.cockpit --junitxml=" in done.stdout
     )
-    assert "-- coverage: pass · 99.79% of the 99% required" in done.stdout
+    assert "-- coverage: pass · 98.12% of the 97.5% required" in done.stdout
     off = _check(tree, "--only", "coverage", CHECK_COVERAGE="0")
     assert off.returncode == 0 and "--cov" not in off.stdout and "-- coverage: skip" in off.stdout
     assert "--cov" not in _check(tree, "--only", "coverage", "--no-coverage").stdout
@@ -640,3 +641,31 @@ def test_a_checker_that_stops_without_a_verdict_fails_typecheck(tmp_path):
             "message": "types: the type checker stopped without a verdict",
         }
     ]
+
+
+# ---------- the coverage gate's figure ----------
+
+
+def test_the_coverage_gate_is_written_once_in_pyproject_and_counts_branches():
+    import tomllib
+
+    settings = tomllib.load(open(os.path.join(ROOT, "pyproject.toml"), "rb"))["tool"]["coverage"]
+    figure = settings["report"]["fail_under"]
+    assert settings["run"]["branch"] is True and settings["report"]["precision"] == 2
+    # the measure rounded down to one decimal: a gate, not a wish
+    assert isinstance(figure, float) and 95 <= figure < 100 and round(figure, 1) == figure
+    assert not any("fail-under" in word for word in check.COVERAGE)
+    # no other file states the figure: each names the place it is written
+    for name in (
+        "scripts/check",
+        ".github/workflows/ci.yml",
+        "CONTRIBUTING.md",
+        "AGENTS.md",
+        "docs/contributing/architecture.md",
+        ".agents/skills/contribute/SKILL.md",
+    ):
+        text = open(os.path.join(ROOT, name), encoding="utf-8").read()
+        assert "fail-under" not in text and f"{figure}%" not in text and f"{int(figure)}%" not in text, name
+    for name in ("docs/contributing/architecture.md", ".agents/skills/contribute/SKILL.md"):
+        text = " ".join(open(os.path.join(ROOT, name), encoding="utf-8").read().split())
+        assert "`fail_under` in `pyproject.toml`" in text, name

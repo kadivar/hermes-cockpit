@@ -44,14 +44,20 @@ markers = [
 ]
 
 [tool.coverage.run]
-branch = false
+# lines and branches: a decision whose other side no test takes is a gap that a count of lines does not show
+branch = true
 # the recorder, the browser socket and the command line run in child processes; pytest-cov 7 no longer measures those by
 # itself, and without this the total reads 97% on a machine with the current tools
 patch = ["subprocess"]
 source = ["cockpitlib", "dashboard.cockpit"]
 
 [tool.coverage.report]
-fail_under = 99
+# The gate, and the one place its figure is written: scripts/check and CI pass no figure, pytest-cov reads this one.
+# It is what the whole suite measures, lines and branches together, rounded down to one decimal: the gate holds the
+# level the code has, so it cannot sink unnoticed, and it is raised when the measure rises. Lines alone measure 99.8%.
+fail_under = 99.2
+# two decimals, or the total would be rounded to a whole number before it is compared with a gate that has one
+precision = 2
 show_missing = true
 skip_empty = true
 
