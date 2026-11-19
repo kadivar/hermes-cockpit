@@ -1,0 +1,308 @@
+{
+ "defaults": [
+  {
+   "file": "acts.py",
+   "key": "base_branch"
+  },
+  {
+   "file": "acts.py",
+   "key": "branch_prefix"
+  },
+  {
+   "file": "acts.py",
+   "key": "jira_project"
+  },
+  {
+   "file": "acts.py",
+   "key": "outbox.amend_on_treat"
+  },
+  {
+   "file": "acts.py",
+   "key": "repos.yaml:repos[].base"
+  },
+  {
+   "file": "acts.py",
+   "key": "repos.yaml:repos[].watch_base"
+  },
+  {
+   "file": "acts.py",
+   "key": "seats.slots"
+  },
+  {
+   "file": "acts.py",
+   "key": "slot_provider"
+  },
+  {
+   "file": "acts.py",
+   "key": "ticket_pattern"
+  },
+  {
+   "file": "advise.py",
+   "key": "advisor.command"
+  },
+  {
+   "file": "advise.py",
+   "key": "advisor.max_calls"
+  },
+  {
+   "file": "boardview.py",
+   "key": "desktop.done_recent_hours"
+  },
+  {
+   "file": "capacity.py",
+   "key": "capacity.test_needs_slot"
+  },
+  {
+   "file": "ciwatch.py",
+   "key": "hours.ci_reread_minutes"
+  },
+  {
+   "file": "cleanup.py",
+   "key": "seats.slots"
+  },
+  {
+   "file": "decompose.py",
+   "key": "seats.slots"
+  },
+  {
+   "file": "decompose.py",
+   "key": "skills.yaml:cards.decompose"
+  },
+  {
+   "file": "egress.py",
+   "key": "tracker.connector"
+  },
+  {
+   "file": "environments.py",
+   "key": "environments[].slot"
+  },
+  {
+   "file": "forge.py",
+   "key": "forge.org"
+  },
+  {
+   "file": "gate.py",
+   "key": "jira_project"
+  },
+  {
+   "file": "gate.py",
+   "key": "outbox.sweep_passes"
+  },
+  {
+   "file": "gitpush.py",
+   "key": "base_branch"
+  },
+  {
+   "file": "gitpush.py",
+   "key": "repos.yaml:repos[].base"
+  },
+  {
+   "file": "helpers.py",
+   "key": "helpers.yaml:helpers.*.label"
+  },
+  {
+   "file": "helpers.py",
+   "key": "helpers.yaml:helpers.*.status_names"
+  },
+  {
+   "file": "helpers.py",
+   "key": "helpers.yaml:helpers.*.verbs"
+  },
+  {
+   "file": "helpers.py",
+   "key": "helpers.yaml:helpers.*.who"
+  },
+  {
+   "file": "housekeeping.py",
+   "key": "seats.slots"
+  },
+  {
+   "file": "kickoff.py",
+   "key": "forge.bump_batch"
+  },
+  {
+   "file": "kickoff.py",
+   "key": "jira_project"
+  },
+  {
+   "file": "kickoff.py",
+   "key": "providers.coding.display_name"
+  },
+  {
+   "file": "kickoff.py",
+   "key": "seats.slots"
+  },
+  {
+   "file": "lend.py",
+   "key": "privileged.on_deny"
+  },
+  {
+   "file": "livecli.py",
+   "key": "board"
+  },
+  {
+   "file": "ops.py",
+   "key": "base_branch"
+  },
+  {
+   "file": "ops.py",
+   "key": "branch_prefix"
+  },
+  {
+   "file": "ops.py",
+   "key": "export.keep"
+  },
+  {
+   "file": "ops.py",
+   "key": "hours.retry_seconds"
+  },
+  {
+   "file": "pack.py",
+   "key": "agent.cursor_hooks"
+  },
+  {
+   "file": "pack.py",
+   "key": "bump_sequence.stages[].after"
+  },
+  {
+   "file": "pack.py",
+   "key": "environments[].slot"
+  },
+  {
+   "file": "pack.py",
+   "key": "jira_project"
+  },
+  {
+   "file": "pack.py",
+   "key": "logins.scope"
+  },
+  {
+   "file": "pack.py",
+   "key": "privileged.scope"
+  },
+  {
+   "file": "pack.py",
+   "key": "repos.yaml:repos[].shipped"
+  },
+  {
+   "file": "pack.py",
+   "key": "repos.yaml:repos[].watched"
+  },
+  {
+   "file": "pack.py",
+   "key": "slots.provider"
+  },
+  {
+   "file": "pack.py",
+   "key": "standup_enabled"
+  },
+  {
+   "file": "pack.py",
+   "key": "ticket_pattern"
+  },
+  {
+   "file": "pack.py",
+   "key": "tracker.kind"
+  },
+  {
+   "file": "prwatch.py",
+   "key": "forge.rereview_job"
+  },
+  {
+   "file": "prwatch.py",
+   "key": "hours.pr_stale_hours"
+  },
+  {
+   "file": "prwatch.py",
+   "key": "hours.rereview_quiet_minutes"
+  },
+  {
+   "file": "publish.py",
+   "key": "base_branch"
+  },
+  {
+   "file": "publish.py",
+   "key": "repos.yaml:repos[].base"
+  },
+  {
+   "file": "record.py",
+   "key": "human_browser_port"
+  },
+  {
+   "file": "sequence.py",
+   "key": "forge.bump_batch"
+  },
+  {
+   "file": "sequence.py",
+   "key": "jira_project"
+  },
+  {
+   "file": "settings.py",
+   "key": "budget.monthly_usd"
+  },
+  {
+   "file": "settings.py",
+   "key": "budget.plan_window_max_pct"
+  },
+  {
+   "file": "settings.py",
+   "key": "worktree_gc.days"
+  },
+  {
+   "file": "settings.py",
+   "key": "worktree_gc.enabled"
+  },
+  {
+   "file": "setup.py",
+   "key": "standup_enabled"
+  },
+  {
+   "file": "slots.py",
+   "key": "slot_browser"
+  },
+  {
+   "file": "slots.py",
+   "key": "slot_provider"
+  },
+  {
+   "file": "slots.py",
+   "key": "slots.lock_wait_seconds"
+  },
+  {
+   "file": "slots.py",
+   "key": "slots.provider"
+  },
+  {
+   "file": "slots.py",
+   "key": "slots.stores[].minimum"
+  },
+  {
+   "file": "slots.py",
+   "key": "stores[].minimum"
+  },
+  {
+   "file": "slots.py",
+   "key": "stores[].name"
+  },
+  {
+   "file": "testflow.py",
+   "key": "testflow.review_mark"
+  },
+  {
+   "file": "testflow.py",
+   "key": "testflow.run_dir"
+  },
+  {
+   "file": "tracker.py",
+   "key": "tracker.connector"
+  },
+  {
+   "file": "tracker.py",
+   "key": "tracker.issue_type"
+  },
+  {
+   "file": "tracker.py",
+   "key": "tracker.kind"
+  }
+ ]
+}
