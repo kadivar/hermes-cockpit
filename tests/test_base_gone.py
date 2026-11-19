@@ -7,11 +7,11 @@ from cockpitlib.errors import CockpitError
 PACK = {"base_branch": "rc", "repos": {"repos": [{"name": "api"}]}}
 
 
-def _rows(base="mo/TASK-8", push="held", pr="held"):
+def _rows(base="work/TASK-8", push="held", pr="held"):
     return [
-        {"id": "TASK-9/001-push-branch", "ticket": "TASK-9", "type": "push-branch", "status": push, "payload": {"repo": "api", "branch": "mo/TASK-9"}},
+        {"id": "TASK-9/001-push-branch", "ticket": "TASK-9", "type": "push-branch", "status": push, "payload": {"repo": "api", "branch": "work/TASK-9"}},
         {"id": "TASK-9/002-open-pr", "ticket": "TASK-9", "type": "open-pr", "status": pr,
-         "payload": {"repo": "api", "base": base, "head": "mo/TASK-9", "after": "TASK-9/001-push-branch"}},
+         "payload": {"repo": "api", "base": base, "head": "work/TASK-9", "after": "TASK-9/001-push-branch"}},
     ]
 
 
@@ -37,8 +37,8 @@ def test_the_push_of_a_pr_whose_base_left_the_remote_goes_back_once_with_the_reb
     assert gate.base_gone(PACK) == "1"
     iid, chain, actor, instruction = world["returned"][0]
     assert (iid, chain, actor) == ("TASK-9/001-push-branch", False, "cockpit")
-    assert "mo/TASK-8 is no longer on the remote" in instruction and "Rebase mo/TASK-9 onto origin/rc" in instruction and "base rc" in instruction
-    assert world["lines"] == ["BASE-GONE TASK-9/002-open-pr base mo/TASK-8 → TASK-9/001-push-branch returned"]
+    assert "work/TASK-8 is no longer on the remote" in instruction and "Rebase work/TASK-9 onto origin/rc" in instruction and "base rc" in instruction
+    assert world["lines"] == ["BASE-GONE TASK-9/002-open-pr base work/TASK-8 → TASK-9/001-push-branch returned"]
     assert gate.base_gone(PACK) == "0" and len(world["returned"]) == 1   # told once for that base
 
 
@@ -48,13 +48,13 @@ def test_a_pr_with_no_open_push_before_it_goes_back_itself(world):
 
 
 def test_a_base_that_is_there_the_repos_own_or_still_to_be_pushed_is_left_alone(world):
-    world["remote"] = {"mo/TASK-8"}
+    world["remote"] = {"work/TASK-8"}
     assert gate.base_gone(PACK) == "0"
     world["remote"] = set()
     world["rows"] = _rows(base="rc")
     assert gate.base_gone(PACK) == "0"
     world["rows"] = _rows() + [{"id": "TASK-8/001-push-branch", "ticket": "TASK-8", "type": "push-branch", "status": "endorsed",
-                                "payload": {"repo": "api", "branch": "mo/TASK-8"}}]
+                                "payload": {"repo": "api", "branch": "work/TASK-8"}}]
     assert gate.base_gone(PACK) == "0"   # the branch it stacks on has not gone out yet: not there is not gone
     world["rows"] = _rows(pr="published") + [{"id": "TASK-9/003-pr-comment", "ticket": "TASK-9", "type": "pr-comment", "status": "held", "payload": {"repo": "api"}}]
     assert gate.base_gone(PACK) == "0" and world["returned"] == []

@@ -171,7 +171,7 @@ def test_a_slot_demo_shows_the_slots_own_apps_with_start_where_the_checkout_exis
 
     def change(data):
         slots = data.setdefault("slots", {})
-        slots["ports"] = {**(slots.get("ports") or {}), "web": 5100, "https": 9440}
+        slots["ports"] = {**(slots.get("ports") or {}), "web": 5100, "https": 8200}
         slots["session_card"] = {"apps": {"App": {"url": "https://app.local.test:{port.web}", "repo": repo}, "API": "https://api.local.test:{port.https}"}}
 
     path = _copy_pack(pack_file, tmp_path, change)
@@ -184,7 +184,7 @@ def test_a_slot_demo_shows_the_slots_own_apps_with_start_where_the_checkout_exis
     monkeypatch.setattr("cockpitlib.acts.origins_up", lambda origins: {name: name == "API" for name in origins})
     shown = _client().get(f"/demo?ticket={ticket}").json()
     assert shown["apps"] == [{"name": "App", "url": "https://app.local.test:5102", "up": False, "repo": repo, "worktree": True},
-                             {"name": "API", "url": "https://api.local.test:9442", "up": True}]
+                             {"name": "API", "url": "https://api.local.test:8202", "up": True}]
     json.dump({"account": "a@x.test"}, open(os.path.join(qa(), ticket, "demo.json"), "w"))
     assert [app["name"] for app in _client().get(f"/demo?ticket={ticket}").json()["apps"]] != ["App", "API"]   # no slot: the staging apps
     _bad(pack_file, tmp_path, lambda data: data.setdefault("slots", {}).update(session_card={"apps": {"x": {"url": "https://x", "other": 1}}}), match="session_card")

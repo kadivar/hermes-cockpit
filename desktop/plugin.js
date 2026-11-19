@@ -4176,7 +4176,7 @@ function TicketDetail({ ticket, refresh }) {
       { className: "flex items-center gap-2 rounded border p-2 text-xs", style: { borderColor: stroke } },
       h("span", null, "Open a manual session on slot"),
       selectBox(slot, setSlot, ["auto", "1", "2", "3"].map((v) => [v, v])),
-      h("span", { style: sub }, "(stack from the golden dump, worktrees, own Chrome, VS Code; takes ~1 min)"),
+      h("span", { style: sub }, "(stack from the seed data, worktrees, own Chrome, VS Code; takes ~1 min)"),
       h("button", { type: "button", disabled: busy, onClick: () => act("/session", { action: "open", ticket: t.ticket, slot }, "manual session open"), className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? "working" : "Open"),
       btn("Cancel", () => setAsk(null))
     ) : null,
@@ -5684,7 +5684,7 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
     h(
       "div",
       { className: "flex gap-2" },
-      mode === "bumps" ? h("div", { className: "flex flex-wrap items-center gap-2 text-xs" }, ...REPOS.map((r) => h("label", { key: r, className: "flex items-center gap-1" }, h("input", { type: "checkbox", checked: repos.includes(r), onChange: (e) => setRepos(e.target.checked ? [...repos, r] : repos.filter((x) => x !== r)) }), r))) : h("input", { value: ticket, onChange: (e) => setTicket(e.target.value), placeholder: "TASK-13200", autoFocus: true, className: "w-32 rounded border bg-transparent px-1.5 py-0.5", style: { ...mono, borderColor: ok || !ticket ? stroke : "var(--ui-danger, #d33)" } }),
+      mode === "bumps" ? h("div", { className: "flex flex-wrap items-center gap-2 text-xs" }, ...REPOS.map((r) => h("label", { key: r, className: "flex items-center gap-1" }, h("input", { type: "checkbox", checked: repos.includes(r), onChange: (e) => setRepos(e.target.checked ? [...repos, r] : repos.filter((x) => x !== r)) }), r))) : h("input", { value: ticket, onChange: (e) => setTicket(e.target.value), placeholder: "TASK-100", autoFocus: true, className: "w-32 rounded border bg-transparent px-1.5 py-0.5", style: { ...mono, borderColor: ok || !ticket ? stroke : "var(--ui-danger, #d33)" } }),
       h(ClearableTextarea, { value: prompt, onChange: (e) => setPrompt(e.target.value), rows: 2, placeholder: mode === "intake" ? "optional: what you already know, constraints, where to look, what not to touch" : mode === "test" ? "optional: scope, ACs to cover, test data to use, what not to touch" : mode === "review" ? 'optional note for the reviewer (e.g. focus on the PDF path; "findings only" to skip the intents)' : "your question", onPaste: ok ? onPasteImages(key, setFiles) : void 0, className: "min-w-0 flex-1 rounded border bg-transparent px-1.5 py-0.5", style: { borderColor: stroke } })
     ),
     mode === "test" ? h(

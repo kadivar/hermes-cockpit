@@ -21,7 +21,7 @@ RESULTS = """# {ticket} · test run
 |---|---|---|---|---|---|
 | 1 | Editor | Save keeps the title | ✅ Pass | [shot](evidences/1-save.png) | |
 | 3 | Editor | Totals add up | ❌ **Fail** | [shot](evidences/3-totals.png) | {note3} |
-| 5 | Hotel | Stars show | ❌ **Fail** | [shot](evidences/5-stars.png) | It shows no stars but it should five |
+| 5 | Catalog | Stars show | ❌ **Fail** | [shot](evidences/5-stars.png) | It shows no stars but it should five |
 """
 ALL_PASS = """# {ticket} · test run
 

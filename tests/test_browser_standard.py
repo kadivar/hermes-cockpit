@@ -303,7 +303,7 @@ def test_record_refuses_every_card_but_a_test_kickoff_and_keeps_to_its_run_folde
                              (release, "tester-1", "not for supervisor cards")):
         _on_card(monkeypatch, pack, other, lane=lane)
         with pytest.raises(CockpitError, match=why):
-            record.start(pack, f"{lane}-{ticket}", good, "survey 1", "the editor")
+            record.start(pack, f"{lane}-{ticket}", good, "order 1", "the editor")
     _on_card(monkeypatch, pack, card)
     session = f"tester-1-{ticket}"
     for out, why in (("../outside.mp4", "under the records"), (os.path.join(qa(), ticket, "x.mp4"), "evidences/videos"),
@@ -313,11 +313,11 @@ def test_record_refuses_every_card_but_a_test_kickoff_and_keeps_to_its_run_folde
         with pytest.raises(CockpitError, match=why):
             record.video_path(pack, out, ticket)
     with pytest.raises(CockpitError, match="own browser session"):
-        record.start(pack, f"tester-2-{ticket}", good, "survey 1", "the editor")
+        record.start(pack, f"tester-2-{ticket}", good, "order 1", "the editor")
     with pytest.raises(CockpitError, match="record-id"):
         record.start(pack, session, good, "x" * 121, "the editor")
     with pytest.raises(CockpitError, match="no live built-in browser"):
-        record.start(pack, session, good, "survey 1", "the editor")
+        record.start(pack, session, good, "order 1", "the editor")
     # never over a file: a taken name moves to -take2, -take3
     first = record.video_path(pack, good, ticket)["path"]
     assert first.endswith("s3-save-button-repro.mp4")
@@ -332,7 +332,7 @@ def test_record_refuses_a_secret_in_its_arguments(bare, monkeypatch):
     from cockpitlib import record
     monkeypatch.setattr("cockpitlib.scrub.holds_secret", lambda texts: any("hunter2" in text for text in texts))
     with pytest.raises(CockpitError, match="secret"):
-        record.start(load(os.environ["COCKPIT_PACK"]), "tester-1-TASK-1", "x.mp4", "survey 1", "password hunter2 typed")
+        record.start(load(os.environ["COCKPIT_PACK"]), "tester-1-TASK-1", "x.mp4", "order 1", "password hunter2 typed")
 
 
 def test_the_record_cli_checks_its_shape_before_it_runs(bare, capsys):
@@ -365,10 +365,10 @@ def test_record_start_and_stop_make_a_playable_video_and_its_readme_line(env, pa
     _on_card(monkeypatch, pack, card)
     out = os.path.relpath(os.path.join(run, "evidences", "videos", "s7-totals-wrong-repro.mp4"), workspace())
     try:
-        started = record.start(pack, session, out, "survey 4711", "the saved survey with the editor open", max_seconds=30)
+        started = record.start(pack, session, out, "order 4711", "the saved order with the form open", max_seconds=30)
         assert started["tab"] == "https://app.test/editor" and started["recording"] == out
         with pytest.raises(CockpitError, match="is running"):
-            record.start(pack, session, out, "survey 4711", "again")
+            record.start(pack, session, out, "order 4711", "again")
         assert record.status(session)["recordings"][0]["running"] is True
         time.sleep(1.5)
         assert main(["record", "stop", "--session", session]) == 0
@@ -380,15 +380,15 @@ def test_record_start_and_stop_make_a_playable_video_and_its_readme_line(env, pa
     probe = record._probe(video)
     assert probe["rate"] == "8/1" and probe["pix_fmt"] == "yuv420p" and probe["codec"] == "h264" and probe["duration"] >= 1
     readme = open(os.path.join(os.path.dirname(video), "README.md"), encoding="utf-8").read()
-    assert "## s7-totals-wrong-repro.mp4" in readme and "Test record: survey 4711" in readme
-    assert "On screen at start: the saved survey with the editor open" in readme and "Scenario: #s7" in readme
+    assert "## s7-totals-wrong-repro.mp4" in readme and "Test record: order 4711" in readme
+    assert "On screen at start: the saved order with the form open" in readme and "Scenario: #s7" in readme
     assert record.status()["recordings"] == []                       # the frames and the state are gone
     # a second take of the same scenario never replaces the first
     target = FakeTarget(_jpegs(str(tmp_path)))
     shutil.rmtree(os.path.join(os.path.realpath(os.path.join(env["home"], "profiles", "tester-1")), "cache"))
     _session_browser("tester-1", session, target.port)
     try:
-        again = record.start(pack, session, out, "survey 4712", "a new survey, saved")
+        again = record.start(pack, session, out, "order 4712", "a new order, saved")
         assert again["recording"].endswith("s7-totals-wrong-repro-take2.mp4")
         result = record.stop(pack, session)
     finally:
@@ -442,7 +442,7 @@ def test_a_comment_never_makes_a_card_external_and_record_needs_the_running_loan
     run = _run_dir(pack, ticket)
     out = os.path.relpath(os.path.join(run, "evidences", "videos", "s1-x-repro.mp4"), workspace())
     with pytest.raises(CockpitError, match="no live built-in browser"):  # the built-in browser, never the external one
-        record.start(pack, f"tester-1-{ticket}", out, "survey 1", "the editor")
+        record.start(pack, f"tester-1-{ticket}", out, "order 1", "the editor")
     # a legit external card: no loan, then an expired loan -> refused before anything is recorded
     other = f"{pack['jira_project']}-452"
     external = _test_kickoff(pack, other, chrome=True)
@@ -452,10 +452,10 @@ def test_a_comment_never_makes_a_card_external_and_record_needs_the_running_loan
     os.remove(path)
     out = os.path.relpath(os.path.join(_run_dir(pack, other), "evidences", "videos", "s1-x-repro.mp4"), workspace())
     with pytest.raises(CockpitError, match="not lent"):
-        record.start(pack, f"tester-1-{other}", out, "survey 1", "the editor")
+        record.start(pack, f"tester-1-{other}", out, "order 1", "the editor")
     json.dump({**loan, "at": 1, "until": 1}, open(path, "w", encoding="utf-8"))
     with pytest.raises(CockpitError, match="expired"):
-        record.start(pack, f"tester-1-{other}", out, "survey 1", "the editor")
+        record.start(pack, f"tester-1-{other}", out, "order 1", "the editor")
     assert "expired" in check_tool("mcp__chrome__click", {"uid": "1"})
 
 

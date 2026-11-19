@@ -47,12 +47,12 @@ if (!page || !chip) throw new Error('register() did not register the page and th
 
 // the view's title text in the toolbar, and one thing the fixture puts on the page
 const views = {
-  inbox: ['intake asks: Should the divider follow the page background', 'In flight · ', 'Published today · ', 'Dropped · '],
+  inbox: ['intake asks: Should a removed line change the total at once', 'In flight · ', 'Published today · ', 'Dropped · '],
   outbox: ['Gate tools', 'Inbox'],   // the stored "outbox" view opens the Inbox: the gate lives under the to-do now
   live: ['the bots at work: lane run logs and coding tool transcripts', 'all jobs (1)'],
   worktrees: ['every ticket this machine holds', 'at the gate'],
-  board: ['Running', 'Fix the divider colour on the PDF cover', 'show 2 done'],
-  qa: ['every ticket with test runs under qa/', 'TASK-13200'],
+  board: ['Running', 'Fix the total colour on the PDF cover', 'show 2 done'],
+  qa: ['every ticket with test runs under qa/', 'TASK-136'],
   platform: ['what the platform does, down to the code', 'Cross-cutting components'],
   usage: ['tokens and estimated cost: every lane and every coding tool run', 'provider plan windows'],
   vault: ['vaults and the logins, keys and notes they hold', 'Staging admin', 'Lane logins'],

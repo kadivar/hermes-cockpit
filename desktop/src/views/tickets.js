@@ -53,7 +53,7 @@ function TicketDetail({ ticket, refresh }) {
       btn('Reveal qa', () => CTX.os.revealPath(t.qa && t.qa.dir ? t.qa.dir : t.worktrees && t.worktrees[0] ? t.worktrees[0].dir : ''))),
     ask === 'session' ? h('div', { className: 'flex items-center gap-2 rounded border p-2 text-xs', style: { borderColor: stroke } },
       h('span', null, 'Open a manual session on slot'), selectBox(slot, setSlot, ['auto', '1', '2', '3'].map((v) => [v, v])),
-      h('span', { style: sub }, '(stack from the golden dump, worktrees, own Chrome, VS Code; takes ~1 min)'),
+      h('span', { style: sub }, '(stack from the seed data, worktrees, own Chrome, VS Code; takes ~1 min)'),
       h('button', { type: 'button', disabled: busy, onClick: () => act('/session', { action: 'open', ticket: t.ticket, slot }, 'manual session open'), className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : 'Open'), btn('Cancel', () => setAsk(null))) : null,
     ask === 'halt' ? h('div', { className: 'flex flex-col gap-1 rounded border p-2 text-xs', style: { borderColor: 'var(--ui-danger, #d33)' } },
       h('div', { className: 'font-medium' }, `Halt ${t.ticket}: stop everything on it now`),

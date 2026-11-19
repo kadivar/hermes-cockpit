@@ -5,3 +5,6 @@
 #
 # A `reason:` line covers the entries below it up to the next blank line. An entry without a reason fails the guard, and
 # so does an entry that no longer matches a line. A real name of an adopter has no exception: it never enters this file.
+
+reason: a command of the fence corpus, where the framework's own command line is the data: tests/contract/fence-corpus.json pins its decision
+process-word scripts/replay_support/commands.txt:php artisan test --filter=ExportTest

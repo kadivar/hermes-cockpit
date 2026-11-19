@@ -73,7 +73,7 @@ def test_a_read_only_seat_cannot_write_outside_its_roots_by_any_shell_form(env, 
                # a cd that runs into a folder that exists holds for every later command, as the shell does
                f"cd {mine}; npm test > out.log", f"cd {mine}\nnpm test > out.log", f"cd {mine} || exit 1; cmd > out",
                # a cockpit-only pack's own forms: quoted > and tee are data, here-documents are data, $VAR and mkdir -p folders are followed
-               "docker exec api-php-agent-1 php artisan tinker --execute='echo App\\Models\\Survey::find(5)->title;'",
+               "docker exec app-1 php cli.php --execute='echo App\\Models\\Order::find(5)->title;'",
                f"jq '.[] | select(.n>0)' {mine}/x.json", "awk 'NR>1' report.csv | wc -l", "grep -rn tee src/", "echo '<b>x</b>'",
                f"cat > {mine}/notes.md <<'EOF'\n# Notes\n> a quote\ncd app && npm test > out.txt\nEOF",
                "cd $COCKPIT_TEST_QA; cp /tmp/m.png evidences/1.png",

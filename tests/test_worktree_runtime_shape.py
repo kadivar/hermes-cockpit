@@ -1,5 +1,5 @@
 """What a worktree-runtime pack does, pinned surface by surface: a pack shaped like the reference one (runtime
-worktree, branch_prefix mo, slots.provider command, no marker beside a worktree). `cockpit worktree add`, the worktree
+worktree, branch_prefix dev, slots.provider command, no marker beside a worktree). `cockpit worktree add`, the worktree
 list and status, the checkout the outbox and the push read, a card's checkout, the gate folder and the worker's write
 fence are exactly these, whatever else changes around them."""
 import os
@@ -23,17 +23,17 @@ def _git(folder, *args) -> str:
 
 @pytest.fixture
 def shaped(env, tmp_path, monkeypatch):
-    """bravo with the reference pack's shape: branch_prefix mo, runtime worktree, slots.provider command."""
+    """bravo with the reference pack's shape: branch_prefix dev, runtime worktree, slots.provider command."""
     folder = tmp_path / "shaped"
     shutil.copytree(os.path.join(ROOT, "packs", "bravo"), folder, symlinks=True)
     path = folder / "pack.yaml"
     text = path.read_text(encoding="utf-8")
     assert "branch_prefix: work\n" in text and "runtime: worktree\n" in text and "  provider: command\n" in text
-    text = text.replace("branch_prefix: work\n", "branch_prefix: mo\n").replace("'@skills'", str(folder / "skills"))
+    text = text.replace("branch_prefix: work\n", "branch_prefix: dev\n").replace("'@skills'", str(folder / "skills"))
     path.write_text(text, encoding="utf-8")
     monkeypatch.setenv("COCKPIT_PACK", str(path))
     pack = load(str(path))
-    assert (pack["runtime"], pack["branch_prefix"], pack["slots"]["provider"]) == ("worktree", "mo", "command")
+    assert (pack["runtime"], pack["branch_prefix"], pack["slots"]["provider"]) == ("worktree", "dev", "command")
     assert "worker_branch_prefixes" not in pack
     return {**env, "pack": pack, "wt": env["root"] / "wt", "repos": env["root"] / "repos"}
 
@@ -48,7 +48,7 @@ def test_worktree_add_makes_wt_ticket_repo_on_the_ticket_branch(shaped, capsys):
     assert capsys.readouterr().out == f"{wt / 'NORTH-7001' / 'site'}\n"
     made = wt / "NORTH-7001" / "site"
     assert _files(wt / "NORTH-7001") == ["site"]   # the worktree and nothing beside it
-    assert _git(made, "branch", "--show-current") == "mo/NORTH-7001"
+    assert _git(made, "branch", "--show-current") == "dev/NORTH-7001"
     assert _git(made, "rev-parse", "HEAD") == _git(repos / "site", "rev-parse", "origin/main")
     assert _git(made, "config", "--worktree", "remote.origin.pushurl") == "DISABLED"
     assert _git(made, "config", "--worktree", "cockpit.push") == "disabled"
@@ -65,7 +65,7 @@ def test_worktree_add_without_a_repo_makes_every_repo_and_from_starts_at_the_ref
     assert capsys.readouterr().out == f"{wt / 'NORTH-7002' / 'ledger'}\n{wt / 'NORTH-7002' / 'site'}\n"
     assert _files(wt / "NORTH-7002") == ["ledger", "site"]
     for name in ("ledger", "site"):
-        assert _git(wt / "NORTH-7002" / name, "branch", "--show-current") == "mo/NORTH-7002"
+        assert _git(wt / "NORTH-7002" / name, "branch", "--show-current") == "dev/NORTH-7002"
         assert _git(repos / name, "branch", "--show-current") == "main"
     assert (wt / "NORTH-7002" / "ledger" / ".north-ready").is_file()   # the repo's after_add ran in the worktree
     _git(repos / "site", "checkout", "-q", "-b", "feature/pr")
@@ -77,7 +77,7 @@ def test_worktree_add_without_a_repo_makes_every_repo_and_from_starts_at_the_ref
     assert cmd_worktree(["add", "NORTH-7003", "site", "--from", "feature/pr"]) == 0
     assert capsys.readouterr().out == f"{wt / 'NORTH-7003' / 'site'}\n"
     assert _git(wt / "NORTH-7003" / "site", "rev-parse", "HEAD") == head
-    assert _git(wt / "NORTH-7003" / "site", "branch", "--show-current") == "mo/NORTH-7003"
+    assert _git(wt / "NORTH-7003" / "site", "branch", "--show-current") == "dev/NORTH-7003"
     assert _git(repos / "site", "branch", "--show-current") == "main"
 
 
@@ -92,15 +92,15 @@ def test_the_list_the_status_and_the_checkout_every_reader_uses(shaped):
     assert gitpush.checkout(pack, "NORTH-7004", "ledger") == str(repos / "ledger")   # no worktree: the repo's own checkout
     head = _git(made, "rev-parse", "HEAD")
     assert worktree.head_of("NORTH-7004", "site", pack) == head and worktree.head_of("NORTH-7004", "ledger", pack) == ""
-    assert gitpush._worktree_facts(pack, "NORTH-7004", "site", "") == ("mo/NORTH-7004", head)
+    assert gitpush._worktree_facts(pack, "NORTH-7004", "site", "") == ("dev/NORTH-7004", head)
     assert worktree.worktree_status("NORTH-7004", pack) == [
-        {"repo": "site", "dir": made, "branch": "mo/NORTH-7004", "unpushed": 0, "dirty": 0}]
+        {"repo": "site", "dir": made, "branch": "dev/NORTH-7004", "unpushed": 0, "dirty": 0}]
     (wt / "NORTH-7004" / "site" / "new.txt").write_text("x\n", encoding="utf-8")
     _git(made, "add", ".")
     _git(made, "-c", "user.email=dev@example.test", "-c", "user.name=Dev", "commit", "-q", "-m", "work")
     (wt / "NORTH-7004" / "site" / "loose.txt").write_text("x\n", encoding="utf-8")
     assert worktree.worktree_status("NORTH-7004", pack) == [
-        {"repo": "site", "dir": made, "branch": "mo/NORTH-7004", "unpushed": 1, "dirty": 1}]
+        {"repo": "site", "dir": made, "branch": "dev/NORTH-7004", "unpushed": 1, "dirty": 1}]
     assert worktree.card_checkout("NORTH-7004", made) == {"ticket": "NORTH-7004", "repo": "site"}
     assert worktree.card_checkout("NORTH-7004") == {"ticket": "NORTH-7004", "repo": "site"}
     assert worktree.card_checkout("NORTH-7004", str(repos / "site")) == {"ticket": "NORTH-7004", "repo": "site"}   # its only checkout
@@ -136,7 +136,7 @@ def test_a_worker_writes_in_its_worktree_and_nowhere_in_the_repos_own_checkout(s
     assert edit(repos / "site" / "app.py") == "blocked"
     assert edit(repos / "ledger" / "app.py") == "blocked"
     assert edit(shaped["workspace"] / "notes.md") == "blocked"
-    _git(repos / "site", "checkout", "-q", "-b", "mo/NORTH-7999")   # a ticket branch in the repo's own checkout opens nothing
+    _git(repos / "site", "checkout", "-q", "-b", "dev/NORTH-7999")   # a ticket branch in the repo's own checkout opens nothing
     assert edit(repos / "site" / "app.py") == "blocked"
     assert egress._worker_write(f"echo x > {wt / 'NORTH-7006' / 'site' / 'a.txt'}", pack) == ""
     assert egress._worker_write(f"echo x > {repos / 'site' / 'a.txt'}", pack) == "blocked"
@@ -154,8 +154,8 @@ def test_a_release_unit_on_feature_ticket_cut_from_a_release_branch_lives_in_its
     fence all use the worktree; the leftover file and the repo's own checkout count for nothing."""
     path = shaped["pack"]["_path"]
     text = open(path, encoding="utf-8").read()
-    assert "branch_prefix: mo\n" in text
-    open(path, "w", encoding="utf-8").write(text.replace("branch_prefix: mo\n", "branch_prefix: feature\n"))
+    assert "branch_prefix: dev\n" in text
+    open(path, "w", encoding="utf-8").write(text.replace("branch_prefix: dev\n", "branch_prefix: feature\n"))
     pack = load(path)
     assert pack["runtime"] == "worktree" and pack["branch_prefix"] == "feature"
     wt, repos = shaped["wt"], shaped["repos"]

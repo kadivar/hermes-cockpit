@@ -10,7 +10,7 @@ from cockpitlib.pack import load
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
-CARD = {"apps": {"Editor": "https://dev.app.example.test:{port.editor}", "API": "https://dev.api.example.test:{port.https}/{ticket}"},
+CARD = {"apps": {"Shop": "https://app.example.test:{port.shop}", "API": "https://api.example.test:{port.https}/{ticket}"},
         "logins": [{"label": "admin", "user": "admin@example.test"}, {"label": "member", "user": "member@example.test"}], "default": "admin"}
 
 
@@ -34,7 +34,7 @@ def _client():
 
 def _with_card(data):
     slots = data.setdefault("slots", {})
-    slots["ports"] = {**(slots.get("ports") or {}), "editor": 4200, "https": 9440}
+    slots["ports"] = {**(slots.get("ports") or {}), "shop": 8100, "https": 8200}
     slots["session_card"] = CARD
 
 
@@ -52,7 +52,7 @@ def test_the_card_shows_while_the_humans_session_is_open_with_the_slots_addresse
     write_owner(1, "human")
     card = _client().get(f"/session-card?ticket={ticket}").json()
     assert card["open"] and card["slot"] == 1 and card["default"] == "admin" and card["current"] is None
-    assert card["apps"] == [{"name": "Editor", "url": "https://dev.app.example.test:4201"}, {"name": "API", "url": f"https://dev.api.example.test:9441/{ticket}"}]
+    assert card["apps"] == [{"name": "Shop", "url": "https://app.example.test:8101"}, {"name": "API", "url": f"https://api.example.test:8201/{ticket}"}]
     assert [row["label"] for row in card["logins"]] == ["admin", "member"]
     write_slot_secret(1, {"username": "admin@example.test", "password": "s3cret"})
     assert _client().get(f"/session-card?ticket={ticket}").json()["current"] == {"username": "admin@example.test", "password": "s3cret"}

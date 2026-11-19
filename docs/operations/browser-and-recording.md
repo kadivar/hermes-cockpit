@@ -36,7 +36,7 @@ On a test kickoff card a failed scenario gets one reproduction video:
 ```sh
 cockpit record start --session tester-1-TASK-100 \
   --out hermes/qa/TASK-100/test_run_001/evidences/videos/s3-save-button-repro.mp4 \
-  [--record-id "order 4711"] [--on-screen "the saved order, editor open"] [--max-seconds 180] [--url-contains /editor]
+  [--record-id "order 4711"] [--on-screen "the saved order, form open"] [--max-seconds 180] [--url-contains /orders]
 cockpit record stop --session tester-1-TASK-100      # encodes, checks it plays, appends README.md; JSON out
 cockpit record status [--session tester-1-TASK-100]
 ```

@@ -136,9 +136,9 @@ def test_the_page_to_record_is_a_real_tab_and_a_browser_without_one_is_refused(m
     with pytest.raises(CockpitError, match="has no page to record"):
         record.page_target(9333)
     answer["pages"] = [{"type": "page", "webSocketDebuggerUrl": "ws://a", "url": "about:blank"},
-                       {"type": "page", "webSocketDebuggerUrl": "ws://b", "url": "https://app.example.test/survey", "title": "Survey"}]
-    assert record.page_target(9333) == {"ws": "ws://b", "url": "https://app.example.test/survey", "title": "Survey"}
-    assert record.page_target(9333, "survey")["ws"] == "ws://b"
+                       {"type": "page", "webSocketDebuggerUrl": "ws://b", "url": "https://app.example.test/orders", "title": "Orders"}]
+    assert record.page_target(9333) == {"ws": "ws://b", "url": "https://app.example.test/orders", "title": "Orders"}
+    assert record.page_target(9333, "orders")["ws"] == "ws://b"
     with pytest.raises(CockpitError, match="no tab whose URL holds 'reports'"):
         record.page_target(9333, "reports")
 
@@ -842,15 +842,15 @@ def test_a_ticket_folder_stays_for_a_foreign_repo_a_broken_checkout_a_recent_com
     assert reason() == "stranger is not a repo of the pack (remove by hand)"
 
 
-def test_the_survey_is_empty_without_a_worktree_folder_and_skips_plain_files(env, monkeypatch):
+def test_the_inventory_is_empty_without_a_worktree_folder_and_skips_plain_files(env, monkeypatch):
     from cockpitlib import cleanup
     from cockpitlib.paths import wt
     pack = _pack()
     monkeypatch.setattr(cleanup, "_cwds", lambda: [])
-    assert cleanup.survey(pack) == []
+    assert cleanup.inventory(pack) == []
     os.makedirs(os.path.join(wt(), "ACME-6"))
     open(os.path.join(wt(), "README.txt"), "w").close()
-    found = cleanup.survey(pack)
+    found = cleanup.inventory(pack)
     assert [(row["ticket"], row["repos"]) for row in found] == [("ACME-6", [])]
     assert found[0]["keep"].startswith("touched within 14 days")
 
@@ -878,7 +878,7 @@ def test_a_folder_that_will_not_go_is_kept_with_the_reason(env, monkeypatch):
     from cockpitlib import cleanup
     from cockpitlib.paths import wt
     os.makedirs(os.path.join(wt(), "ACME-8"))
-    monkeypatch.setattr(cleanup, "survey", lambda pack, days, now=None: [{"ticket": "ACME-8", "repos": ["api"], "keep": ""}])
+    monkeypatch.setattr(cleanup, "inventory", lambda pack, days, now=None: [{"ticket": "ACME-8", "repos": ["api"], "keep": ""}])
 
     def busy(pack, ticket):
         raise OSError("Directory not empty")

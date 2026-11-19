@@ -225,9 +225,9 @@ def test_a_card_waiting_on_the_human_keeps_its_seat_unless_the_pack_says_otherwi
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_per_repo_card_names_its_ticket_before_the_repo_and_warms_no_second_slot(env, pack_file, monkeypatch):
-    """A per-repo card title like `ACME-12262 web-app: test …` was once read as ticket `ACME-12262 web-app`, matched no held slot and
-    warmed a second one for a ticket already on slot 1; the review-report and unfinished-run steps looked under
-    `qa/ACME-12262 web-app/` for the same reason. The Jira key is the ticket, as everywhere else in the kernel."""
+    """A per-repo card title like `TASK-122 web-app: test …` read as ticket `TASK-122 web-app` matches no held slot and
+    warms a second one for a ticket already on slot 1; the review-report and unfinished-run steps would look under
+    `qa/TASK-122 web-app/` for the same reason. The tracker key is the ticket, as everywhere else in the kernel."""
     from cockpitlib.housekeeping import _report, warm_waiting
     from cockpitlib.kanban import place_card
     from cockpitlib.pack import load

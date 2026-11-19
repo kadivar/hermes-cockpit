@@ -59,8 +59,8 @@ EXAMPLES = {
     "test": "cockpit test plan TASK-100 plan.md | test fail TASK-100 3 'what broke' | test run-dir TASK-100",
     "pace": "cockpit pace --json [--days 0,1,2,3,4] [--start HH:MM] [--end HH:MM] [--peak] [--fresh]",
     "record": ("cockpit record start --session tester-1-TASK-100 --out hermes/qa/TASK-100/test_run_001/evidences/videos/"
-               "s3-save-button-repro.mp4 --record-id 'survey 4711' --on-screen 'the saved survey, editor open' "
-               "[--max-seconds 180] [--url-contains /editor] | record stop --session tester-1-TASK-100 | record status"),
+               "s3-save-button-repro.mp4 --record-id 'order 4711' --on-screen 'the saved order, form open' "
+               "[--max-seconds 180] [--url-contains /orders] | record stop --session tester-1-TASK-100 | record status"),
 }
 FLAGS = {
     "pack": {"--json", "--sources", "--all"},

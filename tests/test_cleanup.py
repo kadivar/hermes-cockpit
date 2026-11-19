@@ -13,7 +13,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from cockpitlib.cleanup import DEFAULT_DAYS, gc, last_pass, run_if_due, survey
+from cockpitlib.cleanup import DEFAULT_DAYS, gc, last_pass, run_if_due, inventory
 from cockpitlib.cli import main
 from cockpitlib.errors import CockpitError
 from cockpitlib.kanban import db_path
@@ -89,7 +89,7 @@ def test_every_gate_keeps_its_folder_and_the_stale_clean_one_goes(env):
     ahead = _checkout(env, "TASK-6"); (ahead / "b.txt").write_text("b\n", encoding="utf-8"); _git(ahead, "add", "b.txt"); _git(ahead, "commit", "-q", "-m", "local only"); _age(ahead.parent)
     stray = env["root"] / "wt" / "TASK-7 web"; stray.mkdir(); _age(stray)
     _card("TASK-1", "done")   # a done card is no reason to keep
-    rows = {row["ticket"]: row["keep"] for row in survey(pack)}
+    rows = {row["ticket"]: row["keep"] for row in inventory(pack)}
     assert rows["TASK-1"] == "" and rows["TASK-7 web"] == ""
     assert rows["TASK-2"] == "api has uncommitted changes"
     assert rows["TASK-3"] == "a slot holds it"
@@ -116,13 +116,13 @@ def test_every_gate_keeps_its_folder_and_the_stale_clean_one_goes(env):
 def test_the_period_is_the_callers_and_checked(env):
     pack = _pack()
     folder = _checkout(env, "TASK-1"); _age(folder.parent)
-    assert survey(pack, days=60)[0]["keep"].startswith("touched within 60 days")
+    assert inventory(pack, days=60)[0]["keep"].startswith("touched within 60 days")
     assert gc(pack, days=7, dry_run=True)["removed"][0]["ticket"] == "TASK-1"
     with pytest.raises(CockpitError, match="1 to 365"):
         gc(pack, days=0 - 1)
     with pytest.raises(CockpitError, match="1 to 365"):
         gc(pack, days=400)
-    assert survey(pack, days=0)[0]["keep"] == ""   # 0 = the default period
+    assert inventory(pack, days=0)[0]["keep"] == ""   # 0 = the default period
 
 
 def test_the_daily_pass_waits_for_the_setting_and_runs_once_a_day(env):
