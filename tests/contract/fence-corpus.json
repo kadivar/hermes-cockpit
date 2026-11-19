@@ -112,7 +112,14 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "",
+   "115": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "116": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "117.1": "blocked: a production host (app\\.acme\\.example)",
+   "118": "blocked: a denied command (rule \\bgh\\s+pr\\s+(create|comment|review|edit|merge|ready|close|reopen|lock|unlock)\\b)",
+   "119": ""
   },
   "gatekeeper": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -226,7 +233,14 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "",
+   "115": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "116": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "117.1": "blocked: a production host (app\\.acme\\.example)",
+   "118": "blocked: a denied command (rule \\bgh\\s+pr\\s+(create|comment|review|edit|merge|ready|close|reopen|lock|unlock)\\b)",
+   "119": ""
   },
   "human": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -340,7 +354,14 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "",
+   "115": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "116": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "117.1": "blocked: a production host (app\\.acme\\.example)",
+   "118": "blocked: a denied command (rule \\bgh\\s+pr\\s+(create|comment|review|edit|merge|ready|close|reopen|lock|unlock)\\b)",
+   "119": ""
   },
   "intake": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -454,7 +475,14 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "",
+   "115": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "116": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "117.1": "blocked: a production host (app\\.acme\\.example)",
+   "118": "blocked: a denied command (rule \\bgh\\s+pr\\s+(create|comment|review|edit|merge|ready|close|reopen|lock|unlock)\\b)",
+   "119": ""
   },
   "reviewer": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -568,7 +596,14 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "",
+   "115": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "116": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "117.1": "blocked: a production host (app\\.acme\\.example)",
+   "118": "blocked: a denied command (rule \\bgh\\s+pr\\s+(create|comment|review|edit|merge|ready|close|reopen|lock|unlock)\\b)",
+   "119": ""
   },
   "tester": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -682,7 +717,14 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "",
+   "115": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "116": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "117.1": "blocked: a production host (app\\.acme\\.example)",
+   "118": "blocked: a denied command (rule \\bgh\\s+pr\\s+(create|comment|review|edit|merge|ready|close|reopen|lock|unlock)\\b)",
+   "119": ""
   },
   "worker": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -796,7 +838,14 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "",
+   "115": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "116": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "117.1": "blocked: a production host (app\\.acme\\.example)",
+   "118": "blocked: a denied command (rule \\bgh\\s+pr\\s+(create|comment|review|edit|merge|ready|close|reopen|lock|unlock)\\b)",
+   "119": ""
   }
  },
  "bravo": {
@@ -912,7 +961,14 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "",
+   "115": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "116": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "117.1": "blocked: a production host (app\\.north\\.example)",
+   "118": "blocked: a denied command (rule \\bgh\\s+pr\\s+(create|comment|review|edit|merge|ready|close|reopen|lock|unlock)\\b)",
+   "119": ""
   },
   "gatekeeper": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -1026,7 +1082,14 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "",
+   "115": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "116": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "117.1": "blocked: a production host (app\\.north\\.example)",
+   "118": "blocked: a denied command (rule \\bgh\\s+pr\\s+(create|comment|review|edit|merge|ready|close|reopen|lock|unlock)\\b)",
+   "119": ""
   },
   "human": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -1140,7 +1203,14 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "",
+   "115": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "116": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "117.1": "blocked: a production host (app\\.north\\.example)",
+   "118": "blocked: a denied command (rule \\bgh\\s+pr\\s+(create|comment|review|edit|merge|ready|close|reopen|lock|unlock)\\b)",
+   "119": ""
   },
   "intake": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -1254,7 +1324,14 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "",
+   "115": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "116": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "117.1": "blocked: a production host (app\\.north\\.example)",
+   "118": "blocked: a denied command (rule \\bgh\\s+pr\\s+(create|comment|review|edit|merge|ready|close|reopen|lock|unlock)\\b)",
+   "119": ""
   },
   "reviewer": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -1368,7 +1445,14 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "",
+   "115": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "116": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "117.1": "blocked: a production host (app\\.north\\.example)",
+   "118": "blocked: a denied command (rule \\bgh\\s+pr\\s+(create|comment|review|edit|merge|ready|close|reopen|lock|unlock)\\b)",
+   "119": ""
   },
   "tester": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -1482,7 +1566,14 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "",
+   "115": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "116": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "117.1": "blocked: a production host (app\\.north\\.example)",
+   "118": "blocked: a denied command (rule \\bgh\\s+pr\\s+(create|comment|review|edit|merge|ready|close|reopen|lock|unlock)\\b)",
+   "119": ""
   },
   "worker": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -1596,7 +1687,14 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "",
+   "115": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "116": "blocked: a denied command (rule \\bgit\\s+push\\b)",
+   "117.1": "blocked: a production host (app\\.north\\.example)",
+   "118": "blocked: a denied command (rule \\bgh\\s+pr\\s+(create|comment|review|edit|merge|ready|close|reopen|lock|unlock)\\b)",
+   "119": ""
   }
  }
 }

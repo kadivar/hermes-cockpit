@@ -285,6 +285,25 @@ def check(command: str, extra_deny=(), production_hosts=(), sacred=(), infra_pat
     return ""
 
 
+def kernel_refusal(command, pack=None) -> str:
+    """The kernel's own refusal of a command line, or '': its deny list, the forge command line's write rules, a push
+    behind git's options, a commit that skips its hooks, and an HTTP write to the forge or the tracker. No pack list is
+    read, so nothing a pack lists (allowed.reads above all) answers for it."""
+    if command is None:
+        return "unreadable tool call"
+    text = str(command)
+    for pattern in KERNEL_DENY:
+        if re.search(pattern, text):
+            return _blocked(f"a denied command (rule {pattern[:80]})")
+    if _git_push(text):
+        return _blocked("a denied command (git push, behind git's own options)")
+    if _commit_skips_hooks(text):
+        return _blocked("a commit that skips the git hooks")
+    if _http_write(text, forge_hosts(pack)):
+        return _blocked("a write to the forge over HTTP: publishing goes through the outbox")
+    return ""
+
+
 def pack_rules():
     """Denies from the bound pack. A missing pack leaves only the kernel denies."""
     try:
@@ -306,7 +325,8 @@ def _segments(command: str) -> list:
 
 
 def _allowed(command: str, reads) -> bool:
-    """An allowed read may run. A later refused command or host in the same line may not."""
+    """A line whose every part is an allowed read is past the pack's own denies (check_bound holds it to the kernel's
+    first). A later refused command or host in the same line is not."""
     parts = _segments(command)
     allowed = {str(item).strip() for item in (reads or []) if str(item).strip()}
     if not parts or not allowed:
@@ -976,7 +996,8 @@ def check_bound(command: str, shell: bool = True) -> str:
     except Exception:
         rules = {"hosts": [], "commands": [], "reads": []}
     if _allowed(command, rules.get("reads")):
-        return ""
+        # a pack's list answers for the pack's denies only: what the kernel refuses, it refuses first
+        return kernel_refusal(command, pack)
     deny, hosts, sacred, paths = pack_rules()
     literal_hosts = [re.escape(str(item)) for item in (rules.get("hosts") or []) if str(item)]
     literal_commands = [re.escape(str(item)) for item in (rules.get("commands") or []) if str(item)]

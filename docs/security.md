@@ -54,9 +54,10 @@ So: the gate and the fence do not contain a hostile or prompt-injected agent tha
 
 **The pack is trusted code.** Its scripts (gates, verify commands, slot commands, helpers, notify commands, asks, the
 tracker command, the accounts command) run with the human's environment, and several run as the human on purpose. Its
-deny lists are added to the kernel's and cannot remove them. One key deserves care: a command line that exactly equals an
-entry of `allowed.reads` is passed by the command check before the deny lists are read (`egress.check_bound`), so that
-list must hold reads only. Review a pack as you would review a shell script you are about to run.
+deny lists are added to the kernel's and cannot remove them. A command line that exactly equals an entry of
+`allowed.reads` is past the pack's **own** rules only (its deny patterns, its hosts, its write roots): the kernel's deny
+list above is judged first (`egress.kernel_refusal`), so an entry that is a push or a code-host write is refused like any
+other, and doctor fails on it. Review a pack as you would review a shell script you are about to run.
 
 **A plugin beside cockpit is trusted code too.** It runs in Hermes's process and calls `cockpitlib.api`.
 
@@ -166,7 +167,8 @@ A change to cockpit never weakens these, and a contribution that does is refused
 
 1. **The outbox is the only door.** The kernel offers no other way to push, open or edit a pull request, comment,
    review, or write to the tracker.
-2. **Kernel egress denies cannot be removed by a pack.** Pack denies are appended to the kernel's list.
+2. **Kernel egress denies cannot be removed by a pack.** Pack denies are appended to the kernel's list, and no pack
+   list (`allowed.reads` included) is read before it.
 3. **The hook fails closed.** A tool call it cannot read is blocked, and a bound pack that does not load refuses every
    tool that can reach the network or change anything, until `cockpit pack check` passes.
 4. **Hold, drop, publish and update are human acts.** A hold is the gatekeeper's or the human's; confirming, dropping,

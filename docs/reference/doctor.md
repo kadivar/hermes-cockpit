@@ -19,6 +19,7 @@ An error fails doctor and `cockpit setup`.
 | `egress.push-blocked` | **security** | `git push NOT blocked` | `the kernel's own deny list is damaged: put the plugin's code back (cockpit update apply)` |
 | `egress.forge-write-blocked` | **security** | `gh pr create NOT blocked` | `the kernel's own deny list is damaged: put the plugin's code back (cockpit update apply)` |
 | `egress.read-allowed` |  | `git status blocked` | `the kernel's own deny list is damaged: put the plugin's code back (cockpit update apply)` |
+| `egress.allowed-read-denied` | **security** | `allowed.reads lists a command the kernel refuses: <entry>` | `take that line out of allowed.reads in <pack>/pack.yaml: the kernel refuses it whatever a pack lists, and an outward act goes through the outbox` |
 | `hermes.auto-decompose` | **security** | `auto_decompose is not false` | `cockpit setup (it writes kanban.auto_decompose: false into <Hermes home>/config.yaml)` |
 | `hermes.review-dispatch` | **security** | `review_dispatch is not false` | `cockpit setup (it writes kanban.review_dispatch: false into <Hermes home>/config.yaml)` |
 | `board.metadata` |  | `board metadata missing` | `cockpit setup` |

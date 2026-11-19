@@ -238,6 +238,15 @@ def host_problems(pack) -> list:
     return problems
 
 
+def allowed_read_problems(pack) -> list:
+    """The allowed.reads entries the kernel refuses whatever a pack lists (a push, a forge write, a secret file): the
+    entry never runs, and a pack that lists one means to let out what only the outbox lets out."""
+    from .egress import _secret_read, kernel_refusal
+    from .pack import policy
+    return [f"allowed.reads lists a command the kernel refuses: {entry}" for entry in policy(pack)["reads"]
+            if kernel_refusal(entry, pack) or _secret_read(entry)]
+
+
 E, W, I = "error", "warning", "info"
 
 
@@ -260,6 +269,8 @@ CHECKS = {
     "egress.push-blocked": _c(E, REINSTALL, security=True),
     "egress.forge-write-blocked": _c(E, REINSTALL, security=True),
     "egress.read-allowed": _c(E, REINSTALL),
+    "egress.allowed-read-denied": _c(E, "take that line out of allowed.reads in {pack}/pack.yaml: the kernel refuses it whatever a pack "
+                                        "lists, and an outward act goes through the outbox", security=True),
     "hermes.auto-decompose": _c(E, SETUP + " (it writes kanban.auto_decompose: false into {home}/config.yaml)", security=True),
     "hermes.review-dispatch": _c(E, SETUP + " (it writes kanban.review_dispatch: false into {home}/config.yaml)", security=True),
     "board.metadata": _c(E, SETUP),
@@ -471,6 +482,8 @@ def _collect(pack, online: bool) -> tuple:
         add("egress.forge-write-blocked", "gh pr create NOT blocked")
     if check("git status"):
         add("egress.read-allowed", "git status blocked")
+    for line in allowed_read_problems(pack):
+        add("egress.allowed-read-denied", line, line.split(": ", 1)[1])
     config = os.path.join(hermes_home(), "config.yaml")
     text = open(config, encoding="utf-8").read() if os.path.isfile(config) else ""
     if "auto_decompose: false" not in text:

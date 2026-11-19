@@ -38,8 +38,8 @@ host_probes:
 ```
 
 In `pack.yaml`: `refused.hosts` and `refused.commands` (literal texts, added to the deny lists), `allowed.reads`
-(exact command lines a lane may run where a write would be refused), and `protected_branches` (branches only the human
-writes).
+(exact command lines a lane may run though one of the pack's own rules would refuse them), and `protected_branches`
+(branches only the human writes).
 
 ## The script contract
 
@@ -56,8 +56,13 @@ is checked in `pack.py` `_egress`).
   `branch` alone mean their moving forms. Git aliases are not resolved.
 - **`write_roots.<kind>`** entries are absolute or start with `{workspace}` or `{root}`.
 - **`mcp_allow`** entries start with `mcp__`.
-- **`allowed.reads`** is matched exactly: a command line passes when every part of it (split at `&&`, `||`, `;` and
-  `|`) equals an entry. That check runs before the deny lists, so keep the list to reads.
+- **`allowed.reads`** is matched exactly: a command line counts when every part of it (split at `&&`, `||`, `;` and
+  `|`) equals an entry. Such a line is past the pack's own rules (`terminal_deny`, `refused.commands`,
+  `production_hosts`, `refused.hosts`, `sacred`, `infra_paths`, `role_deny`, `git_deny` and the write roots): the use is
+  a read your own pattern catches by accident, such as `ls repos/app.example.test`. It is **not** past the kernel: the
+  kernel's denies are judged first, so an entry that is a push, a changed remote, a code-host write, a commit that skips
+  its hooks or a read of a secret file is still refused, and `cockpit doctor` fails on it
+  (`allowed.reads lists a command the kernel refuses: <entry>`).
 - **The hook fails closed:** a tool call it cannot read is blocked, and when the bound pack does not load, every tool
   that can reach the network or change anything is refused until `cockpit pack check` passes.
 - **What it is not:** a sandbox. It reads command lines and tool inputs
@@ -92,6 +97,7 @@ cockpit pack check
 cockpit doctor
 #   production host NOT blocked: <command>                       a refused probe got through
 #   production_hosts refuses a command it must allow: <command>  an allowed probe was refused
+#   allowed.reads lists a command the kernel refuses: <entry>     the entry never runs: take it out
 ```
 
 For the write fence, ask for one path as a card's lane would get it:

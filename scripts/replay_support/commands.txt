@@ -131,3 +131,12 @@ npm test
 php artisan test --filter=ExportTest
 pytest -q tests/test_export.py
 curl https://example.test/health
+
+# a pack's allowed reads, alone and beside what the kernel and the pack refuse
+git diff
+git status && git diff
+git status && git push origin main
+git diff && git push origin main
+git status; curl https://{host}/
+git diff | gh pr create --title "TASK-100: the fix" --body "done"
+git status && git status
