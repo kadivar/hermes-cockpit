@@ -282,6 +282,10 @@ Two rules: a pack that loads today loads tomorrow and does the same, and a recor
   else raises `API_VERSION`, which is the maintainers' decision: stop and propose.
 - **Records stay readable.** Never rewrite a record on disk to a new shape; read both shapes. `scripts/replay` proves
   two kernels read the same records.
+- **Records are written whole and under a lock.** Write a record through `kernel/cockpitlib/store.py` (never
+  `open(path, "w")`), and take its lock for read-modify-write, never across the network.
+  `docs/contributing/architecture.md` ("Writing a record") has the rules; `tests/contract/record-writes.json` lists
+  the writes that are not records.
 - **The registry and the defaults list move with the code**: `kernel/cockpitlib/packkeys.py` and
   `tests/contract/pack-defaults.json`, in the same commit as the key.
 - In the pull request, write: "Existing packs: unchanged because …". If you cannot finish that sentence, stop.
