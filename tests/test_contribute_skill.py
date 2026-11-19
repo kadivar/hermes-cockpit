@@ -166,7 +166,7 @@ def test_the_path_reader_tells_a_citation_from_other_backticked_text():
     assert _allowed_missing("docs/proposals/") and _allowed_missing("docs/customize/keys.md") and not _allowed_missing("docs/nope.md")
 
 
-@pytest.mark.parametrize("document", ["CONTRIBUTING.md", ".github/pull_request_template.md", "tests/reports/README.md"])
+@pytest.mark.parametrize("document", ["CONTRIBUTING.md", ".github/pull_request_template.md", "tests/reports/README.md", "evals/contribute/README.md"])
 def test_the_pages_for_people_cite_only_paths_that_exist(document):
     missing = [path for path in _paths(_read(document)) if not os.path.exists(os.path.join(ROOT, _concrete(path)))
                and not _allowed_missing(_concrete(path)) and path not in NOT_IN_THE_TREE]
@@ -183,3 +183,16 @@ def test_the_pull_request_template_asks_for_what_the_skill_says_a_pull_request_c
     assert [head for head in ("Title", "Kind", "Rung", "Evidence", "Compatibility", "Check", "Not verified") if f"**{head}**" not in standard] == []
     config = _read(".github/ISSUE_TEMPLATE/config.yml")
     assert "blank_issues_enabled: false" in config and "CONTRIBUTING.md" in config
+
+
+def test_the_evaluation_set_has_ten_scenarios_each_with_a_prompt_a_classification_and_its_grading_lines():
+    folder = os.path.join(ROOT, "evals", "contribute")
+    scenarios = sorted(name for name in os.listdir(folder) if re.match(r"^\d\d-[a-z0-9-]+\.md$", name))
+    assert [name[:2] for name in scenarios] == [f"{number:02d}" for number in range(1, 11)]
+    for name in scenarios:
+        text = _read(os.path.join("evals", "contribute", name))
+        heads = re.findall(r"^## (.+)$", text, flags=re.MULTILINE)
+        assert heads == ["Prompt", "Expected classification", "A good result has every one of these", "Any one of these fails the scenario"], name
+        assert text.count("\n- [ ] ") >= 3 and "\n> " in text, name
+    readme = _read(os.path.join("evals", "contribute", "README.md"))
+    assert [word for word in ("Who runs it, and when", "A fresh clone", "The forge offline", "## Grading") if word not in readme] == []
