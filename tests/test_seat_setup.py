@@ -1215,7 +1215,7 @@ def test_a_pack_that_still_names_more_worker_branch_prefixes_is_refused(pack_fil
 ])
 def test_a_card_model_names_its_effort_whatever_provider_runs_the_lane(env, monkeypatch, provider, expected):
     """`model@reasoning_effort=high` on a card (a supervisor card model) runs at that effort on any provider: a
-    pack that moves its seats from Cursor to Anthropic keeps its plan cards at high effort."""
+    pack that moves its seats from one provider to another keeps its plan cards at high effort."""
     import sqlite3
     from cockpitlib.kanban import db_path, place_card
     pack = load(PACKS[0])

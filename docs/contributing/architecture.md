@@ -46,7 +46,7 @@ Each module's first docstring line says what it is. Grouped:
 | **The vault** | `vault`, `vaultkey`, `vaultbook`, `lanevault`, `accounts` | The wrapped key; the private key's state; the human's vault book; a seat's own store; declared accounts. |
 | **Housekeeping and watchers** | `housekeeping`, `ops`, `health`, `recordwrite`, `statecommit`, `notify`, `standupnote`, `window`, `advisories/` | The minute pass; what the crons run; watcher health; committing records; notifications; the standup note; the advisory watch. |
 | **What the pages read** | `acts`, `boardview`, `lanefeed`, `lanetranscripts`, `activity`, `inbox`, `ownrows`, `mapbuild`, `render`, `chat`, `livecli`, `skilllog` | What the page buttons change; the board, Live, activity and Inbox as the pages read them; markdown to safe HTML; the chat terminal. |
-| **Usage and budget** | `usage`, `quota`, `pace`, `plan` | Token totals; provider quotas the budget gate respects; plan pace; the plan file. One more module here, named after the coding tool it reads, asks a subscription's own usage windows. |
+| **Usage and budget** | `usage`, `quota`, `pace`, `plan`, `planwindows` | Token totals; provider quotas the budget gate respects; plan pace; the plan file; a subscription's own usage windows, asked of the coding tool's endpoint when Hermes's reader cannot answer. |
 | **Itself** | `cli`, `api`, `describe`, `selfupdate`, `rehome`, `afterupdate`, `errors`, `paths`, `store`, `timeutil` | The command line; the functions a plugin may call; the kernel as data; the self-update and the move to another repository; errors, paths, atomic records. |
 
 House rules that explain the shape of the code:

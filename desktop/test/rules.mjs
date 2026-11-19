@@ -136,7 +136,7 @@ const intent = (over = {}) => {
   return { id: `${ticket}/${over.type || 'push-branch'}-${seq}`, ticket, type: 'push-branch', status: 'published', digest_no: seq, target: 'api feature/x', summary: 'a change', risk: 'low',
     created_by: 'worker-1', created_at: ago(300), path: `/ws/outbox/${ticket}/${seq}.json`, payload: { repo: 'api' }, pr: null, ci: null, prs: [], ...over }
 }
-const endorsed = (min = 20) => ({ time: ago(min), risk: 'low', notes: 'small, covered by a unit test', model: 'claude-opus-4-5' })
+const endorsed = (min = 20) => ({ time: ago(min), risk: 'low', notes: 'small, covered by a unit test', model: 'opus-4-5' })
 const authorPr = (over = {}) => ({ number: 21, url: 'https://git.acme.test/acme/api/pull/21', merged: false, state: 'open', author: 'review-bot', role: 'author', new_count: 0, new: [], approvals: [], total: 0, last_check: ago(5), ...over })
 const ci = (over = {}) => ({ state: 'failed', branch: 'feature/x', sha: 'abc1234', summary: '1/3 failed', last_check: ago(5), handled: false, analysing: false, runs: [], cards: {}, ...over })
 const revPr = (over = {}) => ({ repo: 'web', number: 90, url: 'https://git.acme.test/acme/web/pull/90', role: 'reviewer', state: 'open', merged: false, my_review_state: 'CHANGES_REQUESTED',
@@ -552,9 +552,9 @@ test('outbox: the type cell is coloured by family', () => {
 })
 test('outbox: status text names the lane ("waiting for gatekeeper"), never a model, even when the record carries one', () => {
   const t = outbox([
-    intent({ ticket: 'TASK-306', status: 'pending', model: 'claude-sonnet-4-5' }),
+    intent({ ticket: 'TASK-306', status: 'pending', model: 'sonnet-4-5' }),
     intent({ ticket: 'TASK-307', status: 'endorsed', endorsed: endorsed() }),
-    intent({ ticket: 'TASK-308', status: 'held', hold: { reason: 'x', waits: 'human', model: 'claude-opus-4-5' } }),
+    intent({ ticket: 'TASK-308', status: 'held', hold: { reason: 'x', waits: 'human', model: 'opus-4-5' } }),
   ])
   const status = Object.fromEntries(t.rows.map((r) => [r[0].text, r[1].text]))
   assert.equal(status['TASK-306'], '· waiting for gatekeeper')   // in flight: the gate's words
@@ -1026,19 +1026,19 @@ test('tickets and usage: a duration column — the ticket\'s span since its firs
 })
 
 test('usage: the Pace panel shows one bar per window (used, the ideal marker, the target line), one sentence, the inputs and the efficiency in plain words, and a Recalculate button', () => {
-  const pace = { provider: 'claude-subscription-x', target_pct: 90, read_at: '2026-11-06T10:00:00+00:00', stale: false, error: '', binding: 'Current week', verdict: 'ahead',
+  const pace = { provider: 'plan-subscription-x', target_pct: 90, read_at: '2026-11-06T10:00:00+00:00', stale: false, error: '', binding: 'Current week', verdict: 'ahead',
     windows: [{ name: 'Current session', used: 21, ideal: 30.5, verdict: 'behind', projected: 40, budget_per_hour: 23.1, active_hours_left: 3, scope: 'account', sentence: 'Current session: 21% used, behind the 30% ideal by now; 23.1% per active hour is left to spend before the reset.' },
       { name: 'Current week', used: 60, ideal: 45, verdict: 'ahead', projected: 120, budget_per_hour: 0.4, active_hours_left: 84, scope: 'account', sentence: 'Current week: 60% used, ahead of the 45% ideal by now; at this pace 120% by the reset against a 90% target.' }],
     inputs: { target_pct: 90, schedule: 'Mon,Tue,Wed,Thu,Fri 09:00-19:00', peak: true, peak_hours: 'weekdays 05:00-11:00 America/Los_Angeles, left out of the spendable hours', band: 3 },
     efficiency: { tokens: 2400000, tokens_per_run: 120000, wasted_share: 0.25, opus_share: 0.7, cache_read_share: 0.615 } }
   setFx({ pace }); const html = render(createElement(PacePanel, {}))
-  assert.ok(html.includes('plan pace · claude-subscription-x') && html.includes('insight only'), html)
+  assert.ok(html.includes('plan pace · plan-subscription-x') && html.includes('insight only'), html)
   assert.equal((html.match(/cockpit-pace-ideal/g) || []).length, 2, 'one ideal marker per window'); assert.equal((html.match(/cockpit-pace-target/g) || []).length, 2, 'one target line per window')
   assert.ok(html.includes('left:30.5%') && html.includes('left:90%') && html.includes('width:60%'), 'the marker at the ideal, the line at the target, the bar at the used %')
   assert.ok(html.includes('ahead of the 45% ideal by now') && html.includes('Current week binds: ahead of pace'))
   for (const s of ['target (quota ceiling)', '90%', 'Mon,Tue,Wed,Thu,Fri 09:00-19:00', 'left out of the spendable hours', '±3 points', 'tokens per card run', '120.0k', 'card runs that failed or were retried', '25%', 'Opus share of tokens', '70%', 'cache reads in input', '62%']) assert.ok(html.includes(s), s)
   assert.equal(buttons(html, 'Recalculate').length, 1)
-  const u = render(createElement(Usage, {})); assert.ok(u.includes('plan pace · claude-subscription-x'), 'the Usage page carries the panel')
+  const u = render(createElement(Usage, {})); assert.ok(u.includes('plan pace · plan-subscription-x'), 'the Usage page carries the panel')
   setFx({ pace: { ...pace, windows: [], binding: '', error: 'no plan window read', stale: true } }); const blind = render(createElement(PacePanel, {}))
   assert.ok(blind.includes('last good reading shown; no plan window read') && !blind.includes('binds'), blind)
   setFx(); assert.ok(!render(createElement(Usage, {})).includes('plan pace'), 'no pace answer, no panel')
@@ -1641,7 +1641,7 @@ test('inbox: the re-review and bumps panels print the pack\'s words for what the
   assert.ok(bumps.includes('Pick the batch and Start.') && !said(bumps, HINTS.bumps_start))
 })
 test('live: the lanes are listed in the order of the pack\'s seats; the list the page once had comes out the same', () => {
-  const { laneOrder, sortLanes, LANES_BEFORE } = mod.words
+  const { laneOrder, sortLanes, LANES_BEFORE, TOOL_PROFILE } = mod.words
   const once = ['intake', 'worker-1', 'worker-2', 'worker-3', 'tester-1', 'tester-2', 'tester-3', 'reviewer', 'gatekeeper', 'analyst', 'advisor']
   assert.deepEqual(laneOrder(once), LANES_BEFORE)                       // the kernel's seats plus the three names that are no seat
   for (const none of [undefined, null, [], 'x']) assert.deepEqual(laneOrder(none), LANES_BEFORE)   // an older kernel sends no order
@@ -1650,12 +1650,12 @@ test('live: the lanes are listed in the order of the pack\'s seats; the list the
   assert.deepEqual(sortLanes(shuffled, null), [...LANES_BEFORE, 'alpha', 'zeta'])
   // more seats than the page once knew: each beside its kind, where they used to fall to the end
   const big = ['intake', 'intake-2', 'worker-1', 'worker-2', 'worker-3', 'worker-4', 'tester-1', 'tester-2', 'tester-3', 'tester-4', 'reviewer', 'reviewer-2', 'gatekeeper', 'analyst', 'analyst-2', 'advisor']
-  assert.deepEqual(laneOrder(big), ['intake', 'intake-2', 'orchestrator', 'worker-1', 'worker-2', 'worker-3', 'worker-4', 'tester-1', 'tester-2', 'tester-3', 'tester-4', 'reviewer', 'reviewer-2', 'gatekeeper', 'analyst', 'analyst-2', 'claude', 'advisor', 'default'])
+  assert.deepEqual(laneOrder(big), ['intake', 'intake-2', 'orchestrator', 'worker-1', 'worker-2', 'worker-3', 'worker-4', 'tester-1', 'tester-2', 'tester-3', 'tester-4', 'reviewer', 'reviewer-2', 'gatekeeper', 'analyst', 'analyst-2', TOOL_PROFILE, 'advisor', 'default'])
   assert.deepEqual(sortLanes(['worker-4', 'default', 'tester-1', 'intake-2', 'worker-1', 'other'], big), ['intake-2', 'worker-1', 'worker-4', 'tester-1', 'default', 'other'])
   assert.deepEqual(sortLanes(['worker-4', 'tester-1'], null), ['tester-1', 'worker-4'])   // what the fixed list did with a fourth worker
   // a pack with no advisor seat, and one with no analyst: the names that are no seat still have a place
-  assert.deepEqual(laneOrder(['intake', 'reviewer', 'gatekeeper', 'analyst']), ['intake', 'orchestrator', 'reviewer', 'gatekeeper', 'analyst', 'claude', 'default'])
-  assert.deepEqual(laneOrder(['reviewer', 'gatekeeper', 'advisor']), ['orchestrator', 'reviewer', 'gatekeeper', 'claude', 'advisor', 'default'])
+  assert.deepEqual(laneOrder(['intake', 'reviewer', 'gatekeeper', 'analyst']), ['intake', 'orchestrator', 'reviewer', 'gatekeeper', 'analyst', TOOL_PROFILE, 'default'])
+  assert.deepEqual(laneOrder(['reviewer', 'gatekeeper', 'advisor']), ['orchestrator', 'reviewer', 'gatekeeper', TOOL_PROFILE, 'advisor', 'default'])
 })
 
 // ---------- report ----------

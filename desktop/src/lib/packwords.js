@@ -24,8 +24,12 @@ export const hintsOf = (hints) => ({ ...HINTS, ...Object.fromEntries(Object.entr
 // The seats come from the kernel, in its order: the pack's own seats, each kind's in number order. A Hermes profile that
 // is no seat of the pack keeps the place it always had beside them: the two named here after the seats of a kind, the
 // root profile after every seat, and any other name last, by name.
-export const LANES_BEFORE = ['intake', 'orchestrator', 'worker-1', 'worker-2', 'worker-3', 'tester-1', 'tester-2', 'tester-3', 'reviewer', 'gatekeeper', 'analyst', 'claude', 'advisor', 'default']
-const AFTER_KIND = { orchestrator: 'intake', claude: 'analyst' }
+// Identifiers of one coding tool as a machine may carry them: a Hermes profile named after it, and the prefix of its
+// model ids. Matched against what the kernel sends, never printed.
+export const TOOL_PROFILE = 'claude'
+export const MODEL_PREFIX = 'claude-'
+export const LANES_BEFORE = ['intake', 'orchestrator', 'worker-1', 'worker-2', 'worker-3', 'tester-1', 'tester-2', 'tester-3', 'reviewer', 'gatekeeper', 'analyst', TOOL_PROFILE, 'advisor', 'default']
+const AFTER_KIND = { orchestrator: 'intake', [TOOL_PROFILE]: 'analyst' }
 const ROOT_PROFILE = 'default'
 const kindOf = (lane) => String(lane).replace(/-\d+$/, '')
 export function laneOrder(seats) {

@@ -18,7 +18,7 @@ PACKS = (
     os.path.join(ROOT, "packs", "acme", "pack.yaml"),
     os.path.join(ROOT, "packs", "bravo", "pack.yaml"),
 )
-UNREADABLE = "Claude Code skips the usage fetch with nonessential traffic off (claude_code_telemetry)"
+UNREADABLE = "the coding tool skips the usage fetch with nonessential traffic off"
 
 
 def _client():
@@ -94,7 +94,7 @@ def test_an_unreadable_plan_window_gates_on_its_last_good_reading_and_says_so_af
             judged: {"windows": [{"label": "session", "used_percent": 10, "resets_at": later}]}})
     fresh = budget_state(pack, now=start)
     assert fresh["over"] is True and fresh["error"] == ""
-    # The reader refuses (Claude Code with its telemetry off): the gate keeps the last good reading, marked stale.
+    # The reader refuses (the coding tool with its telemetry off): the gate keeps the last good reading, marked stale.
     _usage({worked: {"unavailable": UNREADABLE}, judged: {"windows": [{"label": "session", "used_percent": 10, "resets_at": later}]}})
     blind = budget_state(pack, now=start + WINDOWS_FRESH)
     assert blind["over"] is True and blind["why"] == f"window week {pack['name']} is {ceiling + 1}%"

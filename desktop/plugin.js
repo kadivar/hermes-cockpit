@@ -302,8 +302,10 @@ var HINTS = {
   "bumps_start": "Nothing has started. Pick the batch and Start: a reviewer card runs the organize-bumps skill (tracker ticket, retarget onto the base branch, rebase, the push, the approval once CI is green), every write comes back here for you to publish. Dismiss what a colleague takes."
 };
 var hintsOf = (hints) => ({ ...HINTS, ...Object.fromEntries(Object.entries(hints || {}).filter(([k, v]) => k in HINTS && typeof v === "string" && v)) });
-var LANES_BEFORE = ["intake", "orchestrator", "worker-1", "worker-2", "worker-3", "tester-1", "tester-2", "tester-3", "reviewer", "gatekeeper", "analyst", "claude", "advisor", "default"];
-var AFTER_KIND = { orchestrator: "intake", claude: "analyst" };
+var TOOL_PROFILE = "claude";
+var MODEL_PREFIX = "claude-";
+var LANES_BEFORE = ["intake", "orchestrator", "worker-1", "worker-2", "worker-3", "tester-1", "tester-2", "tester-3", "reviewer", "gatekeeper", "analyst", TOOL_PROFILE, "advisor", "default"];
+var AFTER_KIND = { orchestrator: "intake", [TOOL_PROFILE]: "analyst" };
 var ROOT_PROFILE = "default";
 var kindOf = (lane) => String(lane).replace(/-\d+$/, "");
 function laneOrder(seats) {
@@ -2479,8 +2481,8 @@ var StreamError = ({ err }) => err ? h("span", { className: "truncate", style: {
 function TranscriptEntry({ e, showThinking }) {
   const [open, setOpen] = useState11(false);
   if (e.kind === "thinking" && !showThinking) return null;
-  const lane = e.src === "hermes" && e.who ? e.who + " " : e.src === "claude" && e.who === "advisor" ? "advisor " : "";
-  const head = lane + (e.kind === "prompt" ? "\u203A prompt" : e.kind === "text" ? "\u25C6 " + (e.model ? e.model.replace("claude-", "") : "says") : e.kind === "tool_use" ? "\u2699 " + (e.name || "tool") : e.kind === "tool_result" ? (e.error ? "\u2717 " : "\u21B3 ") + (e.name || "result") : e.kind === "result" ? "\u25A0 result" : e.kind === "thinking" ? "\u2234 thinking" : "\xB7 " + e.kind);
+  const lane = e.src === "hermes" && e.who ? e.who + " " : "";
+  const head = lane + (e.kind === "prompt" ? "\u203A prompt" : e.kind === "text" ? "\u25C6 " + (e.model ? e.model.replace(MODEL_PREFIX, "") : "says") : e.kind === "tool_use" ? "\u2699 " + (e.name || "tool") : e.kind === "tool_result" ? (e.error ? "\u2717 " : "\u21B3 ") + (e.name || "result") : e.kind === "result" ? "\u25A0 result" : e.kind === "thinking" ? "\u2234 thinking" : "\xB7 " + e.kind);
   const long = (e.text || "").length > 700 || e.kind === "tool_result" || e.kind === "tool_use";
   const rendered = (e.kind === "text" || e.kind === "prompt" || e.kind === "result") && e.html;
   const body = e.kind === "tool_use" ? open ? e.input : e.summary : long && !open ? (e.text || "").slice(0, e.kind === "tool_result" ? 240 : 700) + (e.text && e.text.length > 240 ? " [more]" : "") : e.text;
@@ -2765,7 +2767,7 @@ function Live() {
   const [scope, setScope] = useState11("pipeline");
   const jobs = useQuery({ queryKey: ["cockpit", "jobs"], queryFn: () => CTX.rest("/jobs"), refetchInterval: 1e4, retry: 1 });
   const lanes = useQuery({ queryKey: ["cockpit", "lane-runs"], queryFn: () => CTX.rest("/lane-runs"), refetchInterval: 5e3, retry: 1, enabled: sub2 === "hermes" });
-  const cc = useQuery({ queryKey: ["cockpit", "coding-sessions", scope], queryFn: () => CTX.rest("/coding-sessions?scope=" + scope), refetchInterval: 5e3, retry: 1, enabled: sub2 === "claude" });
+  const cc = useQuery({ queryKey: ["cockpit", "coding-sessions", scope], queryFn: () => CTX.rest("/coding-sessions?scope=" + scope), refetchInterval: 5e3, retry: 1, enabled: sub2 === "coding" });
   const [job, setJob] = useState11("all");
   const [sel, setSel] = useState11(null);
   const jobList = jobs.data && jobs.data.jobs || [];
@@ -2782,9 +2784,9 @@ function Live() {
   const bar = h(
     "div",
     { className: "flex items-center gap-3 px-3 py-1.5 border-b text-xs", style: { borderColor: stroke } },
-    h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(sub2, "all", "All (one job, every lane)", setSub2), seg(sub2, "hermes", "Hermes (lane runs)", setSub2), seg(sub2, "claude", "coding tool (transcripts)", setSub2)),
+    h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(sub2, "all", "All (one job, every lane)", setSub2), seg(sub2, "hermes", "Hermes (lane runs)", setSub2), seg(sub2, "coding", "coding tool (transcripts)", setSub2)),
     sub2 === "all" ? h("div", { className: "flex items-center gap-1" }, h("span", { style: sub }, "job:"), selectBox(activeJob || "all", setJob, [["all", `all jobs (${jobList.length})`], ...jobList.map((j) => [j.ticket, `${j.ticket} \xB7 ${ago(j.last)} ago`])], { style: mono })) : null,
-    sub2 === "claude" ? h("div", { className: "ml-auto flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(scope, "pipeline", "pipeline", setScope), seg(scope, "all", "all sessions", setScope)) : null
+    sub2 === "coding" ? h("div", { className: "ml-auto flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(scope, "pipeline", "pipeline", setScope), seg(scope, "all", "all sessions", setScope)) : null
   );
   if (sub2 === "all") return h("div", { className: "flex min-h-0 flex-1 flex-col" }, bar, jobList.length || activeJob !== "all" ? h("div", { className: "min-h-0 flex-1 p-3" }, h(JobStream, { ticket: activeJob })) : h("div", { className: "p-6 text-center text-xs", style: sub }, "No job on the board yet. Kick one off from the Inbox."));
   const laneRows = lanes.data && lanes.data.runs || [];
@@ -2800,8 +2802,8 @@ function Live() {
     { className: "cockpit-scroll flex min-w-0 flex-col overflow-auto", style: { flex: sel ? "0 0 40%" : "1 1 auto", borderRight: sel ? `1px solid ${stroke}` : "none" } },
     thead(LIVE_COLS, ["", "ticket", "session (first prompt)", ">age"]),
     ...ccRows.flatMap((s) => [
-      row("c" + s.id, s.running, s.ticket || (s.dir || "").split("-").slice(-2).join("-"), (s.prompt || "(no prompt yet)").replace(/\s+/g, " "), whenOf(s.mtime), { kind: "claude", path: s.path, label: s.id, ticket: s.ticket || "", session: s.id }),
-      ...(s.subagents || []).map((a) => trow(LIVE_COLS, { key: "a" + a.name, onClick: () => setSel(sel && sel.path === a.path ? null : { kind: "claude", path: a.path, label: a.name }), selected: sel && sel.path === a.path, children: [h("div", { key: "d" }, ""), h("div", { key: "w", style: { ...mono, ...sub } }, "\u21B3 advisor"), h("div", { key: "t", className: "truncate", style: sub }, a.name), h("div", { key: "a", className: "text-right", style: sub }, whenOf(a.mtime))] }))
+      row("c" + s.id, s.running, s.ticket || (s.dir || "").split("-").slice(-2).join("-"), (s.prompt || "(no prompt yet)").replace(/\s+/g, " "), whenOf(s.mtime), { kind: "coding", path: s.path, label: s.id, ticket: s.ticket || "", session: s.id }),
+      ...(s.subagents || []).map((a) => trow(LIVE_COLS, { key: "a" + a.name, onClick: () => setSel(sel && sel.path === a.path ? null : { kind: "coding", path: a.path, label: a.name }), selected: sel && sel.path === a.path, children: [h("div", { key: "d" }, ""), h("div", { key: "w", style: { ...mono, ...sub } }, "\u21B3 advisor"), h("div", { key: "t", className: "truncate", style: sub }, a.name), h("div", { key: "a", className: "text-right", style: sub }, whenOf(a.mtime))] }))
     ]),
     !ccRows.length ? h("div", { className: "p-3 text-xs", style: sub }, scope === "pipeline" ? "No coding tool sessions in the worktrees yet (worker runs persist them from now on)." : "No sessions.") : null
   );

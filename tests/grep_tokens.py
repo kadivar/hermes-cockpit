@@ -74,7 +74,7 @@ def files(skip=(), also=(), root=ROOT):
             continue
         for dirpath, dirs, filenames in os.walk(path):
             dirs[:] = [folder for folder in dirs if os.path.relpath(os.path.join(dirpath, folder), root) not in skip
-                       and folder != "__pycache__"]
+                       and folder not in ("__pycache__", ".tmp")]
             for filename in filenames:
                 if filename in SKIP_FILES:
                     continue

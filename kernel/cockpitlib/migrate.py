@@ -31,12 +31,12 @@ def discover(workspace: str, skill_dirs=None) -> dict:
                 skills_root = os.path.dirname(dirpath)
                 if skills_root not in dirs:
                     dirs.append(os.path.realpath(skills_root))
-    from .scaffold import find_repos
+    from .scaffold import ROUTER_FILES, find_repos
     # each repo's path starts where the kernel resolves it (the workspace's parent), with its own base branch
     repos = [{"name": repo["name"], "path": repo["path"], "base": repo["base"], "gates": [], "suggested": repo["suggested"]}
              for repo in find_repos(workspace)]
     router = ""
-    for name in ("AGENTS.md", "CLAUDE.md"):
+    for name in ROUTER_FILES:
         if os.path.isfile(os.path.join(workspace, name)):
             router = name
             break

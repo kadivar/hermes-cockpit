@@ -8,3 +8,31 @@
 
 reason: a command of the fence corpus, where the framework's own command line is the data: tests/contract/fence-corpus.json pins its decision
 process-word scripts/replay_support/commands.txt:php artisan test --filter=ExportTest
+
+reason: the coding tool's own endpoint, header, configuration folder and login key: sent to or matched against the machine, never printed (planwindows.TOOL)
+vendor kernel/cockpitlib/planwindows.py:"url": "https://api.anthropic.com/api/oauth/usage",
+vendor kernel/cockpitlib/planwindows.py:"version_header": "anthropic-beta",
+vendor kernel/cockpitlib/planwindows.py:"config_env": "CLAUDE_CONFIG_DIR",
+vendor kernel/cockpitlib/planwindows.py:"config_folder": ".claude",
+vendor kernel/cockpitlib/planwindows.py:"login_key": "claudeAiOauth",
+
+reason: provider ids as Hermes spells them and the variable a coding tool keeps its token in: matched against the machine's configuration, never printed
+vendor kernel/cockpitlib/usage.py:SUBSCRIPTION_PREFIXES = ("claude-subscription", "claude-code", "claude-max")
+vendor kernel/cockpitlib/usage.py:TOOL_TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
+
+reason: program names looked for on PATH and instruction files looked for in a workspace by `cockpit init` and `cockpit migrate`: never printed
+vendor kernel/cockpitlib/scaffold.py:ROUTER_FILES = ("AGENTS.md", "CLAUDE.md")
+vendor kernel/cockpitlib/scaffold.py:CODING_TOOLS = ("cursor-agent", "claude", "codex", "gemini", "opencode", "aider")
+
+reason: the file names coding tools read their instructions from: scripts/gen-pointers writes a pointer to AGENTS.md at each
+vendor scripts/gen-pointers:RULES = ("CLAUDE.md", ".github/copilot-instructions.md")
+vendor scripts/gen-pointers:SKILLS = (".claude/skills/contribute/SKILL.md", ".cursor/skills/contribute/SKILL.md")
+
+reason: a Hermes profile name and a model-id prefix the Desktop matches against what the kernel sends, never printed (packwords.js), and the same two lines in the bundle
+vendor desktop/src/lib/packwords.js:export const TOOL_PROFILE = 'claude'
+vendor desktop/src/lib/packwords.js:export const MODEL_PREFIX = 'claude-'
+vendor desktop/plugin.js:var TOOL_PROFILE = "claude";
+vendor desktop/plugin.js:var MODEL_PREFIX = "claude-";
+
+reason: the Desktop tests' own denylist: the pattern of model names a page must not print
+vendor desktop/test/rules.mjs:const MODEL = /opus|sonnet|haiku|claude-|gpt-|gemini/i

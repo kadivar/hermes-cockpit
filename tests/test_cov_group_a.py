@@ -1170,20 +1170,20 @@ def test_the_human_page_gets_no_secret_when_neither_the_pack_nor_a_seat_store_an
     assert vault.human_secret("https://app.example.test", "qa@example.test") == ""
 
 
-# ---------- claude_oauth ----------
+# ---------- the plan's windows, read directly ----------
 
 def test_a_login_file_without_an_access_token_is_no_login(monkeypatch, tmp_path):
-    from cockpitlib import claude_oauth
+    from cockpitlib import planwindows
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
     (tmp_path / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {"expiresAt": 1}}), encoding="utf-8")
-    read = claude_oauth.read(fetch=lambda url, headers, timeout: pytest.fail("nothing is asked without a login"))
+    read = planwindows.read(fetch=lambda url, headers, timeout: pytest.fail("nothing is asked without a login"))
     assert read == {"windows": [], "error": "no subscription login on this machine (no access token)"}
 
 
 def test_the_fetch_answers_json_and_names_what_went_wrong_without_the_request(monkeypatch):
     import urllib.error
     import urllib.request
-    from cockpitlib import claude_oauth
+    from cockpitlib import planwindows
     answer = {}
 
     class Reply:
@@ -1203,24 +1203,24 @@ def test_the_fetch_answers_json_and_names_what_went_wrong_without_the_request(mo
         return Reply()
     monkeypatch.setattr(urllib.request, "urlopen", opened)
     answer["body"] = b'{"five_hour": {"utilization": 12}}'
-    assert claude_oauth._fetch(claude_oauth.URL, {"Accept": "application/json"}, 5) == {"five_hour": {"utilization": 12}}
-    assert answer["request"].get_method() == "GET" and answer["request"].full_url == claude_oauth.URL
-    answer["body"] = urllib.error.HTTPError(claude_oauth.URL, 401, "Unauthorized", {}, None)
-    with pytest.raises(claude_oauth.ReadError, match="^HTTP 401$"):
-        claude_oauth._fetch(claude_oauth.URL, {}, 5)
+    assert planwindows._fetch(planwindows.URL, {"Accept": "application/json"}, 5) == {"five_hour": {"utilization": 12}}
+    assert answer["request"].get_method() == "GET" and answer["request"].full_url == planwindows.URL
+    answer["body"] = urllib.error.HTTPError(planwindows.URL, 401, "Unauthorized", {}, None)
+    with pytest.raises(planwindows.ReadError, match="^HTTP 401$"):
+        planwindows._fetch(planwindows.URL, {}, 5)
     answer["body"] = urllib.error.URLError("connection refused")
-    with pytest.raises(claude_oauth.ReadError, match="^URLError: connection refused$"):
-        claude_oauth._fetch(claude_oauth.URL, {}, 5)
+    with pytest.raises(planwindows.ReadError, match="^URLError: connection refused$"):
+        planwindows._fetch(planwindows.URL, {}, 5)
     answer["body"] = b"<html>busy</html>"
-    with pytest.raises(claude_oauth.ReadError, match="^JSONDecodeError$"):
-        claude_oauth._fetch(claude_oauth.URL, {}, 5)
+    with pytest.raises(planwindows.ReadError, match="^JSONDecodeError$"):
+        planwindows._fetch(planwindows.URL, {}, 5)
 
 
 def test_a_limit_without_a_number_is_left_out_and_a_reset_that_is_no_time_reads_as_none():
-    from cockpitlib import claude_oauth
-    assert claude_oauth._percent(True) is None and claude_oauth._percent("12") is None and claude_oauth._percent(float("nan")) is None
-    assert claude_oauth._stamp("next week") is None and claude_oauth._stamp(1800000000) is None
-    found = claude_oauth.windows_of({"limits": [{"kind": "session", "percent": "n/a"}, "junk",
+    from cockpitlib import planwindows
+    assert planwindows._percent(True) is None and planwindows._percent("12") is None and planwindows._percent(float("nan")) is None
+    assert planwindows._stamp("next week") is None and planwindows._stamp(1800000000) is None
+    found = planwindows.windows_of({"limits": [{"kind": "session", "percent": "n/a"}, "junk",
                                                 {"kind": "weekly_all", "percent": 61, "resets_at": "next week"}]})
     assert found == [{"label": "Current week", "used_percent": 61.0, "resets_at": None, "scope": "account"}]
 

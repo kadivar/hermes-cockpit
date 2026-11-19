@@ -181,7 +181,7 @@ def _dependencies(plugin) -> list:
 
 
 def _same_provider(configured: str, used: str) -> bool:
-    """Hermes resolves an alias (claude, say) to its canonical id when it records the session; ask it whether two names are
+    """Hermes resolves an alias (a short name) to its canonical id when it records the session; ask it whether two names are
     one provider. When Hermes cannot answer, they are taken as different."""
     from .hermesrt import run_helper
     try:

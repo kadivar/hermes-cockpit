@@ -183,7 +183,7 @@ def test_jobs_are_newest_first_and_all_streams_the_packs_newest_jobs(env, pack_f
     assert good["desktop"]["mermaid_url"] == "https://cdn.test/mermaid.esm.min.mjs"
 
 
-def test_one_parser_reads_claude_code_and_cursor_agent_lines_in_full(bare, tmp_path, monkeypatch):
+def test_one_parser_reads_two_coding_tools_lines_in_full(bare, tmp_path, monkeypatch):
     import json
     from cockpitlib import chat
     lines = [

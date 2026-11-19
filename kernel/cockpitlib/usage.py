@@ -155,8 +155,11 @@ NO_READER = "no usage reader"
 
 
 # Providers that run on the coding tool's subscription (the owner's own login): when Hermes's reader cannot answer for one,
-# cockpit reads the plan's windows itself (cockpitlib.claude_oauth). The API-key provider `anthropic` is not one.
+# cockpit reads the plan's windows itself (cockpitlib.planwindows). The same vendor's API-key provider is not one.
+# These are provider ids as Hermes spells them, and the variable the coding tool keeps its login token in: matched
+# against the machine's configuration, never printed.
 SUBSCRIPTION_PREFIXES = ("claude-subscription", "claude-code", "claude-max")
+TOOL_TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
 
 
 def subscription_provider(provider: str) -> bool:
@@ -165,8 +168,8 @@ def subscription_provider(provider: str) -> bool:
 
 def _direct(provider: str, hermes_error: str) -> dict:
     """The subscription's windows read directly, in the shape of Hermes's answer; both errors when neither answered."""
-    from . import claude_oauth
-    read = claude_oauth.read()
+    from . import planwindows
+    read = planwindows.read()
     if read.get("windows"):
         return {"provider": provider, "windows": read["windows"], "unavailable": ""}
     return {"provider": provider, "windows": [], "unavailable": f"{hermes_error}; direct read: {read.get('error') or 'no answer'}"}
@@ -177,7 +180,7 @@ def providers_in_use(pack) -> set:
     return {label for label, info in _configured(pack).items() if info["used"]}
 
 
-# Subscription tokens Hermes accepts where an API key goes (agent/anthropic_credentials._is_oauth_token): a credential
+# Subscription tokens Hermes accepts where an API key goes (its own check of a token's shape): a credential
 # of this shape bills the plan the usage reader measures, not dollars. Console key families are not tokens.
 _KEY_FAMILIES = ("sk-ant-api", "sk-ant-usr", "sk-ant-svc", "sk-ant-admin")
 _TOKEN_PREFIXES = ("sk-ant-", "eyJ", "cc-")
@@ -220,10 +223,10 @@ def seat_on_key(home: str, provider: str) -> bool:
     seat's .env (`<PROVIDER>_API_KEY`, as Hermes names a provider's key) or a pool holding only API keys. An OAuth or
     setup token under the key's name, a pool that also holds a login, or no credential at all (Hermes then falls back
     to the account's login) is the plan, and so is a login token beside the key, which Hermes uses first
-    (`<PROVIDER>_TOKEN`, the coding tool's `CLAUDE_CODE_OAUTH_TOKEN`)."""
+    (`<PROVIDER>_TOKEN`, the coding tool's own TOOL_TOKEN_ENV)."""
     stem = provider.upper().replace("-", "_")
     values = _env_values(os.path.join(home, ".env"))
-    if any(values.get(name) for name in (f"{stem}_TOKEN", f"{stem}_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")):
+    if any(values.get(name) for name in (f"{stem}_TOKEN", f"{stem}_OAUTH_TOKEN", TOOL_TOKEN_ENV)):
         return False
     key = values.get(f"{stem}_API_KEY", "")
     if key:
@@ -285,7 +288,7 @@ def plan_windows(pack, now=None, fresh=False) -> dict:
     provider's last good windows come back marked `stale` (with `read_at` and `age`) and gate as before; a provider
     Hermes has no reader for is unmetered, which is a fact about it, not a failure. A subscription provider
     Hermes's reader cannot answer for (the coding tool skips its usage fetch with telemetry off) is read directly from the
-    plan (cockpitlib.claude_oauth); Hermes's reader stays first, so a provider it answers for is read as before.
+    plan (cockpitlib.planwindows); Hermes's reader stays first, so a provider it answers for is read as before.
     `fresh` skips the five-minute cache (the Usage page's Recalculate)."""
     import json
     from .errors import CockpitError
