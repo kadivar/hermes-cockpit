@@ -13,9 +13,11 @@ from tests.pack_default_scan import _functions, _own
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TREES = (os.path.join(ROOT, "kernel", "cockpitlib"), os.path.join(ROOT, "dashboard", "cockpit"))
 OLDER = tuple(old for old, _, _ in packs.SPELLINGS)
-# The accessors themselves, and the migration draft, whose `discovery` is what was found on a machine and no pack.
+# The accessors themselves, the migration draft, whose `discovery` is what was found on a machine and no pack, and the
+# demonstration, which takes the older key out of the pack.yaml text `cockpit init` wrote (a file's lines, no loaded pack).
 ALLOWED = {("kernel/cockpitlib/pack.py", "forge_org"), ("kernel/cockpitlib/pack.py", "tracker_url"),
-           ("kernel/cockpitlib/pack.py", "tracker_project"), ("kernel/cockpitlib/migrate.py", "draft")}
+           ("kernel/cockpitlib/pack.py", "tracker_project"), ("kernel/cockpitlib/migrate.py", "draft"),
+           ("kernel/cockpitlib/demo.py", "Demo._local")}
 READS = ("get", "setdefault", "pop")
 
 
