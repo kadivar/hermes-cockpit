@@ -29,6 +29,34 @@ if len(os.path.realpath(__import__("tempfile").gettempdir())) > 24 and os.path.i
     os.environ["PYTEST_DEBUG_TEMPROOT"] = "/tmp"
 
 
+# The sandbox does not hang on a fixture: the process itself, from the moment this file is read, has an empty Hermes
+# home of the run and none of the binding a shell may carry. A test that undoes its monkeypatch (which also undoes the
+# fixtures' own) then finds no workspace at all (paths.workspace() raises NeedMigrate), never this machine's. Every
+# xdist worker reads this file, and a process a test starts inherits the same.
+_REAL_HOME = os.path.realpath(os.path.expanduser("~/.hermes"))
+_SANDBOX_HOME = os.path.realpath(__import__("tempfile").mkdtemp(prefix="ch-", dir=os.environ.get("PYTEST_DEBUG_TEMPROOT") or None))
+__import__("atexit").register(shutil.rmtree, _SANDBOX_HOME, ignore_errors=True)
+os.environ["COCKPIT_HERMES_HOME"] = _SANDBOX_HOME
+for _name in ("COCKPIT_WORKSPACE", "COCKPIT_ROOT", "COCKPIT_PACK", "COCKPIT_LANE"):
+    os.environ.pop(_name, None)
+
+
+def _inside(path: str, folder: str) -> bool:
+    path, folder = os.path.realpath(path), os.path.realpath(folder)
+    return path == folder or path.startswith(folder + os.sep)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def the_run_never_resolves_the_machines_installation():
+    """The run stops before its first test when the kernel would read or write this machine's Hermes home."""
+    from cockpitlib import paths
+    home = paths.hermes_home()
+    assert not _inside(home, _REAL_HOME) and not _inside(home, os.path.expanduser("~")) or _inside(home, _SANDBOX_HOME), \
+        f"the tests would use the real installation at {home}: tests/conftest.py must set COCKPIT_HERMES_HOME first"
+    assert not any(os.environ.get(name) for name in ("COCKPIT_WORKSPACE", "COCKPIT_ROOT", "COCKPIT_PACK")), "a real binding is in the environment"
+    yield
+
+
 @pytest.fixture
 def tmp_path(tmp_path_factory):
     """pytest names a test's folder after the test (up to thirty characters); `t<n>` keeps a GPG home under it in reach."""

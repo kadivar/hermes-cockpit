@@ -93,14 +93,15 @@ def test_a_write_that_fails_leaves_the_old_record_and_no_temp_file(tmp_path, mon
 
     def refuse(*_args):
         raise OSError(errno.EIO, "the disk said no")
+    replace, write = os.replace, os.write
     monkeypatch.setattr(os, "replace", refuse)
     with pytest.raises(OSError):
         store.dump_json(path, {"new": 2})
-    monkeypatch.undo()
+    monkeypatch.setattr(os, "replace", replace)
     monkeypatch.setattr(os, "write", refuse)
     with pytest.raises(OSError):
         store.write_text(path, "half")
-    monkeypatch.undo()
+    monkeypatch.setattr(os, "write", write)
     assert store.read_json(path) == {"kept": 1} and os.listdir(tmp_path) == ["record.json"]
 
 
