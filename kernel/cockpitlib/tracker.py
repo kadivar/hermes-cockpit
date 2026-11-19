@@ -2,7 +2,7 @@
 
 tracker.kind picks it. `connector` (the default): Hermes's hosted Jira connector, signed in once with
 `hermes connectors connect jira`; Nous Portal holds the grant and no credential is in any shell or file here.
-`rest` (or `jira`, its older name): Jira's REST API with the environment variables the pack names
+`jira` (`rest` is accepted as another name for it): Jira's REST API with the environment variables the pack names
 (tracker.auth_env: [email, token]), never a file. `command`: the pack's own command (tracker.command).
 
 Every write is read back. A dry run reads (so what it prints carries real ids) and records the writes instead.
@@ -29,6 +29,7 @@ def _config(pack) -> dict:
     return tracker
 
 
+# jira is the kind's documented name and rest another name it is accepted under; in memory both are "rest"
 REST_KINDS = ("rest", "jira")
 
 

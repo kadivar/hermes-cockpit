@@ -1221,9 +1221,9 @@ REREVIEW_FIELDS = {"ticket": "T-1", "repo": "api", "number": 1, "since": "abc", 
 
 def _tracker(data) -> None:
     """tracker: the tracker cockpit writes to. kind connector (the default): Hermes's hosted connector (tracker.connector,
-    default jira), signed in with `hermes connectors connect`. kind rest (jira is its older name): Jira's REST API with
-    the credentials the named environment variables hold. kind command: the pack's own command (argv, {pack} filled),
-    which then receives each intent."""
+    default jira), signed in with `hermes connectors connect`. kind jira (rest is accepted as another name for it):
+    Jira's REST API with the credentials the named environment variables hold. kind command: the pack's own command
+    (argv, {pack} filled), which then receives each intent."""
     raw = data.get("tracker")
     if raw is None:
         return

@@ -329,8 +329,8 @@ _TOP = (
     _k("kickoff.done_rows", "str", "The Inbox's done row only for a ticket the human develops.", "developed", enum=("developed",)),
     _k("helpers", "path", "The helpers file beside pack.yaml: the dev stack, tunnels and services started from one place.", "helpers.yaml"),
     _k("tracker", "map", "The tracker cockpit writes to and how it signs in.", {"kind": "connector"}, security=True),
-    _k("tracker.kind", "str", "How the tracker is reached: Hermes's connector, its REST API (jira is the older name) or the pack's command.",
-       "rest", enum=("connector", "rest", "jira", "command"), default="connector", cases=(("tracker.command", TRUTHY, "command"),),
+    _k("tracker.kind", "str", "How the tracker is reached: Hermes's connector, Jira's REST API (jira; rest is accepted as another name "
+       "for it) or the pack's command.", "jira", enum=("connector", "rest", "jira", "command"), default="connector", cases=(("tracker.command", TRUTHY, "command"),),
        when=FALSY, site="tracker.tracker_kind", security=True),
     _k("tracker.url", "url", "The tracker's base URL: a ticket's link starts here and its host is a tracker host for the fence; a pack "
        "gives it here or as jira_url.", "https://tracker.example.test", default=Key("jira_url"), when=ABSENT, site="tracker._config",
