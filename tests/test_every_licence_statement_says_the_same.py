@@ -64,6 +64,34 @@ def test_every_page_that_speaks_of_the_licence_names_the_same_one():
     assert "For the licence, see" not in readme
 
 
+def test_every_file_is_under_the_projects_licence_but_the_bundle_and_the_starter():
+    """REUSE.toml covers what has no header. Two of its entries name another licence, each for a reason the pages give:
+    the bundle carries the terminal widget (MIT), and the starter is 0BSD so that a pack made from it is its author's."""
+    tables = tomllib.loads(_read("REUSE.toml"))["annotations"]
+    other = {
+        str(table["path"]): table["SPDX-License-Identifier"]
+        for table in tables
+        if table["SPDX-License-Identifier"] != SPDX
+    }
+    assert other == {"desktop/plugin.js": f"{SPDX} AND MIT", "starter/**": "0BSD"}
+    assert sorted(os.listdir(os.path.join(ROOT, "LICENSES"))) == ["0BSD.txt", f"{SPDX}.txt", "MIT.txt"]
+    official = _read("LICENSES", "0BSD.txt")
+    assert official.startswith(
+        "Copyright (C) YEAR by AUTHOR EMAIL\n\nPermission to use, copy, modify, and/or distribute"
+    )
+    assert "with or without fee is hereby granted." in official and official.rstrip().endswith(
+        "PERFORMANCE OF THIS SOFTWARE."
+    )
+    for name in ("NOTICE", "COMMERCIAL.md", "starter/README.md", "docs/contributing/architecture.md"):
+        page = " ".join(_read(name).split())
+        assert "0BSD" in page and "starter" in page, f"{name} does not say that the starter is under 0BSD"
+    assert "so that a pack made from it is yours" in " ".join(_read("NOTICE").split())
+    # no file of the starter states a licence of its own: the one statement is REUSE.toml's
+    listed = subprocess.run(["git", "ls-files", "-z", "starter"], cwd=ROOT, capture_output=True, check=True).stdout
+    for path in filter(None, listed.decode("utf-8").split("\0")):
+        assert "SPDX-License-Identifier" not in _read(path), path
+
+
 def test_no_file_names_the_licence_the_project_carried_before():
     listed = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],

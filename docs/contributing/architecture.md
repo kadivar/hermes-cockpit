@@ -212,6 +212,10 @@ in two comment lines at its top, after a shebang; `scripts/headers --write` adds
 line-oriented data, lock files, generated and built files, the starter that becomes a user's own pack) are covered by
 `REUSE.toml`. A structure test holds that every tracked file is covered one way or the other.
 
+Two entries of `REUSE.toml` name another licence than the project's, and a structure test allows exactly these two:
+the Desktop bundle (`AGPL-3.0-or-later AND MIT`, for the terminal widget it carries) and the starter pack under
+`starter/` (`0BSD`), so that the files `cockpit init` copies into a user's pack are the user's own.
+
 ## A release
 
 A release is a signed tag `v<version>` pushed to the repository; `.github/workflows/release.yml` does the rest. It

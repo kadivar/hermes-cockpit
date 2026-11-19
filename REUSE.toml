@@ -29,11 +29,12 @@ SPDX-FileCopyrightText = "2026 Mohammadreza Kadivar"
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 
 # The starter. `cockpit init` copies it into a user's new pack, where each file becomes the user's own to edit: a
-# header would put this project's name on their file. Here, in this repository, it is under the project's licence.
+# header would put this project's name on their file, and the project's licence would follow the copy into their
+# pack. So the starter alone is under 0BSD, which asks nothing of a copy: a pack made from it is its author's.
 [[annotations]]
 path = "starter/**"
 SPDX-FileCopyrightText = "2026 Mohammadreza Kadivar"
-SPDX-License-Identifier = "AGPL-3.0-or-later"
+SPDX-License-Identifier = "0BSD"
 
 # What a build of dashboard/src wrote, and the stylesheet served beside it.
 [[annotations]]

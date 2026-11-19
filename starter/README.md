@@ -8,8 +8,9 @@ copies are yours: edit them, delete what you do not use, add your own. Nothing r
 an update of cockpit never touches a pack.
 
 That is also why no file here carries a copyright header: a header would put this project's name on a file that
-becomes yours. In this repository the folder is under the project's licence like everything else (`REUSE.toml` at the
-root says so); the licence's terms for a copy you received still apply to that copy.
+becomes yours. And it is why this folder, alone in the repository, is under the 0BSD licence (`LICENSES/0BSD.txt`;
+`REUSE.toml` at the root says so) and not under the project's own: 0BSD lets you use, change and pass on a copy
+with no condition and no notice to keep, so a pack made from the starter is yours, under whatever terms you choose.
 
 ## What is here
 

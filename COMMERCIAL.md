@@ -12,6 +12,9 @@ Cockpit is open source under the GNU Affero General Public License, version 3 or
 Anyone may use it under those terms: a person, a team or a company, at work, for any purpose. Nobody needs to ask,
 and nothing on this page adds a condition to the licence or takes one away.
 
+One folder is not under that licence: the starter pack under `starter/` is 0BSD (`LICENSES/0BSD.txt`), so that a pack
+made from it is yours. `cockpit init` copies those files into your pack, and no condition follows the copy.
+
 ## What the licence asks
 
 In short, and as a pointer rather than as legal advice: if you change cockpit and let other people use your changed
