@@ -1,9 +1,9 @@
-"""A forge kept in files: pull requests, labels, comments, review threads, reviews and checks as JSON under one folder,
-with a bare git repository per repo as the remote a push goes to. No network, no CLI, no credentials.
+"""A forge kept in files: pull requests, issues, labels, comments, review threads, reviews and checks as JSON under one
+folder, with a bare git repository per repo as the remote a push goes to. No network, no CLI, no credentials.
 
 `forge.kind: local` chooses it; `forge.local.root` names the folder (default: `forge/` in the records folder). Layout:
 
-    <root>/<org>/<repo>.json   the repo's pull requests, labels, checks and runs
+    <root>/<org>/<repo>.json   the repo's pull requests, issues (once it has one), labels, checks and runs
     <root>/<org>/<repo>.git    the bare repository (made by `remote`), which a checkout has as its origin
 
 It is what a demonstration without an account and a hermetic test use. Someone else's part (a reviewer's thread, a CI
@@ -21,7 +21,7 @@ from .base import Forge
 GREEN = ("success", "skipped", "neutral")
 STATES = {"REQUEST_CHANGES": "CHANGES_REQUESTED", "COMMENT": "COMMENTED", "APPROVE": "APPROVED"}
 HAS = (base.PULL_REQUESTS, base.DRAFT, base.REVIEW_THREADS, base.PENDING_REVIEWS, base.REACTIONS, base.CHECKS, base.RUNS, base.SEARCH,
-       base.LISTING, base.DIFF)
+       base.LISTING, base.DIFF, base.ISSUES)
 
 
 class LocalForge(Forge):
@@ -98,6 +98,23 @@ class LocalForge(Forge):
             raise CockpitError(f"local forge: no pull request {self.repo(repo)}#{number}")
         return found
 
+    def _issue(self, data: dict, repo: str, number) -> dict:
+        found = (data.get("issues") or {}).get(str(number))
+        if found is None and str(number) in data["pulls"]:
+            raise CockpitError(f"local forge: {self.repo(repo)}#{number} is a pull request, not an issue")
+        if found is None:
+            raise CockpitError(f"local forge: no issue {self.repo(repo)}#{number}")
+        return found
+
+    def _labelled(self, data: dict, repo: str, number) -> dict:
+        """What carries labels and people under that number: the issue when it is one, else the pull request."""
+        return (data.get("issues") or {}).get(str(number)) or self._pull(data, repo, number)
+
+    @staticmethod
+    def _number(data: dict) -> int:
+        """The next number of the repo: pull requests and issues count on together."""
+        return max([int(key) for key in [*data["pulls"], *(data.get("issues") or {})]] or [0]) + 1
+
     @staticmethod
     def _id(data: dict) -> int:
         data["next_id"] = int(data["next_id"]) + 1
@@ -166,7 +183,7 @@ class LocalForge(Forge):
         with self._change(repo) as data:
             if any(pull["state"] == "open" and pull["head"]["ref"] == head and pull["base"]["ref"] == base for pull in data["pulls"].values()):
                 raise CockpitError(f"local forge: a pull request of {head} onto {base} is already open in {self.repo(repo)}")
-            number = max([int(key) for key in data["pulls"]] or [0]) + 1
+            number = self._number(data)
             pull = {"number": number, "title": title, "body": body or "", "draft": bool(draft), "state": "open", "merged": False,
                     "html_url": self.url(repo, number), "node_id": f"PR_{number}", "created_at": self._now(),
                     "head": {"ref": head, "sha": self._git(repo, "rev-parse", "--verify", "-q", f"refs/heads/{head}").strip()},
@@ -212,7 +229,7 @@ class LocalForge(Forge):
 
     # ---- labels and people
     def labels(self, repo: str, number) -> list:
-        return sorted(self._pull(self._load(repo), repo, number)["labels"])
+        return sorted(self._labelled(self._load(repo), repo, number)["labels"])
 
     def repo_labels(self, repo: str) -> list:
         return list(self._load(repo)["labels"])
@@ -225,7 +242,7 @@ class LocalForge(Forge):
     def _labels(self, what: str, repo: str, number, labels: list, change) -> None:
         if self._sent(what, repo, {"number": number, "labels": labels}):
             with self._change(repo) as data:
-                pull = self._pull(data, repo, number)
+                pull = self._labelled(data, repo, number)
                 pull["labels"] = sorted(change(set(pull["labels"])))
                 data["labels"] = data["labels"] + [label for label in pull["labels"] if label not in data["labels"]]
 
@@ -243,7 +260,7 @@ class LocalForge(Forge):
     def assign(self, repo: str, number, logins: list) -> None:
         if self._sent("assign", repo, {"number": number, "assignees": logins}):
             with self._change(repo) as data:
-                self._pull(data, repo, number)["assignees"] = [{"login": login} for login in logins]
+                self._labelled(data, repo, number)["assignees"] = [{"login": login} for login in logins]
 
     # ---- conversation
     def comments(self, repo: str, number) -> list:
@@ -494,6 +511,86 @@ class LocalForge(Forge):
         except CockpitError:
             return ""
         return self._git(repo, "diff", f"{pull['base']['ref']}...{pull['head']['ref']}")
+
+    # ---- issues
+    @staticmethod
+    def _moment() -> str:
+        """Now, to the microsecond: two comments written one after the other are told apart by their time."""
+        import datetime
+        return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+    @staticmethod
+    def _at(moment: str):
+        """An ISO moment as seconds; None when it is not one (a since that cannot be read leaves no comment out)."""
+        import datetime
+        try:
+            return datetime.datetime.fromisoformat(str(moment).replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return None
+
+    @staticmethod
+    def _issue_view(issue: dict) -> dict:
+        return {"number": issue["number"], "title": issue["title"], "body": issue["body"], "state": issue["state"], "labels": sorted(issue["labels"]),
+                "author": issue["user"]["login"], "assignees": [who["login"] for who in issue["assignees"]], "url": issue["html_url"]}
+
+    @staticmethod
+    def _issue_comment_view(row: dict) -> dict:
+        return {"id": row["id"], "author": row["user"]["login"], "body": row["body"], "url": row["html_url"], "created": row["created_at"],
+                "updated": row["updated_at"]}
+
+    def issue(self, repo: str, number) -> dict:
+        return self._issue_view(self._issue(self._load(repo), repo, number))
+
+    def create_issue(self, repo: str, title: str, body: str, labels=(), assignees=(), author: str = "") -> dict:
+        if not self._sent("create_issue", repo, {"title": title, "body": body, "labels": list(labels), "assignees": list(assignees)}):
+            return {"dry_run": True}
+        with self._change(repo) as data:
+            number = self._number(data)
+            issue = {"number": number, "title": title, "body": body or "", "state": "open", "labels": sorted(set(labels)),
+                     "user": {"login": author or self.me()}, "assignees": [{"login": login} for login in assignees],
+                     "html_url": self.issue_url(repo, number), "created_at": self._now(), "comments": []}
+            data.setdefault("issues", {})[str(number)] = issue
+            data["labels"] = data["labels"] + [label for label in issue["labels"] if label not in data["labels"]]
+            return self._issue_view(issue)
+
+    def update_issue(self, repo: str, number, fields: dict) -> dict:
+        unknown = sorted(set(fields) - {"title", "body", "state"})
+        if unknown or fields.get("state", "open") not in ("open", "closed"):
+            raise CockpitError(f"local forge: an issue's title, body and state (open, closed) are edited, not {', '.join(unknown) or fields.get('state')}")
+        if not self._sent("update_issue", repo, {"number": number, **fields}):
+            return {"dry_run": True}
+        with self._change(repo) as data:
+            issue = self._issue(data, repo, number)
+            issue.update({key: fields[key] for key in ("title", "body", "state") if key in fields})
+            return self._issue_view(issue)
+
+    def issue_comments(self, repo: str, number, since=None) -> list:
+        rows = [self._issue_comment_view(row) for row in self._issue(self._load(repo), repo, number)["comments"]]
+        floor = self._at(since) if since else None
+        return [row for row in rows if floor is None or self._at(row["updated"]) >= floor]
+
+    def add_issue_comment(self, repo: str, number, body: str, author: str = "") -> dict:
+        if not self._sent("add_issue_comment", repo, {"number": number, "body": body}):
+            return {"dry_run": True}
+        with self._change(repo) as data:
+            issue = self._issue(data, repo, number)
+            made = self._id(data)
+            now = self._moment()
+            row = {"id": made, "body": body, "user": {"login": author or self.me()}, "created_at": now, "updated_at": now,
+                   "html_url": f"{self.issue_url(repo, number)}#issuecomment-{made}"}
+            issue["comments"].append(row)
+            return self._issue_comment_view(row)
+
+    def edit_issue_comment(self, repo: str, comment_id, body: str) -> None:
+        if not self._sent("edit_issue_comment", repo, {"comment": comment_id, "body": body}):
+            return
+        with self._change(repo) as data:
+            for issue in (data.get("issues") or {}).values():
+                for row in issue["comments"]:
+                    if str(row["id"]) == str(comment_id):
+                        row.update(body=body, updated_at=self._moment())
+                        return
+            raise CockpitError(f"local forge: no issue comment {comment_id} in {self.repo(repo)}")
 
     # ---- search
     def review_requests(self) -> list:

@@ -21,6 +21,10 @@ Shapes (each a plain dict or list; a forge may carry more keys, the kernel reads
 - listed pull request (`list_prs`): {number, title, body, headRefName, headRefOid, baseRefName, url, createdAt, mergedAt,
   author: {login}, files: [{path}]}
 - review request (`review_requests`): {repo, number, title}
+- issue (`issue`, `create_issue`, `update_issue`): {number, title, body, state ("open"|"closed"), labels: [name, sorted],
+  author, assignees: [login], url}
+- issue comment (`issue_comments`, `add_issue_comment`, `edit_issue_comment`): {id, author, body, url, created, updated},
+  oldest first
 """
 from ..errors import CockpitError
 
@@ -37,8 +41,9 @@ CONDITIONAL_READS = "conditional-reads"  # "unchanged since" answers that cost n
 SEARCH = "search"                        # the PRs that ask the human for a review
 LISTING = "listing"                      # a repo's PRs by state, for the bump and base scans
 DIFF = "diff"                            # a PR's diff and the diff between two commits
+ISSUES = "issues"                        # a repo's issues: read, made, edited, commented on; a tracker may be made of them
 CAPABILITIES = (PULL_REQUESTS, DRAFT, REVIEW_THREADS, PENDING_REVIEWS, REACTIONS, CHECKS, RUNS, RERUN, CONDITIONAL_READS, SEARCH,
-                LISTING, DIFF)
+                LISTING, DIFF, ISSUES)
 
 
 class Unsupported(CockpitError):
@@ -121,6 +126,10 @@ class Forge:
         """The page of one CI run."""
         return f"{self.url(repo)}/actions/runs/{run_id}"
 
+    def issue_url(self, repo: str, number) -> str:
+        """The page of one issue of the repo."""
+        return f"{self.url(repo)}/issues/{number}"
+
     # ---- pull requests
     def pr(self, repo: str, number) -> dict:
         """One pull request."""
@@ -152,7 +161,7 @@ class Forge:
 
     # ---- labels and people
     def labels(self, repo: str, number) -> list:
-        """The pull request's label names, sorted."""
+        """The label names of the pull request, or of the issue, with that number, sorted."""
         self._no(PULL_REQUESTS)
 
     def repo_labels(self, repo: str) -> list:
@@ -160,19 +169,19 @@ class Forge:
         self._no(PULL_REQUESTS)
 
     def set_labels(self, repo: str, number, labels: list) -> None:
-        """The pull request carries exactly these labels."""
+        """The pull request, or the issue, carries exactly these labels."""
         self._no(PULL_REQUESTS)
 
     def add_labels(self, repo: str, number, labels: list) -> None:
-        """The pull request also carries these labels."""
+        """The pull request, or the issue, also carries these labels."""
         self._no(PULL_REQUESTS)
 
     def remove_label(self, repo: str, number, label: str) -> None:
-        """The pull request no longer carries that label."""
+        """The pull request, or the issue, no longer carries that label."""
         self._no(PULL_REQUESTS)
 
     def assign(self, repo: str, number, logins: list) -> None:
-        """Those people are assigned to the pull request."""
+        """Those people are assigned to the pull request, or to the issue."""
         self._no(PULL_REQUESTS)
 
     # ---- conversation
@@ -284,3 +293,28 @@ class Forge:
     def review_requests(self) -> list:
         """The open pull requests of the organisation that ask the human for a review."""
         self._no(SEARCH)
+
+    # ---- issues: an issue and a pull request of one repo never share a number
+    def issue(self, repo: str, number) -> dict:
+        """One issue. A number that is a pull request's is refused, never read as an issue."""
+        self._no(ISSUES)
+
+    def create_issue(self, repo: str, title: str, body: str, labels=(), assignees=()) -> dict:
+        """A new issue with those labels and people. The issue made (a dry run: {dry_run: True})."""
+        self._no(ISSUES)
+
+    def update_issue(self, repo: str, number, fields: dict) -> dict:
+        """Change an issue's title, body or state ("open", "closed"): only the fields named."""
+        self._no(ISSUES)
+
+    def issue_comments(self, repo: str, number, since=None) -> list:
+        """The issue's comments as issue comments, oldest first; with since (an ISO moment), those written or edited from then on."""
+        self._no(ISSUES)
+
+    def add_issue_comment(self, repo: str, number, body: str) -> dict:
+        """A comment on the issue. The issue comment made (a dry run: {dry_run: True})."""
+        self._no(ISSUES)
+
+    def edit_issue_comment(self, repo: str, comment_id, body: str) -> None:
+        """An issue's comment gets a new text."""
+        self._no(ISSUES)
