@@ -1,0 +1,112 @@
+# Architecture
+
+Where things are, and the exact steps for the four changes people make most. For the rules a change must keep, read
+[security.md](../security.md#invariants) first.
+
+## The repository
+
+| Path | What it is |
+|---|---|
+| `__init__.py`, `plugin.yaml` | The Hermes plugin entry: it registers cockpit's skills and the three hooks (`pre_tool_call`, `transform_tool_result`, `transform_terminal_output`). |
+| `bin/cockpit` | The launcher. It puts `kernel/` on the path, moves to the plugin's own `.venv` when the host's Python has no PyYAML, completes a bare `PATH`, and calls `cockpitlib.cli.main`. |
+| `kernel/cockpitlib/` | The kernel: about a hundred flat modules, grouped below. It knows no team, repo or product. |
+| `kernel/schema/` | JSON schemas of the pack files, generated, for editor completion. |
+| `hooks/` | The shell hooks Hermes runs: `egress.py` (the fail-closed check before a lane's tool call), `cursor.py` (the editor fence), `resume-context.sh`. |
+| `hermes_side/` | Small helpers that run inside Hermes's own interpreter (board writes, usage readers, the vault store, the hook probe). They import Hermes's modules and never `cockpitlib`. |
+| `cron/` | One script per scheduled job; each runs `cockpit <verb>` through `cron/run`. |
+| `dashboard/` | The HTTP routes (`dashboard/cockpit/routes.py`, `api.py`, `vault_routes.py`) and the web dashboard's tab. |
+| `desktop/` | The Desktop pages: sources in `desktop/src`, bundled into the committed `desktop/plugin.js`; JS tests in `desktop/test`. |
+| `souls/` | The kernel's role prompt for each kind of seat, and the rules common to all. |
+| `prompts/` | Named prompts a soul includes (`{{prompt:name}}`); a pack may replace one. |
+| `skills/` | Cockpit's own skills, which every seat reaches as `cockpit:<name>`. |
+| `packs/` | Two fixture packs for the tests. They are not examples to copy. |
+| `parity/` | The contract the Desktop page is held to: the routes it calls and its stylesheet. |
+| `scripts/` | `test` (the suite), `gen` (the generated references), `replay` (two kernels on the same records). |
+| `tests/` | The suite. A test name is a behaviour sentence; `tests/contract/` pins the shapes other code depends on. |
+| `docs/` | This documentation. `docs/reference/` is generated. |
+
+## The kernel, by area
+
+Each module's first docstring line says what it is. Grouped:
+
+| Area | Modules | What it holds |
+|---|---|---|
+| **The pack** | `pack`, `packkeys`, `packeffective`, `settings`, `environments`, `prompts`, `registry` | Loading and checking a pack; the key registry; the values in force; what the Settings page overlays; card kinds and kickoff modes. |
+| **The outbox and the gate** | `intents`, `outbox`, `gate`, `sequence`, `publish`, `gitpush`, `patchapply`, `infranote`, `localrefs`, `refusals`, `intentview`, `diffs` | Intent types and statuses; creating, verifying, endorsing and holding; the gatekeeper's sweep; publishing with read-back; what a push would send. |
+| **The fence** | `egress`, `fence`, `scrub`, `quoted`, `browsercard`, `plangate` | The command and tool check; the editor guard; secret masking; marking outside text as data; which browser a card may drive. |
+| **Code host and tracker** | `forge`, `gh`, `tracker`, `connector`, `prwatch`, `ciwatch`, `trackerwatch`, `owners` | The code host through its command line; the tracker's three kinds; the pull-request, CI and tracker watches. |
+| **The board and cards** | `kanban`, `kickoff`, `decompose`, `capacity`, `lanes`, `halt`, `resume`, `answers`, `asks`, `lend`, `advise` | Reading and writing the board; starting a card; the breakdown after go; seats and capacity; questions, approvals, loans, the advisor. |
+| **Seats and setup** | `setup`, `doctor`, `hookprobe`, `hermesrt`, `migrate`, `migration` | Creating seats, the board and crons; the health check; the live probe of a newer Hermes; running helpers inside Hermes; migrations. |
+| **Slots and worktrees** | `slots`, `worktree`, `cleanup`, `gates`, `helpers` | Slot ownership and the pack's runtime commands; a ticket's checkouts; the stale-worktree pass; repo gates; helpers. |
+| **Testing** | `testflow`, `record`, `cdpws`, `qaview` | When a test run may leave the machine; failure videos; the DevTools client; QA evidence as the page reads it. |
+| **The vault** | `vault`, `vaultkey`, `vaultbook`, `lanevault`, `accounts` | The wrapped key; the private key's state; the human's vault book; a seat's own store; declared accounts. |
+| **Housekeeping and watchers** | `housekeeping`, `ops`, `health`, `recordwrite`, `statecommit`, `notify`, `standupnote`, `window`, `advisories/` | The minute pass; what the crons run; watcher health; committing records; notifications; the standup note; the advisory watch. |
+| **What the pages read** | `acts`, `boardview`, `lanefeed`, `lanetranscripts`, `activity`, `inbox`, `ownrows`, `mapbuild`, `render`, `chat`, `livecli`, `skilllog` | What the page buttons change; the board, Live, activity and Inbox as the pages read them; markdown to safe HTML; the chat terminal. |
+| **Usage and budget** | `usage`, `quota`, `pace`, `plan` | Token totals; provider quotas the budget gate respects; plan pace; the plan file. One more module here, named after the coding tool it reads, asks a subscription's own usage windows. |
+| **Itself** | `cli`, `api`, `describe`, `selfupdate`, `afterupdate`, `errors`, `paths`, `store`, `timeutil` | The command line; the functions a plugin may call; the kernel as data; the self-update; errors, paths, atomic records. |
+
+House rules that explain the shape of the code:
+
+- **Imports are relative, and often inside a function.** That is how a hundred flat modules avoid import cycles.
+- **A docstring is one declarative sentence** stating the behaviour or the invariant.
+- **Errors** are `CockpitError` (exit 1), `PackError` (2), `UsageError` (2; its message carries an example of the right
+  form) and `Conflict`, all in `errors.py`.
+- **A path built from a ticket key or a name** goes through `paths.segment`, `paths.inside` or
+  `intents.ticket_folder`, never a bare `os.path.join`.
+- **Text from outside** (a tracker, a pull request, a log) goes through `quoted` before it reaches a card or a prompt.
+- **Public names are never renamed in place.** A pack key, an intent type, a verb, an environment variable, a route or
+  a record's file name gets a new spelling as an alias; the old one stays accepted.
+
+## Adding a pack key
+
+1. Add the key to `KNOWN` in `pack.py` (or to the key set of its block: `SLOT_KEYS`, `TRACKER_KEYS`, `FORGE_KEYS`, ...).
+2. Write a `_key(data)` validator whose `PackError` states the valid shape, and call it from `_load`.
+3. Add its entry to `packkeys.py`: path, type, one-sentence doc, example, and the default with the place that reads it.
+4. A default applied where the key is read (`.get("key") or DEFAULT`) goes on the reviewed list
+   `tests/contract/pack-defaults.json`.
+5. **An absent key is exactly today's behaviour.** Test that, on both fixture packs.
+6. Run `scripts/gen`, and the tests `tests/test_the_key_registry_matches_the_validators.py`,
+   `tests/test_no_default_hides_from_the_registry.py`, `tests/test_generated_docs_are_current.py` and
+   `tests/test_both_fixture_packs_fit_the_editor_schemas.py`.
+
+## Adding a command
+
+1. Write `cmd_<verb>(argv) -> int` in `cli.py`, with a docstring that starts with its usage.
+2. Add an example to `EXAMPLES`, and its options to `FLAGS` (or the verb to `SELF_PARSED` when it checks its own, or to
+   `ZERO_ARGS` when it takes none).
+3. Register it in `COMMANDS`.
+4. An existing test asserts that every example parses and that every command refuses an unknown option with exit 2.
+   Keep that true. A human-only command calls `outbox.human_gate`.
+5. Run `scripts/gen`: `docs/reference/cli.md` and `cockpit describe --json` both follow the tables.
+
+## Adding an HTTP route
+
+1. Add a nested `@router.get(...)` or `@router.post(...)` function inside `mount()` in `dashboard/cockpit/routes.py`.
+   Start it with `pack = _guard()`, check a ticket key with `_ticket(pack, ...)`, and wrap an act in `_act(...)`.
+2. A human-only act calls `human_gate` there too: the route has no authentication of its own
+   ([security.md](../security.md#trust-boundaries)).
+3. List the route in `parity/contract.json`. `tests/test_routes.py` calls every listed route.
+4. A `GET` should read. If it must run pack code or write a file, say so in `docs/security.md`.
+
+## Adding a Desktop view
+
+1. Add `desktop/src/views/<name>.js` and import it in `desktop/src/app.js`.
+2. Styles go through `desktop/src/lib/sdk.js`; text the page prints names no AI vendor or product
+   (`tests/grep_tokens.py` scans the bundle).
+3. Add its rules to `desktop/test/rules.mjs` and run `npm test` in `desktop/`.
+4. Rebuild and commit the bundle: `cd desktop && npm ci && npm run build`, then commit `desktop/plugin.js`. A test
+   rebuilds the bundle and compares, so a source change without its bundle fails.
+
+## Tests
+
+- One behaviour sentence per test name: `test_a_missing_ticket_is_not_invented`.
+- Where a pack matters, parametrize over **both** fixture packs and derive identifiers from the pack's own values.
+- The `env` fixture gives a workspace with the fixture repos; `bare` gives one without. No test reads the machine's own
+  installation.
+- The coverage gate is 99% of lines. Assert behaviour, not that lines ran.
+- Run a file with `scripts/test -q tests/<file>.py`; `scripts/test` alone runs the suite on several workers.
+
+## Generated files
+
+`scripts/gen` writes `docs/reference/*.md` and `kernel/schema/*.schema.json` from the code, and `scripts/gen --check`
+fails when a committed one is stale. Never edit them by hand: change the table they come from.
