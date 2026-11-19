@@ -11,7 +11,7 @@ from .setup import gateway_down, gateway_status, gateway_up, setup as do_setup
 
 
 EXAMPLES = {
-    "pack": "cockpit pack check",
+    "pack": "cockpit pack check | cockpit pack effective [--json] [--sources] | cockpit pack explain forge.bump_batch [--json]",
     "setup": "cockpit setup",
     "update": "cockpit update check | cockpit update apply [--no-restart]",
     "apply": "cockpit apply",
@@ -57,6 +57,7 @@ EXAMPLES = {
                "[--max-seconds 180] [--url-contains /editor] | record stop --session tester-1-TASK-100 | record status"),
 }
 FLAGS = {
+    "pack": {"--json", "--sources"},
     "publish": {"--dry-run", "--approve", "--id", "--all"},
     "advisories": {"--note"},
     "export": {"--keep"},
@@ -153,8 +154,31 @@ def _pack():
 
 
 def cmd_pack(argv) -> int:
+    """cockpit pack check | effective [--json] [--sources] | explain <key> [--json]: the bound pack, checked; every
+    setting with the value in force (and where it came from); one key with its meaning."""
     if not argv:
         _header("missing argument", "cockpit pack check")
+        return 2
+    flags = [word for word in argv if word.startswith("--")]
+    words = [word for word in argv if not word.startswith("--")]
+    if words[:1] == ["effective"]:
+        if _fits(words, 1, 1, "cockpit pack effective [--json] [--sources]"):
+            return 2
+        from .packeffective import render
+        print(render(_pack(), sources="--sources" in flags, as_json="--json" in flags))
+        return 0
+    if words[:1] == ["explain"]:
+        usage = "cockpit pack explain forge.bump_batch [--json]"
+        if "--sources" in flags:
+            _header("unknown option --sources", usage)
+            return 2
+        if _fits(words, 2, 2, usage):
+            return 2
+        from .packeffective import explain, render_explain
+        print(render_explain(explain(_pack(), words[1]), as_json="--json" in flags))
+        return 0
+    if flags:   # check takes no option, as before these two verbs brought theirs
+        _header("unknown option " + flags[0], "cockpit pack check")
         return 2
     if argv[0] != "check":
         _header("invalid value", "cockpit pack check")
