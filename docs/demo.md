@@ -46,4 +46,5 @@ or written. Without `--keep`, the sandbox is removed when the demo ends, whether
 
 The demo's forge and tracker are the same ones a pack can use for real while you try the pipeline out: see
 [quickstart.md](quickstart.md) for a first pack of your own, and [customize/tracker-command.md](customize/tracker-command.md)
-for the tracker kinds.
+for the tracker kinds ([customize/tracker-github-issues.md](customize/tracker-github-issues.md) when your tickets are
+GitHub issues).

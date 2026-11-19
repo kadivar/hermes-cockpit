@@ -11,7 +11,7 @@ DEFAULT = "connector"
 CANONICAL = "jira"                 # the REST tracker's documented name
 ALIASES = {"rest": CANONICAL}      # another name it is accepted under
 KINDS = {"jira": ("jira", "JiraTracker"), "connector": ("jira", "ConnectorTracker"), "command": ("command", "CommandTracker"),
-         "local": ("local", "LocalTracker")}
+         "local": ("local", "LocalTracker"), "github-issues": ("github_issues", "GitHubIssuesTracker")}
 NAMES = ("connector", "rest", *[name for name in KINDS if name != "connector"])   # every spelling a pack may write
 
 
@@ -31,9 +31,10 @@ def implementation(kind: str):
     return getattr(importlib.import_module(f"{__name__}.{module}"), name)
 
 
-def make(config, dry_run: bool = False) -> Tracker:
-    """The tracker of that tracker section, as the human."""
-    return implementation(kind_of(config))(config, dry_run)
+def make(config, dry_run: bool = False, pack=None) -> Tracker:
+    """The tracker of that tracker section, as the human; one whose tickets live on the pack's forge is handed the pack too."""
+    made = implementation(kind_of(config))
+    return made(config, dry_run, pack=pack) if made.over_forge else made(config, dry_run)
 
 
 def offers(config) -> frozenset:

@@ -10,7 +10,10 @@
   "testflow.results_file",
   "testflow.title",
   "tracker.browse_url",
+  "tracker.closed_statuses",
   "tracker.local",
-  "tracker.reads"
+  "tracker.reads",
+  "tracker.repo",
+  "tracker.status_labels"
  ]
 }

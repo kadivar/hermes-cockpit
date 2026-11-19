@@ -1677,11 +1677,15 @@
           "type": "array"
         },
         "browse_url": {
-          "description": "A ticket's page as a template with {key}, and {url} (tracker.url) or {project} (the key's project) where they go; <url>/browse/<key> when unset.",
+          "description": "A ticket's page as a template with {key} or {number} (the number the key ends with), and {url} (tracker.url) or {project} (the key's project) where they go; <url>/browse/<key> when unset, and the issue's own page for tracker.kind github-issues.",
           "type": [
             "string",
             "null"
           ]
+        },
+        "closed_statuses": {
+          "description": "For tracker.kind github-issues, the statuses of tracker.status_labels that a closed issue has; the others are an open issue's.",
+          "type": "array"
         },
         "command": {
           "description": "The pack's own tracker command ({pack} filled in), which receives each intent.",
@@ -1702,7 +1706,7 @@
           ]
         },
         "kind": {
-          "description": "How the tracker is reached: Hermes's connector, Jira's REST API (jira; rest is accepted as another name for it), the pack's command, or tickets kept in files (local).",
+          "description": "How the tracker is reached: Hermes's connector, Jira's REST API (jira; rest is accepted as another name for it), the pack's command, tickets kept in files (local), or the issues of the pack's forge (github-issues).",
           "type": [
             "string",
             "null"
@@ -1713,6 +1717,7 @@
             "jira",
             "command",
             "local",
+            "github-issues",
             null
           ]
         },
@@ -1746,6 +1751,13 @@
         "reads": {
           "description": "The read actions a tracker command answers besides summary (comments, me, status): the comment watch and the standup note's statuses use them; one not named is never run.",
           "type": "array"
+        },
+        "repo": {
+          "description": "For tracker.kind github-issues, the repo of repos.yaml whose issues are the tickets (<project>-<n> is issue n); the first repo when unset.",
+          "type": "string"
+        },
+        "status_labels": {
+          "description": "For tracker.kind github-issues, the statuses beside Open and Closed, each with the label that carries it, in the order they are looked for."
         },
         "summary_max": {
           "description": "The longest summary a created ticket may have.",
