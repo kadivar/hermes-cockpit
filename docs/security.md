@@ -142,8 +142,13 @@ nothing else:
 
 Every advisory request carries the user agent `cockpit-advisories/1 (stack watch; read-only)`.
 
-The Desktop pages add two of their own, loaded by the page and not by the kernel: the terminal widget of the Chat pane
-from `cdn.jsdelivr.net`, and the diagram module from the URL in `desktop.mermaid_url` (none unless the pack names one).
+The Desktop pages add one of their own, loaded by the page and not by the kernel: the diagram module from the URL in
+`desktop.mermaid_url` (none unless the pack names one). That module is **pack-trusted code**: the pack chooses the
+address, the page imports whatever it serves with no integrity check, and it runs in a sandboxed frame that holds the
+diagram's source and nothing else of the page. Name an address you control or trust as you trust the pack itself.
+
+The terminal widget of the Chat pane is not fetched: it is part of the committed bundle, written into the terminal
+frame's own page ([THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) names it and its licence).
 
 Everything else that leaves the machine is the lanes' own traffic (their model provider, the staging origins they
 browse), which Hermes makes, within the egress rules.

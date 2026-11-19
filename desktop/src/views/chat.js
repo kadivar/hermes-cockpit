@@ -1,5 +1,11 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useQuery, CTX, h, sub, mono, stroke, btn, ago, post, SandboxedFrame } from '../lib/sdk.js'
+// the terminal widget, bundled as text and written into the frame's own page: the page fetches nothing at run time
+import xtermLib from '@xterm/xterm/lib/xterm.js' with { type: 'text' }
+import xtermCss from '@xterm/xterm/css/xterm.css' with { type: 'text' }
+import fitLib from '@xterm/addon-fit/lib/addon-fit.js' with { type: 'text' }
+// code as an inline script may carry it: no closing tag ends the script early, and no map is asked for
+const inline = (code) => code.replace(/<\/script/gi, '<\\/script').replace(/\/\/# sourceMappingURL=\S+/g, '')
 
 let termSeq = 0
 
@@ -48,8 +54,8 @@ function TerminalModal({ ticket, from, card, onClose }) {
     tick(); return () => { stop = true }
   }, [state.phase, ticket])
   useEffect(() => { const k = (e) => { if (e.key === 'Escape' && e.target === document.body) onClose() }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [])
-  const page = `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css"><style>html,body{margin:0;height:100%;background:#0d1117;overflow:hidden}#t{position:absolute;inset:0;padding:6px}</style></head><body><div id="t"></div>
-<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"></script><script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js"></script>
+  const page = `<!doctype html><html><head><meta charset="utf-8"><style>${xtermCss}</style><style>html,body{margin:0;height:100%;background:#0d1117;overflow:hidden}#t{position:absolute;inset:0;padding:6px}</style></head><body><div id="t"></div>
+<script>${inline(xtermLib)}</script><script>${inline(fitLib)}</script>
 <script>
 const ID = ${JSON.stringify(id)}; const post = (m) => parent.postMessage(Object.assign({ cockpitTerm: ID }, m), '*');
 const enc = (s) => { const b = new TextEncoder().encode(s); let x = ''; for (const c of b) x += String.fromCharCode(c); return btoa(x) };
