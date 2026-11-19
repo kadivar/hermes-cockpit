@@ -29,7 +29,6 @@ test = [
 dev = [
   "ruff==0.17.6",
   "mypy==2.4.1",
-  "types-PyYAML",
 ]
 
 [tool.setuptools.packages.find]
@@ -55,6 +54,30 @@ source = ["cockpitlib", "dashboard.cockpit"]
 fail_under = 99
 show_missing = true
 skip_empty = true
+
+[tool.mypy]
+# A ratchet, not a clean bill: scripts/baselines counts the errors per file (tests/contract/type-errors.json) and the
+# `typecheck` step of scripts/check fails when a file's count rises. One verdict on every machine: the oldest supported
+# Python and one platform, whatever the checker runs on.
+python_version = "3.11"
+platform = "linux"
+mypy_path = "kernel:."
+explicit_package_bases = true
+namespace_packages = true
+scripts_are_modules = true
+check_untyped_defs = false
+
+# What is installed beside the code is read as untyped, so the count does not move with a dependency's release:
+# the web framework and the YAML reader, Hermes's own modules (there only inside Hermes), and the two modules the
+# hooks and the replay script find through a path they set when they start.
+[[tool.mypy.overrides]]
+module = [
+  "yaml", "yaml.*", "fastapi", "fastapi.*", "starlette", "starlette.*", "pydantic", "pydantic.*", "packaging", "packaging.*",
+  "hermes_cli", "hermes_cli.*", "agent", "agent.*", "hermes_bootstrap", "tools", "tools.*", "model_tools",
+  "_boot", "replay_support", "replay_support.*",
+]
+follow_imports = "skip"
+ignore_missing_imports = true
 
 [tool.ruff]
 line-length = 120

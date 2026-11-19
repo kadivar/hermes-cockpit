@@ -174,7 +174,14 @@ def complexity_problems(baseline: dict, measured: dict) -> list:
 ERROR = re.compile(r"^(?P<file>[^:\n]+):\d+(?::\d+)?: error: ")
 
 
-def has_mypy(python: str = sys.executable) -> bool:
+def interpreter(root: str = ROOT) -> str:
+    """The interpreter scripts/test runs: the checkout's own venv when it has one, else this one. The tools of the
+    `dev` extra are installed there, whichever python started this script."""
+    local = os.path.join(root, ".venv", "bin", "python")
+    return local if os.access(local, os.X_OK) else sys.executable
+
+
+def has_mypy(python: str) -> bool:
     done = subprocess.run([python, "-m", "mypy", "--version"], capture_output=True, check=False)
     return done.returncode == 0
 
@@ -190,7 +197,7 @@ def type_errors(output: str) -> dict:
     return dict(sorted(found.items()))
 
 
-def run_mypy(root: str = ROOT, python: str = sys.executable) -> tuple:
+def run_mypy(root: str, python: str) -> tuple:
     """(exit status, output) of the checker over the typed code, with the settings pyproject.toml gives it."""
     argv = [python, "-m", "mypy", "--no-error-summary", "--no-color-output", "--hide-error-context"]
     argv += sources(TYPED, root)
@@ -243,10 +250,11 @@ def do_complexity(root: str, check: bool) -> int:
 
 
 def do_types(root: str, check: bool) -> int:
-    if not has_mypy():
-        print("types: mypy is not installed in this interpreter (the `dev` extra: requirements-dev.lock)")
+    python = interpreter(root)
+    if not has_mypy(python):
+        print(f"types: mypy is not installed in {python} (the `dev` extra: requirements-dev.lock)")
         return NO_MYPY
-    code, output = run_mypy(root)
+    code, output = run_mypy(root, python)
     counted = type_errors(output)
     if code not in (0, 1) or (code == 1 and not counted):
         print(output.strip()[-2000:])

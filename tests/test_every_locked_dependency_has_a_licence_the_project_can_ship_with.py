@@ -17,7 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # is here.
 ALLOWED = {"MIT", "ISC", "0BSD", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "PSF-2.0", "Python-2.0"}
 # One package, one licence, one reason on the docs page: never a licence for every package.
-REVIEWED = {"certifi": "MPL-2.0"}
+REVIEWED = {"certifi": "MPL-2.0", "pathspec": "MPL-2.0"}
 # What an older package states in a classifier instead of an expression.
 CLASSIFIERS = {
     "License :: OSI Approved :: MIT License": "MIT",
@@ -37,7 +37,9 @@ def _locked(name: str) -> list:
         )
 
 
-PYTHON = sorted(set(_locked("requirements.lock")) | set(_locked("requirements-test.lock")))
+# the tools' lock too: they are never shipped, and their licences are still read, so the page says what is installed
+LOCKS = ("requirements.lock", "requirements-test.lock", "requirements-dev.lock")
+PYTHON = sorted({name for lock in LOCKS for name in _locked(lock)})
 NODE = sorted(path.split("node_modules/")[-1] for path in NODE_LOCK["packages"] if path)
 
 
@@ -127,5 +129,5 @@ def test_every_reviewed_exception_is_explained_on_the_page_and_still_locked():
 
 
 def test_the_page_lists_no_package_that_is_not_locked():
-    rows = set(re.findall(r"(?m)^\| `([^`*]+)` \| [^|]+ \| (?:run time|tests only|bundled|build)", PAGE))
+    rows = set(re.findall(r"(?m)^\| `([^`*]+)` \| [^|]+ \| (?:run time|tests only|tools only|bundled|build)", PAGE))
     assert rows == set(PYTHON) | {name for name in NODE if not name.startswith("@esbuild/")}

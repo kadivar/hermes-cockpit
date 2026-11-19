@@ -54,6 +54,7 @@ jobs:
           CHECK_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
           # a contributor without the dev extra gets a skip and the line that installs it; here the step must run
           CHECK_LINT: required
+          CHECK_TYPES: required
           # the names of the places this tool was first used in are a secret, never a file of the repository: the
           # token step writes them to a file of this run and hands it to the guard. A push to the default branch fails
           # without the secret; a pull request from a fork has no secrets and runs with the committed lists alone

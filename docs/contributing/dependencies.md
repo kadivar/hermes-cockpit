@@ -10,6 +10,8 @@ Two kinds of dependency:
   copyright and licence text.
 - **Required at install time**: packages the installer fetches from a package index (`requirements.lock`,
   `requirements-test.lock`, `desktop/package-lock.json`). They are not copied here; the lists below name them.
+- **Tools that read the code**: the linter and the type checker (`requirements-dev.lock`). `scripts/check` and CI run
+  them; the project never imports them and a user of it never installs them.
 
 ## Licences a dependency may have
 
@@ -30,10 +32,12 @@ entry among the exceptions below, with the reason.
 | Package | Licence | Why it is accepted |
 |---|---|---|
 | `certifi` | MPL-2.0 | Installed only for the tests (the HTTP client the test client speaks through brings it), never imported by the project and never distributed with it. The Free Software Foundation's licence list names MPL-2.0 as compatible with version 3 of the GNU licences; the owner should confirm this entry. |
+| `pathspec` | MPL-2.0 | Installed only with the type checker, which reads ignore patterns through it: a tool that is run on the code, never imported by the project and never distributed with it. The same licence and the same reasoning as `certifi` above; the owner should confirm this entry. |
 
 ## Python packages
 
-From `requirements.lock` (run time) and `requirements-test.lock` (run time and tests). None is distributed with the
+From `requirements.lock` (run time), `requirements-test.lock` (run time and tests) and `requirements-dev.lock` (the
+tools, which also use `typing-extensions`). None is distributed with the
 project.
 
 | Package | Licence | Used |
@@ -41,6 +45,7 @@ project.
 | `annotated-doc` | MIT | run time |
 | `annotated-types` | MIT | run time |
 | `anyio` | MIT | run time |
+| `ast-serialize` | MIT | tools only |
 | `attrs` | MIT | tests only |
 | `certifi` | MPL-2.0 | tests only |
 | `coverage` | Apache-2.0 | tests only |
@@ -53,8 +58,12 @@ project.
 | `iniconfig` | MIT | tests only |
 | `jsonschema` | MIT | tests only |
 | `jsonschema-specifications` | MIT | tests only |
+| `librt` | MIT | tools only |
+| `mypy` | MIT | tools only |
+| `mypy-extensions` | MIT | tools only |
 | `opentelemetry-api` | Apache-2.0 | run time |
 | `packaging` | Apache-2.0 OR BSD-2-Clause | tests only |
+| `pathspec` | MPL-2.0 | tools only |
 | `pluggy` | MIT | tests only |
 | `pydantic` | MIT | run time |
 | `pydantic-core` | MIT | run time |
@@ -65,6 +74,7 @@ project.
 | `pyyaml` | MIT | run time |
 | `referencing` | MIT | tests only |
 | `rpds-py` | MIT | tests only |
+| `ruff` | MIT | tools only |
 | `starlette` | BSD-3-Clause | run time |
 | `typing-extensions` | PSF-2.0 | run time |
 | `typing-inspection` | MIT | run time |
@@ -88,6 +98,7 @@ run time and is installed here for the tests.
 
 ## After a change to a dependency
 
-Run `scripts/lock` (Python) or `npm install` in `desktop/` (the page), correct the tables above, and run
+Run `scripts/lock` (Python; `scripts/lock --dev` writes the tools' lock alone) or `npm install` in `desktop/` (the
+page), correct the tables above, and run
 `scripts/check --quick`: the structure test names a package whose licence is not on the list or whose row here is
 missing or stale. A new dependency also needs a proposal (`docs/proposals/`).

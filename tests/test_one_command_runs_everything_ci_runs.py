@@ -76,6 +76,7 @@ def test_with_no_selection_every_step_runs_cheapest_first():
         "generated",
         "tokens",
         "lint",
+        "typecheck",
         "structure",
         "security-surface",
         "tests",
@@ -86,7 +87,15 @@ def test_with_no_selection_every_step_runs_cheapest_first():
 
 
 def test_quick_is_everything_before_the_suite():
-    assert check.select(quick=True) == ["env", "generated", "tokens", "lint", "structure", "security-surface"]
+    assert check.select(quick=True) == [
+        "env",
+        "generated",
+        "tokens",
+        "lint",
+        "typecheck",
+        "structure",
+        "security-surface",
+    ]
 
 
 def test_only_runs_the_named_ids_in_running_order_and_coverage_brings_the_suite():
@@ -341,6 +350,8 @@ def _tree(tmp_path, tokens_exit=0, python_ok=True, tools=""):
         "#!/usr/bin/env bash\n"
         + ('if [ "$1" = "-c" ]; then exit %d; fi\n' % (0 if python_ok else 1))
         + ('if [ "$1" = "-m" ]; then shift\n' + (tools or "exit 1") + "\nfi\n")
+        # a script of the tree is run as itself; anything else this stand-in is handed is the token scan
+        + 'if [ -x "$1" ] && [ "${1#scripts/}" != "$1" ]; then exec "$@"; fi\n'
         + (
             'if [ "%d" != "0" ]; then echo "ui-vendor-names.txt: Vendor in docs/guide.md"; exit 1; fi\necho "tokens ok"\n'
             % tokens_exit
@@ -475,7 +486,7 @@ def test_an_unknown_id_exits_two_and_names_the_ids(tmp_path):
     done = _check(_tree(tmp_path), "--only", "nope")
     assert (
         done.returncode == 2
-        and "env, generated, tokens, lint, structure, security-surface, tests, coverage, dashboard, desktop"
+        and "env, generated, tokens, lint, typecheck, structure, security-surface, tests, coverage, dashboard, desktop"
         in done.stderr
     )
     assert "CHECK" not in done.stdout
@@ -564,3 +575,68 @@ def test_a_linter_that_stops_without_a_finding_still_fails_lint(tmp_path):
 def test_ci_requires_the_lint_step_and_installs_its_tools_from_their_lock():
     ci = open(os.path.join(ROOT, ".github", "workflows", "ci.yml"), encoding="utf-8").read()
     assert "CHECK_LINT: required" in ci and "pip install --require-hashes -r requirements-dev.lock" in ci
+    assert "CHECK_TYPES: required" in ci
+
+
+# ---------- the typecheck step ----------
+
+MYPY = """if [ "$1" = "mypy" ] && [ "$2" = "--version" ]; then echo "mypy 0.0"; exit 0; fi
+exit 1"""
+BASELINES = '#!/usr/bin/env bash\necho "$0 $*" > "$(dirname "$0")/../asked.txt"\n%s\n'
+
+
+def _typed(tmp_path, script):
+    tree = _tree(tmp_path, tools=MYPY)
+    (tree / "scripts" / "baselines").write_text(BASELINES % script, encoding="utf-8")
+    (tree / "scripts" / "baselines").chmod(0o755)
+    return tree
+
+
+def test_typecheck_without_its_tool_is_skipped_and_fails_where_the_run_requires_it(tmp_path):
+    tree = _tree(tmp_path)
+    done = _check(tree, "--only", "typecheck")
+    assert done.returncode == 0 and "-- typecheck: skip · mypy is not installed: uv pip install" in done.stdout
+    required = _check(tree, "--only", "typecheck", CHECK_TYPES="required")
+    assert required.returncode == 1 and required.stdout.strip().splitlines()[-1] == "CHECK fail · typecheck"
+    assert "mypy is not installed and CHECK_TYPES=required" in required.stdout
+
+
+def test_typecheck_passes_when_no_file_is_worse_than_its_baseline(tmp_path):
+    tree = _typed(tmp_path, 'echo "types: no file is worse than its baseline (12 errors counted)"; exit 0')
+    done = _check(tree, "--only", "typecheck", CHECK_TYPES="required")
+    assert done.returncode == 0
+    assert "-- typecheck: pass · types: no file is worse than its baseline (12 errors counted)" in done.stdout
+    # the interpreter the suite runs is the one that runs the checker
+    assert "$ .venv/bin/python scripts/baselines --check types" in done.stdout
+
+
+def test_a_file_with_more_type_errors_than_its_count_fails_typecheck_and_is_named(tmp_path):
+    said = (
+        'echo \'kernel/a.py:3: error: Item "None" has no attribute "get"  [union-attr]\'; '
+        "echo 'kernel/a.py has 3 type errors, 2 are allowed: fix the new ones'; "
+        "echo 'kernel/b.py has 1 type error(s) and none are allowed there: fix them'; "
+        "echo 'types: 2 problem(s)'; exit 1"
+    )
+    tree = _typed(tmp_path, said)
+    done = _check(tree, "--only", "typecheck", "--json")
+    assert done.returncode == 1 and "-- typecheck: fail · types: 2 problem(s)" in done.stdout
+    row = json.loads((tree / "check-result.json").read_text(encoding="utf-8"))["checks"][0]
+    assert [(item["test"], item["file"]) for item in row["failures"]] == [
+        ("types", "kernel/a.py"),
+        ("types", "kernel/b.py"),
+    ]
+    assert row["failures"][0]["message"] == "kernel/a.py has 3 type errors, 2 are allowed: fix the new ones"
+
+
+def test_a_checker_that_stops_without_a_verdict_fails_typecheck(tmp_path):
+    tree = _typed(tmp_path, "echo 'types: the type checker stopped without a verdict'; exit 1")
+    done = _check(tree, "--only", "typecheck", "--json")
+    row = json.loads((tree / "check-result.json").read_text(encoding="utf-8"))["checks"][0]
+    assert done.returncode == 1 and row["failures"] == [
+        {
+            "test": "types",
+            "file": "scripts/baselines",
+            "line": None,
+            "message": "types: the type checker stopped without a verdict",
+        }
+    ]

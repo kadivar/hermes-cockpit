@@ -30,6 +30,7 @@ IDS = (
     "generated",
     "tokens",
     "lint",
+    "typecheck",
     "structure",
     "security-surface",
     "tests",
@@ -562,6 +563,24 @@ def step_lint(options) -> list:
     return [check("lint", "pass", "no rule finding, and every file is in the formatter's layout")]
 
 
+def step_typecheck(options) -> list:
+    """The type checker's errors against their baseline (scripts/baselines --check types): a file may have as many as
+    tests/contract/type-errors.json counts for it and no more. Without the tool the step is skipped; CI requires it."""
+    if not tool("mypy"):
+        return without("typecheck", "mypy", options.require_types, "CHECK_TYPES")
+    code, output = run([python(), os.path.join("scripts", "baselines"), "--check", "types"])
+    last = (output.strip().splitlines() or [f"scripts/baselines exited {code}"])[-1]
+    if not code:
+        return [check("typecheck", "pass", last)]
+    problems = []
+    for line in output.splitlines():
+        # `<file> has <n> type error(s) …`, after the checker's own lines for that file
+        match = re.match(r"^(\S+) has \d+ type errors?\b.*$", line)
+        if match:
+            problems.append(failure("types", match.group(1), None, line))
+    return [check("typecheck", "fail", last, problems or [failure("types", "scripts/baselines", None, last)])]
+
+
 def _pytest(argv: list, workers: str) -> tuple:
     """scripts/test with a junit report: (exit status, output, the report's text)."""
     folder = tempfile.mkdtemp(prefix="check-")
@@ -669,6 +688,7 @@ STEPS = {
     "generated": step_generated,
     "tokens": step_tokens,
     "lint": step_lint,
+    "typecheck": step_typecheck,
     "structure": step_structure,
     "security-surface": step_surface,
     "tests": step_tests,
@@ -685,7 +705,8 @@ def parser() -> argparse.ArgumentParser:
         "script, never for a result you report. CHECK_BASE is --base; CHECK_COVERAGE=0 is --no-coverage. "
         "COCKPIT_EXTRA_TOKENS names a local file of private names the token guard also refuses; in CI their text "
         "comes as EXTRA_TOKENS, and CHECK_EXTRA_TOKENS=required fails the tokens step when it is empty. "
-        "lint is skipped where its tool is not installed; CHECK_LINT=required fails it instead.",
+        "lint and typecheck are skipped where their tool is not installed; CHECK_LINT=required and "
+        "CHECK_TYPES=required fail them instead.",
     )
     made.add_argument(
         "--only", default="", metavar="ID[,ID…]", help="run these ids only; coverage brings tests with it"
@@ -713,6 +734,14 @@ def parser() -> argparse.ArgumentParser:
     return made
 
 
+def required(options) -> None:
+    """Which steps this run may not skip. CI sets these; a contributor's machine leaves them unset, and a step whose
+    tool or secret is missing is then a skip that says what to install or set."""
+    options.require_extra = os.environ.get("CHECK_EXTRA_TOKENS", "") == "required"
+    options.require_lint = os.environ.get("CHECK_LINT", "") == "required"
+    options.require_types = os.environ.get("CHECK_TYPES", "") == "required"
+
+
 def main(argv=None) -> int:
     options = parser().parse_args(argv)
     if options.reports:
@@ -732,8 +761,7 @@ def main(argv=None) -> int:
     options.enforce = not options.no_coverage and os.environ.get("CHECK_COVERAGE", "1") != "0"
     # taken out of the environment at once: no later step, and no test, inherits the private names
     options.extra_tokens = os.environ.pop("EXTRA_TOKENS", "")
-    options.require_extra = os.environ.get("CHECK_EXTRA_TOKENS", "") == "required"
-    options.require_lint = os.environ.get("CHECK_LINT", "") == "required"
+    required(options)
     options.surface = []
     checks, stopped = [], ""
     for name in options.selected:
