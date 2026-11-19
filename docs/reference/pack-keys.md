@@ -174,6 +174,25 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 | `hours.pr_stale_hours` | number |  | `72` (also when empty or 0) | How long a watched PR may go without activity before it is called stale. | `48` |
 | `hours.retry_seconds` | number |  | `0` (also when empty or 0) | How long a cron job waits before its one retry. | `5` |
 
+### standup
+
+| Key | Type | Notes | Default | What it does | Example |
+|---|---|---|---|---|---|
+| `standup` | map |  |  | How the standup note reads: its headings, the order of its sections and its chat-formatted file. | `{"sections": {"also": ""}}` |
+| `standup.sections` | map |  |  | The note's headings by section; a section left out keeps the kernel's heading. | `{"testings": "Tested:"}` |
+| `standup.sections.testings` | str |  | `"Testings:"` (also when the key has no value) | The standup note's heading for tickets tested for a colleague; empty hides the section. | `Tested:` |
+| `standup.sections.developments` | str |  | `"Developments:"` (also when the key has no value) | The standup note's heading for our own tickets with a push or a pull request; empty hides the section. | `Built:` |
+| `standup.sections.opened` | str |  | `"Opened PRs:"` (also when the key has no value) | The standup note's heading for the opened half of the developments; empty hides the section. | `Opened:` |
+| `standup.sections.merged` | str |  | `"Merged:"` (also when the key has no value) | The standup note's heading for the merged half of the developments; empty hides the section. | `Landed:` |
+| `standup.sections.reviews` | str |  | `"PR reviews:"` (also when the key has no value) | The standup note's heading for pull requests reviewed; empty hides the section. | `Reviewed:` |
+| `standup.sections.bumps` | str |  | `"Dependency bumps:"` (also when the key has no value) | The standup note's heading for dependency bump batches; empty hides the section. | `Dependencies:` |
+| `standup.sections.created` | str |  | `"Tickets created:"` (also when the key has no value) | The standup note's heading for tracker tickets created; empty hides the section. | `Tickets opened:` |
+| `standup.sections.closed` | str |  | `"Closed:"` (also when the key has no value) | The standup note's heading for tickets closed; empty hides the section. | `Done:` |
+| `standup.sections.also` | str |  | `"Also:"` (also when the key has no value) | The standup note's heading for tickets with other acts only; empty hides the section. | `Other:` |
+| `standup.sections.waiting` | str |  | `"Waiting on colleagues:"` (also when the key has no value) | The standup note's heading for what waits on a colleague; empty hides the section. | `Waiting on others:` |
+| `standup.order` | list |  | `["testings", "developments", "reviews", "bumps", "created", "closed", "also", "waiting"]` (also when empty or 0) | The note's sections in the order they are printed; one left out is not printed. | `["developments", "reviews", "waiting"]` |
+| `standup.chat_file` | str |  | `"standup.slack"` (also when empty or 0) | The file beside standup.md the chat-formatted note is written to and sent from. | `standup.chat` |
+
 ### grooming
 
 | Key | Type | Notes | Default | What it does | Example |

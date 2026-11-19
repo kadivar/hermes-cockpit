@@ -19,6 +19,30 @@ TICKET = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$")
 RELEASED = ("ready for release", "released", "archive", "archived", "done", "closed")
 MINE = ("intake", "dev", "worker")   # the flows that make a ticket ours; a test or review flow alone is a colleague's ticket
 BUMPS = "BUMPS-"
+# The note's headings by section id, the order of its sections, and the file its chat-formatted twin is written to: each
+# the default of a key of the pack's standup block. `opened` and `merged` are the two halves of `developments`.
+LABELS = {"testings": "Testings:", "developments": "Developments:", "opened": "Opened PRs:", "merged": "Merged:", "reviews": "PR reviews:",
+          "bumps": "Dependency bumps:", "created": "Tickets created:", "closed": "Closed:", "also": "Also:",
+          "waiting": "Waiting on colleagues:"}
+ORDER = ("testings", "developments", "reviews", "bumps", "created", "closed", "also", "waiting")
+CHAT_FILE = "standup.slack"
+
+
+def labels(pack) -> dict:
+    """{section id: heading}: the pack's standup.sections over the kernel's own. A section the pack does not name keeps
+    its heading; one it gives an empty heading is hidden, and says so with an empty text here."""
+    raw = ((pack or {}).get("standup") or {}).get("sections") or {}
+    return {name: own if raw.get(name) is None else str(raw[name]).strip() for name, own in LABELS.items()}
+
+
+def order(pack) -> list:
+    """The note's sections in the order they are printed: the pack's standup.order, else the kernel's own."""
+    return list(((pack or {}).get("standup") or {}).get("order") or ORDER)
+
+
+def chat_file(pack) -> str:
+    """The file beside standup.md the chat-formatted note is written to: the pack's standup.chat_file."""
+    return str(((pack or {}).get("standup") or {}).get("chat_file") or CHAT_FILE)
 
 
 def _epoch(value) -> float:
@@ -240,42 +264,38 @@ def sections(pack, acts: dict, titles: dict, fmt: str = "md", open_=None, status
     ours = mine(acts, open_)
     out = []
 
-    def block(title, rows):
-        if rows:
-            out.append(head(title))
-            out.extend(rows)
-            out.append("")
+    named = labels(pack)
+    made = {}   # section id -> its lines, built in the kernel's own order and printed in the pack's
+
+    def block(name, rows):
+        if rows and named[name]:
+            made[name] = [head(named[name]), *rows, ""]
 
     def row(ticket, items):
         return _line(ticket, titles.get(ticket, ""), items, link, plink)
 
     def per(kind, keep=lambda t, a: True):
         return [row(t, acts[t][kind]) for t in sorted(acts) if acts[t].get(kind) and keep(t, acts[t])]
-    block("Testings:", per("tested", lambda t, a: t not in ours))
+    block("testings", per("tested", lambda t, a: t not in ours))
     opened = [row(t, acts[t]["developed"] + _renamed(acts[t].get("tested") or [], "test results posted on the tracker", "tested, results on the tracker"))
               for t in sorted(acts) if t in ours and acts[t].get("developed")]
     merged = [row(t, _renamed([x for x in acts[t]["merged"] if x["what"].endswith("(our PR)")], " (our PR)", ""))
               for t in sorted(acts) if t in ours and any(x["what"].endswith("(our PR)") for x in acts[t].get("merged") or [])]
-    if opened or merged:
-        out.append(head("Developments:"))
-        if opened:
-            out.append("Opened PRs:")
-            out.extend(opened)
-        if merged:
-            out.append("Merged:")
-            out.extend(merged)
-        out.append("")
+    halves = [line for name, rows in (("opened", opened), ("merged", merged)) if rows and named[name] for line in (named[name], *rows)]
+    block("developments", halves)
     reviews = [row(t, (acts[t].get("reviewed") or []) + _renamed([x for x in acts[t].get("merged") or [] if x["what"].endswith("(reviewed by us)")], "merged (reviewed by us)", "merged after our review"))
                for t in sorted(acts) if acts[t].get("reviewed") or any(x["what"].endswith("(reviewed by us)") for x in acts[t].get("merged") or [])]
-    block("PR reviews:", reviews)
-    block("Dependency bumps:", per("bumps"))
-    block("Tickets created:", per("created"))
-    block("Closed:", per("done"))
-    block("Also:", per("other", lambda t, a: not any(a.get(k) for k in ("tested", "developed", "reviewed", "merged"))))
+    block("reviews", reviews)
+    block("bumps", per("bumps"))
+    block("created", per("created"))
+    block("closed", per("done"))
+    block("also", per("other", lambda t, a: not any(a.get(k) for k in ("tested", "developed", "reviewed", "merged"))))
     if open_:
         waits = waiting(open_, statuses or {}, touched, ours)
-        block("Waiting on colleagues:", [f"- {kind}: " + row(t, [a for a in waits[t] if a["kind"] == kind])[2:]
+        block("waiting", [f"- {kind}: " + row(t, [a for a in waits[t] if a["kind"] == kind])[2:]
                                          for t in sorted(waits) for kind in ("Review", "Test") if any(a["kind"] == kind for a in waits[t])])
+    for name in order(pack):
+        out.extend(made.get(name) or [])
     while out and out[-1] == "":
         out.pop()
     return out

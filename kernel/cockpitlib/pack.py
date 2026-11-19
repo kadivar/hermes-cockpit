@@ -16,7 +16,7 @@ KNOWN = {
     "seats", "budget", "shared_chrome_hours", "skills_dir", "providers", "roles",
     "slot_provider", "finding_labels", "agent",
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
-    "hours", "standup_hour", "standup_enabled", "grooming", "bump_sequence", "advisories", "runtime", "slot_browser", "dev_servers", "records_dir",
+    "hours", "standup_hour", "standup_enabled", "standup", "grooming", "bump_sequence", "advisories", "runtime", "slot_browser", "dev_servers", "records_dir",
     "seat_config",
     "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
     "tracker", "forge", "outbox", "watchers", "perf", "export", "environments", "capacity", "prompts", "advisor", "awake",
@@ -219,6 +219,7 @@ def _load(path: str) -> dict:
     _desktop(data)
     if not isinstance(data.get("standup_enabled", True), bool):
         raise PackError("standup_enabled is true or false")
+    _standup(data)
     if data.get("board_done_days") is not None and (not isinstance(data["board_done_days"], int) or isinstance(data["board_done_days"], bool)
                                                     or not 0 <= data["board_done_days"] <= 30):
         raise PackError("board_done_days is a whole number of days from 0 to 30")
@@ -1051,6 +1052,32 @@ def _desktop(data) -> None:
     if unknown:
         raise PackError(f"desktop.overrides: no override {unknown[0]} (known: {', '.join(DESKTOP_OVERRIDES)})")
     data["desktop"] = {"overrides": list(dict.fromkeys(names)), **({"mermaid_url": url} if url else {}), **({"live_jobs": jobs} if jobs else {}), **({"done_recent_hours": recent} if recent else {})}
+
+
+def _standup(data) -> None:
+    """standup: {sections: {<id>: <heading>}, order: [<id>, …], chat_file}: the standup note's headings (an empty one
+    hides its section), the order of its sections, and the file its chat-formatted twin is written to. Beside
+    standup_enabled and hours.standup, which say whether and when the note is drafted."""
+    raw = data.get("standup")
+    if raw is None:
+        return
+    from .standupnote import LABELS, ORDER
+    if not isinstance(raw, dict) or set(raw) - {"sections", "order", "chat_file"}:
+        raise PackError("standup takes sections, order and chat_file")
+    sections = raw.get("sections")
+    if sections is not None:
+        if not isinstance(sections, dict) or set(sections) - set(LABELS):
+            raise PackError(f"standup.sections names sections of the note ({', '.join(LABELS)}), each with its heading")
+        for name, text in sections.items():
+            if text is not None and (not isinstance(text, str) or "\n" in text):
+                raise PackError(f"standup.sections.{name} is a heading: one line of text, or empty to hide the section")
+    order = raw.get("order")
+    if order is not None and (not isinstance(order, list) or set(order) - set(ORDER) or len(set(order)) != len(order)
+                              or not all(isinstance(name, str) for name in order)):
+        raise PackError(f"standup.order lists sections of the note, each once ({', '.join(ORDER)})")
+    name = raw.get("chat_file")
+    if name is not None and (not isinstance(name, str) or not FILE_NAME.fullmatch(name) or name in ("standup.md", "standup.json")):
+        raise PackError("standup.chat_file is one file name beside standup.md (letters, digits, dot, dash, underscore)")
 
 
 def _seats(data) -> None:

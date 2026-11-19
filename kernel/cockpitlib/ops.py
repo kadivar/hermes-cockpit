@@ -199,7 +199,8 @@ def standup_draft(pack, after_send: str = "refuse"):
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, "standup.md"), "w", encoding="utf-8") as handle:
         handle.write(built["markdown"])
-    with open(os.path.join(folder, "standup.slack"), "w", encoding="utf-8") as handle:
+    from .standupnote import chat_file
+    with open(os.path.join(folder, chat_file(pack)), "w", encoding="utf-8") as handle:
         handle.write(built["slack"])
     import datetime as _datetime
     _write(os.path.join(folder, "standup.json"), {"day": _datetime.date.fromtimestamp(now).isoformat(), "since": built["since"], "until": built["until"],

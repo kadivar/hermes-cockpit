@@ -277,6 +277,14 @@
    "key": "stores[].name"
   },
   {
+   "file": "standupnote.py",
+   "key": "standup.chat_file"
+  },
+  {
+   "file": "standupnote.py",
+   "key": "standup.order"
+  },
+  {
    "file": "testflow.py",
    "key": "testflow.banners.in_progress"
   },

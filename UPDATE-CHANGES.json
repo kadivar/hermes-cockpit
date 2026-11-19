@@ -1,5 +1,6 @@
 {
  "effective_changes": [
+  "standup",
   "testflow.banners",
   "testflow.evidence_dir",
   "testflow.plan_file",

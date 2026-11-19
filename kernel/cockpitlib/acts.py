@@ -2757,7 +2757,8 @@ def standup_send(pack, text) -> dict:
     body = (text or "").strip()
     folder = platform_dir()
     markdown = os.path.join(folder, "standup.md")
-    slack = os.path.join(folder, "standup.slack")
+    from .standupnote import chat_file
+    slack = os.path.join(folder, chat_file(pack))
     drafted = open(markdown, encoding="utf-8").read().strip() if os.path.isfile(markdown) else ""
     channel = open(slack, encoding="utf-8").read().strip() if drafted and os.path.isfile(slack) else ""
     if channel and (not body or body == drafted):

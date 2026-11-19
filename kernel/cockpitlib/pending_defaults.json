@@ -11,6 +11,41 @@
    "reason": "today's text names review skills and sub-commands only one pack has"
   },
   {
+   "key": "standup.chat_file",
+   "planned": "standup.chat",
+   "reason": "the file is named after one chat product"
+  },
+  {
+   "key": "standup.sections.created",
+   "planned": "Created:",
+   "reason": "the heading is one team's word"
+  },
+  {
+   "key": "standup.sections.developments",
+   "planned": "Developed:",
+   "reason": "the heading is one team's word"
+  },
+  {
+   "key": "standup.sections.opened",
+   "planned": "Opened:",
+   "reason": "the heading is one team's word"
+  },
+  {
+   "key": "standup.sections.reviews",
+   "planned": "Reviewed:",
+   "reason": "the heading is one team's word"
+  },
+  {
+   "key": "standup.sections.testings",
+   "planned": "Tested:",
+   "reason": "the heading is one team's word"
+  },
+  {
+   "key": "standup.sections.waiting",
+   "planned": "Waiting on others:",
+   "reason": "the heading is one team's word"
+  },
+  {
    "key": "testflow.banners.not_ok",
    "planned": "Failed",
    "reason": "the verdict words are one team's"

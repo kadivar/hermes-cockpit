@@ -44,6 +44,8 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
 - **A pack words its test reports and names its run files**: `testflow.title`, `testflow.banners` (`ok`, `not_ok`,
   `in_progress`), `testflow.evidence_dir`, `testflow.plan_file` and `testflow.results_file`. Each defaults to what the
   kernel wrote and read before, and a report is read back by the same words it is written with.
+- **A pack words its standup note**: `standup.sections` (a heading per section; an empty one hides it),
+  `standup.order` and `standup.chat_file`. A pack without the block gets the note it always got, byte for byte.
 - **A bug report is a pull request** that adds one failing test under `tests/reports/`; there is no issue tracker.
   `CONTRIBUTING.md` and `CLA.md` say how a change is proposed and under what agreement.
 - **A contribute skill** and `AGENTS.md` for a coding assistant: every wish is placed on a ladder (a pack recipe, a
