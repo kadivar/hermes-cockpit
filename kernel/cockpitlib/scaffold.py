@@ -37,9 +37,11 @@ INTENT_SKILLS = {"open-pr": ("open-pr",), "pr-review-submit": ("pr-review",), "p
 PLACEHOLDER_MODEL = "set-a-model"
 REMOTE = re.compile(r"^(?:[a-z+]+://)?(?:[^@/]+@)?(?P<host>[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,})(?::\d+)?[:/](?P<org>[^/:]+(?:/[^/]+)*)/(?P<name>[^/]+?)(?:\.git)?/?$")
 FORGE_HOST = "github.com"
+# fmt: off
 ISSUES = "github-issues"                   # the tracker kind whose tickets are the issues of a repo on the pack's forge
 ISSUES_PROJECT = "GH"                      # the prefix of its tickets when init is given no --project
 TRACKERS = ("jira", "command", ISSUES)     # what init --tracker takes
+# fmt: on
 
 
 # ---------- detection ----------

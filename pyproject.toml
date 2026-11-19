@@ -48,3 +48,29 @@ source = ["cockpitlib", "dashboard.cockpit"]
 fail_under = 99
 show_missing = true
 skip_empty = true
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+# the entry points are Python without a suffix
+extend-include = [
+  "bin/cockpit",
+  "scripts/bump",
+  "scripts/check",
+  "scripts/gen",
+  "scripts/gen-pointers",
+  "scripts/headers",
+  "scripts/lock",
+  "scripts/replay",
+  "starter/bin/notify",
+  "starter/bin/slot",
+  "starter/bin/tracker",
+  "tests/bin/gh",
+  "tests/bin/hermes",
+]
+# the code samples in the pages and the skills are prose: several are generated, and tests compare others with the code
+extend-exclude = ["*.md"]
+
+[tool.ruff.format]
+# a docstring here is a sentence that a command may print as its usage: its text is never rewritten
+docstring-code-format = false

@@ -31,6 +31,7 @@ Shapes (each a plain dict or list; a forge may carry more keys, the kernel reads
 from ..errors import CockpitError
 
 # what a forge may or may not have; an intent type names the ones it needs (NEEDS)
+# fmt: off
 PULL_REQUESTS = "pull-requests"          # open, edit, label, assign, comment
 DRAFT = "draft"                          # a PR can be a draft and be marked ready
 REVIEW_THREADS = "review-threads"        # inline threads that are replied to and resolved
@@ -44,6 +45,7 @@ SEARCH = "search"                        # the PRs that ask the human for a revi
 LISTING = "listing"                      # a repo's PRs by state, for the bump and base scans
 DIFF = "diff"                            # a PR's diff and the diff between two commits
 ISSUES = "issues"                        # a repo's issues: read, made, edited, commented on; a tracker may be made of them
+# fmt: on
 CAPABILITIES = (PULL_REQUESTS, DRAFT, REVIEW_THREADS, PENDING_REVIEWS, REACTIONS, CHECKS, RUNS, RERUN, CONDITIONAL_READS, SEARCH,
                 LISTING, DIFF, ISSUES)
 

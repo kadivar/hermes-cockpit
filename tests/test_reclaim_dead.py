@@ -42,6 +42,7 @@ def _world(monkeypatch, path, owned=None):
 
 def test_a_running_card_whose_worker_is_gone_and_whose_claim_ran_out_is_handed_back(monkeypatch, tmp_path):
     gone = 2 ** 22 + 12345   # no such process
+    # fmt: off
     rows = [("t_dead", "running", NOW - 3600, gone, NOW - 3700),          # the interrupted worker
             ("t_nopid", "running", NOW - 3600, None, None),               # claimed, never bound
             ("t_alive", "running", NOW - 3600, os.getpid(), NOW - 3700),   # slow, but there
@@ -51,6 +52,7 @@ def test_a_running_card_whose_worker_is_gone_and_whose_claim_ran_out_is_handed_b
             ("t_plugin", "running", NOW - 3600, gone, NOW - 3700),         # another plugin's card
             ("t_block", "blocked", NOW - 3600, gone, NOW - 3700),
             ("t_odd", "running", "soon", gone, None)]
+    # fmt: on
     done, lines, woken = _world(monkeypatch, _board(tmp_path, rows), owned={"t_plugin": "supervisor"})
     assert housekeeping.reclaim_dead({"board": "acme"}, now=NOW) == "2"
     assert [card for card, _reason in done] == ["t_dead", "t_nopid"] and "the worker is gone" in done[0][1]

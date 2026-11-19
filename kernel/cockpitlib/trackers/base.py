@@ -21,6 +21,7 @@ import datetime
 from ..errors import CockpitError
 
 # what a tracker may or may not have; an intent names the ones it needs (needs)
+# fmt: off
 SUMMARY = "summary"                       # a ticket's title, read
 STATUS = "status"                         # a ticket's status, read
 COMMENTS = "comments"                     # a ticket's comments, read: the comment watch needs it
@@ -34,6 +35,7 @@ TRANSITION_THROUGH = "transition-through"   # the tracker says which moves a sta
 ASSIGNEE = "assignee"                     # a ticket is assigned to someone
 SPRINT = "sprint"                         # a new ticket is put in a sprint
 COMPONENT = "component"                   # a new ticket is given a component
+# fmt: on
 CAPABILITIES = (SUMMARY, STATUS, COMMENTS, IDENTITY, COMMENT, EDIT_COMMENT, ATTACHMENTS, CREATE, TRANSITION, TRANSITION_THROUGH, ASSIGNEE,
                 SPRINT, COMPONENT)
 

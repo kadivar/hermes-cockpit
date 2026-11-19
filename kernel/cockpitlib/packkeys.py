@@ -14,11 +14,13 @@ STAGING, HELPERS, ACCOUNTS, MIGRATE = "staging.yaml", "helpers.yaml", "accounts.
 FILES = (PACK, REPOS, SKILLS, EGRESS, STAGING, HELPERS, ACCOUNTS, MIGRATE)
 
 # When the default stands in for what the pack wrote (`when`), as the reader decides it.
+# fmt: off
 ABSENT = "absent"       # only a key the pack does not name: x.get(key, DEFAULT)
 NONE = "none"           # a key not named, or named with no value: `is None`
 BLANK = "blank"         # not named, no value, or an empty text
 FALSY = "falsy"         # any falsy value ([], "", 0, None): x.get(key) or DEFAULT
 NOT_LIST = "not-list"   # anything but a list with items
+# fmt: on
 NOT_TEXT = "not-text"   # anything but a text with a character in it
 WHENS = (ABSENT, NONE, BLANK, FALSY, NOT_LIST, NOT_TEXT)
 TRUTHY = "<truthy>"     # a case's test: the other key holds any value that counts as set

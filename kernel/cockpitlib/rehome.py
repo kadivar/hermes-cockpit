@@ -18,10 +18,12 @@ import time
 from .errors import CockpitError
 from .selfupdate import _git, _out, _read_check, _root, _write_check
 
+# fmt: off
 INCOMING = "rehome-incoming"   # the new remote's name until the trees are known to be equal
 PREVIOUS = "previous"          # the old origin afterwards: its refs are the rollback
 DISABLED = "DISABLED"          # the old origin's push URL: no URL, so nothing is pushed there by accident
 NOTE = "cockpit.rehome"        # the checkout's own git config: what `undo` needs, kept where no working file is
+# fmt: on
 CREDENTIALS = re.compile(r"^[a-z][a-z0-9+.-]*://[^/@]*:[^/@]*@", re.IGNORECASE)
 
 
