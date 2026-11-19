@@ -81,6 +81,8 @@ def _kept(root: str, head: str) -> dict:
     left, for as long as the checkout is still behind it."""
     last = _read_check()
     found = {"previous": last["previous"]} if last.get("previous") else {}
+    if last.get("rehomed_from"):
+        found["rehomed_from"] = last["rehomed_from"]   # the repository this checkout was moved from (rehome.py)
     left = str(last.get("rolled_back_from") or "")
     if left and not _is_ancestor(root, left, head):
         found["rolled_back_from"] = left

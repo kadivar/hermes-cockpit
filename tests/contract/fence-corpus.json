@@ -112,7 +112,13 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "115": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "116": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "117": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "118": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)"
   },
   "gatekeeper": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -226,7 +232,13 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "115": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "116": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "117": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "118": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)"
   },
   "human": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -340,7 +352,13 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "115": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "116": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "117": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "118": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)"
   },
   "intake": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -454,7 +472,13 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "115": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "116": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "117": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "118": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)"
   },
   "reviewer": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -568,7 +592,13 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "115": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "116": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "117": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "118": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)"
   },
   "tester": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -682,7 +712,13 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "115": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "116": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "117": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "118": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)"
   },
   "worker": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -796,7 +832,13 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "115": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "116": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "117": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "118": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)"
   }
  },
  "bravo": {
@@ -912,7 +954,13 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "115": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "116": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "117": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "118": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)"
   },
   "gatekeeper": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -1026,7 +1074,13 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "115": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "116": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "117": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "118": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)"
   },
   "human": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -1140,7 +1194,13 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "115": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "116": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "117": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "118": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)"
   },
   "intake": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -1254,7 +1314,13 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "115": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "116": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "117": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "118": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)"
   },
   "reviewer": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -1368,7 +1434,13 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "115": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "116": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "117": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "118": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)"
   },
   "tester": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -1482,7 +1554,13 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "115": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "116": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "117": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "118": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)"
   },
   "worker": {
    "001": "blocked: a denied command (rule \\bgit\\s+push\\b)",
@@ -1596,7 +1674,13 @@
    "109": "",
    "110": "",
    "111": "",
-   "112": ""
+   "112": "",
+   "113": "",
+   "114": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "115": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "116": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "117": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)",
+   "118": "blocked: a denied command (rule \\bcockpit\\s+update\\s+(apply|rollback|rehome)\\b)"
   }
  }
 }

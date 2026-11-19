@@ -32,8 +32,8 @@ _AFTER_FORGE_CLI = (
     r"\bcockpit\s+publish\b",
     r"\bcockpit\s+apply\b",
     r"\bcockpit\s+setup\b",
-    # An update replaces the code every seat runs: the human applies it and takes it back.
-    r"\bcockpit\s+update\s+(apply|rollback)\b",
+    # An update replaces the code every seat runs, and a move says where it comes from: the human's acts.
+    r"\bcockpit\s+update\s+(apply|rollback|rehome)\b",
 )
 
 

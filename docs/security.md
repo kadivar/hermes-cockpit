@@ -35,7 +35,7 @@ stored secret still wait for the human ([operations/unattended-publishing.md](op
   method, fields or a mutation), and HTTP writes to the code host or the tracker host;
 - reads and writes of the vault files, seat `.env` and `auth.json` files, the board database and slot login files, and
   reads of the OS keychain;
-- writes to Hermes's scheduled jobs, and cockpit's own human commands (publish, setup, update apply and rollback);
+- writes to Hermes's scheduled jobs, and cockpit's own human commands (publish, setup, update apply, rollback and rehome);
 - the pack's `production_hosts`, and destructive HTTP methods against the origins the pack marks.
 
 Each seat's Hermes config also carries an approvals deny list (`git push*`, `cockpit publish*`) that survives Hermes's
@@ -127,6 +127,7 @@ nothing else:
 | The code host, through its command line (`gh api`) | the watchers read; a publish writes | the human's own login (held by that tool); repository, pull-request and review data | `forge.py`, `gh.py`, `publish.py` |
 | The git remotes of your repos (`git fetch`, `git push`) | worktrees and watchers fetch; a publish pushes | commits, with your git credentials | `gitpush.py`, `worktree.py` |
 | The plugin's own git remote (`git fetch origin`) | the hourly update check, `cockpit update` | nothing but the fetch | `selfupdate.py` |
+| A repository you name (`git ls-remote`, `git fetch`) | `cockpit update rehome <url>`, once, by your own hand | nothing but the fetch | `rehome.py` |
 | The Python package index (`pip install -e .`) | `cockpit update apply`, only when `pyproject.toml` changed and the plugin has a `.venv` | the names of the plugin's dependencies | `selfupdate.py` |
 | The tracker's URL (`tracker.url`) | tracker kind `jira`: the tracker watch reads; a publish writes | the email and API token from the two environment names in `tracker.auth_env`, as Basic auth; issue keys, comment and ticket bodies, attachments | `tracker.py` |
 | Hermes's hosted connector | tracker kind `connector` (the default) | the same tracker calls, through Hermes; cockpit holds no credential | `connector.py`, `tracker.py` |
@@ -170,7 +171,8 @@ A change to cockpit never weakens these, and a contribution that does is refused
 3. **The hook fails closed.** A tool call it cannot read is blocked, and a bound pack that does not load refuses every
    tool that can reach the network or change anything, until `cockpit pack check` passes.
 4. **Hold, drop, publish and update are human acts.** A hold is the gatekeeper's or the human's; confirming, dropping,
-   returning, acknowledging, publishing, and applying or rolling back an update are the human's alone.
+   returning, acknowledging, publishing, applying or rolling back an update, and moving the installation to another
+   repository are the human's alone.
 5. **A stored secret never reaches argv, a log or a tool result.**
 6. **A doctor security check is never downgraded.** No flag, environment variable or pack key turns one into a warning.
    Each is an error, and the list of them is pinned in `tests/contract/doctor-security.json`: a check leaves it only by

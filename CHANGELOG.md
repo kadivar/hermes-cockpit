@@ -15,6 +15,8 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
   that would otherwise read the source.
 - **`cockpit update apply --to <commit>`** stops an update at a named commit, and **`cockpit update rollback`** moves
   the installation back, never below a release's floor.
+- **`cockpit update rehome <url>`** moves an installation to another repository that holds the installed tree, without
+  changing a working file; `--dry-run` compares and reports, and `--undo` takes the move back.
 - **An update pre-flight.** The incoming commit is run against the live pack before the checkout moves, and an update
   that would change a setting's value without declaring it is refused.
 - **`scripts/replay`** proves that a new kernel reads an installation's real records exactly as the running one does.
