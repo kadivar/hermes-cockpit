@@ -94,6 +94,10 @@ def test_write_makes_the_pack_then_the_binding_and_says_what_is_next(machine, ca
     assert load_binding() == {"workspace": str(machine["workspace"]), "pack": str(machine["pack"] / "pack.yaml")}
     pack = load(str(machine["pack"] / "pack.yaml"))
     assert pack["seats"]["slots"] == 2 and pack["jira_url"] == "https://tickets.example.test" and pack["jira_project"] == "SHOP"
+    written = yaml.safe_load((machine["pack"] / "pack.yaml").read_text(encoding="utf-8"))
+    # a new pack is written in the block spellings; the loader fills the older ones in, so every reader finds its own
+    assert written["tracker"] == {"url": "https://tickets.example.test", "project": "SHOP"} and written["forge"] == {"org": pack["github_org"]}
+    assert not {"github_org", "jira_url", "jira_project"} & set(written)
     assert pack["egress"]["no_production_hosts"] is True and pack["egress"]["production_hosts"] == []
     assert yaml.safe_load((machine["pack"] / "staging.yaml").read_text(encoding="utf-8")) == {"origins": {"app": "https://staging.example.test"}}
     assert pack["providers"]["coding"]["command"] == ["true"] and "No known coding tool was found on PATH" in (machine["pack"] / "pack.yaml").read_text()

@@ -237,7 +237,8 @@ def test_init_copies_the_starter_and_the_pack_it_writes_uses_it(machine, monkeyp
     assert pack["skills"]["kickoff"]["rework"] == ["implement", "self-review", "open-pr", "cockpit:outbox"]
     assert pack["skills"]["kickoff"]["bumps"] == ["cockpit:outbox"] and pack["skills"]["intent"]["pr-review-submit"] == ["pr-review"]
     assert pack["seat_config"]["_common"]["soul"].endswith("souls/common.md") and (machine["pack"] / "souls" / "common.md").is_file()
-    assert pack["tracker"] == {"kind": "command", "command": [str(machine["pack"] / "bin" / "tracker")]}
+    assert pack["tracker"] == {"kind": "command", "command": [str(machine["pack"] / "bin" / "tracker")],
+                               "url": "https://tracker.example.test", "project": "TASK"}
     monkeypatch.setenv("COCKPIT_STARTER_STATE", str(machine["workspace"] / "state"))
     kept = tracker.tracker_for(pack)
     assert kept.comment({"ticket": "TASK-100", "payload": {"body": "a first note"}}, [])[1] == "comment 1"
@@ -252,7 +253,7 @@ def test_without_the_starter_the_pack_names_cockpits_own_skill_only(machine, cap
     pack = load(str(machine["pack"] / "pack.yaml"))
     assert set(map(tuple, pack["skills"]["kickoff"].values())) == {("cockpit:outbox",)} and pack["skills"]["intent"] == {}
     assert sorted(os.listdir(machine["pack"])) == ["egress.yaml", "pack.yaml", "repos.yaml", "skills", "skills.yaml"]
-    assert "tracker" not in pack and "seat_config" not in pack
+    assert pack["tracker"] == {"url": "https://tracker.example.test", "project": "TASK"} and "seat_config" not in pack   # no kind: the connector
 
 
 def test_a_plugin_folder_without_a_starter_still_gives_a_pack_and_a_file_that_is_not_text_is_copied_as_it_is(machine, tmp_path, monkeypatch, capsys):
