@@ -100,12 +100,13 @@ def test_a_fixture_name_outside_the_fixture_homes_has_no_exception(tmp_path, mon
     assert "forbidden-tokens.txt: fixturename in docs/a.md:1" in told and not any("packs/" in row for row in told)
 
 
-def test_a_local_list_of_real_names_is_read_over_the_tests_too(tmp_path, monkeypatch):
+def test_a_local_list_of_real_names_is_read_over_the_tests_too_and_never_printed(tmp_path, monkeypatch):
     extra = tmp_path / "local-names.txt"
     extra.write_text("# local only\nrealname\n", encoding="utf-8")
     monkeypatch.setenv("COCKPIT_EXTRA_TOKENS", str(extra))
     root = _tree(tmp_path / "tree", {"tests/test_a.py": "x = 'realname'\n", "docs/a.md": "fine\n"})
-    assert guard.problems(root, []) == ["local-names.txt: realname in tests/test_a.py:1"]
+    # the name itself is never printed: its place in the local list says which
+    assert guard.problems(root, []) == ["local-names.txt: private name 1 in tests/test_a.py:1"]
 
 
 def test_an_empty_word_list_fails_the_guard(tmp_path, monkeypatch):

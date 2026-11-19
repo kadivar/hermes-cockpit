@@ -20,6 +20,7 @@ SCAN = ("README.md", "docs", "SECURITY.md", "SUPPORT.md", "CHANGELOG.md", "CODE_
 SKIP_FILES = {"ui-vendor-names.txt", "forbidden-tokens.txt", "fence_markers.txt", "token-allow.txt", "process-words.txt"}
 # Where the fixture packs' names are expected: the packs themselves and the test data that uses them.
 FIXTURE_HOMES = ("packs", "desktop/test", "desktop/node_modules")
+COMMITTED = ("forbidden-tokens.txt", "ui-vendor-names.txt")
 ALLOW = "tests/token-allow.txt"
 WORDS = "tests/process-words.txt"
 
@@ -267,8 +268,10 @@ def listed(root=ROOT) -> list:
                 continue
             for number, line in enumerate(text.splitlines(), 1):
                 seen = line.lower() if vendor else line
-                for word, shown in zip(wanted, words):
+                for index, (word, shown) in enumerate(zip(wanted, words), 1):
                     if word in seen:
+                        # a private name is never printed: a run's log may be public. Its place in the list names it
+                        shown = shown if label in COMMITTED else f"private name {index}"
                         found.append((rule, os.path.relpath(path, root), number, line.strip(), shown))
     return found
 

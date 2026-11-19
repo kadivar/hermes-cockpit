@@ -148,6 +148,37 @@ Two parsers read text someone else wrote, and a seeded generator holds them to i
 ends within a bound and never allows a line a kernel deny matches; the pack loader answers a damaged pack with a pack or
 a `PackError`. A failure names its seed and case. `FUZZ_CASES` and `FUZZ_SEED` in the environment run a longer hunt.
 
+## The token guard
+
+`tests/grep_tokens.py` (`scripts/check --only tokens`) keeps the tree free of the places it was used in. It has two
+layers:
+
+- **Word lists**, over the product folders: the fixture packs' names (`tests/forbidden-tokens.txt`, allowed only under
+  `packs/` and the test data) and AI vendor names (`tests/ui-vendor-names.txt`, in any letter case).
+- **Shape rules**, over every tracked file and its name:
+
+  | Rule | What it refuses |
+  |---|---|
+  | `ticket-key` | a tracker key with four or more digits outside the fixture prefixes (`TASK-`, `ACME-`, `NORTH-`, `DEMO-`) and public advisory ids |
+  | `fixture-key` | a fixture key with five or more digits: fixtures use `TASK-101` |
+  | `pr-number` | `<repo>#<three or more digits>`, or `(#<four digits>`: fixtures use numbers under 100 |
+  | `card-id` | a board card id (`t_` and eight hex digits) other than `t_00000001`…`t_00000009` |
+  | `home-path` | a path under a person's home folder |
+  | `host-filename` | a file named after a machine |
+  | `dated-note` | an ISO date in a comment or a docstring of code: a comment states the rule, not the day it was learned |
+  | `process-word` | a word of one team's product or stack, listed in `tests/process-words.txt` |
+
+An exception is one exact line of one file in `tests/token-allow.txt`, under a `reason:` line. An entry without a
+reason fails the guard, and so does an entry whose line is gone. Fix a failure by rewording; add an exception only for
+an identifier the code must match against the machine (a program name on `PATH`, a provider id, a file name), kept in
+one named table.
+
+The real names of adopters are never committed. Locally, `COCKPIT_EXTRA_TOKENS=<file>` names a file of them, one per
+line, and the guard reads it over the tests too; a hit prints the name's place in the list, never the name. In CI the
+text comes from the repository secret `EXTRA_TOKENS`: `scripts/check` writes it to a file of that run and names it to
+the guard. A push to the default branch fails when the secret is empty; a pull request from a fork has no secrets and
+runs with the committed lists and the shape rules.
+
 ## Generated files
 
 `scripts/gen` writes `docs/reference/*.md` and `kernel/schema/*.schema.json` from the code, and `scripts/gen --check`

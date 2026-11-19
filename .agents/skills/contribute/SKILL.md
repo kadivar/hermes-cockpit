@@ -320,9 +320,12 @@ pull-request number, a host or a dated incident. Nothing the page prints, and no
 `skills/` or this folder, names an AI vendor or product: write "your coding assistant", "the coding tool", "the
 provider". The fixture packs' own names appear only under `packs/` and `tests/`.
 
-`tests/grep_tokens.py` enforces this (`scripts/check --only tokens`); its two word lists are
-`tests/forbidden-tokens.txt` and `tests/ui-vendor-names.txt`. A failure there is fixed by rewording, never by editing
-the lists or the scan.
+`tests/grep_tokens.py` enforces this (`scripts/check --only tokens`): two word lists (`tests/forbidden-tokens.txt`,
+`tests/ui-vendor-names.txt`) and shape rules over every tracked file (a ticket key of four digits, a fixture key of
+five, a pull-request number of three, a board card id, a home path, a date in a code comment, a word of
+`tests/process-words.txt`). Fixtures use `TASK-101`, `t_00000001`, numbers under 100 and hosts under `example.test`. A
+failure there is fixed by rewording, never by editing the lists or the scan; an identifier the code must match against
+the machine sits in one named table with an entry and its reason in `tests/token-allow.txt`.
 
 ## Regenerate
 

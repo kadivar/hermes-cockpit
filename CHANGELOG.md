@@ -85,6 +85,12 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
 
 ### Changed
 
+- **The token guard reads every tracked file for text shaped like one team's data**: a ticket key, a pull-request
+  number, a board card id, a home path, a date in a code comment, a word of a product. Vendor names are matched in any
+  letter case. Each exception is one listed line with its reason (`tests/token-allow.txt`). CI takes the private names
+  from the secret `EXTRA_TOKENS`; a push to the default branch fails without it.
+- **A tracker note in the Inbox says "Tracker comment"** unless the pack's tracker is Jira. The `/repos` route sends
+  `tracker_kind`.
 - **Doctor probes a newer Hermes instead of refusing it.** A newer minor is accepted, with a note, when its hooks
   answer the recorded shapes in a live probe.
 - **Doctor sorts what it finds into errors, warnings and notes.** Only an error fails doctor and setup; `--strict`

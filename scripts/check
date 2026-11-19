@@ -369,10 +369,34 @@ def step_generated(options) -> list:
     return [check("generated", "pass" if ran else "skip", "; ".join(notes))]
 
 
+NO_NAMES = ("EXTRA_TOKENS is empty and this run requires it (CHECK_EXTRA_TOKENS=required): set the repository secret "
+            "EXTRA_TOKENS to the private names the tree must never carry, one per line")
+
+
 def step_tokens(options) -> list:
-    code, output = run([python(), os.path.join("tests", "grep_tokens.py")])
+    """The token guard. The private names it also looks for are never a file of the repository: CI hands them over as
+    the text of a secret (EXTRA_TOKENS), kept here in a file of this run alone and named to the guard."""
+    env, folder, told = dict(os.environ), "", ""
+    if options.extra_tokens.strip() and not env.get("COCKPIT_EXTRA_TOKENS"):
+        folder = tempfile.mkdtemp(prefix="check-")
+        env["COCKPIT_EXTRA_TOKENS"] = os.path.join(folder, "private-names.txt")
+        with open(env["COCKPIT_EXTRA_TOKENS"], "w", encoding="utf-8") as out:
+            out.write(options.extra_tokens.strip() + "\n")
+    if env.get("COCKPIT_EXTRA_TOKENS"):
+        told = " · with the private list"
+    elif options.require_extra:
+        print(f"scripts/check: {NO_NAMES}", flush=True)
+        return [check("tokens", "fail", "the private list of names is not set", [failure("tokens", ".github/workflows/ci.yml", None, NO_NAMES)])]
+    else:
+        # a pull request from a fork has no secrets, and neither has a contributor's machine
+        print("the private list of names is not set here (EXTRA_TOKENS): the guard runs with the committed lists and the shape rules", flush=True)
+    try:
+        code, output = run([python(), os.path.join("tests", "grep_tokens.py")], env=env)
+    finally:
+        if folder:
+            shutil.rmtree(folder, ignore_errors=True)
     if not code:
-        return [check("tokens", "pass", "no forbidden name in the scanned tree")]
+        return [check("tokens", "pass", "no forbidden name in the scanned tree" + told)]
     problems = []
     for line in output.strip().splitlines():
         # `<rule>: <what> in <path>:<line>`; a file name's own hit has no line
@@ -457,7 +481,9 @@ def parser() -> argparse.ArgumentParser:
         prog="scripts/check",
         description="Everything CI runs, cheapest first. Ids, in order: " + ", ".join(IDS) + ".",
         epilog="CHECK_TEST_ARGS adds arguments to the suite's pytest (a file narrows the run to it): for trying this "
-               "script, never for a result you report. CHECK_BASE is --base; CHECK_COVERAGE=0 is --no-coverage.")
+               "script, never for a result you report. CHECK_BASE is --base; CHECK_COVERAGE=0 is --no-coverage. "
+               "COCKPIT_EXTRA_TOKENS names a local file of private names the token guard also refuses; in CI their text "
+               "comes as EXTRA_TOKENS, and CHECK_EXTRA_TOKENS=required fails the tokens step when it is empty.")
     made.add_argument("--only", default="", metavar="ID[,ID…]", help="run these ids only; coverage brings tests with it")
     made.add_argument("--quick", action="store_true", help="everything before the suite: " + ", ".join(QUICK))
     made.add_argument("--json", action="store_true", help=f"also write {RESULT} at the repository root")
@@ -488,6 +514,9 @@ def main(argv=None) -> int:
         print("scripts/check: --workers takes 0 or more, e.g. scripts/check --workers 2", file=sys.stderr)
         return 2
     options.enforce = not options.no_coverage and os.environ.get("CHECK_COVERAGE", "1") != "0"
+    # taken out of the environment at once: no later step, and no test, inherits the private names
+    options.extra_tokens = os.environ.pop("EXTRA_TOKENS", "")
+    options.require_extra = os.environ.get("CHECK_EXTRA_TOKENS", "") == "required"
     options.surface = []
     checks, stopped = [], ""
     for name in options.selected:
