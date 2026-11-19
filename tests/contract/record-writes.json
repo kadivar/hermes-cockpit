@@ -9,28 +9,44 @@
    "reason": "lock file: the Run now guard holds a flock on it and never reads what it holds"
   },
   {
-   "file": "kernel/cockpitlib/forges/local.py",
-   "function": "LocalForge._change",
+   "file": "kernel/cockpitlib/demo.py",
+   "function": "Demo._local",
    "form": "open",
-   "target": "path + '.lock'",
+   "target": "os.path.join(os.path.dirname(pack), 'repos.yaml')",
    "count": 1,
-   "reason": "the local forge's own store: a flock around its own temp file and replace"
+   "reason": "the demonstration's own sandbox under the temp folder, written before any process reads it: no shared record"
   },
   {
-   "file": "kernel/cockpitlib/forges/local.py",
-   "function": "LocalForge._change",
+   "file": "kernel/cockpitlib/demo.py",
+   "function": "Demo._local",
    "form": "open",
-   "target": "path + '.tmp'",
+   "target": "pack",
    "count": 1,
-   "reason": "the local forge's own store: a flock around its own temp file and replace"
+   "reason": "the demonstration's own sandbox under the temp folder, written before any process reads it: no shared record"
   },
   {
-   "file": "kernel/cockpitlib/forges/local.py",
-   "function": "LocalForge._change",
-   "form": "os.replace",
-   "target": "path",
+   "file": "kernel/cockpitlib/demo.py",
+   "function": "Demo._local",
+   "form": "open",
+   "target": "skills",
    "count": 1,
-   "reason": "the local forge's own store: a flock around its own temp file and replace"
+   "reason": "the demonstration's own sandbox under the temp folder, written before any process reads it: no shared record"
+  },
+  {
+   "file": "kernel/cockpitlib/demo.py",
+   "function": "Demo.play",
+   "form": "open",
+   "target": "body",
+   "count": 1,
+   "reason": "the demonstration's own draft, handed to one command by path: no shared record"
+  },
+  {
+   "file": "kernel/cockpitlib/demo.py",
+   "function": "Demo.play",
+   "form": "open",
+   "target": "os.path.join(tree, 'change.txt')",
+   "count": 1,
+   "reason": "a file of the demonstration's checkout, committed by git: no record"
   },
   {
    "file": "kernel/cockpitlib/gate.py",
@@ -255,6 +271,38 @@
    "target": "os.path.join(frames, 'stop')",
    "count": 1,
    "reason": "recorder marker: an empty file whose presence is the message"
+  },
+  {
+   "file": "kernel/cockpitlib/sandbox.py",
+   "function": "copy_repos",
+   "form": "open",
+   "target": "told",
+   "count": 1,
+   "reason": "the sandbox builder (the test fixtures and `cockpit demo`): files of a workspace nothing else has opened yet"
+  },
+  {
+   "file": "kernel/cockpitlib/sandbox.py",
+   "function": "copy_repos",
+   "form": "shutil.copytree",
+   "target": "root",
+   "count": 1,
+   "reason": "the sandbox builder (the test fixtures and `cockpit demo`): files of a workspace nothing else has opened yet"
+  },
+  {
+   "file": "kernel/cockpitlib/sandbox.py",
+   "function": "repos",
+   "form": "open",
+   "target": "os.path.join(repo, 'README')",
+   "count": 1,
+   "reason": "the sandbox builder (the test fixtures and `cockpit demo`): files of a workspace nothing else has opened yet"
+  },
+  {
+   "file": "kernel/cockpitlib/sandbox.py",
+   "function": "shell",
+   "form": "open",
+   "target": "os.path.join(home, 'known-providers')",
+   "count": 1,
+   "reason": "the sandbox builder (the test fixtures and `cockpit demo`): files of a workspace nothing else has opened yet"
   },
   {
    "file": "kernel/cockpitlib/scaffold.py",

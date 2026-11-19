@@ -133,8 +133,8 @@ def _signers(root: str):
     if not _out(root, "ls-tree", "--name-only", "HEAD", "--", SIGNERS_FILE):
         return None
     path = os.path.join(_out(root, "rev-parse", "--absolute-git-dir"), "cockpit-update-signers")   # beside git's own files, no working file
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(_out(root, "show", f"HEAD:{SIGNERS_FILE}") + "\n")
+    from .store import write_text
+    write_text(path, _out(root, "show", f"HEAD:{SIGNERS_FILE}") + "\n")   # whole or not at all: two checks may write it at once
     return {"kind": "ssh", "path": path, "source": f"{SIGNERS_FILE} of the installed commit"}
 
 

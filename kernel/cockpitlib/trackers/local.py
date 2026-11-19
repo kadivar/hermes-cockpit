@@ -58,17 +58,13 @@ class LocalTracker(Tracker):
     @contextlib.contextmanager
     def _locked(self):
         """One writer at a time over the folder: a new ticket's number and a ticket's change are each one step."""
-        import fcntl
-        os.makedirs(self.root(), exist_ok=True)
-        with open(os.path.join(self.root(), ".lock"), "w", encoding="utf-8") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        from ..store import locked_file
+        with locked_file(os.path.join(self.root(), "tickets")):   # the folder's one lock: .tickets.lock, which no listing reads
             yield
 
     def _save(self, ticket: dict) -> None:
-        path = self._file(ticket["key"])
-        with open(path + ".tmp", "w", encoding="utf-8") as handle:
-            json.dump(ticket, handle, indent=1, sort_keys=True)
-        os.replace(path + ".tmp", path)
+        from ..store import dump_json
+        dump_json(self._file(ticket["key"]), ticket, indent=1, sort_keys=True)
 
     @contextlib.contextmanager
     def _change(self, key: str):

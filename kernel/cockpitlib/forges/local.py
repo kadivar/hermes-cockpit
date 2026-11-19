@@ -84,17 +84,13 @@ class LocalForge(Forge):
 
     @contextlib.contextmanager
     def _change(self, repo: str):
-        """Read, change and write one repo's file as one step: a lock file keeps two writers apart, a rename keeps a reader whole."""
-        import fcntl
+        """Read, change and write one repo's file as one step: the file's lock keeps two writers apart, store's write keeps a reader whole."""
+        from ..store import dump_json, locked_file
         path = self._file(repo)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path + ".lock", "w", encoding="utf-8") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with locked_file(path):
             data = self._load(repo)
             yield data
-            with open(path + ".tmp", "w", encoding="utf-8") as handle:
-                json.dump(data, handle, indent=1, sort_keys=True)
-            os.replace(path + ".tmp", path)
+            dump_json(path, data, indent=1, sort_keys=True)
 
     def _pull(self, data: dict, repo: str, number) -> dict:
         found = data["pulls"].get(str(number))
