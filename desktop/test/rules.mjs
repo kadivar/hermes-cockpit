@@ -6,7 +6,7 @@
 // fail the run; once the source is fixed it passes and asks for the marker to be dropped.
 import { build } from 'esbuild'
 import assert from 'node:assert/strict'
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createElement } from 'react'
@@ -56,7 +56,7 @@ const entry = [
   `export { AdvisoryPanel, AdvisoriesTab } from ${JSON.stringify(src('views/advisories.js'))}`,
   `export { perLane } from ${JSON.stringify(src('views/live.js'))}`,
   `export { calls } from ${JSON.stringify(path.join(here, 'sdk-stub.js'))}`,
-  `export { post, CSS } from ${JSON.stringify(src('lib/sdk.js'))}`,
+  `export { post, CSS, openWeb, isWeb } from ${JSON.stringify(src('lib/sdk.js'))}`,
   `export { escapeHtml } from ${JSON.stringify(src('lib/markdown.js'))}`,
 ].join('\n')
 const outfile = path.join(outDir, 'rules.test.mjs')
@@ -70,17 +70,18 @@ await build({
 
 globalThis.document = { head: { appendChild() {} }, createElement: () => ({ setAttribute() {}, remove() {}, textContent: '' }) }
 const notes = []
+const opened = []   // every address the page handed to the system (CTX.os.openExternal)
 const STORE = {}   // what the page keeps per viewer (CTX.storage) during the tests
 const ctx = {
   rest: (p) => { globalThis.__cockpitLastRest = p; return Promise.resolve(FX[p.replace(/^\//, '').split('?')[0]] ?? {}) },
   storage: { get: (k, d) => (k in STORE ? STORE[k] : d), set: (k, v) => { STORE[k] = v } },
-  os: { openExternal() {}, revealPath() {}, notify: (n) => notes.push(n), writeClipboard() {} },
+  os: { openExternal: (u) => opened.push(u), revealPath() {}, notify: (n) => notes.push(n), writeClipboard() {} },
   onDispose() {},
   registered: [],
   registerMany(items) { this.registered.push(...items) },
 }
 const mod = await import(pathToFileURL(outfile).href)
-const { clockOf, OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, PacePanel, Settings, Tickets, Vault, RecordDetail, Danger, KeyBar, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel, CSS, perLane } = mod
+const { clockOf, OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, PacePanel, Settings, Tickets, Vault, RecordDetail, Danger, KeyBar, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel, CSS, perLane, openWeb, isWeb } = mod
 mod.plugin.register(ctx)
 const chip = ctx.registered.find((x) => x.id === 'chip')
 
@@ -1523,6 +1524,38 @@ test('inbox: a plugin row with neither a page nor a detail still opens a pane; a
   const kept = render(createElement(PluginPanel, { row: rich }))
   assert.equal(buttons(kept, 'Retry').length, 1); assert.equal(buttons(kept, 'Dismiss').length, 0); assert.equal(kept.includes('data-row-plain'), false)
   assert.equal(buttons(render(createElement(PluginPanel, { row: { ...rich, orphan: true } })), 'Dismiss').length, 1)
+})
+
+// ================= Links =================
+test('links: only an http(s) address is handed to the system; a file, a script, another scheme or a relative address is not opened', () => {
+  const web = ['https://git.acme.test/acme/repo-api/pull/4321', 'http://lab.slot3.local', 'HTTPS://git.acme.test/a?b=1#c', 'http://127.0.0.1:8080/x']
+  const not = ['file:///etc/passwd', 'file://localhost/Applications/Calculator.app', 'javascript:alert(1)', ' javascript:alert(1)', 'JaVaScRiPt:alert(1)',
+    'data:text/html,<script>alert(1)</script>', 'vbscript:msgbox(1)', 'smb://host/share', 'ssh://host', 'ms-msdt:/id', 'x-apple.systempreferences:', 'tel:112',
+    'mailto:a@acme.test', '//git.acme.test/x', '/Applications/Calculator.app', '../x', 'u', 'git.acme.test/x', 'https:', 'http://', '', null, undefined, 0, {}, []]
+  for (const u of web) assert.equal(isWeb(u), true, String(u))
+  for (const u of not) assert.equal(isWeb(u), false, String(u))
+  opened.length = 0
+  for (const u of web) assert.equal(openWeb(u), true, String(u))
+  assert.deepEqual(opened, web)
+  opened.length = 0
+  for (const u of not) assert.equal(openWeb(u), false, String(u))
+  assert.deepEqual(opened, [], 'nothing but a web address reaches the system')
+})
+
+test('links: every view opens an address through the one checked helper, never through the system call itself', () => {
+  const files = readdirSync(src(''), { recursive: true }).map(String).filter((f) => f.endsWith('.js') && f !== path.join('lib', 'sdk.js'))
+  assert.ok(files.length > 15, 'the views are read')
+  for (const f of files) assert.equal(readFileSync(src(f), 'utf8').includes('openExternal'), false, f)
+  assert.equal(readFileSync(src('lib/sdk.js'), 'utf8').split('openExternal').length - 1, 1, 'lib/sdk.js calls it once, inside openWeb')
+})
+
+test('links: a demo record whose link is not a web address renders, and its button opens nothing', () => {
+  setFx({ demo: { ticket: 'TASK-1', env: 'staging', account: 'x@acme.test', links: [{ label: 'the survey', url: 'file:///etc/passwd' }, { label: 'the app', url: 'https://app.acme.test/s/1' }], steps: ['look'], apps: [] } })
+  const html = render(createElement(DemoSection, { ticket: 'TASK-1' }))
+  assert.match(html, /the survey/); assert.match(html, /the app/)
+  opened.length = 0
+  assert.equal(openWeb('file:///etc/passwd'), false); assert.equal(openWeb('https://app.acme.test/s/1'), true)
+  assert.deepEqual(opened, ['https://app.acme.test/s/1'])
 })
 
 // ---------- report ----------

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, seg, ago, post, closeBtn, Pane, detailHead, BriefGrid, Section } from '../lib/sdk.js'
+import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, seg, ago, post, closeBtn, Pane, detailHead, BriefGrid, Section, openWeb } from '../lib/sdk.js'
 import { RichMd } from '../lib/markdown.js'
 import { DiffView } from '../lib/diff.js'
 import { AdvisoriesTab } from './advisories.js'
@@ -40,7 +40,7 @@ function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
     h('div', { onClick: (e) => e.stopPropagation(), className: 'rounded-lg border flex flex-col text-xs', style: { borderColor: stroke, background: 'var(--ui-bg-elevated, #1e1e1e)', width: '94vw', height: '94vh', overflow: 'hidden' } },
       h('div', { className: 'flex items-center gap-2 px-3 py-1.5', style: { borderBottom: `1px solid ${stroke}` } },
         h('span', { className: 'font-medium text-sm' }, `${repo} #${number}`), c ? h('span', { className: 'truncate' }, c.title) : null, c ? h('span', { style: sub }, `${c.author} · merged ${ago(c.merged_at)} ago`) : null,
-        h('span', { className: 'ml-auto flex items-center gap-1' }, c ? btn('PR on the forge', () => CTX.os.openExternal(c.url)) : null, c && !c.seen ? btn('Mark as seen', onSeen, { accent: true }) : null, c && c.seen ? btn('Undo seen', onUnseen) : null, btn('✕ close', onClose))),
+        h('span', { className: 'ml-auto flex items-center gap-1' }, c ? btn('PR on the forge', () => openWeb(c.url)) : null, c && !c.seen ? btn('Mark as seen', onSeen, { accent: true }) : null, c && c.seen ? btn('Undo seen', onUnseen) : null, btn('✕ close', onClose))),
       h('div', { className: 'flex-1 overflow-auto p-3 flex flex-col gap-2' },
         !c ? h('div', { style: sub }, q.error ? String(q.error.message || q.error) : 'loading') : [
           h(Section, { key: 'b', title: 'Brief', open: true, color: 'var(--ui-accent)' }, typeof c.verdict === 'string' ? h(BriefGrid, { fields: [

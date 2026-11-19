@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { clockOf } from './live.js'
-import { host, CTX, h, sub, mono, stroke, ClearableTextarea, btn, ago, post, detailHead } from '../lib/sdk.js'
+import { host, CTX, h, sub, mono, stroke, ClearableTextarea, btn, ago, post, detailHead, openWeb } from '../lib/sdk.js'
 
 // the stack advisory watch (cockpit advisories scan, on the pack's schedule): one advisory = what a source says about a
 // component the stack runs. The Inbox row, the Inbox's Advisories group and the Platform tab share these; AdvisoryPanel is
@@ -19,7 +19,7 @@ const advisoryWhat = (a) => { const fx = fixText(a); return `${a.severity || 'un
 const sourcesHealth = (sources) => Object.entries(sources || {}).map(([n, s]) => (s && s.ok ? `${n} ok ${s.checked ? clockOf(s.checked, 5) : ''}`.trim() : `${n} failed: ${(s && s.error) || 'no answer'}`)).join(' · ')
 
 // an open bump PR that already bumps a package the advisory hits: the fix is in flight
-const bumpPill = (p) => h('button', { key: `${p.repo}#${p.number}`, type: 'button', title: `${p.repo}#${p.number} · ${p.title || ''}${p.covers && p.covers.length ? ' · ' + p.covers.join(', ') : ''}`, onClick: (e) => { e.stopPropagation(); if (p.url) CTX.os.openExternal(p.url) },
+const bumpPill = (p) => h('button', { key: `${p.repo}#${p.number}`, type: 'button', title: `${p.repo}#${p.number} · ${p.title || ''}${p.covers && p.covers.length ? ' · ' + p.covers.join(', ') : ''}`, onClick: (e) => { e.stopPropagation(); if (p.url) openWeb(p.url) },
   className: 'rounded px-1 text-[0.6875rem] whitespace-nowrap', style: { border: `1px solid ${ACCENT}`, color: ACCENT, background: 'rgba(56,139,253,.08)' } }, `🤖 #${p.number}`)
 
 // one line of the Advisories group or the Platform tab: severity, exploited, status, id and title, the production hits, the bump pills, ack, age
@@ -56,8 +56,8 @@ function AdvisoryPanel({ a, onDone }) {
         : [h('div', { key: 'none', className: 'px-2 py-1', style: sub }, 'no component of the stack matched (a name-only candidate)')])),
     h('div', null, h('span', { style: sub }, 'fix: '), fixLine(a)),
     h('div', { className: 'flex flex-wrap items-center gap-2' }, h('span', { style: sub }, 'sources: '), (a.via || [a.source]).filter(Boolean).join(', '),
-      ...(Array.isArray(a.sources) ? a.sources.filter((s) => s && s.url).map((s) => h('a', { key: s.url, href: s.url, title: s.url, onClick: (e) => { e.preventDefault(); CTX.os.openExternal(s.url) }, style: { color: ACCENT } }, s.name || s.url)) : []),
-      a.url ? h('a', { href: a.url, onClick: (e) => { e.preventDefault(); CTX.os.openExternal(a.url) }, style: { color: ACCENT } }, 'open the advisory') : null),
+      ...(Array.isArray(a.sources) ? a.sources.filter((s) => s && s.url).map((s) => h('a', { key: s.url, href: s.url, title: s.url, onClick: (e) => { e.preventDefault(); openWeb(s.url) }, style: { color: ACCENT } }, s.name || s.url)) : []),
+      a.url ? h('a', { href: a.url, onClick: (e) => { e.preventDefault(); openWeb(a.url) }, style: { color: ACCENT } }, 'open the advisory') : null),
     a.bump_prs && a.bump_prs.length ? h('div', { className: 'flex flex-wrap items-center gap-1' }, h('span', { style: sub }, 'bump PR(s) in flight: '), ...a.bump_prs.map(bumpPill)) : null,
     a.acknowledged
       ? h('div', { className: 'flex flex-col gap-1 rounded border p-2', style: { borderColor: stroke } }, h('div', null, h('span', { style: sub }, `acknowledged ${a.acknowledged.time ? ago(a.acknowledged.time) + ' ago' : ''}: `), a.acknowledged.note || '(no note)'),

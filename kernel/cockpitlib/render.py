@@ -12,25 +12,46 @@ def _href(url: str) -> str:
     return html.escape(url, quote=True) if SAFE_LINK.match(url) else ""
 
 
+MARK = "\x00"   # fences a number that stands for markup already made; the text itself never carries one
+LINK = re.compile(r"\[([^\]\n]+)\]\(([^)\s]+)\)")
+BARE = re.compile(r"(?<![\"'=>\x00])(https?://[^\s<\x00]+)")
+BOLD = re.compile(r"\*\*([^*\n]+)\*\*")
+ITALIC = re.compile(r"(?<![*\w])\*([^*\n]+)\*(?![*\w])")
+KEPT = re.compile(r"\x00(\d+)\x00")
+
+
 def _inline(text: str) -> str:
-    """Escaped text with `code`, **bold**, *italic*, [label](url) and bare http(s) links."""
+    """Escaped text with `code`, **bold**, *italic*, [label](url) and bare http(s) links. Markup is made once and set
+    aside: no later pattern reads a tag or a target made here, so a target cannot grow a second link or an attribute."""
     parts = re.split(r"(`[^`\n]+`)", text)
     out = []
     for part in parts:
         if part.startswith("`") and part.endswith("`") and len(part) > 1:
             out.append(f"<code>{html.escape(part[1:-1])}</code>")
             continue
-        piece = html.escape(part, quote=False)
+        made = []
+
+        def keep(markup: str) -> str:
+            made.append(markup)
+            return f"{MARK}{len(made) - 1}{MARK}"
+
+        def restore(piece: str) -> str:
+            return KEPT.sub(lambda found: made[int(found.group(1))], piece)
+
+        def emphasis(piece: str) -> str:
+            piece = BOLD.sub(lambda found: keep("<strong>") + found.group(1) + keep("</strong>"), piece)
+            return ITALIC.sub(lambda found: keep("<em>") + found.group(1) + keep("</em>"), piece)
 
         def link(match):
             target = _href(match.group(2))
-            return f'<a href="{target}" rel="noopener noreferrer">{match.group(1)}</a>' if target else match.group(1)
+            if not target:
+                return match.group(1)   # the label stays text, read like the text around it
+            return keep(f'<a href="{target}" rel="noopener noreferrer">{restore(emphasis(match.group(1)))}</a>')
 
-        piece = re.sub(r"\[([^\]\n]+)\]\(([^)\s]+)\)", link, piece)
-        piece = re.sub(r"(?<![\"'=>])(https?://[^\s<]+)", lambda m: f'<a href="{_href(m.group(1))}" rel="noopener noreferrer">{m.group(1)}</a>', piece)
-        piece = re.sub(r"\*\*([^*\n]+)\*\*", r"<strong>\1</strong>", piece)
-        piece = re.sub(r"(?<![*\w])\*([^*\n]+)\*(?![*\w])", r"<em>\1</em>", piece)
-        out.append(piece)
+        piece = html.escape(part.replace(MARK, "\ufffd"), quote=False)
+        piece = LINK.sub(link, piece)
+        piece = BARE.sub(lambda found: keep(f'<a href="{_href(found.group(1))}" rel="noopener noreferrer">{found.group(1)}</a>'), piece)
+        out.append(restore(emphasis(piece)))
     return "".join(out)
 
 

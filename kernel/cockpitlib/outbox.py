@@ -362,6 +362,35 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
     return _maybe_hold_skills(pack, intent)
 
 
+def draft_digests(payload) -> dict:
+    """The sha256 of each draft kept beside the intent, by payload field ("" for one that is not there): what whoever
+    endorses it read. Attachments are not drafts and are not counted."""
+    import hashlib
+    from .intents import FIELDS
+    from .paths import workspace
+    found = {}
+    for field, shape in FIELDS.items():
+        value = (payload or {}).get(field)
+        if shape != "file" or not value or not isinstance(value, str):
+            continue
+        try:
+            with open(value if os.path.isabs(value) else os.path.join(workspace(), value), "rb") as handle:
+                found[field] = hashlib.sha256(handle.read()).hexdigest()
+        except OSError:
+            found[field] = ""
+    return found
+
+
+def changed_drafts(intent) -> list:
+    """The drafts that are no longer what was endorsed, named as the human knows them. An endorsement made before
+    digests were kept has none: nothing is compared and the intent publishes as it always did."""
+    kept = (intent.get("endorsement") or {}).get("files")
+    if not isinstance(kept, dict):
+        return []
+    now = draft_digests(intent.get("payload"))
+    return [field.replace("_file", "").replace("_", " ") for field in sorted({*kept, *now}) if now.get(field) != kept.get(field)]
+
+
 def _request_sweep(ticket: str) -> None:
     from .gate import request_sweep
     request_sweep(ticket)
@@ -379,6 +408,7 @@ def endorse(iid, risk, notes, lane, provider, model, pack=None) -> dict:
         refuse_skill_gap(pack, intent)
         intent = load(iid)
     advance(intent, "endorsed", lane or "gatekeeper")
+    drafts = draft_digests(intent.get("payload"))
     intent["endorsement"] = {
         "sha": (intent.get("payload") or {}).get("sha") or "",
         "time": iso(),
@@ -387,6 +417,7 @@ def endorse(iid, risk, notes, lane, provider, model, pack=None) -> dict:
         "by": lane or "gatekeeper",
         "provider": provider,
         "model": model,
+        **({"files": drafts} if drafts else {}),   # what was read is what may leave: publish compares
     }
     save(intent)
     return intent
@@ -706,7 +737,8 @@ def _run_verify(pack, repo, payload, folder) -> list:
             argv = []
             for word in words:
                 if word == "{files}":
-                    argv.extend(files)
+                    # a committed file may be named like an option (--fix): as ./--fix it is a path to every tool
+                    argv.extend(name if not name.startswith("-") else "./" + name for name in files)
                     continue
                 argv.append(word.replace("{base}", str(payload.get("base") or "")).replace("{sha}", str(payload.get("sha") or ""))
                             .replace("{worktree}", folder).replace("{pack}", pack["_dir"]))

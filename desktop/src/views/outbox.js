@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { host, haptic, useQuery, useQueryClient, CTX, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, ago, post, openIde, openFile, trow, Section, prButtons } from '../lib/sdk.js'
+import { host, haptic, useQuery, useQueryClient, CTX, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, ago, post, openIde, openFile, trow, Section, prButtons, openWeb } from '../lib/sdk.js'
 import { RichMd } from '../lib/markdown.js'
 import { DiffPanel } from '../lib/diff.js'
 import { Evidence } from './qa.js'
@@ -94,7 +94,7 @@ function PrBox({ pr, ticket, repo, refresh }) {
       h('div', { className: 'font-medium' }, pr.role === 'reviewer'
         ? `PR #${pr.number} by ${pr.author} · you reviewed it · ${pr.my_threads ? `${pr.my_threads.resolved}/${pr.my_threads.total} of your threads resolved, ${pr.my_threads.replied} replied` : ''} · ${pr.merged ? 'merged: your review is closed' : pr.state} · checked ${ago(pr.last_check)} ago`
         : `PR #${pr.number} · ${pr.merged ? 'merged' : pr.state} · ${pr.total} comment(s) on the PR · checked ${ago(pr.last_check)} ago`),
-      h('a', { href: pr.url, onClick: (e) => { e.preventDefault(); CTX.os.openExternal(pr.url) }, style: { color: 'var(--ui-accent)' } }, 'open on the forge'),
+      h('a', { href: pr.url, onClick: (e) => { e.preventDefault(); openWeb(pr.url) }, style: { color: 'var(--ui-accent)' } }, 'open on the forge'),
       copyBtn(pr.url, 'PR link'),
       pr.new_count && pr.role !== 'reviewer' ? h('div', { className: 'ml-auto flex gap-1' }, btn(busy ? 'working' : `Treat ${pr.new_count} new comment(s) in the pipeline`, treat, { accent: true, title: 'a card for the ticket\'s lane: same worktree/branch, everything done so far is kept; the lane fixes or replies and amends the intents' }),
         btn('Mark as seen', async () => { setBusy(true); try { const res = await post('/pr-seen', { ticket, repo, number: pr.number }); host.notify({ kind: 'info', message: res.out }); refresh() } catch (e) { host.notifyError(e, 'failed') } finally { setBusy(false) } }, { title: 'you handled them yourself on the forge: advance the baseline, no card' }),
@@ -237,7 +237,7 @@ function Detail({ id }) {
     isDone ? h('div', { className: 'flex flex-wrap items-center gap-1.5' },
       r.status === 'pending' ? h('button', { type: 'button', disabled: busy, onClick: () => { haptic('tap'); setAsk(ask === 'ack' ? null : 'ack') }, className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' }, title: 'Only you can do this: the ticket is merged, released and really done in dev. Nothing is published.' }, '🏁 Confirm done') : null,
       r.status !== 'reopened' ? btn('Reopen with details', () => setAsk(ask === 'reopen' ? null : 'reopen'), { accent: true, title: 'restart the flow on this ticket with your prompt and evidence; intake proposes and waits for your go' }) : null,
-      r.pr ? h('a', { href: r.pr.url, onClick: (e) => { e.preventDefault(); CTX.os.openExternal(r.pr.url) }, className: 'text-xs', style: { color: 'var(--ui-accent)' } }, 'PR on the forge') : null,
+      r.pr ? h('a', { href: r.pr.url, onClick: (e) => { e.preventDefault(); openWeb(r.pr.url) }, className: 'text-xs', style: { color: 'var(--ui-accent)' } }, 'PR on the forge') : null,
       r.pr ? copyBtn(r.pr.url, 'PR link') : null,
       btn('Reveal', () => CTX.os.revealPath(r.path))) : null,
     ask === 'ack' ? h('div', { className: 'flex items-center gap-2 rounded border p-2 text-xs', style: { borderColor: 'var(--ui-success, #2a9d5c)' } },
@@ -246,7 +246,7 @@ function Detail({ id }) {
     ask === 'reopen' ? h(ReopenForm, { ticket: r.ticket, onDone: () => setAsk(null) }) : null,
     !isDone ? h('div', { className: 'flex flex-wrap items-center gap-1.5' },
       r.type === 'pr-review-submit' && r.status === 'posted' ? h('button', { type: 'button', disabled: busy, onClick: () => { haptic('tap'); setAsk(ask === 'submit' ? null : 'submit') }, className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: 'var(--ui-success, #2a9d5c)', color: '#fff' }, title: 'stage 2: submit the pending review with the verdict and a summary you confirm' }, '✓ Publish review') : null,
-      r.type === 'pr-review-submit' && r.status === 'posted' && r.review ? h('a', { href: r.review.url, onClick: (e) => { e.preventDefault(); CTX.os.openExternal(r.review.url) }, className: 'text-xs', style: { color: 'var(--ui-accent)' } }, 'check it on the forge') : null,
+      r.type === 'pr-review-submit' && r.status === 'posted' && r.review ? h('a', { href: r.review.url, onClick: (e) => { e.preventDefault(); openWeb(r.review.url) }, className: 'text-xs', style: { color: 'var(--ui-accent)' } }, 'check it on the forge') : null,
       r.type === 'pr-review-submit' && r.status === 'posted' ? btn('Discard pending review', () => setAsk(ask === 'discard' ? null : 'discard'), { danger: true, title: 'delete the pending review on the forge; the intent goes back to endorsed (send it back with notes, or post again)' }) : null,
       // a hold that asks nothing is yours to confirm: that is the pane's first button, where Publish is once it is confirmed
       // (a greyed Publish beside a small Confirm read as "nothing to do here")
@@ -331,14 +331,14 @@ function Detail({ id }) {
           h('div', { className: 'flex items-center gap-2' }, h('div', { className: 'font-medium' }, `CI on ${r.ci.branch || ''} @ ${r.ci.sha}: ${r.ci.summary} · checked ${ago(r.ci.last_check)} ago`),
             r.ci.state === 'failed' ? h('span', { className: 'ml-auto flex items-center gap-1' }, r.ci.handled ? h('span', { style: sub }, r.ci.dismissed ? 'dismissed' : 'analysed') : btn('Dismiss', () => act('/ci-dismiss', { ticket: r.ticket, repo: r.ci.repo || p.repo, sha: r.ci.sha }, 'CI failure dismissed'), { title: 'drop it from the Inbox (you dealt with it, or it does not matter)' }),
             btn('Forget', () => act('/ci-forget', { ticket: r.ticket, sha: r.ci.sha }, 'CI state forgotten'), { title: 'delete this sha\'s check-watch state' })) : null),
-          ...r.ci.runs.map((x) => h('div', { key: x.id, className: 'flex gap-2' }, h('span', { style: { color: x.conclusion === 'success' ? 'var(--ui-success, #2a9d5c)' : x.status !== 'completed' ? 'var(--ui-warning, #c98a00)' : 'var(--ui-danger, #d33)' } }, x.conclusion || x.status), h('a', { href: x.url, onClick: (e) => { e.preventDefault(); CTX.os.openExternal(x.url) }, style: { color: 'var(--ui-accent)' } }, `${x.workflow} / ${x.name}`), r.ci.cards[String(x.id)] ? h('span', { style: sub }, `→ analyst card ${r.ci.cards[String(x.id)]}`) : null))) : null) : null,
+          ...r.ci.runs.map((x) => h('div', { key: x.id, className: 'flex gap-2' }, h('span', { style: { color: x.conclusion === 'success' ? 'var(--ui-success, #2a9d5c)' : x.status !== 'completed' ? 'var(--ui-warning, #c98a00)' : 'var(--ui-danger, #d33)' } }, x.conclusion || x.status), h('a', { href: x.url, onClick: (e) => { e.preventDefault(); openWeb(x.url) }, style: { color: 'var(--ui-accent)' } }, `${x.workflow} / ${x.name}`), r.ci.cards[String(x.id)] ? h('span', { style: sub }, `→ analyst card ${r.ci.cards[String(x.id)]}`) : null))) : null) : null,
       h(Section, { title: `${(r.endorsed && r.endorsed.by) || 'gatekeeper'} check · ` + (r.endorsed ? `endorsed, risk ${r.endorsed.risk}` : r.hold ? 'held' : r.status), color: r.hold ? 'var(--ui-warning, #c98a00)' : undefined },
       // the gatekeeper's notes, its hold and the return's instruction are markdown; the backend renders them (*_html), older rows show the text
       r.endorsed ? h('div', { className: 'rounded border p-2 text-xs', style: { borderColor: 'var(--ui-success, #2a9d5c)' } }, h('div', { className: 'font-medium' }, `${endorserOf(r)} endorsed · risk ${r.endorsed.risk} · ${ago(r.endorsed.time)} ago`), r.endorsed_html && r.endorsed_html.notes ? h(RichMd, { html: r.endorsed_html.notes }) : h('div', null, r.endorsed.notes || '')) : null,
       r.hold ? h('div', { className: 'rounded border p-2 text-xs', style: { borderColor: 'var(--ui-warning, #c98a00)' } }, h('div', { className: 'font-medium' }, 'Held'), r.hold_html && r.hold_html.reason ? h(RichMd, { html: r.hold_html.reason }) : h('div', null, r.hold.reason)) : null,
       r.receipt ? h('div', { className: 'rounded border p-2 text-xs', style: { borderColor: stroke } },
         h('div', { className: 'font-medium' }, `Published ${ago(r.receipt.time)} ago`),
-        r.receipt.url ? h('a', { href: r.receipt.url, onClick: (e) => { e.preventDefault(); CTX.os.openExternal(r.receipt.url) }, style: { color: 'var(--ui-accent)' } }, r.receipt.url) : null,
+        r.receipt.url ? h('a', { href: r.receipt.url, onClick: (e) => { e.preventDefault(); openWeb(r.receipt.url) }, style: { color: 'var(--ui-accent)' } }, r.receipt.url) : null,
         r.receipt.output ? h('pre', { className: 'whitespace-pre-wrap', style: { ...mono, ...sub } }, String(r.receipt.output).slice(0, 600)) : null) : null,
       r.returned ? h('div', { className: 'rounded border p-2 text-xs', style: { borderColor: 'var(--ui-accent)' } },
         h('div', { className: 'font-medium' }, `Sent back to ${r.returned.lane} · ${ago(r.returned.time)} ago${r.returned.card ? ' · card ' + r.returned.card : ''}${r.returned.resolved ? ' · reworked ' + ago(r.returned.resolved) + ' ago' : ' · rework pending'}`),

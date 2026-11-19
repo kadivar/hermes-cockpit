@@ -229,6 +229,8 @@ def cmd_update(argv) -> int:
         return 2
     if verb in ("apply", "rollback"):
         import sys
+        from .outbox import human_gate
+        human_gate("updates")   # the code every seat runs is replaced: a lane reads the state and leaves the act
         done = (apply if verb == "apply" else rollback)(restart="--no-restart" not in argv, to=to or "")
         print(json.dumps(done, indent=2))
         for note in (done.get("preflight") or {}).get("notes") or []:
@@ -458,8 +460,12 @@ def cmd_outbox(argv) -> int:
                 print(open(path, encoding="utf-8", errors="replace").read()[:4000] if os.path.isfile(path) else "(missing)")
         return 0
     if action == "endorse":
-        provider = data["providers"][data["roles"]["gatekeeper"]]
-        endorse(words[0], words[1], words[2] if len(words) > 2 else "", "gatekeeper", provider["hermes_provider"], provider["model"], pack=data)
+        seat = os.environ.get("COCKPIT_LANE") or ""   # the seat that runs this, read as it is: no seat is the human
+        if seat not in ("", "gatekeeper"):
+            raise CockpitError("endorse is the gatekeeper's or the human's: a lane writes its intent and leaves the check to them")
+        # the record names who gave it: the gatekeeper with the model it ran on, or the human with none
+        provider = data["providers"][data["roles"]["gatekeeper"]] if seat else {"hermes_provider": "", "model": ""}
+        endorse(words[0], words[1], words[2] if len(words) > 2 else "", seat or "human", provider["hermes_provider"], provider["model"], pack=data)
         print("endorsed")
         return 0
     if action == "hold":

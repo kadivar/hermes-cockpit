@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { host, useQuery, useQueryClient, CTX, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, ago, toMs, post, openFile, openIde, trow, SplitList, detailHead, BriefGrid, Section, prButtons, prList } from '../lib/sdk.js'
+import { host, useQuery, useQueryClient, CTX, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, ago, toMs, post, openFile, openIde, trow, SplitList, detailHead, BriefGrid, Section, prButtons, prList, openWeb } from '../lib/sdk.js'
 import { RichMd } from '../lib/markdown.js'
 import { DiffView, DiffPanel } from '../lib/diff.js'
 import { ReworkForm, ReopenForm, Row, Detail, typeCell, prCell, ciCell, typeColor, riskColor, OUTBOX_COLS, COMPACT_COLS, LABELS, pickCells } from './outbox.js'
@@ -175,7 +175,7 @@ function ReReviewPanel({ ticket, pr, onDone }) {
     h(TicketTools, { ticket, part: 'demo' }),
     (pr.replies || []).length ? h(Section, { title: `The author's replies in your threads (${pr.replies.length})` }, ...pr.replies.map((c, i) => h('div', { key: i, className: 'rounded border px-2 py-1', style: { borderColor: stroke } }, h('div', { style: sub }, `${c.author || ''} · ${c.at ? ago(c.at) + ' ago' : ''}`), (c.html ? h(RichMd, { html: c.html }) : h('div', { className: 'whitespace-pre-wrap' }, (c.body || c.text || '').slice(0, 1200)))))) : null,
     h(ClearableTextarea, { value: note, onChange: (e) => setNote(e.target.value), rows: 3, placeholder: 'optional note for the reviewer, e.g. the author says everything is addressed; focus on thread 2 and the new migration', className: 'rounded border bg-transparent px-2 py-1', style: { borderColor: stroke } }),
-    h('div', { className: 'flex gap-1.5' }, h('button', { type: 'button', disabled: busy, onClick: go, className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : 'Re-review what changed'), btn('Open PR', () => CTX.os.openExternal(pr.url)))))
+    h('div', { className: 'flex gap-1.5' }, h('button', { type: 'button', disabled: busy, onClick: go, className: 'rounded px-2.5 py-0.5 text-xs font-medium', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : 'Re-review what changed'), btn('Open PR', () => openWeb(pr.url)))))
 }
 
 // ---------- one row per PR: a push and the replies that ride on it are one decision for you (the Outbox keeps them apart) ----------
@@ -266,11 +266,11 @@ function BumpsPanel({ repo, prs, onDone, release }) {
   const act = async (path, body, msg) => { setBusy(true); try { const r = await post(path, body); host.notify({ kind: 'success', title: msg, message: r.out }); onDone() } catch (e) { host.notifyError(e, 'failed') } finally { setBusy(false) } }
   return h('div', { className: 'flex flex-col gap-3 p-3 text-xs' },
     detailHead(`${repo} · dependency bumps`, { text: `${prs.length} open bump PR(s)`, color: 'var(--ui-accent)' }, 'found by cockpit bumps, read-only'),
-    h('div', { className: 'flex flex-wrap items-center gap-1' }, ...prs.map((p) => h('button', { key: p.number, type: 'button', onClick: () => CTX.os.openExternal(p.url), title: `${p.title}\n${p.url}`, className: 'rounded border px-2 py-0.5 text-xs whitespace-nowrap', style: { borderColor: stroke } }, `#${p.number} ↗ `, h('span', { style: sub }, p.title.length > 48 ? p.title.slice(0, 47) + '…' : p.title)))),
+    h('div', { className: 'flex flex-wrap items-center gap-1' }, ...prs.map((p) => h('button', { key: p.number, type: 'button', onClick: () => openWeb(p.url), title: `${p.title}\n${p.url}`, className: 'rounded border px-2 py-0.5 text-xs whitespace-nowrap', style: { borderColor: stroke } }, `#${p.number} ↗ `, h('span', { style: sub }, p.title.length > 48 ? p.title.slice(0, 47) + '…' : p.title)))),
     h('div', { style: sub }, 'Nothing has started. Pick the batch and Start: a reviewer card runs the organize-bumps skill (tracker ticket, retarget onto the base branch, rebase, the push, the approval once CI is green), every write comes back here for you to publish. Dismiss what a colleague takes.'),
     h('div', { className: 'flex flex-col gap-1' }, ...prs.map((p) => h('label', { key: p.number, className: 'flex items-center gap-2' },
       h('input', { type: 'checkbox', checked: chosen.includes(p.number), onChange: (e) => setChosen(e.target.checked ? [...chosen, p.number] : chosen.filter((n) => n !== p.number)) }),
-      h('a', { href: p.url, onClick: (e) => { e.preventDefault(); CTX.os.openExternal(p.url) }, style: mono }, `#${p.number}`), h('span', null, p.title), h('span', { style: sub }, p.head)))),
+      h('a', { href: p.url, onClick: (e) => { e.preventDefault(); openWeb(p.url) }, style: mono }, `#${p.number}`), h('span', null, p.title), h('span', { style: sub }, p.head)))),
     h(ClearableTextarea, { value: note, onChange: (e) => setNote(e.target.value), rows: 2, placeholder: 'optional: a note for the lane (skip the major bump, …)', className: 'rounded border bg-transparent px-1.5 py-1', style: { borderColor: stroke } }),
     h('div', { className: 'flex gap-1.5' },
       release ? btn('Release selected', () => act('/bumps-release', { repo, numbers: chosen }, `${repo}: released`), { title: 'return the selected pull requests to the candidates', disabled: busy || !chosen.length }) : h('button', { type: 'button', disabled: busy || !chosen.length, onClick: () => act('/kickoff', { mode: 'bumps', repo, prs: chosen, prompt: note }, `${repo}: bumps started`), className: 'rounded px-2.5 py-0.5 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : `Start ${chosen.length} PR(s)`),
@@ -345,7 +345,7 @@ function TrackerNotePanel({ n, onDone }) {
     h('div', { className: 'rounded-md border px-3 py-2', style: { borderColor: 'var(--ui-accent)', background: 'rgba(56,139,253,.06)' } },
       n.text_html ? h(RichMd, { html: n.text_html, className: 'leading-relaxed' }) : h('div', { className: 'whitespace-pre-wrap' }, n.text || '')),
     h('div', { className: 'flex items-center gap-2' },
-      n.url ? btn('Open in Jira', () => CTX.os.openExternal(n.url), { accent: true, title: n.url }) : null,
+      n.url ? btn('Open in Jira', () => openWeb(n.url), { accent: true, title: n.url }) : null,
       n.url ? copyBtn(n.url, 'Jira link') : null,
       h('button', { type: 'button', disabled: busy, onClick: dismiss, className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : 'Dismiss')))
 }
@@ -570,7 +570,7 @@ function MergePanel({ m }) {
     m.title ? h('div', { className: 'font-medium' }, m.title) : null,
     h('div', null, `Tickets: ${m.tickets.join(', ')}`),
     // the link beside its button: where the desktop cannot open a browser (WSL without Windows interop), it can be pasted
-    h('div', { className: 'flex items-center gap-2' }, m.url ? btn('Open the PR', () => CTX.os.openExternal(m.url), { accent: true, title: m.url }) : null,
+    h('div', { className: 'flex items-center gap-2' }, m.url ? btn('Open the PR', () => openWeb(m.url), { accent: true, title: m.url }) : null,
       m.url ? copyBtn(m.url, 'PR link') : null),
     h('div', { style: sub }, 'Merge it on the forge when you are ready. The row leaves once the watch sees it merged; each of its tickets then gets its ticket-done row for your ack.'))
 }

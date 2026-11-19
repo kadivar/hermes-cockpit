@@ -71,10 +71,11 @@ def closed_thread_ids(threads) -> set:
 
 def record_path(ticket: str, repo: str, number) -> str:
     """A ticket's PR lives with the ticket; a graduated bump PR, which has none, with the platform records."""
-    from .paths import platform_dir, qa
+    from .paths import platform_dir, qa, segment, within
+    name = f"{repo}-{number}.json"
     if not ticket:
-        return os.path.join(platform_dir(), "pr", f"{repo}-{number}.json")
-    return os.path.join(qa(), ticket, "pr", f"{repo}-{number}.json")
+        return within(os.path.join(platform_dir(), "pr"), name, "repo")
+    return within(os.path.join(qa(), segment(ticket, "ticket"), "pr"), name, "repo")
 
 
 def _read(path: str) -> dict:

@@ -139,11 +139,15 @@ const post = (path, body) => {
   p.then(() => setTimeout(() => inflight.delete(key), COOLDOWN_MS), () => inflight.delete(key))
   return p
 }
+// an address from a record (a demo link, a PR, an advisory source) goes to the system only when it is a web address:
+// file:, a script or an app's own scheme would open or run something on this machine
+const isWeb = (url) => { try { const u = new URL(String(url == null ? '' : url)); return (u.protocol === 'http:' || u.protocol === 'https:') && Boolean(u.host) } catch (e) { return false } }
+const openWeb = (url) => { if (!isWeb(url)) return false; CTX.os.openExternal(String(url)); return true }
 const openIde = async (body) => { try { const r = await post('/open-ide', body); host.notify({ kind: 'info', message: r.out || 'IDE opened' }) } catch (e) { host.notifyError(e, 'open IDE failed') } }
 const openFile = async (path) => { try { await post('/open-file', { path }); } catch (e) { host.notifyError(e, 'open file failed') } }
 // one button per PR of a ticket: repo #n, with its state at a glance (👍 approved · n new · merged)
 const prButtons = (prs) => (prs || []).length ? h('span', { className: 'flex flex-wrap items-center gap-1' }, ...prs.map((p) =>
-  h('button', { key: p.repo + p.number, type: 'button', onClick: (e) => { e.stopPropagation(); haptic('tap'); CTX.os.openExternal(p.url) }, title: `${p.title || ''}\n${p.url}`,
+  h('button', { key: p.repo + p.number, type: 'button', onClick: (e) => { e.stopPropagation(); haptic('tap'); openWeb(p.url) }, title: `${p.title || ''}\n${p.url}`,
     className: 'rounded border px-2 py-0.5 text-xs whitespace-nowrap', style: { borderColor: p.merged ? 'var(--ui-text-quaternary)' : p.approvals && p.approvals.length ? 'var(--ui-success, #2a9d5c)' : stroke, color: p.merged ? 'var(--ui-text-tertiary)' : 'var(--ui-text-secondary)' } },
     `${p.repo} #${p.number} ↗`, p.role === 'reviewer' ? h('span', { style: sub }, p.my_threads ? ` · you review · ${p.my_threads.resolved}/${p.my_threads.total} resolved` : ' · you review') : null, p.merged ? h('span', { style: sub }, ' merged') : p.approvals && p.approvals.length ? h('span', { style: { color: 'var(--ui-success, #2a9d5c)' } }, ' 👍') : null, p.new_count ? h('span', { className: 'ml-1 rounded px-1', style: { background: 'var(--ui-warning, #c98a00)', color: '#fff' } }, `${p.new_count} new`) : null))) : null
 // a card's or a ticket's PRs: the open ones as buttons, the merged and closed ones under a collapsed "closed (n)" line
@@ -192,7 +196,7 @@ function Section({ title, open: initial = false, color, extra, children }) {
 function setCTX(ctx) { CTX = ctx }
 
 export { host, haptic, useQuery, useQueryClient, ROUTES_AREA, SIDEBAR_NAV_AREA, SandboxedFrame, jsx }
-export { CTX, setCTX, KEY, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, selectBox, seg, CSS, ago, toMs, fmtDur, post, openIde, openFile, prButtons, prList, useList, thead, trow, closeBtn, Pane, SplitList, detailHead, tabs, BriefGrid, Section }
+export { CTX, setCTX, KEY, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, selectBox, seg, CSS, ago, toMs, fmtDur, post, openIde, openFile, openWeb, isWeb, prButtons, prList, useList, thead, trow, closeBtn, Pane, SplitList, detailHead, tabs, BriefGrid, Section }
 
 // who checks and who endorsed: the lane, never a model name (the record keeps the model for the history)
 export const gateOf = () => 'gatekeeper'
