@@ -1,0 +1,482 @@
+#!/usr/bin/env python3
+"""Everything CI runs, cheapest first, as one command. CI calls this and nothing else, so a green run here is a green
+run there. It ends with one line: `CHECK pass` or `CHECK fail · <failed ids>`.
+
+Standard library only, and no syntax newer than Python 3.9: it must start on a machine whose test tools are missing,
+because saying so is its first step.
+"""
+import argparse
+import ast
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ElementTree
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RESULT = "check-result.json"
+SCHEMA = 1
+
+# In the order they run. `coverage` is measured by the run of `tests`: asking for it asks for that run.
+IDS = ("env", "generated", "tokens", "structure", "security-surface", "tests", "coverage", "dashboard", "desktop")
+QUICK = IDS[:IDS.index("tests")]
+COVERAGE = ("--cov=cockpitlib", "--cov=dashboard.cockpit", "--cov-fail-under=99")
+INSTALL = ("has no pytest with pytest-xdist. Install the test tools:\n"
+           "  uv venv .venv && uv pip install --python .venv/bin/python -e '.[test]'")
+
+# What only the owner may loosen. Files count whole; in the two large modules only the named block counts.
+SURFACE_FILES = (
+    ("fence", "kernel/cockpitlib/fence.py"),
+    ("fence", "kernel/cockpitlib/fence_markers.txt"),
+    ("egress-hook", "hooks/egress.py"),
+    ("doctor-security", "tests/contract/doctor-security.json"),
+)
+SURFACE_BLOCKS = (
+    ("kernel-denies", "kernel/cockpitlib/egress.py", r"^KERNEL_[A-Z_]+ = \("),
+    ("seat-approvals", "kernel/cockpitlib/setup.py", r"^\s*\"approvals\": \{"),
+)
+
+
+class Usage(Exception):
+    """A command line this script does not take; the message carries the right form."""
+
+
+# ---------- what to run ----------
+
+def select(only: str = "", quick: bool = False) -> list:
+    """The ids to run, in running order: all of them, the ones before the suite, or the ones named."""
+    if only and quick:
+        raise Usage("--only and --quick are two selections: give one, e.g. scripts/check --only tokens,structure")
+    if quick:
+        return list(QUICK)
+    if not only:
+        return list(IDS)
+    asked = [word.strip() for word in only.split(",") if word.strip()]
+    unknown = [word for word in asked if word not in IDS]
+    if unknown or not asked:
+        raise Usage(f"--only takes ids from: {', '.join(IDS)} (got {only!r}), e.g. scripts/check --only tokens,structure")
+    if "coverage" in asked and "tests" not in asked:
+        asked.append("tests")
+    return [name for name in IDS if name in asked]
+
+
+def rerun(name: str) -> str:
+    return f"scripts/check --only {name}"
+
+
+def check(name: str, status: str, summary: str, failures=()) -> dict:
+    """One row of the result, in the shape check-result.json keeps."""
+    return {"id": name, "status": status, "summary": " ".join(str(summary).split())[:300], "failures": list(failures),
+            "rerun": rerun(name)}
+
+
+def failure(test: str, file: str = "", line=None, message: str = "") -> dict:
+    return {"test": test, "file": file, "line": line, "message": " ".join(str(message).split())[:500]}
+
+
+def verdict(checks: list) -> tuple:
+    """("pass" | "fail", the last line): a skipped check never fails a run, a failed one always does."""
+    failed = [row["id"] for row in checks if row["status"] == "fail"]
+    return ("fail", "CHECK fail · " + ",".join(failed)) if failed else ("pass", "CHECK pass")
+
+
+def result(sha: str, checks: list, surface=()) -> dict:
+    return {"schema": SCHEMA, "sha": sha, "verdict": verdict(checks)[0], "checks": checks,
+            "security_surface": sorted(set(surface))}
+
+
+# ---------- reading pytest ----------
+
+def _node(classname: str, name: str) -> tuple:
+    """(test id, file) from a junit testcase: the module is every part up to the last test_ file name."""
+    parts = classname.split(".") if classname else []
+    last = max([index for index, part in enumerate(parts) if part.startswith("test_") or part == "conftest"], default=len(parts) - 1)
+    file = "/".join(parts[:last + 1]) + ".py" if parts else ""
+    return "::".join([file, *parts[last + 1:], name]) if file else name, file
+
+
+def junit_failures(text: str) -> list:
+    """Every failed or errored test of a junit report, with the line its own file names in the traceback."""
+    try:
+        root = ElementTree.fromstring(text)
+    except ElementTree.ParseError:
+        return []
+    found = []
+    for case in root.iter("testcase"):
+        for told in [node for node in case if node.tag in ("failure", "error")]:
+            test, file = _node(case.get("classname", ""), case.get("name", ""))
+            body = told.text or ""
+            lines = [int(match.group(2)) for match in re.finditer(r"^(\S+\.py):(\d+): ", body, re.MULTILINE)
+                     if file and match.group(1).endswith(file)]
+            message = told.get("message") or (body.strip().splitlines() or [""])[-1]
+            found.append(failure(test, file, lines[-1] if lines else None, message))
+    return found
+
+
+def summary_failures(output: str) -> list:
+    """The FAILED and ERROR lines of pytest's short summary: what is left when no junit report was written."""
+    found = []
+    for match in re.finditer(r"^(?:FAILED|ERROR) (\S+)(?: - (.*))?$", output, re.MULTILINE):
+        found.append(failure(match.group(1), match.group(1).split("::")[0], None, match.group(2) or ""))
+    return found
+
+
+def counts(output: str) -> str:
+    """pytest's own last line ("12 passed, 1 skipped"), without its rule and its time."""
+    for line in reversed(output.splitlines()):
+        match = re.match(r"^(?:=+ )?((?:\d+ [a-z]+(?:, )?)+) in [\d.]+s", line.strip())
+        if match:
+            return match.group(1)
+    return ""
+
+
+def coverage_total(output: str):
+    """(reached, total) as pytest-cov states it, or None when the run never got that far."""
+    match = re.search(r"Required test coverage of [\d.]+% (not reached|reached)\. Total coverage: ([\d.]+)%", output)
+    return (match.group(1) == "reached", match.group(2)) if match else None
+
+
+def open_reports(output: str) -> int:
+    return len(re.findall(r"^BUG \S+ \(", output, re.MULTILINE))
+
+
+def suite_checks(code: int, output: str, junit: str, want_coverage: bool, enforce: bool) -> list:
+    """The `tests` row, and the `coverage` row when it was asked for, from one run of the suite."""
+    failures = junit_failures(junit) or (summary_failures(output) if code else [])
+    covered = coverage_total(output) if want_coverage and enforce else None
+    below = covered is not None and not covered[0]
+    # pytest-cov fails a green run that is under the gate: that exit belongs to the coverage row alone
+    failed = bool(failures) or (code != 0 and not below)
+    told = counts(output) or f"pytest exited {code}"
+    reports = open_reports(output)
+    rows = [check("tests", "fail" if failed else "pass", told + (f" · {reports} open reports" if reports else ""), failures)]
+    if not want_coverage:
+        return rows
+    if not enforce:
+        rows.append(check("coverage", "skip", "not enforced on this run (--no-coverage or CHECK_COVERAGE=0)"))
+    elif covered is None:
+        rows.append(check("coverage", "fail", "the run printed no coverage total",
+                          [failure("coverage", "", None, "the suite stopped before coverage was counted")]))
+    else:
+        rows.append(check("coverage", "pass" if covered[0] else "fail", f"{covered[1]}% of the 99% required",
+                          [] if covered[0] else [failure("coverage", "", None, f"total coverage {covered[1]}% is under 99%")]))
+    return rows
+
+
+# ---------- open bug reports ----------
+
+def reports(folder: str) -> list:
+    """Every open report under tests/reports/, read from the source: (test id, where, what)."""
+    found = []
+    if not os.path.isdir(folder):
+        return found
+    for name in sorted(os.listdir(folder)):
+        path = os.path.join(folder, name)
+        if not name.endswith(".py"):
+            continue
+        tree = ast.parse(open(path, encoding="utf-8").read(), path)
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for mark in node.decorator_list:
+                if (isinstance(mark, ast.Call) and isinstance(mark.func, ast.Attribute) and mark.func.attr == "known_bug"
+                        and len(mark.args) == 2 and all(isinstance(arg, ast.Constant) for arg in mark.args)):
+                    found.append((f"tests/reports/{name}::{node.name}", str(mark.args[0].value), str(mark.args[1].value)))
+    return found
+
+
+# ---------- the security surface ----------
+
+def blocks(text: str, start: str) -> list:
+    """The line spans (first, last; from 1) of every block a pattern opens: it ends at the next closing bracket that
+    stands at the opening line's own indent, or on its own line when the brackets close there."""
+    lines = text.splitlines()
+    found = []
+    for index, line in enumerate(lines):
+        if not re.search(start, line):
+            continue
+        indent = len(line) - len(line.lstrip())
+        end = index
+        closed = line.rstrip().rstrip(",")[-1:] in ")}]" and all(line.count(a) == line.count(b) for a, b in ("()", "{}", "[]"))
+        for later in range(index + 1, 0 if closed else len(lines)):
+            other = lines[later]
+            if other.strip() and len(other) - len(other.lstrip()) == indent and other.lstrip()[0] in ")}]":
+                end = later
+                break
+        found.append((index + 1, end + 1))
+    return found
+
+
+def hunks(diff: str) -> tuple:
+    """(old spans, new spans) of a zero-context diff: the lines each side lost or gained."""
+    old, new = [], []
+    for match in re.finditer(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", diff, re.MULTILINE):
+        start, count = int(match.group(1)), int(match.group(2) or 1)
+        if count:
+            old.append((start, start + count - 1))
+        start, count = int(match.group(3)), int(match.group(4) or 1)
+        if count:
+            new.append((start, start + count - 1))
+    return old, new
+
+
+def _meet(spans: list, areas: list) -> bool:
+    return any(first <= last and start <= end for start, last in spans for first, end in areas)
+
+
+def block_touched(before: str, after: str, diff: str, start: str) -> bool:
+    """Whether a diff changes a line of the named block, on either side. A block that cannot be found counts as touched."""
+    old, new = hunks(diff)
+    if not old and not new:
+        return False
+    was, now = blocks(before, start), blocks(after, start)
+    if (before and not was) or (after and not now) or not (was or now):
+        return True
+    return _meet(old, was) or _meet(new, now)
+
+
+def _git(*argv) -> tuple:
+    done = subprocess.run(["git", *argv], cwd=ROOT, capture_output=True, text=True, check=False)
+    return done.returncode, done.stdout
+
+
+def surface(base: str) -> list:
+    """The names of the owner-only surfaces the work since `base` touches, the working tree included."""
+    code, start = _git("merge-base", base, "HEAD")
+    start = start.strip() if code == 0 and start.strip() else base
+    changed = set(_git("diff", "--name-only", start, "--")[1].split())
+    found = [name for name, path in SURFACE_FILES if path in changed]
+    for name, path, pattern in SURFACE_BLOCKS:
+        if path not in changed:
+            continue
+        before = _git("show", f"{start}:{path}")[1]
+        full = os.path.join(ROOT, path)
+        after = open(full, encoding="utf-8").read() if os.path.isfile(full) else ""
+        if block_touched(before, after, _git("diff", "-U0", start, "--", path)[1], pattern):
+            found.append(name)
+    return sorted(set(found))
+
+
+# ---------- the steps ----------
+
+def run(argv: list, cwd: str = "", env=None) -> tuple:
+    """Run one command, its output shown as it comes and kept: (exit status, output)."""
+    print("$ " + " ".join(shlex.quote(str(word)) for word in argv), flush=True)
+    try:
+        child = subprocess.Popen(argv, cwd=cwd or ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 text=True, errors="replace")
+    except OSError as error:
+        print(f"{argv[0]}: {error}", flush=True)
+        return 127, f"{argv[0]}: {error}"
+    kept = []
+    for line in child.stdout:
+        sys.stdout.write(line)
+        sys.stdout.flush()
+        kept.append(line)
+    return child.wait(), "".join(kept)
+
+
+def python() -> str:
+    """The interpreter scripts/test runs: the checkout's own venv, else the shell's python3."""
+    local = os.path.join(".venv", "bin", "python")   # every command here runs from the repository root
+    return local if os.access(os.path.join(ROOT, local), os.X_OK) else "python3"
+
+
+def _stale(modules: str, lock: str) -> bool:
+    """Whether desktop/node_modules is missing or older than the lock file it was installed from."""
+    marker = os.path.join(modules, ".package-lock.json")
+    if not os.path.isdir(modules) or not os.path.isfile(marker):
+        return True
+    return os.path.isfile(lock) and os.path.getmtime(marker) < os.path.getmtime(lock)
+
+
+def step_env(options) -> list:
+    problems = []
+    chosen = python()
+    need = "import pytest, xdist" + (", pytest_cov" if options.enforce else "")
+    if subprocess.run([chosen, "-c", need], cwd=ROOT, capture_output=True, check=False).returncode != 0:
+        print(f"scripts/check: {chosen} {INSTALL}", flush=True)
+        problems.append(failure("test tools", "pyproject.toml", None, f"{chosen} {INSTALL}"))
+    for tool in ("git", "node", "npm"):
+        if not shutil.which(tool):
+            print(f"scripts/check: {tool} is not on PATH", flush=True)
+            problems.append(failure(tool, "", None, f"{tool} is not on PATH"))
+    desktop = os.path.join(ROOT, "desktop")
+    if shutil.which("npm") and _stale(os.path.join(desktop, "node_modules"), os.path.join(desktop, "package-lock.json")):
+        code, output = run(["npm", "ci"], cwd=desktop)
+        if code:
+            problems.append(failure("npm ci", "desktop/package-lock.json", None, (output.strip().splitlines() or ["npm ci failed"])[-1]))
+    if problems:
+        return [check("env", "fail", f"{len(problems)} missing: " + ", ".join(row["test"] for row in problems), problems)]
+    return [check("env", "pass", f"{chosen}, node and desktop/node_modules are in place")]
+
+
+def step_generated(options) -> list:
+    problems, notes = [], []
+    for script in ("scripts/gen-pointers", "scripts/gen"):
+        if not os.path.isfile(os.path.join(ROOT, script)):
+            print(f"{script} is not in this checkout: skipped", flush=True)
+            notes.append(f"{script} absent, skipped")
+            continue
+        code, output = run([os.path.join(ROOT, script), "--check"])
+        if code:
+            problems.append(failure(script, script, None, f"a generated file is stale: run {script}. " + output.strip()[-300:]))
+        else:
+            notes.append(f"{script} clean")
+    if problems:
+        return [check("generated", "fail", "stale: " + ", ".join(row["test"] for row in problems), problems)]
+    ran = any(note.endswith("clean") for note in notes)
+    return [check("generated", "pass" if ran else "skip", "; ".join(notes))]
+
+
+def step_tokens(options) -> list:
+    code, output = run([python(), os.path.join("tests", "grep_tokens.py")])
+    if not code:
+        return [check("tokens", "pass", "no forbidden name in the scanned tree")]
+    problems = []
+    for line in output.strip().splitlines():
+        file = line.rsplit(" in ", 1)[1] if " in " in line else ""
+        problems.append(failure("tokens", file, None, line))
+    return [check("tokens", "fail", f"{len(problems)} forbidden names", problems)]
+
+
+def _pytest(argv: list, workers: str) -> tuple:
+    """scripts/test with a junit report: (exit status, output, the report's text)."""
+    folder = tempfile.mkdtemp(prefix="check-")
+    report = os.path.join(folder, "junit.xml")
+    try:
+        code, output = run([os.path.join(ROOT, "scripts", "test"), *argv, f"--junitxml={report}"],
+                           env={**os.environ, "TEST_WORKERS": workers})
+        return code, output, open(report, encoding="utf-8").read() if os.path.isfile(report) else ""
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def step_structure(options) -> list:
+    code, output, junit = _pytest(["-m", "structure", "-q"], "0")
+    problems = junit_failures(junit) or (summary_failures(output) if code else [])
+    if code == 5:
+        return [check("structure", "fail", "no test carries the structure marker", [failure("structure", "pyproject.toml", None, "nothing collected")])]
+    return [check("structure", "fail" if code else "pass", counts(output) or f"pytest exited {code}", problems)]
+
+
+def step_surface(options) -> list:
+    base = options.base
+    if not base and _git("rev-parse", "--verify", "--quiet", "origin/HEAD")[0] == 0:
+        base = "origin/HEAD"
+    if not base or _git("rev-parse", "--verify", "--quiet", base + "^{commit}")[0] != 0:
+        print("no base to compare with: pass --base <ref> (or CHECK_BASE)", flush=True)
+        return [check("security-surface", "skip", "no base ref: pass --base <ref> or set CHECK_BASE")]
+    found = surface(base)
+    options.surface = found
+    print("security surface touched: " + (", ".join(found) or "none"), flush=True)
+    told = ("touches " + ", ".join(found) + ": the owner reviews this change") if found else "touches none of the owner-only surfaces"
+    return [check("security-surface", "pass", told)]
+
+
+def step_tests(options) -> list:
+    want = "coverage" in options.selected
+    argv = ["-rs", *(COVERAGE if want and options.enforce else ()), *shlex.split(os.environ.get("CHECK_TEST_ARGS", ""))]
+    code, output, junit = _pytest(argv, str(options.workers))
+    return suite_checks(code, output, junit, want, options.enforce)
+
+
+def step_dashboard(options) -> list:
+    code, output = run(["node", os.path.join("tests", "dashboard.mjs")])
+    last = (output.strip().splitlines() or [""])[-1]
+    return [check("dashboard", "fail" if code else "pass", last or f"node exited {code}",
+                  [failure("dashboard", "tests/dashboard.mjs", None, last)] if code else [])]
+
+
+def step_desktop(options) -> list:
+    desktop = os.path.join(ROOT, "desktop")
+    code, output = run(["npm", "test"], cwd=desktop)
+    last = (output.strip().splitlines() or [""])[-1]
+    if code:
+        problems = [failure(line.split(None, 1)[1][:120], "desktop/test/rules.mjs", None, line)
+                    for line in output.splitlines() if re.match(r"^FAIL\s+\S", line)]
+        return [check("desktop", "fail", last, problems or [failure("npm test", "desktop/test", None, last)])]
+    code, built = run(["npm", "run", "build"], cwd=desktop)
+    if code:
+        return [check("desktop", "fail", "the bundle does not build", [failure("npm run build", "desktop/src", None, built.strip()[-300:])])]
+    # the committed bundle is the build of the committed sources
+    code, _diff = run(["git", "diff", "--exit-code", "--stat", "--", "desktop/plugin.js"])
+    if code:
+        return [check("desktop", "fail", "desktop/plugin.js is not the bundle of desktop/src",
+                      [failure("bundle", "desktop/plugin.js", None, "run `npm run build` in desktop/ and commit plugin.js")])]
+    return [check("desktop", "pass", last)]
+
+
+STEPS = {"env": step_env, "generated": step_generated, "tokens": step_tokens, "structure": step_structure,
+         "security-surface": step_surface, "tests": step_tests, "dashboard": step_dashboard, "desktop": step_desktop}
+
+
+def parser() -> argparse.ArgumentParser:
+    made = argparse.ArgumentParser(
+        prog="scripts/check",
+        description="Everything CI runs, cheapest first. Ids, in order: " + ", ".join(IDS) + ".",
+        epilog="CHECK_TEST_ARGS adds arguments to the suite's pytest (a file narrows the run to it): for trying this "
+               "script, never for a result you report. CHECK_BASE is --base; CHECK_COVERAGE=0 is --no-coverage.")
+    made.add_argument("--only", default="", metavar="ID[,ID…]", help="run these ids only; coverage brings tests with it")
+    made.add_argument("--quick", action="store_true", help="everything before the suite: " + ", ".join(QUICK))
+    made.add_argument("--json", action="store_true", help=f"also write {RESULT} at the repository root")
+    made.add_argument("--reports", action="store_true", help="list the open bug reports under tests/reports/ and stop")
+    made.add_argument("--workers", type=int, default=4, metavar="N",
+                      help="processes the suite runs on (TEST_WORKERS for scripts/test; default 4). A higher number can "
+                           "starve everything else on a laptop")
+    made.add_argument("--base", default=os.environ.get("CHECK_BASE", ""), metavar="REF",
+                      help="the ref security-surface compares with (default: origin/HEAD when it exists)")
+    made.add_argument("--no-coverage", action="store_true", help="run the suite without the coverage gate; CI enforces it on one cell")
+    return made
+
+
+def main(argv=None) -> int:
+    options = parser().parse_args(argv)
+    if options.reports:
+        found = reports(os.path.join(ROOT, "tests", "reports"))
+        for test, where, what in found:
+            print(f"BUG {test} ({where}): {what}")
+        print(f"{len(found)} open reports" if found else "no open reports")
+        return 0
+    try:
+        options.selected = select(options.only, options.quick)
+    except Usage as error:
+        print(f"scripts/check: {error}", file=sys.stderr)
+        return 2
+    if options.workers < 0:
+        print("scripts/check: --workers takes 0 or more, e.g. scripts/check --workers 2", file=sys.stderr)
+        return 2
+    options.enforce = not options.no_coverage and os.environ.get("CHECK_COVERAGE", "1") != "0"
+    options.surface = []
+    checks, stopped = [], ""
+    for name in options.selected:
+        if name == "coverage":
+            continue   # the tests step writes this row
+        print(f"\n== {name} ==", flush=True)
+        if stopped:
+            rows = [check(name, "skip", f"not run: {stopped} failed")]
+            if name == "tests" and "coverage" in options.selected:
+                rows.append(check("coverage", "skip", f"not run: {stopped} failed"))
+        else:
+            rows = STEPS[name](options)
+        for row in rows:
+            print(f"-- {row['id']}: {row['status']} · {row['summary']}", flush=True)
+        checks.extend(rows)
+        if name == "env" and rows[0]["status"] == "fail":
+            stopped = "env"
+    state, line = verdict(checks)
+    if options.json:
+        sha = _git("rev-parse", "HEAD")[1].strip()
+        with open(os.path.join(ROOT, RESULT), "w", encoding="utf-8") as out:
+            json.dump(result(sha, checks, options.surface), out, indent=2)
+            out.write("\n")
+    print("\n" + line, flush=True)
+    return 0 if state == "pass" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
