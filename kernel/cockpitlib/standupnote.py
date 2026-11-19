@@ -333,12 +333,21 @@ def waiting(open_: list, statuses: dict, touched=None, ours=None) -> dict:
 def _fmt(pack, fmt: str):
     from .tracker import browse
 
+    def ticket(shape: str):
+        """The ticket as a link in that shape, or as its bare key when the tracker has no page for it."""
+
+        def said(t):
+            page = browse(pack, t)
+            return shape.format(page=page, key=t) if page else t
+
+        return said
+
     if fmt == "slack":
-        jira = lambda t: f"<{browse(pack, t)}|{t}>"
+        jira = ticket("<{page}|{key}>")
         plink = lambda a: f"<{a['url']}|{a['what']}>" if a.get("url") else a["what"]
         head = lambda t: f"*{t}*"
     else:
-        jira = lambda t: f"[{t}]({browse(pack, t)})"
+        jira = ticket("[{key}]({page})")
         plink = lambda a: f"[{a['what']}]({a['url']})" if a.get("url") else a["what"]
         head = lambda t: f"**{t}**"
     link = lambda t: t if t.startswith(BUMPS) else jira(t)

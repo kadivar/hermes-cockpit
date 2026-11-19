@@ -1110,10 +1110,11 @@ def announce(pack, ticket: str) -> str:
     state = ready_state(pack, ticket)
     if not state["ready"]:
         return f"{ticket}: not ready ({'; '.join(state['waiting'][:3])})"
+    page = browse(pack, ticket)  # empty when the pack's tracker has no page to give: the line is then left out
     body = (
         "The ticket's pull requests are ready for review\n"
-        + browse(pack, ticket)
-        + "\n\n"
+        + (page + "\n" if page else "")
+        + "\n"
         + "\n".join(state["prs"])
         + "\n"
     )
@@ -1130,7 +1131,8 @@ def updated(pack, ticket: str, url: str, sha: str) -> str:
     from .notify import notify
     from .tracker import browse
 
-    body = "The pull request was updated after review\n" + browse(pack, ticket) + "\n\n" + url + "\n"
+    page = browse(pack, ticket)
+    body = "The pull request was updated after review\n" + (page + "\n" if page else "") + "\n" + url + "\n"
     return notify(pack, "updated_after_review", f"{url}@{sha}", body, ticket=ticket)["out"]
 
 

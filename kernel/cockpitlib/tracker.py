@@ -64,12 +64,14 @@ def capabilities(pack) -> frozenset:
 
 
 def browse(pack, issue: str) -> str:
-    """A ticket's page on the pack's tracker."""
+    """A ticket's page on the pack's tracker; empty when none can be built. A page spelled from the tracker's address
+    by a pack that gives no address would be a path on no host (`/browse/TASK-100`): no link is better than that one."""
     config = _config(pack)
     try:
-        return _made(pack, config).browse_url(issue)
+        said = _made(pack, config).browse_url(issue)
     except CockpitError:  # a tracker that cannot be made still has the page its settings spell
-        return trackers.link(config, issue)
+        said = trackers.link(config, issue)
+    return "" if trackers.base.unspelled(config) and said == trackers.link(config, issue) else said
 
 
 TITLES_FRESH = 6 * 3600

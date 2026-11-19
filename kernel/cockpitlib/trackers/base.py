@@ -109,6 +109,11 @@ def link(config: dict, key: str) -> str:
     return said
 
 
+def unspelled(config: dict) -> bool:
+    """Whether the page `link` spells needs the tracker's address and the pack gives none: such a page is on no host."""
+    return "{url}" in str(config.get("browse_url") or BROWSE_URL) and not str(config.get("url") or "").strip("/ ")
+
+
 def moment(value):
     """A point in time as seconds: a number is one already, a text is read as an ISO moment; None when it is neither."""
     if isinstance(value, (int, float)) and not isinstance(value, bool):
