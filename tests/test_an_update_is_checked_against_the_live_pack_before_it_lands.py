@@ -255,7 +255,8 @@ def test_the_kernels_own_exported_tree_checks_a_pack_with_no_environment_of_its_
         pytest.skip("not a git checkout")
     tree = selfupdate._export(ROOT, git(ROOT, "rev-parse", "HEAD"), str(tmp_path))
     assert os.path.isfile(os.path.join(tree, "bin", "cockpit")) and not os.path.exists(os.path.join(tree, ".venv"))
-    env = {key: value for key, value in os.environ.items() if not key.startswith("COCKPIT_")}
+    # the copy is not the code under test: a coverage run must not measure its files as a second, barely-run kernel
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("COCKPIT_", "COVERAGE_", "COV_CORE_"))}
     env.update(COCKPIT_PACK=pack_file, COCKPIT_HERMES_HOME=str(tmp_path / "home"), PYTHONDONTWRITEBYTECODE="1")
     done = selfupdate._cockpit(tree, sys.executable, env, "pack", "check")
     assert done.returncode == 0 and done.stdout.startswith("pack ok "), done.stderr
