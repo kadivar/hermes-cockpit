@@ -128,7 +128,7 @@ nothing else:
 | The git remotes of your repos (`git fetch`, `git push`) | worktrees and watchers fetch; a publish pushes | commits, with your git credentials | `gitpush.py`, `worktree.py` |
 | The plugin's own git remote (`git fetch origin`) | the hourly update check, `cockpit update` | nothing but the fetch | `selfupdate.py` |
 | A repository you name (`git ls-remote`, `git fetch`) | `cockpit update rehome <url>`, once, by your own hand | nothing but the fetch | `rehome.py` |
-| The Python package index (`pip install -e .`) | `cockpit update apply`, only when `pyproject.toml` changed and the plugin has a `.venv` | the names of the plugin's dependencies | `selfupdate.py` |
+| The Python package index (`pip install`) | `cockpit update apply`, only when `pyproject.toml` or `requirements.lock` changed and the plugin has a `.venv`. A tree with `requirements.lock` is installed from it with `--require-hashes` (every file is checked against its recorded hash), then the plugin itself with `--no-deps` | the names of the plugin's dependencies | `selfupdate.py` |
 | The tracker's URL (`tracker.url`) | tracker kind `jira`: the tracker watch reads; a publish writes | the email and API token from the two environment names in `tracker.auth_env`, as Basic auth; issue keys, comment and ticket bodies, attachments | `tracker.py` |
 | Hermes's hosted connector | tracker kind `connector` (the default) | the same tracker calls, through Hermes; cockpit holds no credential | `connector.py`, `tracker.py` |
 | The pack's tracker command | tracker kind `command` | the intent as JSON on standard input | `tracker.py` |

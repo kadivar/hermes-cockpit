@@ -24,6 +24,7 @@ CHECK_EVERY = 3600
 PREFLIGHT_TIMEOUT = 120
 FLOOR_FILE = "UPDATE-FLOOR"            # tracked, at the root: its first line is the commit a rollback never goes below
 CHANGES_FILE = "UPDATE-CHANGES.json"   # in a release's tree: {"effective_changes": [key, ...]}, the pack values it changes on purpose
+LOCK_FILE = "requirements.lock"       # tracked, at the root: the run-time dependencies, each file with its hash (scripts/lock)
 PYCACHE_ROOTS = ("kernel/cockpitlib", "kernel/cockpitlib/advisories", "dashboard/cockpit", "hooks", "hermes_side")
 
 
@@ -212,6 +213,21 @@ def _record_hermes_revision(name: str, revision: str) -> str:
         return "" if first is True else str((first or {}).get("error") or "not recorded") if isinstance(first, dict) else ""
     except Exception as exc:  # noqa: BLE001 - the update stands whether or not Hermes's record follows
         return str(exc)[:160]
+
+
+def _refresh_dependencies(root: str) -> str:
+    """The plugin's environment brought to what the checked-out tree asks for. A tree with a lock file is installed from
+    it, every file checked against its recorded hash, and then the plugin itself with nothing resolved; a tree without
+    one is installed as it always was."""
+    tool = os.path.join(root, ".venv", "bin", "pip")
+    steps = [["install", "-q", "-e", "."]]
+    if os.path.isfile(os.path.join(root, LOCK_FILE)):
+        steps = [["install", "-q", "--require-hashes", "-r", LOCK_FILE], ["install", "-q", "--no-deps", "-e", "."]]
+    for step in steps:
+        done = subprocess.run([tool, *step], cwd=root, capture_output=True, text=True, check=False)
+        if done.returncode != 0:
+            return f"pip failed: {(done.stderr or done.stdout).strip()[-200:]}"
+    return "dependencies refreshed"
 
 
 def _is_ancestor(root: str, older: str, newer: str) -> bool:
@@ -405,9 +421,8 @@ def _finish(root: str, before: str, branch: str, restart: bool, now, checked: di
     span = f"{after}..{before}" if back else f"{before}..{after}"   # a rollback lists the commits it left
     commits = _out(root, "log", "--no-decorate", "--format=%h %s", span).splitlines() if after != before else []
     pip = ""
-    if "pyproject.toml" in changed and os.path.exists(os.path.join(root, ".venv", "bin", "pip")):
-        done = subprocess.run([os.path.join(root, ".venv", "bin", "pip"), "install", "-q", "-e", "."], cwd=root, capture_output=True, text=True, check=False)
-        pip = "dependencies refreshed" if done.returncode == 0 else f"pip failed: {(done.stderr or done.stdout).strip()[-200:]}"
+    if (set(changed) & {"pyproject.toml", LOCK_FILE}) and os.path.exists(os.path.join(root, ".venv", "bin", "pip")):
+        pip = _refresh_dependencies(root)
     cleared = _clear_bytecode(root) if after != before else 0
     from .setup import desktop_refresh
     desktop = desktop_refresh(root) or any(name.startswith("desktop/") for name in changed)

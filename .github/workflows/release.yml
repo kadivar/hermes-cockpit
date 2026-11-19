@@ -60,7 +60,7 @@ jobs:
         with:
           node-version: "22"
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - run: pip install -e '.[test]'
+      - run: pip install --require-hashes -r requirements-test.lock && pip install --no-deps -e .
       - run: scripts/check --json
   # builds what the release carries, still with a token that only reads
   build:
@@ -89,16 +89,9 @@ jobs:
           set -euo pipefail
           npm ci --ignore-scripts
           npm sbom --sbom-format cyclonedx > ../release/sbom-desktop.cdx.json
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: "3.12"
-      # what an installation of this tag has, as plain `name==version` lines: the set the SBOM describes
+      # what an installation of this tag has, as plain `name==version` lines: the locked run-time set the SBOM describes
       - name: The Python dependency set
-        run: |
-          set -euo pipefail
-          python3 -m venv "${RUNNER_TEMP}/runtime"
-          "${RUNNER_TEMP}/runtime/bin/pip" install --quiet .
-          "${RUNNER_TEMP}/runtime/bin/pip" freeze --exclude hermes-cockpit > python-requirements.txt
+        run: grep -E '^[A-Za-z0-9][A-Za-z0-9._-]*==' requirements.lock | sed -E 's/[ ;\\].*$//' > python-requirements.txt
       - name: The Python dependency set as an SBOM
         uses: CycloneDX/gh-python-generate-sbom@39fe80937489538e12de5a7b427e078649ec44bb # v2.0.0
         with:

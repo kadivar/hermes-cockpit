@@ -7,7 +7,7 @@ Settings page or the shell. Applying an update is a human act: a lane's call is 
 ```sh
 cockpit update            # what is installed, and what the last check saw
 cockpit update check      # git fetch origin; how many commits the checkout is behind (housekeeping does this hourly)
-cockpit update apply      # fast-forward; the kernel's dependencies when pyproject changed; no stale bytecode;
+cockpit update apply      # fast-forward; the kernel's dependencies when they changed; no stale bytecode;
                           # the Desktop bundle time when the UI changed; Hermes's install record; a gateway restart;
                           # then, on stderr, the one line left to you
 cockpit update apply --to <commit>      # the same, stopping at that commit instead of the repository's head
@@ -29,6 +29,14 @@ Settings page and the Inbox row after Update now, with a copy button: the plugin
 Windows), then `setup --rerender` (the
 seats on the new kernel), `doctor`, and the Desktop started again when its UI changed (on macOS a command; elsewhere the
 line ends on a reminder). The steps are joined with `&&`, so the line stops at the first failure.
+
+## Dependencies
+
+When an update changes `pyproject.toml` or `requirements.lock` and the plugin has its own `.venv`, the dependencies are
+refreshed. A tree that carries `requirements.lock` is installed from it with `pip install --require-hashes`, so every
+downloaded file must match the hash the lock records, and then the plugin itself with `--no-deps`, so nothing is
+resolved on the spot. A tree without the lock file is installed with `pip install -e .`, as before. A failed install is
+reported on the update's result (`pip failed: …`) and the update stands.
 
 ## `--to`
 

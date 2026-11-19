@@ -21,6 +21,9 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
   analysis, the OpenSSF Scorecard, and a release from a signed tag with SBOMs and build provenance.
 - **The Chat pane's terminal widget is part of the bundle.** It was fetched from a content network each time the pane
   opened; now the page loads nothing at run time. `THIRD-PARTY-NOTICES.md` names what the bundle carries.
+- **Hashed lock files** (`requirements.lock`, `requirements-test.lock`, written by `scripts/lock`): CI, a release and
+  the self-update install from them, every file checked against its recorded hash. `jsonschema` and `httpx` moved to
+  the `test` extra: no run-time code imports them.
 - **An update pre-flight.** The incoming commit is run against the live pack before the checkout moves, and an update
   that would change a setting's value without declaring it is refused.
 - **`scripts/replay`** proves that a new kernel reads an installation's real records exactly as the running one does.

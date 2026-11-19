@@ -127,6 +127,15 @@ runs both checks.
 (`scripts/bump --check`). `scripts/bump 1.2.3` writes all of them and moves the changelog's Unreleased entries under a
 heading for that version with today's date. Nothing else states a version.
 
+## Dependencies
+
+`pyproject.toml` declares what the code imports at run time (`dependencies`) and what only the tests need (the `test`
+extra); a structure test reads the imports and holds the two lists to them. `scripts/lock` resolves both for every
+supported Python and system and writes `requirements.lock` and `requirements-test.lock` with the hash of every release
+file; `scripts/lock --check` reads them offline. After a change to a dependency, run `scripts/lock` and commit both
+files. CI, the release and the self-update install from the lock:
+`pip install --require-hashes -r requirements-test.lock && pip install --no-deps -e .`
+
 ## A release
 
 A release is a signed tag `v<version>` pushed to the repository; `.github/workflows/release.yml` does the rest. It
