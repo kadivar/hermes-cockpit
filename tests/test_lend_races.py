@@ -1,11 +1,16 @@
 """A lent login stays lent: the housekeeping's take-back, running beside the approval, does not undo it."""
+import os
 import time
 
 from cockpitlib import lend
 
+PACK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "packs", "acme", "pack.yaml")
+
 
 def _approve(monkeypatch, tmp_path, during_place=None, answer=None):
     import cockpitlib.paths as paths
+    monkeypatch.setenv("COCKPIT_WORKSPACE", str(tmp_path))   # the fixture pack, never this machine's own
+    monkeypatch.setenv("COCKPIT_PACK", PACK)
     monkeypatch.setattr(paths, "watch_dir", lambda: str(tmp_path))
     monkeypatch.setattr(lend, "watch_dir", lambda: str(tmp_path), raising=False)
     monkeypatch.setattr("cockpitlib.vault.sealed_to", lambda: "FP")

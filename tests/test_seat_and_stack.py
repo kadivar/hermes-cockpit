@@ -74,7 +74,8 @@ class _Provider:
 
 
 @pytest.fixture
-def bound(monkeypatch):
+def bound(monkeypatch, tmp_path):
+    monkeypatch.setenv("COCKPIT_VOLUMES", str(tmp_path / "volumes"))   # a slot's lock, never this machine's own
     state = {"ticket": "TASK-9", "owner": "intake", "busy": False, "cards": [], "who": "human", "lines": []}
     import cockpitlib.kanban as kanban
     import cockpitlib.store as store

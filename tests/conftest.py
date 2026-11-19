@@ -48,6 +48,16 @@ def _stop_agent(home: str) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_machine_binding(monkeypatch, tmp_path_factory):
+    """No test reads this machine's installation: the Hermes home is an empty folder of the run, and the workspace, the
+    pack and the lane a shell may carry are dropped. A test that needs a workspace names one (the env fixture, or its
+    own setenv); without this a test passed on a machine with a bound workspace and failed on one without."""
+    monkeypatch.setenv("COCKPIT_HERMES_HOME", str(tmp_path_factory.mktemp("h")))
+    for name in ("COCKPIT_WORKSPACE", "COCKPIT_ROOT", "COCKPIT_PACK", "COCKPIT_LANE"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def plain_git(monkeypatch, tmp_path_factory):
     """Every test's git, the env fixture's or not, uses GIT_CONFIG above over the machine's global config. A test that
     points GNUPGHOME into its temp folder has its gpg-agent stopped afterwards (they were left running, dozens a run)."""

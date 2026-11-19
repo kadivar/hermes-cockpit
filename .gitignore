@@ -4,6 +4,7 @@
 __pycache__/
 .pytest_cache/
 .coverage
+.coverage.*
 coverage.json
 htmlcov/
 desktop/node_modules

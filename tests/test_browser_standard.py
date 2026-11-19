@@ -528,8 +528,9 @@ def test_the_sweep_stops_recorders_of_ended_cards_and_removes_old_frames(env, pa
     assert called                                                     # the hourly slot-gc runs the sweep
 
 
-def test_a_video_never_lands_on_a_taken_name(tmp_path):
+def test_a_video_never_lands_on_a_taken_name(tmp_path, monkeypatch):
     from cockpitlib import record
+    monkeypatch.setenv("COCKPIT_WORKSPACE", str(tmp_path))            # a taken name also counts the recordings still running
     temp = tmp_path / ".part.mp4"
     temp.write_bytes(b"new")
     out = tmp_path / "s1-x-repro.mp4"

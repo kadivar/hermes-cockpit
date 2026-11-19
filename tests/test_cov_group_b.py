@@ -35,6 +35,8 @@ def rebased_repo(tmp_path_factory):
     repo = folder / "api"
     subprocess.run(["git", "init", "--bare", "-q", str(remote)], check=True, capture_output=True, env=env)
     subprocess.run(["git", "init", "-q", str(repo)], check=True, capture_output=True, env=env)
+    _git(repo, "config", "user.name", "Dev", env=env)       # a test that commits here has an author on a machine with none
+    _git(repo, "config", "user.email", "dev@example.test", env=env)
     first = _commit(repo, "README", "hello\n", "init", env)
     _git(repo, "remote", "add", "origin", str(remote), env=env)
     _git(repo, "push", "-q", "origin", "main", env=env)

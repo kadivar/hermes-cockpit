@@ -18,6 +18,7 @@ def test_a_tester_whose_shell_was_not_told_its_card_is_on_the_card_the_board_say
     here = browsercard.current({"board": "acme"})
     assert here["card"] == "t_run" and here["test_kickoff"] and here["ticket"] == "TASK-9"
     monkeypatch.setenv("HERMES_KANBAN_TASK", "t_other")   # named by Hermes: that one, as before
+    monkeypatch.setenv("HERMES_KANBAN_BOARD", "acme")     # Hermes names the board with the card; without it the bound pack is read
     assert browsercard.current({"board": "acme"})["card"] == "t_other"
 
 

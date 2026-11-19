@@ -48,12 +48,13 @@ def test_resume_note_drops_tool_output_and_finished_runs(monkeypatch, env):
 
 
 def test_window_starts_on_the_last_working_day():
-    zone = datetime.timezone(datetime.timedelta(hours=2))
-    monday = datetime.datetime(2026, 10, 19, 9, 0, tzinfo=zone)
+    # moments on this machine's own wall clock, which is the clock the window is counted on: a moment given in a fixed
+    # zone is another time of day on a machine elsewhere, and Friday noon was Friday morning on a UTC machine
+    monday = datetime.datetime(2026, 10, 19, 9, 0)
     start = window_start(monday, hour=11)
     assert start.weekday() == 4
     assert start.hour == 11
-    friday = datetime.datetime(2026, 10, 16, 12, 0, tzinfo=zone)
+    friday = datetime.datetime(2026, 10, 16, 12, 0)
     assert window_start(friday, hour=11).day == 16
 
 

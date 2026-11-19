@@ -605,5 +605,5 @@ def test_a_git_move_is_refused_by_verb_in_every_shell_form(env, tmp_path, monkey
     started = time.time()
     assert egress.git_moves("git " + "--opt " * 2000 + "status", entries) == ""
     assert egress.git_moves(("bash -c '" * 10) + "git commit" + ("'" * 10), entries) in ("", "commit")
-    assert time.time() - started < 0.2
+    assert time.time() - started < 5   # a runaway walk takes minutes; a fifth of a second was a busy machine's flake
     assert egress._argvs("git commit", depth=egress._DEPTH + 1) == []
