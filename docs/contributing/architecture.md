@@ -127,6 +127,21 @@ runs both checks.
 (`scripts/bump --check`). `scripts/bump 1.2.3` writes all of them and moves the changelog's Unreleased entries under a
 heading for that version with today's date. Nothing else states a version.
 
+## A release
+
+A release is a signed tag `v<version>` pushed to the repository; `.github/workflows/release.yml` does the rest. It
+verifies the tag's signature against the signers held in the repository variable `RELEASE_SIGNERS` (ssh allowed
+signers) or `RELEASE_GPG_KEYS`, runs `scripts/check`, writes the Python and npm dependency sets as CycloneDX SBOMs, and
+publishes a release whose notes are the changelog's section for that version (`scripts/bump --notes <version>`), with
+the source archive, the SBOMs and a signed build provenance for each file. Only its last job can write, and that job
+runs no code of the repository.
+
+The other workflows: `ci.yml` (the one command, on every push and pull request), `respond.yml` (the comment on a pull
+request), `codeql.yml` (static analysis) and `scorecard.yml` (the OpenSSF Scorecard). Every action is pinned to a commit
+with its version beside it, every workflow states its permissions, and a structure test holds both
+(`tests/test_every_workflow_is_pinned_and_holds_the_least_it_needs.py`): a new workflow is listed there with the jobs
+that may write.
+
 ## Adding a doctor check
 
 1. Register it in `CHECKS` in `doctor.py`: an id, its tier, whether it guards a boundary, and the fix line.

@@ -5,6 +5,8 @@ reads); the other files state the version literally because their tools require 
   scripts/bump --check     every literal equals plugin.yaml's version; exit 1 names the ones that do not
   scripts/bump 0.2.0       write that version into every literal, and move the changelog's Unreleased entries under
                            a heading for it with today's date
+  scripts/bump --notes 0.2.0   print the changelog's section for that version (a release's notes); exit 1 when the
+                           tree states another version or the changelog has no such section
 
 Standard library only.
 """
@@ -70,6 +72,22 @@ def released(text: str, version: str, day: str) -> str:
     return text[:after] + f"\n\n## [{version}] - {day}\n\n" + body + "\n" + ("\n" + text[end:] if following else "")
 
 
+def notes(root: str, version: str) -> str:
+    """The changelog's section for that version, without its heading: what a release says about itself."""
+    if source(root) != version:
+        raise SystemExit(f"the tree states version {source(root)}, not {version}")
+    try:
+        text = open(os.path.join(root, CHANGELOG), encoding="utf-8").read()
+    except OSError:
+        text = ""
+    match = re.search(r"(?m)^## \[" + re.escape(version) + r"\][^\n]*\n", text)
+    following = re.search(r"(?m)^## ", text[match.end():]) if match else None
+    body = (text[match.end():match.end() + following.start()] if following else text[match.end():]).strip() if match else ""
+    if not body:
+        raise SystemExit(f"{CHANGELOG} has no section for {version}: scripts/bump {version} cuts one from Unreleased")
+    return body
+
+
 def write(root: str, version: str, day: str) -> list:
     """Every literal at that version and the changelog cut; the files that changed."""
     if not re.fullmatch(VERSION, version):
@@ -95,6 +113,9 @@ def write(root: str, version: str, day: str) -> list:
 
 
 def main(argv, root: str = ROOT) -> int:
+    if len(argv) == 2 and argv[0] == "--notes":
+        print(notes(root, argv[1]))
+        return 0
     if len(argv) != 1 or argv[0] in ("-h", "--help"):
         print(__doc__.strip(), file=sys.stderr)
         return 2
