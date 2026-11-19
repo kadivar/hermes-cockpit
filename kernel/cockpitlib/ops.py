@@ -8,6 +8,7 @@ from .intents import all_intents
 from .pack import forge_org
 from .paths import platform_dir, watch_dir
 from .worktree import add, list_worktrees, repo_source
+from .paths import qa_of
 
 
 def _write(path, data):
@@ -434,7 +435,7 @@ def _approvals() -> list:
     if not os.path.isdir(root):
         return found
     for ticket in sorted(os.listdir(root)):
-        folder = os.path.join(root, ticket, "pr")
+        folder = qa_of(ticket, "pr")
         if not os.path.isdir(folder):
             continue
         for name in sorted(os.listdir(folder)):

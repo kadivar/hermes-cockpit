@@ -8,13 +8,13 @@ import json
 import os
 
 from .errors import CockpitError
+from .paths import qa_of
 
 
 def log_path(ticket: str, lane: str) -> str:
-    from .paths import qa
     if not ticket or not lane or os.sep in lane or lane.startswith("."):
         raise CockpitError("skill log needs a ticket and a lane")
-    return os.path.join(qa(), ticket, "skills", f"{lane}.log")
+    return qa_of(ticket, "skills", f"{lane}.log")
 
 
 def loaded(ticket: str, lane: str) -> list:

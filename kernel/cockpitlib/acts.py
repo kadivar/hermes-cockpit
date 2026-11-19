@@ -20,6 +20,7 @@ from .intents import check_ticket, ticket_folder
 from .pack import batch_project, forge_org
 from .paths import PLUGIN_ROOT, inside, outbox, platform_dir, qa, segment, watch_dir, within, wt
 from .worktree import dest, list_worktrees, repo_source
+from .paths import qa_of, worktree_of
 
 RUNNING = ("in_progress", "running", "claimed")
 STOP = re.compile(r"^\s*stop\b", re.I)
@@ -226,11 +227,10 @@ def release_reviewers(pack) -> str:
 def proposal_path(ticket: str) -> str:
     """The intake's proposal file for a ticket: qa/<ticket>/proposal.md (what finish_intake writes), else the newest
     qa/<ticket>/intake/proposal*.md (an intake lane that files its proposals by date). Empty when there is none."""
-    from .paths import qa
-    direct = os.path.join(qa(), ticket, "proposal.md")
+    direct = qa_of(ticket, "proposal.md")
     if os.path.isfile(direct):
         return direct
-    folder = os.path.join(qa(), ticket, "intake")
+    folder = qa_of(ticket, "intake")
     found = sorted((os.path.join(folder, name) for name in os.listdir(folder) if name.startswith("proposal") and name.endswith(".md")),
                    key=os.path.getmtime) if os.path.isdir(folder) else []
     return found[-1] if found else ""
@@ -385,15 +385,13 @@ def answer_card(pack, card_id, text, unblock=True) -> dict:
             intake = ": intake" in title or str(assignee).startswith("intake")
             if intake and (text.strip() == "go" or text.lower().startswith("go with changes")):
                 from .plan import init
-                from .paths import qa
                 body = ""
                 proposal = proposal_path(ticket)
                 if proposal:
                     body = open(proposal, encoding="utf-8").read()
                 init(ticket, body, text.strip())
             if rerun:
-                from .paths import qa
-                folder = os.path.join(qa(), ticket)
+                folder = qa_of(ticket)
                 os.makedirs(folder, exist_ok=True)
                 _reset_named_rows(ticket, rerun)
                 _write(os.path.join(folder, "rerun.json"), {"rows": rerun, "pack": pack.get("name") or ""})
@@ -442,8 +440,7 @@ def fail_login(pack, card: str, reason: str) -> dict:
 
 def missing_plan_rows(ticket: str) -> list:
     """Plan rows that never appear in the run. No plan means nothing is missing."""
-    from .paths import qa
-    folder = os.path.join(qa(), ticket)
+    folder = qa_of(ticket)
     sources = [os.path.join(folder, name) for name in ("plan.md", "test-kickoff.md")]
     sources = [path for path in sources if os.path.isfile(path)]
     if not sources:
@@ -457,7 +454,7 @@ def missing_plan_rows(ticket: str) -> list:
                 continue
             seen.add(text)
             lines.append(text)
-    results_path = os.path.join(qa(), ticket, "test-results.md")
+    results_path = qa_of(ticket, "test-results.md")
     results = open(results_path, encoding="utf-8").read() if os.path.isfile(results_path) else ""
     missing = []
     for index, line in enumerate(lines, 1):
@@ -469,8 +466,7 @@ def missing_plan_rows(ticket: str) -> list:
 
 def _reset_named_rows(ticket: str, rows) -> list:
     """Put only the named rows back to Not run. Every other row stays as it was."""
-    from .paths import qa
-    path = os.path.join(qa(), ticket, "test-results.md")
+    path = qa_of(ticket, "test-results.md")
     if not os.path.isfile(path):
         return []
     wanted = {str(row) for row in rows}
@@ -519,10 +515,9 @@ def _fail_rows(text: str) -> list:
 
 def _require_fail_recordings(ticket: str) -> None:
     """Each failed row has exactly one recording."""
-    from .paths import qa
-    path = os.path.join(qa(), ticket, "test-results.md")
+    path = qa_of(ticket, "test-results.md")
     text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
-    folder = os.path.join(qa(), ticket, "recordings")
+    folder = qa_of(ticket, "recordings")
     names = os.listdir(folder) if os.path.isdir(folder) else []
     if "❌" in text and not _fail_rows(text):
         raise CockpitError("a fail needs one recording")
@@ -533,11 +528,13 @@ def _require_fail_recordings(ticket: str) -> None:
 
 
 def _shot_path(ticket: str, token: str) -> str:
-    from .paths import qa
+    """The screenshot a results row names, under the ticket's records (or, as qa/<ticket>/…, under the records). A
+    name that leads anywhere else is no screenshot: "" is no file."""
     name = token.strip("`," )
-    if name.startswith("qa/"):
-        return os.path.join(qa(), name[3:])
-    return os.path.join(qa(), ticket, name)
+    try:
+        return qa_of("", name[3:]) if name.startswith("qa/") else qa_of(ticket, name)
+    except CockpitError:
+        return ""
 
 
 def _missing_shots(ticket: str, text: str) -> list:
@@ -558,11 +555,10 @@ def _missing_shots(ticket: str, text: str) -> list:
 
 def _require_test_table(ticket: str) -> None:
     """A tester complete needs every plan row, plus a pass or fail and a screenshot."""
-    from .paths import qa
     missing = missing_plan_rows(ticket)
     if missing:
         raise CockpitError("missing plan row " + ",".join(missing))
-    path = os.path.join(qa(), ticket, "test-results.md")
+    path = qa_of(ticket, "test-results.md")
     text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
     from .testflow import results_still_open
     bare = [line for line in text.splitlines() if ("✅" in line or "❌" in line) and ".png" not in line]
@@ -581,14 +577,13 @@ def start_manual_plan(pack, ticket: str) -> dict:
     refuse(ticket)
     tester_slot(pack, ticket)
     from .gates import run_gates
-    from .paths import qa
     code, lines = run_gates(pack, ticket=ticket)
     if code != 0:
         from .slots import _tester_slot_for
         from .vault import logout
         logout(_tester_slot_for(pack, ticket))
         raise CockpitError("gate is red: " + "; ".join(lines))
-    folder = os.path.join(qa(), ticket)
+    folder = qa_of(ticket)
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "manual-plan.md")
     open(path, "w", encoding="utf-8").write("\n".join(lines) + "\n")
@@ -606,8 +601,7 @@ def start_manual_plan(pack, ticket: str) -> dict:
 
 
 def _plan_marker(ticket: str) -> str:
-    from .paths import qa
-    return os.path.join(qa(), ticket, "plan-accepted.json")
+    return qa_of(ticket, "plan-accepted.json")
 
 
 def _plan_accepted(ticket: str) -> bool:
@@ -616,8 +610,7 @@ def _plan_accepted(ticket: str) -> bool:
 
 def _accept_plan(ticket: str, pack) -> None:
     """The first human stop accepts the posted plan. It does not publish the run."""
-    from .paths import qa
-    folder = os.path.join(qa(), ticket)
+    folder = qa_of(ticket)
     os.makedirs(folder, exist_ok=True)
     _write(_plan_marker(ticket), {"ticket": ticket, "pack": (pack or {}).get("name") or ""})
 
@@ -633,8 +626,7 @@ def post_test_plan(pack, ticket: str, body: str) -> dict:
     from .kanban import open_cards, place_card
     from .lanes import free_lane
     from .outbox import create
-    from .paths import qa
-    folder = os.path.join(qa(), ticket)
+    folder = qa_of(ticket)
     os.makedirs(folder, exist_ok=True)
     open(os.path.join(folder, "test-kickoff.md"), "w", encoding="utf-8").write(body or "")
     from .testflow import rows_from_plan
@@ -681,12 +673,11 @@ def developed(pack, ticket: str) -> bool:
     from .intents import PUSHES, all_intents
     from .kanban import board_cards
     from .owners import owner_of
-    from .paths import qa
     if any(card["flow"] in ("intake", "rework", "card") for card in board_cards(pack["board"], pack) if card["ticket"] == ticket):
         return True
-    if os.path.isfile(os.path.join(qa(), ticket, "session.json")):
+    if os.path.isfile(qa_of(ticket, "session.json")):
         return True
-    folder = os.path.join(qa(), ticket, "pr")
+    folder = qa_of(ticket, "pr")
     for name in (sorted(os.listdir(folder)) if os.path.isdir(folder) else []):
         if name.endswith(".json") and _read(os.path.join(folder, name)).get("role", "author") == "author":
             return True
@@ -699,10 +690,9 @@ def attach_evidence(pack, ticket: str) -> list:
     """Store public evidence links on the tracker comment. A local path is refused."""
     from .intents import all_intents, save
     from .localrefs import find_local_refs
-    from .paths import qa
     origin = _public_origin(pack)
     links = []
-    shots = os.path.join(qa(), ticket, "evidences")
+    shots = qa_of(ticket, "evidences")
     if os.path.isdir(shots):
         for name in sorted(os.listdir(shots)):
             if not name.endswith(".png"):
@@ -713,7 +703,7 @@ def attach_evidence(pack, ticket: str) -> list:
                 raise CockpitError(f"local reference: {hits[0]}")
             if link not in links:
                 links.append(link)
-    created = os.path.join(qa(), ticket, "created")
+    created = qa_of(ticket, "created")
     if os.path.isdir(created):
         for name in sorted(os.listdir(created)):
             if not name.endswith(".json"):
@@ -781,7 +771,7 @@ def cleanup_settings(ticket: str) -> dict:
     if not isinstance(before, dict):
         before = {}
     restored = dict(before)
-    open(os.path.join(qa(), ticket, "settings.json"), "w", encoding="utf-8").write(json.dumps(restored))
+    open(qa_of(ticket, "settings.json"), "w", encoding="utf-8").write(json.dumps(restored))
     return restored
 
 
@@ -790,8 +780,7 @@ def record_fail(ticket: str, n, note: str) -> dict:
     text = (note or "").strip()
     if not text:
         raise CockpitError("a fail needs one recording")
-    from .paths import qa
-    folder = os.path.join(qa(), ticket, "recordings")
+    folder = qa_of(ticket, "recordings")
     os.makedirs(folder, exist_ok=True)
     prefix = f"{n}"
     for name in os.listdir(folder):
@@ -822,7 +811,6 @@ def _slots_holding(ticket: str) -> list:
 
 def handover_human_rows(ticket: str, rows, slot: int = 1) -> dict:
     """Prepare human-only rows last, after the ticket's slot has logged out."""
-    from .paths import qa
     from .testflow import order_human_rows
     from .vault import logout
     matched = _slots_holding(ticket)
@@ -831,7 +819,7 @@ def handover_human_rows(ticket: str, rows, slot: int = 1) -> dict:
     for number in matched:
         logout(number)
     ordered = order_human_rows(rows)
-    folder = os.path.join(qa(), ticket)
+    folder = qa_of(ticket)
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "human-rows.json")
     open(path, "w", encoding="utf-8").write(json.dumps(ordered))
@@ -840,19 +828,17 @@ def handover_human_rows(ticket: str, rows, slot: int = 1) -> dict:
 
 def run_listed(ticket: str, request: str, pack=None) -> str:
     """A scripted write runs only when the accepted plan lists that one line."""
-    from .paths import qa
     from .testflow import scripted_line
     if not _plan_accepted(ticket):
         raise CockpitError("the plan is not accepted")
-    path = os.path.join(qa(), ticket, "test-kickoff.md")
+    path = qa_of(ticket, "test-kickoff.md")
     plan = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
     return scripted_line(plan, request, pack)
 
 
 def open_test_rows(ticket: str) -> None:
     """Review waits while a posted run still has an open, blocked, or human row."""
-    from .paths import qa
-    folder = os.path.join(qa(), ticket)
+    folder = qa_of(ticket)
     path = os.path.join(folder, "test-results.md")
     text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
     from .testflow import results_still_open
@@ -913,8 +899,7 @@ def begin_change(pack, ticket: str, text: str, lane: str) -> dict:
         raise CockpitError("no ticket")
     from .halt import refuse
     refuse(ticket)
-    from .paths import qa
-    folder = os.path.join(qa(), ticket)
+    folder = qa_of(ticket)
     os.makedirs(folder, exist_ok=True)
     read = os.path.join(folder, "ticket.md")
     open(read, "w", encoding="utf-8").write((text or ticket).strip() + "\n")
@@ -962,8 +947,7 @@ def finish_intake(pack, card_id, proposal) -> dict:
             raise CockpitError("no ticket")
         from .halt import refuse
         refuse(ticket)
-        from .paths import qa
-        folder = os.path.join(qa(), ticket)
+        folder = qa_of(ticket)
         os.makedirs(folder, exist_ok=True)
         path = os.path.join(folder, "proposal.md")
         open(path, "w", encoding="utf-8").write(text + "\n")
@@ -1050,7 +1034,7 @@ def continue_ticket(pack, ticket: str, prompt: str, evidence=None, kind: str = "
         title = card_title("reopened", ticket, pack=pack)
         lane = free_lane("intake", pack, open_cards(pack["board"]))
         status = "ready"   # intake proposes first, then blocks for go
-    folder = os.path.join(qa(), ticket)
+    folder = qa_of(ticket)
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"{mode}.md")
     body = text + "\n"
@@ -1152,7 +1136,7 @@ def rework_queued(pack) -> str:
 
 def _ticket_repos(pack, ticket: str) -> list:
     """The pack's repos the ticket has a checkout of, in the pack's order."""
-    folder = os.path.join(wt(), ticket)
+    folder = worktree_of(ticket)
     present = set(os.listdir(folder)) if os.path.isdir(folder) else set()
     return [repo["name"] for repo in pack["repos"]["repos"] if repo.get("name") in present]
 
@@ -1358,7 +1342,7 @@ def describe_ticket(pack, ticket) -> dict:
     for row in _provider(pack).status(count=max(1, pack["seats"]["slots"])):
         if row.get("ticket") == ticket:
             slot = {"slot": row["slot"], "owner": row.get("owner") or ""}
-    folder = os.path.join(qa(), ticket)
+    folder = qa_of(ticket)
     runs = []
     size = 0
     plan = os.path.join(folder, "plan.md")
@@ -2041,7 +2025,7 @@ def node_diff(pack, node_id, days=7) -> dict:
 
 def _pr_path(ticket, repo, number) -> str:
     """The watch record of that pull request. A ticket or a repository that is a path is refused."""
-    return within(os.path.join(qa(), segment(ticket, "ticket") if ticket else "", "pr"), f"{repo}-{number}.json", "repo")
+    return within(qa_of(segment(ticket, "ticket") if ticket else "", "pr"), f"{repo}-{number}.json", "repo")
 
 
 def acknowledge_closed(pack) -> list:
@@ -2065,7 +2049,7 @@ def acknowledge_closed(pack) -> list:
                 continue
             ack(intent["id"])
             record = {"id": intent["id"], "pack": pack.get("name") or "", "why": "ended without a pull request"}
-            folder = os.path.join(qa(), ticket)
+            folder = qa_of(ticket)
             os.makedirs(folder, exist_ok=True)
             _write(os.path.join(folder, "acknowledged.json"), record)
             done.append(intent["id"])
@@ -2201,7 +2185,7 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
     if note:
         lines.append(note)
     body = "\n".join(lines)
-    folder = os.path.join(qa(), ticket, "human")
+    folder = qa_of(ticket, "human")
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"pr-{repo}-{number}.md")
     with open(path, "w", encoding="utf-8") as handle:
@@ -2525,7 +2509,7 @@ def session_open(pack, slot, ticket, repos=()) -> str:
         worktree_add(pack, ticket, name)
     _session_command(pack, "open", number, ticket, human_only=True)
     record = {"slot": number, "ticket": ticket, "org": forge_org(pack), "action": "open"}
-    _write(os.path.join(qa(), ticket, "session.json"), record)
+    _write(qa_of(ticket, "session.json"), record)
     return f"session {ticket}"
 
 
@@ -2561,7 +2545,7 @@ def finish_open_runs(pack, ticket: str) -> list:
             _status(connection, card["id"], "failed", f"failed {pack.get('name') or ''}")
             failed.append(card["id"])
         if failed:
-            folder = os.path.join(qa(), ticket)
+            folder = qa_of(ticket)
             os.makedirs(folder, exist_ok=True)
             _write(os.path.join(folder, "run-ended.json"), {"failed": failed, "pack": pack.get("name") or ""})
         connection.commit()
@@ -2796,7 +2780,7 @@ def kickoff_text(pack, ticket, mode, prompt) -> str:
     # wrote under qa/<ticket>/ are the row. The other modes' work reaches the human through their intents and cards.
     question = (kickoff_modes(pack).get(mode) or {}).get("capacity_bucket") == "question"
     finish = ("Finish with the board's complete call: your summary and every file you wrote under "
-              f"{os.path.join(qa(), ticket)}/ reach the human's Inbox as the answer. Name each file you wrote in the summary; "
+              f"{qa_of(ticket)}/ reach the human's Inbox as the answer. Name each file you wrote in the summary; "
               "a question for the human is a block, as always.") if question else \
         "Finish with the board's complete call. The human reads it on the Cockpit page."
     lines = [
@@ -2812,7 +2796,7 @@ def kickoff_text(pack, ticket, mode, prompt) -> str:
     if mode == "bumps" and (pack.get("bump_sequence") or {}).get("stages"):
         from .sequence import order_text
         lines.append("Each PR goes out as a sequence, " + order_text(pack["bump_sequence"]) + ".")
-    checkout = os.path.join(wt(), ticket) if ticket else ""
+    checkout = worktree_of(ticket) if ticket else ""
     if checkout and os.path.isdir(checkout):
         lines.append(f"Ticket checkout: {checkout}")
     return "\n".join(lines) + "\n"

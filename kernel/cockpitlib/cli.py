@@ -8,6 +8,7 @@ from .errors import CockpitError, NeedMigrate
 from .pack import check_repos, load
 from .paths import pack_path, workspace
 from .setup import gateway_down, gateway_status, gateway_up, setup as do_setup
+from .paths import qa_of
 
 
 EXAMPLES = {
@@ -832,9 +833,8 @@ def cmd_test(argv) -> int:
     if argv[0] == "fail":
         print(json.dumps(record_fail(argv[1], argv[2], argv[3])))
         return 0
-    from .paths import qa
     from .testflow import next_run_dir
-    folder = os.path.join(qa(), argv[1])
+    folder = qa_of(argv[1])
     print(next_run_dir(_pack(), folder))
     return 0
 

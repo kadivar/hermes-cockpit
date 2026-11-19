@@ -7,6 +7,7 @@ import re
 import shlex
 import threading
 import time
+from .paths import worktree_of
 
 _BEFORE_FORGE_CLI = (
     r"\bgit\s+push\b",
@@ -1127,7 +1128,7 @@ def _worktree_roots() -> list:
     base = wt()
     if os.path.isdir(base):
         for ticket in os.listdir(base):
-            folder = os.path.join(base, ticket)
+            folder = worktree_of(ticket)
             if not os.path.isdir(folder):
                 continue
             for name in os.listdir(folder):

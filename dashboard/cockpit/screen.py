@@ -9,6 +9,7 @@ from cockpitlib.paths import qa, watch_dir, workspace
 from cockpitlib.plan import sections
 from cockpitlib.settings import load as load_settings
 from cockpitlib.setup import gateway_status
+from cockpitlib.paths import qa_of
 
 
 PANES = ("inbox", "outbox", "board", "live", "tickets", "qa", "platform", "usage", "settings", "chat")
@@ -178,7 +179,7 @@ def _tickets(intents, cards=None) -> list:
     root = qa()
     if os.path.isdir(root):
         for name in sorted(os.listdir(root)):
-            if name.startswith("_") or not os.path.isdir(os.path.join(root, name)):
+            if name.startswith("_") or not os.path.isdir(qa_of(name)):
                 continue
             grouped.setdefault(name, {"ticket": name, "intents": [], "plan": []})
     for ticket, bucket in grouped.items():
@@ -215,6 +216,6 @@ def _chat_sessions() -> list:
     if not os.path.isdir(root):
         return found
     for name in sorted(os.listdir(root)):
-        if os.path.isfile(os.path.join(root, name, "chat.json")):
+        if os.path.isfile(qa_of(name, "chat.json")):
             found.append(name)
     return found

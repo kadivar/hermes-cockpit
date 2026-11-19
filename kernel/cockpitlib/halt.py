@@ -2,12 +2,13 @@
 import json
 import os
 
-from .paths import qa, segment
+from .paths import segment
+from .paths import qa_of
 
 
 def path(ticket: str) -> str:
     """The ticket's halt marker. No ticket is the records' own marker; a key that is a path is refused."""
-    return os.path.join(qa(), segment(ticket, "ticket") if ticket else "", "halt.json")
+    return qa_of(segment(ticket, "ticket") if ticket else "", "halt.json")
 
 
 def halted(ticket: str):

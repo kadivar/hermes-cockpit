@@ -9,6 +9,7 @@ import time
 from .errors import CockpitError
 from .fence import outside
 from .paths import volumes
+from .paths import qa_of, worktree_of
 
 
 def state_dir(slot: int) -> str:
@@ -756,8 +757,7 @@ def _record_reset(slot: int) -> None:
     ticket = read_ticket(slot)
     if not ticket:
         return
-    from .paths import qa
-    folder = os.path.join(qa(), ticket)
+    folder = qa_of(ticket)
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, "reset.log"), "a", encoding="utf-8") as handle:
         handle.write(f"reset slot {slot}\n")
@@ -953,11 +953,11 @@ class CommandProvider(NoneProvider):
         self.config = (pack or {}).get("slots") or {}
 
     def values(self, slot, ticket="", repo="") -> dict:
-        from .paths import records, root, workspace, wt
+        from .paths import records, root, workspace
         slot = int(slot)
         ticket = ticket or read_ticket(slot)
         found = {"slot": str(slot), "ticket": ticket, "owner": read_owner(slot), "repo": repo, "records": records(),
-                 "worktree": os.path.join(wt(), ticket) if ticket else ""}
+                 "worktree": worktree_of(ticket) if ticket else ""}
         for field in ("state_dir", "data_dir"):
             template = self.config.get(field)
             found[field] = template.format(slot=slot, root=root(), workspace=workspace()) if template else state_dir(slot)

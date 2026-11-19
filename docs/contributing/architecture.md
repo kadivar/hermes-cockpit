@@ -55,8 +55,10 @@ House rules that explain the shape of the code:
 - **A docstring is one declarative sentence** stating the behaviour or the invariant.
 - **Errors** are `CockpitError` (exit 1), `PackError` (2), `UsageError` (2; its message carries an example of the right
   form) and `Conflict`, all in `errors.py`.
-- **A path built from a ticket key or a name** goes through `paths.segment`, `paths.inside` or
-  `intents.ticket_folder`, never a bare `os.path.join`.
+- **A path built from a ticket key or a name** goes through `paths.qa_of`, `paths.outbox_of` or `paths.worktree_of`
+  (one segment, nothing leaves the root), or `intents.ticket_folder` where the key must also fit the pack's
+  `ticket_pattern` (a write or a removal). No file but `paths.py` joins `qa()`, `outbox()` or `wt()` with a name it was
+  given: `tests/test_every_ticket_path_is_built_in_one_checked_place.py` reads the source and fails when one does.
 - **Text from outside** (a tracker, a pull request, a log) goes through `quoted` before it reaches a card or a prompt.
 - **Public names are never renamed in place.** A pack key, an intent type, a verb, an environment variable, a route or
   a record's file name gets a new spelling as an alias; the old one stays accepted.

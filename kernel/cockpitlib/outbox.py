@@ -8,6 +8,7 @@ from .localrefs import find_local_refs
 from .refusals import record
 from .store import log
 from .timeutil import iso
+from .paths import outbox_of, qa_of
 
 
 def _payload_text(payload) -> str:
@@ -76,8 +77,8 @@ def _copy_files(payload, ticket: str, seq: str) -> None:
     Attachments stay where they are, under the workspace."""
     import shutil
     from .intents import FIELDS
-    from .paths import outbox, workspace
-    folder = os.path.join(outbox(), ticket)
+    from .paths import workspace
+    folder = outbox_of(ticket)
     os.makedirs(folder, exist_ok=True)
     home = os.path.realpath(workspace())
     for field, shape in FIELDS.items():
@@ -110,12 +111,11 @@ def _copy_files(payload, ticket: str, seq: str) -> None:
 
 def _pr_state(ticket: str, repo: str, number) -> dict:
     """What the pull-request watch recorded about this PR, or nothing."""
-    from .paths import qa
     from .store import read_json
     if not (ticket and repo and number):
         return {}
     from .recordwrite import with_checked
-    path = os.path.join(qa(), ticket, "pr", f"{repo}-{number}.json")
+    path = qa_of(ticket, "pr", f"{repo}-{number}.json")
     data = read_json(path)
     return with_checked("pr", path, data) if isinstance(data, dict) else {}
 
@@ -289,9 +289,9 @@ def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str
     if kind == "pr-patch-apply" and new_comments(ticket, payload):
         waits.append(new_comments(ticket, payload))
     if kind == "pr-patch-apply":
-        from .paths import outbox, workspace
+        from .paths import workspace
         from .patchapply import body, rows
-        path = os.path.join(outbox(), ticket, f"{seq}-body.md")
+        path = outbox_of(ticket, f"{seq}-body.md")
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(body(payload, rows(payload["threads_file"])))
         payload["body_file"] = os.path.relpath(path, workspace())
@@ -657,8 +657,7 @@ def drop(iid, note="") -> dict:
 
 
 def _reads_path(ticket: str) -> str:
-    from .paths import qa
-    return os.path.join(qa(), ticket, "reads.log")
+    return qa_of(ticket, "reads.log")
 
 
 def lines_read(ticket: str) -> set:

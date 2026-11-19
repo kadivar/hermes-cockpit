@@ -13,8 +13,9 @@ import sqlite3
 import time
 
 from .errors import CockpitError
-from .paths import qa, watch_dir, workspace
+from .paths import watch_dir, workspace
 from .store import read_json, write_json
+from .paths import qa_of
 
 KERNEL_FOLDERS = ("human", "skills", "advisor", "pr")   # written by cockpit around a card, never by the lane
 SLACK = 120          # seconds either side of the card's run: a file written just before the claim or at the complete call
@@ -90,7 +91,7 @@ def references(ticket: str, started, completed, summary: str = "") -> list:
     """The files under qa/<ticket>/ the card wrote: those whose mtime falls in its run (started … completed, with a little
     slack), plus any the summary names. Cockpit's own folders are left out. Each: {name, rel, path, size, mtime}; the
     ones the summary names come first, then markdown, then the rest, newest first."""
-    folder = os.path.join(qa(), ticket)
+    folder = qa_of(ticket)
     if not ticket or not os.path.isdir(folder):
         return []
     low = _epoch(started) - SLACK if started else 0.0
@@ -134,7 +135,7 @@ def shared_files(ticket: str, kind: str) -> list:
     """The ticket's own files of this question kind (`<kind>-*.md` at the top of qa/<ticket>/), for a card that wrote
     none of its own in its run: a later card of the kind rewrote them (a ticket's second analyst card can rewrite the
     first's findings). Marked `shared`, so the pane says they are the ticket's, not this card's."""
-    folder = os.path.join(qa(), ticket)
+    folder = qa_of(ticket)
     if not ticket or not kind or not os.path.isdir(folder):
         return []
     root = os.path.realpath(workspace())
@@ -165,7 +166,7 @@ def _report(refs) -> tuple:
 def _rework_repos(pack, ticket: str) -> list:
     """The repos a rework can go to: those with an author PR record, else the ticket's checkouts."""
     from .acts import _ticket_repos
-    folder = os.path.join(qa(), ticket, "pr")
+    folder = qa_of(ticket, "pr")
     delivered = []
     for name in (sorted(os.listdir(folder)) if os.path.isdir(folder) else []):
         record = read_json(os.path.join(folder, name)) if name.endswith(".json") else None

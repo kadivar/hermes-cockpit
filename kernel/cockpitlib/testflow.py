@@ -1,6 +1,7 @@
 """When a test run is finished enough to leave the machine."""
 import os
 import re
+from .paths import qa_of
 
 PASS = re.compile(r"✅")
 FAIL = re.compile(r"❌")
@@ -281,8 +282,7 @@ BANNERS = ("Tested and Not Ok", "Tested and Ok", "In progress")
 
 def results_text(pack, ticket: str) -> str:
     """The ticket's latest test results: the newest run folder's, else the ticket's own file."""
-    from .paths import qa
-    folder = os.path.join(qa(), ticket)
+    folder = qa_of(ticket)
     for run in reversed(run_folders(pack, folder)):
         path = os.path.join(folder, run, "test-results.md")
         if os.path.isfile(path):
@@ -309,9 +309,9 @@ def failed_media(pack, ticket: str, run: str = "") -> list:
     attaches under `testflow.attach: failed`. The run named, else the newest with results. A failed row without a
     screenshot or video is refused: the author has nothing to look at."""
     from .errors import CockpitError
-    from .paths import qa, workspace
+    from .paths import workspace
     from .qaview import parse_results
-    folder = os.path.join(qa(), ticket)
+    folder = qa_of(ticket)
     runs = run_folders(pack, folder)
     if run:
         if run not in runs:
@@ -430,9 +430,8 @@ def run_not_ready(pack, ticket: str, question: str, card: str = "") -> list:
     mark = str(((pack or {}).get("testflow") or {}).get("review_mark") or REVIEW_MARK).lower()
     if not ticket or mark not in (question or "").lower():
         return []
-    from .paths import qa
     from .qaview import parse_results
-    folder = os.path.join(qa(), ticket)
+    folder = qa_of(ticket)
     runs = [os.path.join(folder, run, "test-results.md") for run in run_folders(pack, folder)]
     runs = [path for path in runs if os.path.isfile(path)] or [path for path in (os.path.join(folder, "test-results.md"),) if os.path.isfile(path)]
     rows = parse_results(runs[-1])["rows"] if runs else []   # the newest run's results, else the ticket's own file
@@ -454,8 +453,7 @@ NO_VIDEO_MARK = "no failure video"
 
 def _newest_results(pack, ticket: str) -> str:
     """The test-results.md of the ticket's newest run that has one, else the ticket's own, else ""."""
-    from .paths import qa
-    folder = os.path.join(qa(), ticket)
+    folder = qa_of(ticket)
     runs = [os.path.join(folder, run, "test-results.md") for run in run_folders(pack, folder)]
     runs = [path for path in runs if os.path.isfile(path)] or [path for path in (os.path.join(folder, "test-results.md"),) if os.path.isfile(path)]
     return runs[-1] if runs else ""

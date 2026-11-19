@@ -5,6 +5,7 @@ import re
 from .errors import CockpitError, UsageError
 from .paths import outbox
 from .store import log, read_json, write_json
+from .paths import outbox_of
 
 TYPES = [
     "push-branch",
@@ -111,7 +112,7 @@ def path_of(iid: str) -> str:
     from .paths import segment
     ticket, name = iid.split("/", 1)
     try:
-        return os.path.join(outbox(), segment(ticket), segment(name) + ".json")
+        return outbox_of(segment(ticket), segment(name) + ".json")
     except CockpitError as exc:
         raise FileNotFoundError(f"no intent {iid}") from exc
 
@@ -137,7 +138,7 @@ def all_intents(ticket=None):
             continue
         if ticket and name != ticket:
             continue
-        folder = os.path.join(root, name)
+        folder = outbox_of(name)
         if not os.path.isdir(folder):
             continue
         for filename in sorted(os.listdir(folder)):
@@ -160,7 +161,7 @@ def advance(data, to: str, actor: str = "") -> None:
 
 
 def next_seq(ticket: str) -> str:
-    folder = os.path.join(outbox(), ticket)
+    folder = outbox_of(ticket)
     highest = 0
     if os.path.isdir(folder):
         for filename in os.listdir(folder):

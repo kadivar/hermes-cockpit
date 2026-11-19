@@ -16,6 +16,7 @@ from .errors import CockpitError
 from .intents import OPEN_STATUSES, all_intents
 from .recordwrite import Checks, write_record
 from .timeutil import iso
+from .paths import qa_of
 
 QUIET_SECONDS = 2 * 3600
 STALE_HOURS = 72
@@ -71,11 +72,11 @@ def closed_thread_ids(threads) -> set:
 
 def record_path(ticket: str, repo: str, number) -> str:
     """A ticket's PR lives with the ticket; a graduated bump PR, which has none, with the platform records."""
-    from .paths import platform_dir, qa, segment, within
+    from .paths import platform_dir, segment, within
     name = f"{repo}-{number}.json"
     if not ticket:
         return within(os.path.join(platform_dir(), "pr"), name, "repo")
-    return within(os.path.join(qa(), segment(ticket, "ticket"), "pr"), name, "repo")
+    return within(qa_of(segment(ticket, "ticket"), "pr"), name, "repo")
 
 
 def _read(path: str) -> dict:
@@ -123,7 +124,7 @@ def watched() -> list:
     from .paths import qa
     root = qa()
     for ticket in sorted(os.listdir(root)) if os.path.isdir(root) else []:
-        folder = os.path.join(root, ticket, "pr")
+        folder = qa_of(ticket, "pr")
         for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
             record = _read(os.path.join(folder, name)) if name.endswith(".json") else {}
             if record.get("repo") and record.get("number") and record.get("state", "open") == "open":
@@ -166,7 +167,7 @@ def open_pr_tickets() -> set:
     root = qa()
     found = set()
     for ticket in sorted(os.listdir(root)) if os.path.isdir(root) else []:
-        folder = os.path.join(root, ticket, "pr")
+        folder = qa_of(ticket, "pr")
         for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
             record = _read(os.path.join(folder, name)) if name.endswith(".json") else {}
             if record.get("repo") and record.get("number") and record.get("state", "open") == "open":
@@ -538,8 +539,7 @@ def request_rereview(pack, ticket: str, repo: str, number, note: str = "", super
 
 def _owes_done(ticket: str) -> bool:
     """Every author PR of the ticket merged and no ticket-done row covers them yet."""
-    from .paths import qa
-    folder = os.path.join(qa(), ticket, "pr")
+    folder = qa_of(ticket, "pr")
     records = [_read(os.path.join(folder, name)) for name in sorted(os.listdir(folder)) if name.endswith(".json")] if os.path.isdir(folder) else []
     records = [row for row in records if row.get("number") and row.get("role", "author") == "author"]
     if not records or not all(row.get("merged") for row in records):
@@ -563,8 +563,7 @@ def _ticket_done(pack, ticket: str) -> str:
     from .gate import _ticket_cards
     from .kanban import OPEN
     from .outbox import create
-    from .paths import qa
-    folder = os.path.join(qa(), ticket, "pr")
+    folder = qa_of(ticket, "pr")
     records = [_read(os.path.join(folder, name)) for name in sorted(os.listdir(folder)) if name.endswith(".json")] if os.path.isdir(folder) else []
     records = [row for row in records if row.get("number") and row.get("role", "author") == "author"]
     if not records or not all(row.get("merged") for row in records):
@@ -588,8 +587,7 @@ def _ticket_done(pack, ticket: str) -> str:
 def _has_branch_record(ticket: str, repo: str, branch: str) -> bool:
     """The ticket already has an open record of a PR of this repo opened from this branch (the pipeline's, or one found
     before). A closed or merged one does not count: a new PR from the same branch is still found."""
-    from .paths import qa
-    folder = os.path.join(qa(), ticket, "pr")
+    folder = qa_of(ticket, "pr")
     pattern = re.compile(rf"^{re.escape(repo)}-\d+\.json$")
     for name in (sorted(os.listdir(folder)) if os.path.isdir(folder) else []):
         record = _read(os.path.join(folder, name)) if pattern.match(name) else {}
@@ -745,8 +743,7 @@ def card_prs(pack, card: str, ticket: str) -> list:
 
 def prs_of(ticket: str) -> list:
     """Every PR the watch knows for the ticket, for the Tickets page and the Inbox."""
-    from .paths import qa
-    folder = os.path.join(qa(), ticket, "pr")
+    folder = qa_of(ticket, "pr")
     found = []
     for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         record = _read(os.path.join(folder, name)) if name.endswith(".json") else {}
@@ -761,7 +758,7 @@ def prs_of(ticket: str) -> list:
 def inbox_rows() -> list:
     """One row per PR with comments the human has not seen: a ticket's PR, or a graduated bump PR that is in no ticket."""
     from .paths import platform_dir, qa
-    folders = [(ticket, os.path.join(qa(), ticket, "pr")) for ticket in (sorted(os.listdir(qa())) if os.path.isdir(qa()) else [])]
+    folders = [(ticket, qa_of(ticket, "pr")) for ticket in (sorted(os.listdir(qa())) if os.path.isdir(qa()) else [])]
     folders.append(("", os.path.join(platform_dir(), "pr")))
     found = {}
     for ticket, folder in folders:

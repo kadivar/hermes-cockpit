@@ -12,7 +12,8 @@ import subprocess
 import sys
 import time
 
-from .paths import qa, workspace
+from .paths import workspace
+from .paths import qa_of, worktree_of
 
 
 def _alive(pid: int) -> bool:
@@ -26,7 +27,7 @@ def _alive(pid: int) -> bool:
 
 
 def gates_dir(ticket: str) -> str:
-    return os.path.join(qa(), ticket or "workspace", "gates")
+    return qa_of(ticket or "workspace", "gates")
 
 
 def _record_path(ticket: str, run_id: str) -> str:
@@ -157,8 +158,7 @@ def stop_gate(ticket: str) -> str:
 def _gate_folder(pack, repo, ticket: str) -> str:
     """The ticket's checkout of this repo; else the workspace."""
     name = str((repo or {}).get("name") or "")
-    from .paths import wt
-    folder = os.path.join(wt(), ticket, name) if ticket and name else ""
+    folder = worktree_of(ticket, name) if ticket and name else ""
     if folder and os.path.isdir(folder):
         return folder
     return workspace()
