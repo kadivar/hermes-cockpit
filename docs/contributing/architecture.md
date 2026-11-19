@@ -120,6 +120,13 @@ fails when a committed one is stale. Never edit them by hand: change the table t
 does the same for the entry files that point a coding assistant at `AGENTS.md`. The `generated` step of `scripts/check`
 runs both checks.
 
+## The version
+
+`plugin.yaml` states the version (it is what Hermes reads). `pyproject.toml`, `kernel/cockpitlib/__init__.py` and
+`dashboard/manifest.json` must state it literally for their own tools, and a structure test holds them equal
+(`scripts/bump --check`). `scripts/bump 1.2.3` writes all of them and moves the changelog's Unreleased entries under a
+heading for that version with today's date. Nothing else states a version.
+
 ## Adding a doctor check
 
 1. Register it in `CHECKS` in `doctor.py`: an id, its tier, whether it guards a boundary, and the fix line.
