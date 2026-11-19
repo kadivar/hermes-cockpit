@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import subprocess
 
@@ -168,12 +169,36 @@ def jira(monkeypatch):
     stop()
 
 
+def _homes_with_keys(base: str) -> list:
+    """Every GPG home under base that something was kept in, found by walking it: the slow way, for a machine without ps."""
+    return [folder for folder, dirs, files in os.walk(base)
+            if "pubring.kbx" in files or "private-keys-v1.d" in dirs or "trustdb.gpg" in files]
+
+
+def _running_agent_homes(base: str):
+    """The GPG homes under base whose gpg-agent is still running, read from the process list; None when it cannot be read."""
+    try:
+        listed = _RUN(["ps", "-axo", "command="], capture_output=True, text=True, check=False, timeout=20)
+    except Exception:   # noqa: BLE001 - no ps here: the caller walks instead
+        return None
+    if listed.returncode != 0:
+        return None
+    real = os.path.realpath(base)
+    homes = []
+    for line in listed.stdout.splitlines():
+        match = re.search(r"gpg-agent --homedir (.+?) (?:--use-standard-socket )?--daemon", line)
+        if match and os.path.realpath(match.group(1)).startswith(real + os.sep):
+            homes.append(match.group(1))
+    return homes
+
+
 @pytest.fixture(autouse=True, scope="session")
 def _stop_test_gpg_agents(tmp_path_factory):
-    """Tests that switch GNUPGHOME between several homes start an agent in each: stop every one under this run's
-    temp folder when the run ends, so no gpg-agent outlives the suite."""
+    """Tests that switch GNUPGHOME between several homes start an agent in each: stop every one still running under
+    this run's temp folder when the run ends, so no gpg-agent outlives the suite. Only those: asking every home that
+    ever held a key cost a third of a second each, an agent or not, after a walk of every test's folders."""
     yield
     base = str(tmp_path_factory.getbasetemp())
-    for folder, dirs, files in os.walk(base):
-        if "pubring.kbx" in files or "private-keys-v1.d" in dirs or "trustdb.gpg" in files:
-            _stop_agent(folder)
+    homes = _running_agent_homes(base)
+    for home in (_homes_with_keys(base) if homes is None else homes):
+        _stop_agent(home)
