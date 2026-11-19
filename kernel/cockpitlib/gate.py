@@ -10,6 +10,7 @@ from .intents import OPEN_STATUSES, ORDER, PUSHES, advance, all_intents, load, s
 from .store import log, read_db
 from .timeutil import iso
 from .store import append_line, dump_json, write_text
+from .paths import outbox_of, qa_of
 
 SWEEP_KIND = "sweep"
 SWEEP_BODY = """Sweep the outbox. For each pending intent below:
@@ -27,8 +28,7 @@ Pending:
 
 
 def _outbox_file(name: str) -> str:
-    from .paths import outbox
-    return os.path.join(outbox(), name)
+    return outbox_of(name)
 
 
 def request_sweep(ticket: str = "") -> None:
@@ -431,7 +431,7 @@ def return_intent(pack, iid: str, instruction: str, assignee: str = "", evidence
     body = (CODE_BODY if to_worker else RETURN_BODY).format(id=iid, type=intent["type"], instruction=instruction, evidence=shown,
                                                             writer=intent.get("created_by") or "its lane")
     seq = iid.split("/", 1)[1][:3]
-    path = _outbox_file(os.path.join(intent["ticket"], f"{seq}-return.md"))
+    path = outbox_of(intent["ticket"], f"{seq}-return.md")
     write_text(path, body)
     stamp = iso()
     card, why = _rework_card(pack, intent, lane, body, extra_skills, stamp)
@@ -830,8 +830,7 @@ def announce(pack, ticket: str) -> str:
     body = "The ticket's pull requests are ready for review\n" + browse(pack, ticket) + "\n\n" + "\n".join(state["prs"]) + "\n"
     sent = notify(pack, "ready_for_review", f"{ticket} " + " ".join(state["prs"]), body, ticket=ticket)
     if sent.get("sent"):
-        from .paths import qa
-        path = os.path.join(qa(), ticket, "ready-for-review.json")
+        path = qa_of(ticket, "ready-for-review.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         dump_json(path, {"time": iso(), "prs": state["prs"]})
     return f"{ticket}: {sent['out']}"

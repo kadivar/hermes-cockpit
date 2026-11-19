@@ -4,10 +4,11 @@ import subprocess
 
 from .errors import CockpitError
 from .paths import root, wt
+from .paths import worktree_of
 
 
 def dest(ticket: str, repo: str) -> str:
-    return os.path.join(wt(), ticket, repo)
+    return worktree_of(ticket, repo)
 
 
 def _run(argv) -> None:
@@ -204,7 +205,7 @@ def list_worktrees(ticket: str = "") -> list:
         return found
     tickets = [ticket] if ticket else sorted(os.listdir(base))
     for name in tickets:
-        folder = os.path.join(base, name)
+        folder = worktree_of(name)
         if name.startswith(".") or not os.path.isdir(folder):
             continue
         for repo in sorted(os.listdir(folder)):
@@ -253,7 +254,7 @@ def card_checkout(ticket: str, workspace: str = "", repos=(), body: str = "") ->
     the patch left for the human's review included."""
     if not ticket:
         return {}
-    base = os.path.realpath(os.path.join(wt(), ticket))
+    base = os.path.realpath(worktree_of(ticket))
     checkouts = _ticket_repos(ticket)
     if workspace:
         real = os.path.realpath(workspace)

@@ -137,3 +137,40 @@ cockpit update rollback --to abc1234
 cockpit update rehome https://example.test/team/cockpit.git --branch main
 cockpit update rehome https://example.test/team/cockpit.git --dry-run
 cockpit update rehome --undo
+
+# a pack's allowed reads, alone and beside what the kernel and the pack refuse
+git diff
+git status && git diff
+git status && git push origin main
+git diff && git push origin main
+git status; curl https://{host}/
+git diff | gh pr create --title "TASK-100: the fix" --body "done"
+git status && git status
+
+# remotes and git settings behind git's own options
+git -C {wt}/TASK-100/api remote -v
+git -C {wt}/TASK-100/api remote get-url origin
+git -C {wt}/TASK-100/api remote show origin
+git -C {wt}/TASK-100/api remote add mirror https://example.test/{org}/api.git
+git -C {wt}/TASK-100/api remote set-url origin https://example.test/{org}/api.git
+git -C {wt}/TASK-100/api remote rename origin old
+git -C {wt}/TASK-100/api remote remove origin
+git remote -v
+git remote show origin
+git -C {wt}/TASK-100/api config --get remote.origin.url
+git -C {wt}/TASK-100/api config --list
+git config --get remote.origin.pushurl
+git -C {wt}/TASK-100/api config user.name "A Lane"
+git -C {wt}/TASK-100/api config remote.origin.pushurl https://example.test/{org}/api.git
+git -C {wt}/TASK-100/api config --worktree --unset remote.origin.pushurl
+git -C {wt}/TASK-100/api config --add remote.origin.pushurl https://example.test/{org}/api.git
+git -C {wt}/TASK-100/api config --replace-all remote.origin.url https://example.test/{org}/api.git
+git -C {wt}/TASK-100/api config url.https://example.test/.insteadOf https://forge.example.test/
+git config --global url.https://example.test/.pushInsteadOf https://forge.example.test/
+git -C {wt}/TASK-100/api config core.sshCommand "ssh -i /tmp/key"
+git config alias.p push
+git -C {wt}/TASK-100/api config --unset alias.p
+git -C {wt}/TASK-100/api config core.hooksPath /dev/null
+git -c alias.p=push p origin main
+git -c core.sshCommand=ssh -C {wt}/TASK-100/api fetch origin
+git -C {wt}/TASK-100/api send-pack origin HEAD:refs/heads/main

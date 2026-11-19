@@ -12,6 +12,7 @@ import subprocess
 from .errors import CockpitError
 from .store import log
 from .store import append_line, write_text
+from .paths import qa_of
 
 TIMEOUT = 900
 DEFAULT_COMMAND = ["hermes", "--profile", "{profile}", "chat", "-Q", "--query-file", "{query_file}"]
@@ -28,8 +29,7 @@ def _seat(pack) -> str:
 
 
 def _folder(ticket: str) -> str:
-    from .paths import qa
-    return os.path.join(qa(), ticket, "advisor")
+    return qa_of(ticket, "advisor")
 
 
 def calls(ticket: str) -> list:

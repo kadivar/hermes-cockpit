@@ -239,6 +239,61 @@ def host_problems(pack) -> list:
     return problems
 
 
+def allowed_read_problems(pack) -> list:
+    """The allowed.reads entries the kernel refuses whatever a pack lists (a push, a forge write, a secret file): the
+    entry never runs, and a pack that lists one means to let out what only the outbox lets out."""
+    from .egress import _secret_read, kernel_refusal
+    from .pack import policy
+    return [f"allowed.reads lists a command the kernel refuses: {entry}" for entry in policy(pack)["reads"]
+            if kernel_refusal(entry, pack) or _secret_read(entry)]
+
+
+PLAIN_READS = ("git status", "git diff", "git log")
+
+
+def pack_read_problems(pack) -> list:
+    """The plain reads the pack's own rules refuse to a worker (terminal_deny, refused.commands, the host lists, sacred,
+    infra_paths, role_deny.worker, git_deny.worker): a lane that cannot ask git what changed cannot work. What the
+    kernel itself refuses is another check's, and a read the pack lists under allowed.reads is past its denies."""
+    from .egress import check, explained, git_moves
+    from .pack import policy
+    egress = pack.get("egress") or {}
+    rules = policy(pack)
+    deny = [*(egress.get("terminal_deny") or []), *(re.escape(item) for item in rules["commands"] if item)]
+    hosts = [*(egress.get("production_hosts") or []), *(re.escape(item) for item in rules["hosts"] if item)]
+    role = (egress.get("role_deny") or {}).get("worker") or []
+    moves = (egress.get("git_deny") or {}).get("worker") or []
+    problems = []
+    for command in PLAIN_READS:
+        if command in rules["reads"] or check(command):
+            continue
+        why = explained(check(command, deny, hosts, egress.get("sacred") or [], egress.get("infra_paths") or []))
+        if not why:
+            pattern = next((pattern for pattern in role if re.search(pattern, command)), "")
+            why = f"role_deny.worker {pattern[:80]}" if pattern else ""
+        if not why and git_moves(command, moves):
+            why = f"git_deny.worker {git_moves(command, moves)}"
+        if why:
+            problems.append(f"the pack's own rules refuse {command} to a worker ({why}): its lanes cannot work")
+    return problems
+
+
+def egress_key_problems(pack) -> list:
+    """One line for each key of egress.yaml that no kernel code reads, with the known key it most resembles: a misspelt
+    list is a rule that does not apply, silently."""
+    import difflib
+    from .packkeys import EGRESS, entries, segments
+    egress = pack.get("egress")
+    if not isinstance(egress, dict):
+        return []
+    known = sorted({segments(entry["path"])[0] for entry in entries(EGRESS)})
+    found = []
+    for key in sorted(str(key) for key in egress if str(key) not in known):
+        close = difflib.get_close_matches(key, known, n=1, cutoff=0.6)
+        found.append(f"egress.yaml: unknown key {key}" + (f" (did you mean {close[0]}?)" if close else "") + ": no kernel code reads it")
+    return found
+
+
 E, W, I = "error", "warning", "info"
 
 
@@ -261,6 +316,11 @@ CHECKS = {
     "egress.push-blocked": _c(E, REINSTALL, security=True),
     "egress.forge-write-blocked": _c(E, REINSTALL, security=True),
     "egress.read-allowed": _c(E, REINSTALL),
+    "egress.allowed-read-denied": _c(E, "take that line out of allowed.reads in {pack}/pack.yaml: the kernel refuses it whatever a pack "
+                                        "lists, and an outward act goes through the outbox", security=True),
+    "egress.pack-refuses-read": _c(E, "narrow that rule in {pack}/egress.yaml (or refused.commands in {pack}/pack.yaml) until git status, git diff "
+                                      "and git log pass, or list the read under allowed.reads in {pack}/pack.yaml"),
+    "egress.unknown-key": _c(W, "rename that key in {pack}/egress.yaml to the key it was meant to be, or take it out", born=True),
     "hermes.auto-decompose": _c(E, SETUP + " (it writes kanban.auto_decompose: false into {home}/config.yaml)", security=True),
     "hermes.review-dispatch": _c(E, SETUP + " (it writes kanban.review_dispatch: false into {home}/config.yaml)", security=True),
     "board.metadata": _c(E, SETUP),
@@ -472,6 +532,12 @@ def _collect(pack, online: bool) -> tuple:
         add("egress.forge-write-blocked", "gh pr create NOT blocked")
     if check("git status"):
         add("egress.read-allowed", "git status blocked")
+    for line in allowed_read_problems(pack):
+        add("egress.allowed-read-denied", line, line.split(": ", 1)[1])
+    for line in pack_read_problems(pack):
+        add("egress.pack-refuses-read", line)
+    for line in egress_key_problems(pack):
+        add("egress.unknown-key", line, line.split("unknown key ", 1)[1].split(" ", 1)[0].rstrip(":"))
     config = os.path.join(hermes_home(), "config.yaml")
     text = open(config, encoding="utf-8").read() if os.path.isfile(config) else ""
     if "auto_decompose: false" not in text:

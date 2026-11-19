@@ -14,6 +14,7 @@ import glob
 import json
 import os
 import re
+from .paths import outbox_of, qa_of
 
 TICKET = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$")
 RELEASED = ("ready for release", "released", "archive", "archived", "done", "closed")
@@ -38,9 +39,9 @@ def tickets() -> list:
     """Every ticket key with an outbox or qa folder."""
     from .paths import outbox, qa
     keys = set()
-    for base in (outbox(), qa()):
+    for base, folder_of in ((outbox(), outbox_of), (qa(), qa_of)):
         for name in os.listdir(base) if os.path.isdir(base) else []:
-            if TICKET.match(name) and os.path.isdir(os.path.join(base, name)):
+            if TICKET.match(name) and os.path.isdir(folder_of(name)):
                 keys.add(name)
     return sorted(keys)
 
@@ -63,9 +64,8 @@ def _read_json(path):
 def _runs(pack, ticket: str, *inner) -> list:
     """A ticket's run folders (or a file inside each): the legacy test_run_* glob as before, then the pack's run_dir
     folders it did not already find."""
-    from .paths import qa
     from .testflow import shown_runs
-    folder = os.path.join(qa(), ticket)
+    folder = qa_of(ticket)
     found = glob.glob(os.path.join(folder, "test_run_*", *inner))
     for run in shown_runs(pack, folder):
         path = os.path.join(folder, run, *inner)
@@ -78,7 +78,6 @@ def collect(since: float, until: float, pack=None) -> dict:
     """What was done in [since, until): {ticket: {developed, tested, reviewed, bumps, merged, created, done, other}},
     one dict per act (what, url, at)."""
     from .intents import all_intents
-    from .paths import qa
     out = {}
 
     def add(ticket, kind, what, url="", at=0.0):
@@ -116,7 +115,7 @@ def collect(since: float, until: float, pack=None) -> dict:
                 what = {"pr-comment": "PR comment", "jira-comment": "tracker comment", "jira-transition": f"tracker moved to {payload.get('to') or payload.get('transition') or '…'}",
                         "pr-edit": "PR edited", "ci-rerun": "CI rerun"}[kind]
                 add(ticket, "other", what, pr["url"] or receipt.get("url") or "", at)
-        for path in glob.glob(os.path.join(qa(), ticket, "pr", "*.json")):   # merges the watch saw
+        for path in glob.glob(qa_of(ticket, "pr", "*.json")):   # merges the watch saw
             state = _read_json(path)
             if not isinstance(state, dict):
                 continue

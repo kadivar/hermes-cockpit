@@ -4,6 +4,7 @@ import base64
 import mimetypes
 import os
 import re
+from .paths import qa_of
 
 MEDIA_LIMIT = 40_000_000
 IMG = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
@@ -33,12 +34,12 @@ def qa_dir(ticket: str):
     root = qa()
     if not os.path.isdir(root):
         return None
-    direct = os.path.join(root, ticket)
+    direct = qa_of(ticket)
     if os.path.isdir(direct):
         return direct
     for name in os.listdir(root):
-        if name.lower() == ticket.lower() and os.path.isdir(os.path.join(root, name)):
-            return os.path.join(root, name)
+        if name.lower() == ticket.lower() and os.path.isdir(qa_of(name)):
+            return qa_of(name)
     return None
 
 
@@ -182,7 +183,7 @@ def index(pack=None) -> dict:
     root = qa()
     tickets = []
     for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
-        folder = os.path.join(root, name)
+        folder = qa_of(name)
         if name.startswith("_") or not os.path.isdir(folder):
             continue
         runs = _runs_of(folder, pack)

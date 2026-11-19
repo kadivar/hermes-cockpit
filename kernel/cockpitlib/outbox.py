@@ -9,6 +9,7 @@ from .refusals import record
 from .store import log
 from .timeutil import iso
 from .store import append_line, copy_file, write_text
+from .paths import outbox_of, qa_of
 
 
 def _payload_text(payload) -> str:
@@ -77,8 +78,8 @@ def _copy_files(payload, ticket: str, seq: str) -> None:
     Attachments stay where they are, under the workspace."""
     import shutil
     from .intents import FIELDS
-    from .paths import outbox, workspace
-    folder = os.path.join(outbox(), ticket)
+    from .paths import workspace
+    folder = outbox_of(ticket)
     os.makedirs(folder, exist_ok=True)
     home = os.path.realpath(workspace())
     for field, shape in FIELDS.items():
@@ -111,12 +112,11 @@ def _copy_files(payload, ticket: str, seq: str) -> None:
 
 def _pr_state(ticket: str, repo: str, number) -> dict:
     """What the pull-request watch recorded about this PR, or nothing."""
-    from .paths import qa
     from .store import read_json
     if not (ticket and repo and number):
         return {}
     from .recordwrite import with_checked
-    path = os.path.join(qa(), ticket, "pr", f"{repo}-{number}.json")
+    path = qa_of(ticket, "pr", f"{repo}-{number}.json")
     data = read_json(path)
     return with_checked("pr", path, data) if isinstance(data, dict) else {}
 
@@ -296,9 +296,9 @@ def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str
     if kind == "pr-patch-apply" and new_comments(ticket, payload):
         waits.append(new_comments(ticket, payload))
     if kind == "pr-patch-apply":
-        from .paths import outbox, workspace
+        from .paths import workspace
         from .patchapply import body, rows
-        path = os.path.join(outbox(), ticket, f"{seq}-body.md")
+        path = outbox_of(ticket, f"{seq}-body.md")
         write_text(path, body(payload, rows(payload["threads_file"])))
         payload["body_file"] = os.path.relpath(path, workspace())
     return waits
@@ -381,7 +381,7 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
 
 def draft_digests(payload) -> dict:
     """The sha256 of each draft kept beside the intent, by payload field ("" for one that is not there): what whoever
-    endorses it read. Attachments are not drafts and are not counted."""
+    endorses it read. Attachments are not drafts: attachment_digests counts them."""
     import hashlib
     from .intents import FIELDS
     from .paths import workspace
@@ -408,6 +408,36 @@ def changed_drafts(intent) -> list:
     return [field.replace("_file", "").replace("_", " ") for field in sorted({*kept, *now}) if now.get(field) != kept.get(field)]
 
 
+def attachment_digests(payload) -> dict:
+    """The sha256 of each attachment, by its path as the payload names it ("" for one that is not there). An attachment
+    is not copied beside the intent: it stays in the workspace and is read at publish, so its digest is what binds the
+    file that leaves to the one that was endorsed."""
+    import hashlib
+    from .paths import workspace
+    found = {}
+    listed = (payload or {}).get("attach")
+    for item in listed if isinstance(listed, list) else []:
+        digest = hashlib.sha256()
+        try:
+            with open(item if os.path.isabs(str(item)) else os.path.join(workspace(), str(item)), "rb") as handle:
+                for block in iter(lambda: handle.read(1 << 20), b""):
+                    digest.update(block)
+            found[str(item)] = digest.hexdigest()
+        except OSError:
+            found[str(item)] = ""
+    return found
+
+
+def changed_attachments(intent) -> list:
+    """The attachments that are no longer the files that were endorsed (changed, gone, or not the same list). An
+    endorsement made before attachments were digested has none: nothing is compared."""
+    kept = (intent.get("endorsement") or {}).get("attachments")
+    if not isinstance(kept, dict):
+        return []
+    now = attachment_digests(intent.get("payload"))
+    return [path for path in sorted({*kept, *now}) if now.get(path) != kept.get(path)]
+
+
 def _request_sweep(ticket: str) -> None:
     from .gate import request_sweep
     request_sweep(ticket)
@@ -426,6 +456,7 @@ def endorse(iid, risk, notes, lane, provider, model, pack=None) -> dict:
         intent = load(iid)
     advance(intent, "endorsed", lane or "gatekeeper")
     drafts = draft_digests(intent.get("payload"))
+    attached = attachment_digests(intent.get("payload"))
     intent["endorsement"] = {
         "sha": (intent.get("payload") or {}).get("sha") or "",
         "time": iso(),
@@ -435,6 +466,7 @@ def endorse(iid, risk, notes, lane, provider, model, pack=None) -> dict:
         "provider": provider,
         "model": model,
         **({"files": drafts} if drafts else {}),   # what was read is what may leave: publish compares
+        **({"attachments": attached} if attached else {}),
     }
     save(intent)
     return intent
@@ -635,8 +667,7 @@ def drop(iid, note="") -> dict:
 
 
 def _reads_path(ticket: str) -> str:
-    from .paths import qa
-    return os.path.join(qa(), ticket, "reads.log")
+    return qa_of(ticket, "reads.log")
 
 
 def lines_read(ticket: str) -> set:

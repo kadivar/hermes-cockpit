@@ -14,6 +14,7 @@ from .kanban import OPEN, board_cards
 from .paths import watch_dir, wt
 from .worktree import list_worktrees, repo_source
 from .store import dump_json
+from .paths import worktree_of
 
 DEFAULT_DAYS = 14
 DAYS_RANGE = (1, 365)
@@ -100,7 +101,7 @@ def _cwds() -> list:
 
 
 def keep_reason(pack, ticket: str, days: int, held: set, carded: dict, cwds: list, now: float) -> str:
-    folder = os.path.join(wt(), ticket)
+    folder = worktree_of(ticket)
     cutoff = now - days * 86400
     recent = _touched(folder, cutoff)
     if recent:
@@ -145,7 +146,7 @@ def survey(pack, days: int = 0, now=None) -> list:
     held, carded, cwds = _held(pack), _carded(pack), _cwds()
     found = []
     for name in sorted(os.listdir(base)):
-        folder = os.path.join(base, name)
+        folder = worktree_of(name)
         if not os.path.isdir(folder):
             continue
         repos = [os.path.basename(path) for path in list_worktrees(name) if os.path.exists(os.path.join(path, ".git"))]
@@ -181,7 +182,7 @@ def gc(pack, days: int = 0, dry_run: bool = False, now=None) -> dict:
             kept.append({"ticket": row["ticket"], "why": row["keep"]})
             lines.append(f"keep {row['ticket']}: {row['keep']}")
             continue
-        folder = os.path.join(wt(), row["ticket"])
+        folder = worktree_of(row["ticket"])
         kb = _size_kb(folder)
         if not dry_run:
             try:

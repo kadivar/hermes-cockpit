@@ -9,6 +9,7 @@ from fastapi import HTTPException, Request
 from cockpitlib.errors import CockpitError, NeedMigrate
 from cockpitlib.paths import chat_dir, outbox, pack_path, platform_dir, qa, watch_dir
 from cockpitlib.store import dump_json, read_db, write_bytes, write_text
+from cockpitlib.paths import qa_of, worktree_of
 
 
 def _pack():
@@ -612,7 +613,7 @@ def mount(router):
             except UnicodeDecodeError:
                 pass
             name = re.sub(r"[^A-Za-z0-9._ -]", "_", name)[:120].strip(". ") or "file"
-            folder = os.path.join(qa(), ticket, "human", datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
+            folder = qa_of(ticket, "human", datetime.datetime.now().strftime("%Y%m%d-%H%M%S"))
             os.makedirs(folder, exist_ok=True)
             path = os.path.join(folder, name)
             stem, ext = os.path.splitext(name)
@@ -622,7 +623,7 @@ def mount(router):
                 path = os.path.join(folder, f"{stem}-{count}{ext}")
             write_bytes(path, raw)
             return {"ok": True, "path": path, "size": len(raw), "pack": pack["name"]}
-        folder = os.path.join(qa(), ticket)
+        folder = qa_of(ticket)
         os.makedirs(folder, exist_ok=True)
         path = os.path.join(folder, name)
         text = body.get("text") or ""
@@ -1510,7 +1511,7 @@ def mount(router):
         pack = _guard()
         ticket = _ticket(pack, ticket, blank=True)
         record = {}
-        path = os.path.join(qa(), ticket, "demo.json") if ticket else ""
+        path = qa_of(ticket, "demo.json") if ticket else ""
         if path and os.path.isfile(path):
             try:
                 record = json.load(open(path, encoding="utf-8"))
@@ -1555,10 +1556,9 @@ def mount(router):
         own = slot_apps(pack, int(record["slot"]), ticket) if record.get("slot") else []
         if own:   # a slot demo: the slot's own addresses, not the staging origins
             from cockpitlib.acts import origins_up
-            from cockpitlib.paths import wt
             origins = {row["name"]: row["url"] for row in own}
             up = origins_up(origins)
-            apps = [{**item, **({"repo": row["repo"], "worktree": os.path.isdir(os.path.join(wt(), ticket, row["repo"]))} if row["repo"] else {})}
+            apps = [{**item, **({"repo": row["repo"], "worktree": os.path.isdir(worktree_of(ticket, row["repo"]))} if row["repo"] else {})}
                     for item, row in zip(_page_apps(origins, up), own)]
         else:
             apps = _page_apps(origins, up)

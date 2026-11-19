@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 
 from .paths import root, workspace, wt
 from .store import dump_json, write_text
+from .paths import qa_of, worktree_of
 
 _LOCK = threading.Lock()
 _TERMS = {}
@@ -46,7 +47,7 @@ def chat_cwd(ticket: str) -> str:
     home = _agent_home()
     if home:
         return home
-    folder = os.path.join(wt(), ticket)
+    folder = worktree_of(ticket)
     if os.path.isdir(folder):
         return folder
     return root()
@@ -524,10 +525,10 @@ def _pick_run(ticket: str, source: str = "", card: str = ""):
 
 
 def _record_path(ticket: str) -> str:
-    from .paths import chat_dir, qa
+    from .paths import chat_dir
     if _personal(ticket):
         return os.path.join(chat_dir(), "own.json")
-    return os.path.join(qa(), ticket, "chat.json")
+    return qa_of(ticket, "chat.json")
 
 
 def _read_record(ticket: str) -> dict:
@@ -577,7 +578,7 @@ def _start_record(ticket: str, run, reset: bool) -> dict:
 
 
 def _in_pipeline(ticket: str) -> bool:
-    return os.path.isdir(os.path.join(wt(), ticket))
+    return os.path.isdir(worktree_of(ticket))
 
 
 def coding_sessions(scope: str = "pipeline") -> list:

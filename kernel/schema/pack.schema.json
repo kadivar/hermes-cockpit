@@ -1539,7 +1539,10 @@
         },
         "project": {
           "description": "The tracker project key new tickets and the bump batch's ticket are made under; a pack gives it here or as jira_project.",
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "reads": {
           "description": "The read actions a tracker command answers besides summary (comments, me, status): the comment watch and the standup note's statuses use them; one not named is never run.",
@@ -1552,7 +1555,10 @@
         },
         "url": {
           "description": "The tracker's base URL: a ticket's link starts here and its host is a tracker host for the fence; a pack gives it here or as jira_url.",
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false

@@ -10,6 +10,7 @@ import os
 
 from .errors import CockpitError, Conflict
 from .store import write_text
+from .paths import qa_of
 
 RELEASE_GO = "go: release scope (recorded by the release policy)"
 OUTSIDE_GO = "go: outside work, no intake plan (recorded by the kickoff)"
@@ -142,7 +143,6 @@ def _bumps_batch(pack, mode, named, body, prompt) -> dict:
     from .acts import kickoff_text
     from .kanban import card_title, open_cards, open_twin, place_card
     from .lanes import free_lane
-    from .paths import qa
     batch = batch_key(pack)
     made = []
     for repo_name in named:
@@ -153,7 +153,7 @@ def _bumps_batch(pack, mode, named, body, prompt) -> dict:
             continue
         repo_lane = free_lane("reviewer", pack, open_cards(pack["board"]))
         text = kickoff_text(pack, batch, "bumps", prompt)
-        folder = os.path.join(qa(), batch, "human")
+        folder = qa_of(batch, "human")
         os.makedirs(folder, exist_ok=True)
         write_text(os.path.join(folder, f"{repo_name}.md"), text)
         skills = ((pack.get("skills") or {}).get("kickoff") or {}).get("bumps") or []
@@ -274,7 +274,7 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
     if batch:
         return _bumps_batch(pack, mode, named, body, prompt)
     from .acts import kickoff_text, take_bumps
-    from .paths import platform_dir, qa
+    from .paths import platform_dir
     text = kickoff_text(pack, ticket, mode, prompt)
     picked = [str(item).strip() for item in prs or () if str(item).strip()]
     if picked:   # the human's own pick: the lane works these and does not ask for the batch again
@@ -293,7 +293,7 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
         text += f"browser lent for {loan['hours']}h\n"
         text += ("browser: external (the test kickoff's option: Chrome MCP drives the external browser on this card only; "
                  "failure videos come from it)\n")
-    folder = os.path.join(qa(), ticket, "human") if ticket else os.path.join(platform_dir(), "human")
+    folder = qa_of(ticket, "human") if ticket else os.path.join(platform_dir(), "human")
     os.makedirs(folder, exist_ok=True)
     write_text(os.path.join(folder, f"{mode}.md"), text)
     skills = ((pack.get("skills") or {}).get("kickoff") or {}).get(mode) or []

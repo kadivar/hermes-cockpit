@@ -12,6 +12,7 @@ from .lend import take_back
 from .ops import _health, _health_hold
 from .slots import claim, data_ready, free_slots, warm_slot
 from .store import dump_json, read_db, write_text
+from .paths import qa_of
 
 
 def _db(pack):
@@ -29,9 +30,8 @@ def _report(connection, columns, card_id, title: str) -> str:
         text = (got[0] or "") if got else ""
         if str(text).strip():
             return str(text)
-    from .paths import qa
     ticket = ticket_of(title or "")   # the Jira key: a per-repo card is "<ticket> <repo>: …"
-    path = os.path.join(qa(), ticket, "review.md")
+    path = qa_of(ticket, "review.md")
     if not ticket or not os.path.isfile(path):
         return ""
     if "created_at" in columns:
@@ -105,7 +105,6 @@ def return_unfinished(pack) -> str:
     connection = _db(pack)
     if connection is None:
         return "0"
-    from .paths import qa
     try:
         columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
         if "assignee" not in columns:
@@ -124,7 +123,7 @@ def return_unfinished(pack) -> str:
         if not review:
             continue
         ticket = ticket_of(title or "")   # the Jira key: a per-repo card is "<ticket> <repo>: …"
-        results = os.path.join(qa(), ticket, "test-results.md")
+        results = qa_of(ticket, "test-results.md")
         if not os.path.isfile(results):
             continue
         text = open(results, encoding="utf-8").read()

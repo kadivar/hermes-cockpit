@@ -1,5 +1,6 @@
 {
  "security": [
+  "egress.allowed-read-denied",
   "egress.forge-write-blocked",
   "egress.hook-allowlisted",
   "egress.host-probe-allowed",

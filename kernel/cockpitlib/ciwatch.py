@@ -16,6 +16,7 @@ from .errors import CockpitError
 from .intents import all_intents, save
 from .recordwrite import Checks, with_checked, write_record
 from .timeutil import iso, stamp
+from .paths import qa_of
 
 FAILED = ("failure", "timed_out", "startup_failure")
 PASSED = ("success", "skipped", "neutral")
@@ -28,8 +29,8 @@ TAIL_LINES = 40
 
 
 def _folder(ticket: str) -> str:
-    from .paths import qa, segment
-    return os.path.join(qa(), segment(ticket, "ticket") if ticket else "", "ci")
+    from .paths import segment
+    return qa_of(segment(ticket, "ticket") if ticket else "", "ci")
 
 
 def record_path(ticket: str, repo: str, sha: str) -> str:
@@ -70,7 +71,7 @@ def commits(pack) -> list:
     from .paths import qa
     root = qa()
     for ticket in sorted(os.listdir(root)) if os.path.isdir(root) else []:
-        folder = os.path.join(root, ticket, "pr")
+        folder = qa_of(ticket, "pr")
         for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
             state = _read(os.path.join(folder, name)) if name.endswith(".json") else {}
             if not state.get("repo") or not state.get("head_sha") or "rows" in state:
@@ -126,7 +127,7 @@ def _repo_flaky(repo: str, name: str) -> list:
     root = qa()
     found = {}
     for ticket in os.listdir(root) if os.path.isdir(root) else []:
-        folder = os.path.join(root, ticket, "ci")
+        folder = qa_of(ticket, "ci")
         for file in os.listdir(folder) if os.path.isdir(folder) else []:
             record = _read(os.path.join(folder, file))
             if record.get("repo") != repo:

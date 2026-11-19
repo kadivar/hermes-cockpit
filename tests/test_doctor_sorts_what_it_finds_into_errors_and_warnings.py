@@ -118,6 +118,10 @@ def _forge_write_passes(pack, env, monkeypatch, tmp_path):
     monkeypatch.setattr(doctor, "check", lambda command, **how: "" if command.startswith("gh pr create") else real(command, **how))
 
 
+def _allowed_read_is_a_push(pack, env, monkeypatch, tmp_path):
+    pack["allowed"] = {"reads": [*pack["allowed"]["reads"], "git push origin main"]}
+
+
 def _auto_decompose(pack, env, monkeypatch, tmp_path):
     _edit(os.path.join(str(env["home"]), "config.yaml"), "auto_decompose: false", "auto_decompose: true")
 
@@ -213,6 +217,7 @@ def _newer_hermes_changed_its_hooks(pack, env, monkeypatch, tmp_path):
 CASES = {
     "egress.push-blocked": _push_passes,
     "egress.forge-write-blocked": _forge_write_passes,
+    "egress.allowed-read-denied": _allowed_read_is_a_push,
     "hermes.auto-decompose": _auto_decompose,
     "hermes.review-dispatch": _review_dispatch,
     "egress.hook-allowlisted": _hook_unlisted,

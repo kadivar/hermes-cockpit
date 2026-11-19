@@ -546,13 +546,32 @@ def block_kind(reason: str):
 PR_URL = re.compile(r"https?://github\.com/[^/\s]+/([^/\s]+)/pull/(\d+)(#[\w-]+)?", re.I)
 
 
-def defuse_pr_links(text: str) -> str:
-    """A GitHub PR link in a card comment holds the card for good: Hermes's respawn guard (`active_pr`) reads it as a
-    worker who already opened a PR. On the card it becomes `repo#n` (with its anchor); the forge link stays elsewhere."""
+def pr_url_pattern(pack=None):
+    """A pull-request link on any forge this installation knows: every built-in forge's own host, the host the pack
+    names (forge.host), and the file-backed forge's local:// links. With no pack given, the bound pack's host is read; a
+    pack that cannot be read leaves the built-in hosts."""
+    from . import forges
+    if pack is None:
+        try:
+            from .pack import load
+            from .paths import pack_path
+            pack = load(pack_path())
+        except Exception:   # noqa: BLE001 - a comment is still written while the pack is down
+            pack = {}
+    forge = (pack or {}).get("forge")
+    named = str(forge.get("host") or "").strip() if isinstance(forge, dict) else ""
+    hosts = "|".join(re.escape(host) for host in dict.fromkeys([*forges.default_hosts(), *([named] if named else [])]))
+    return re.compile(rf"(?:https?://(?:{hosts})|local:/)/[^/\s]+/([^/\s]+)/pull/(\d+)(#[\w-]+)?", re.I)
+
+
+def defuse_pr_links(text: str, pack=None) -> str:
+    """A forge's PR link in a card comment holds the card for good: Hermes's respawn guard (`active_pr`) reads it as a
+    worker who already opened a PR. On the card it becomes `repo#n` (with its anchor); the forge link stays elsewhere.
+    A link to any forge counts (pr_url_pattern), so a card reads the same whichever forge the pack publishes to."""
     def one(match):
         anchor = match.group(3) or ""
         return f"{match.group(1)}#{match.group(2)}" + (f" ({anchor.lstrip('#')})" if anchor else "")
-    return PR_URL.sub(one, text or "")
+    return pr_url_pattern(pack).sub(one, text or "")
 
 
 class BoardWrites:

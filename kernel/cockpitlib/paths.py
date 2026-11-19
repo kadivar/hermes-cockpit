@@ -162,5 +162,39 @@ def within(root: str, relative, what: str = "name") -> str:
     return path
 
 
+def _of(root: str, key, parts, what: str) -> str:
+    """The one checked way from a key to its place under a root: the key is one path segment, its folder is not a link
+    that leaves the root, and what is joined below it stays below it. No key at all ("" or None) is the root's own
+    level, where the records that belong to no ticket live; it is never a way to another folder."""
+    from .errors import CockpitError
+    if key in ("", None):
+        folder = root
+    else:
+        folder = os.path.join(root, segment(key, what))
+        if os.path.islink(folder) and not os.path.realpath(folder).startswith(os.path.realpath(root) + os.sep):
+            raise CockpitError(f"bad {what} {key!r}: it leads outside {root}")
+    if not parts:
+        return folder
+    path = os.path.join(folder, *[str(part) for part in parts])
+    if any("\x00" in str(part) for part in parts) or not (os.path.normpath(path) + os.sep).startswith(os.path.normpath(folder) + os.sep):
+        raise CockpitError(f"bad path {os.path.join(*[str(part) for part in parts])!r} under {what} {key!r}")
+    return path
+
+
+def qa_of(ticket, *parts) -> str:
+    """The ticket's records folder, or a path under it. Every path built from a ticket key goes through here."""
+    return _of(qa(), ticket, parts, "ticket")
+
+
+def outbox_of(ticket, *parts) -> str:
+    """The ticket's outbox folder, or a path under it (also the outbox's own files, by name)."""
+    return _of(outbox(), ticket, parts, "ticket")
+
+
+def worktree_of(ticket, repo: str = "") -> str:
+    """The ticket's checkouts folder, or its checkout of one repository (which may be named group/name)."""
+    return _of(wt(), ticket, [repo] if repo else [], "ticket")
+
+
 def receipt_log() -> str:
     return os.path.join(outbox(), "_published.log")

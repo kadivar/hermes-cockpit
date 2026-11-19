@@ -30,7 +30,10 @@ stored secret still wait for the human ([operations/unattended-publishing.md](op
 `hooks/egress.py` (and the same check in-process, as the plugin's `pre_tool_call` hook). The kernel's own deny list
 (`egress.KERNEL_DENY` and the checks beside it) refuses, whatever the pack says:
 
-- `git push`, changes to remotes, `--no-verify` and hook-path changes;
+- `git push` (and `git send-pack`), changes to remotes (`git remote add|set-url|rename|remove`), writes to the git
+  settings that redirect or disguise a push (`remote.*.url`, `remote.*.pushurl`, `url.*.insteadOf`,
+  `url.*.pushInsteadOf`, `core.sshCommand`, `alias.*`, also as `git -c alias.…`), `--no-verify` and hook-path changes.
+  Each is read from git's own arguments, so an option between `git` and the verb (`git -C dir push`) hides none;
 - writes with the code host's command line (pull requests, releases, issues, workflows, secrets, and API calls with a
   method, fields or a mutation), and HTTP writes to the code host or the tracker host;
 - reads and writes of the vault files, seat `.env` and `auth.json` files, the board database and slot login files, and
@@ -46,7 +49,7 @@ They read command lines and tool inputs; they do not watch system calls. Known g
 
 - the fence judges the write targets it can see (shell redirects, `cp`/`mv`/`sed -i`-style targets, the write tools). It
   does not see a `git -C <other repo> commit`, or a write made from inside a code-execution tool;
-- git aliases are not resolved;
+- git aliases that already exist in a git config are not resolved (defining one is refused);
 - a program the agent writes and runs can do anything your user can do;
 - a lane that unsets `COCKPIT_LANE` in a child process is no longer recognised as a lane by that process.
 
@@ -54,9 +57,10 @@ So: the gate and the fence do not contain a hostile or prompt-injected agent tha
 
 **The pack is trusted code.** Its scripts (gates, verify commands, slot commands, helpers, notify commands, asks, the
 tracker command, the accounts command) run with the human's environment, and several run as the human on purpose. Its
-deny lists are added to the kernel's and cannot remove them. One key deserves care: a command line that exactly equals an
-entry of `allowed.reads` is passed by the command check before the deny lists are read (`egress.check_bound`), so that
-list must hold reads only. Review a pack as you would review a shell script you are about to run.
+deny lists are added to the kernel's and cannot remove them. A command line that exactly equals an entry of
+`allowed.reads` is past the pack's **own** rules only (its deny patterns, its hosts, its write roots): the kernel's deny
+list above is judged first (`egress.kernel_refusal`), so an entry that is a push or a code-host write is refused like any
+other, and doctor fails on it. Review a pack as you would review a shell script you are about to run.
 
 **A plugin beside cockpit is trusted code too.** It runs in Hermes's process and calls `cockpitlib.api`.
 
@@ -65,23 +69,36 @@ Hermes host: by Hermes's behaviour, a loopback bind by default, a session token 
 check. That is Hermes's protection, not cockpit's; re-verify it for each Hermes release you run, and do not expose the
 dashboard beyond loopback. The routes do refuse human-only acts to a caller that carries a lane's environment.
 
+One check of cockpit's own can be switched on under that, as defence in depth: with `COCKPIT_ORIGIN_CHECK=1` in the
+environment the dashboard runs in, the router answers 403 to a request whose `Origin` header is another site's. A
+request with no `Origin` passes (the Desktop calls the routes from its own process and sends none; so do same-origin
+reads and a command line), as does a loopback origin on any port (`http(s)://localhost`, `127.0.0.1`, `[::1]`), the
+very address the request was sent to, and each origin listed in `COCKPIT_ALLOWED_ORIGINS` (comma-separated, for a
+dashboard served under a public URL by a proxy). It is off by default because what a proxied or hosted setup sends
+could not be established for every way Hermes serves a plugin; on a loopback installation it refuses nothing that
+cockpit's own pages send.
+
 **Some read routes have side effects.** `GET /ticket` asks the slot provider for its status, which runs the pack's slot
 status command. `GET /settings` reads the plan's usage windows, which writes the last good reading under the records'
 `watch/` folder. Treat a `GET` as able to run pack code.
 
 ## What an endorsement binds
 
-An endorsement records the commit it was given for and the SHA-256 of each **drafted file** kept beside the intent (the
-body, the review threads, a patch, patch comments, a review-body update). A publish compares them and refuses a draft
-that changed since; an amend asks for a new endorsement.
+An endorsement records the commit it was given for, the SHA-256 of each **drafted file** kept beside the intent (the
+body, the review threads, a patch, patch comments, a review-body update) and the SHA-256 of each **attachment**
+(`--attach`: the file stays where it is in the workspace and is read at publish). A publish compares them and refuses a
+draft or an attachment that changed or vanished since; an amend asks for a new endorsement. Putting an intent into a
+sequence afterwards (`outbox relink`) changes only its order: the endorsement and its digests stay.
+
+A review leaves in two stages: first as a pending review only the human sees on the code host, then its submission. The
+drafts are compared at the first stage, and the digest of the drafted summary is kept with the pending review. The
+second stage sends the threads that are on the code host by then, with either the summary the human gives at that moment
+or the drafted one, and the drafted one only while it is still the file the first stage was published with.
 
 It does **not** bind:
 
-- **attachments** (`--attach`): they are not drafts and are not digested;
-- **the second stage of a pending review**: a review leaves in two stages, first as a pending review only the human
-  sees on the code host, then its submission. The drafts are compared at the first stage; the submission sends what is
-  on the code host by then;
-- an intent endorsed by a kernel from before digests were kept: nothing is compared, and it publishes as it did then;
+- an intent endorsed, or a review posted, by a kernel from before the digest in question was kept: nothing is compared,
+  and it publishes as it did then;
 - anything outside the intent: the state of the branch on the code host is checked by the publish's own lease and
   read-back, not by the endorsement.
 
@@ -181,7 +198,8 @@ A change to cockpit never weakens these, and a contribution that does is refused
 
 1. **The outbox is the only door.** The kernel offers no other way to push, open or edit a pull request, comment,
    review, or write to the tracker.
-2. **Kernel egress denies cannot be removed by a pack.** Pack denies are appended to the kernel's list.
+2. **Kernel egress denies cannot be removed by a pack.** Pack denies are appended to the kernel's list, and no pack
+   list (`allowed.reads` included) is read before it.
 3. **The hook fails closed.** A tool call it cannot read is blocked, and a bound pack that does not load refuses every
    tool that can reach the network or change anything, until `cockpit pack check` passes.
 4. **Hold, drop, publish and update are human acts.** A hold is the gatekeeper's or the human's; confirming, dropping,

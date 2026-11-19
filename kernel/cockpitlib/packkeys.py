@@ -334,10 +334,10 @@ _TOP = (
        default=Ref("trackers:DEFAULT"), cases=(("tracker.command", TRUTHY, "command"),),
        when=FALSY, site="trackers/__init__.kind_of", security=True),
     _k("tracker.url", "url", "The tracker's base URL: a ticket's link starts here and its host is a tracker host for the fence; a pack "
-       "gives it here or as jira_url.", "https://tracker.example.test", default=Key("jira_url"), when=ABSENT, site="tracker._config",
+       "gives it here or as jira_url.", "https://tracker.example.test", default=Key("jira_url"), when=FALSY, site="tracker._config",
        security=True, aliases=("jira_url",)),
     _k("tracker.project", "str", "The tracker project key new tickets and the bump batch's ticket are made under; a pack gives it here "
-       "or as jira_project.", "TASK", default=Key("jira_project"), when=ABSENT, site="tracker._config", aliases=("jira_project",)),
+       "or as jira_project.", "TASK", default=Key("jira_project"), when=FALSY, site="tracker._config", aliases=("jira_project",)),
     _k("tracker.auth_env", "list", "The two environment names that hold the email and the API token of a REST tracker.",
        ["TRACKER_EMAIL", "TRACKER_AUTH"], security=True),
     _k("tracker.issue_type", "str", "The issue type of a ticket an intent creates without naming one.", "Task", default="Task", when=FALSY,

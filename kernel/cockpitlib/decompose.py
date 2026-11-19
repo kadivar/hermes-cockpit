@@ -5,6 +5,7 @@ import os
 
 from .errors import CockpitError
 from .store import dump_json
+from .paths import qa_of
 
 DEFAULT_CHAIN = ("work", "tester", "review")   # the chain's tester runs the approved plan's rows; `test` is a Test kickoff
 ROLE_OF = {"work": "worker", "rework": "worker", "test": "tester", "tester": "tester", "review": "reviewer"}
@@ -165,8 +166,7 @@ def decompose(pack, ticket: str, breakdown, parent_card=None) -> dict:
             made.append({"repo": row["repo"], "kind": kind, "lane": lane, "card": card, "parent": parent})
             parent = card
         last[row["repo"]] = parent
-    from .paths import qa
-    folder = os.path.join(qa(), ticket)
+    folder = qa_of(ticket)
     os.makedirs(folder, exist_ok=True)
     dump_json(os.path.join(folder, "breakdown.json"), {"rows": rows, "cards": made}, indent=1)
     return {"ok": True, "ticket": ticket, "cards": made}

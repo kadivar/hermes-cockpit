@@ -2,15 +2,15 @@
 import os
 import re
 
-from .paths import qa
 from .timeutil import iso
 from .store import write_text
+from .paths import qa_of
 
 CHANGES = "Changes (go)"
 
 
 def plan_path(ticket: str) -> str:
-    return os.path.join(qa(), ticket, "plan.md")
+    return qa_of(ticket, "plan.md")
 
 
 def decided(ticket: str) -> bool:
