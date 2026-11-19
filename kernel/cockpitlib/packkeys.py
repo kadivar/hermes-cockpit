@@ -3,7 +3,8 @@
 Nothing here checks a pack: pack.load and its validators do that, and this table only describes what they accept and
 what the readers do with an absent value. A path is dotted; `*` stands for a name the pack chooses and `[]` for each
 item of a list. A default is a literal, a Ref to the constant the reader itself uses (resolved on use, so this module
-imports nothing), or a Key: the other pack key whose value stands in.
+imports nothing), or a Key: the other pack key whose value stands in. `aliases` on an entry are the older spellings of
+that key, each with an entry of its own: a pack may use either, for good.
 """
 
 PACK, REPOS, SKILLS, EGRESS = "pack.yaml", "repos.yaml", "skills.yaml", "egress.yaml"
@@ -70,11 +71,12 @@ _SEATS = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "ad
 _TOP = (
     _k("name", "str", "The pack's name, which `pack check` prints and the pages show.", "example", required=True),
     _k("board", "str", "The Hermes kanban board every card of this pack lives on.", "example", required=True),
-    _k("github_org", "str", "The forge organisation the pack's repos live under, unless forge.org names another.", "example-org",
+    _k("github_org", "str", "An accepted older spelling of forge.org: the forge organisation the pack's repos live under.", "example-org",
        required=True),
-    _k("jira_url", "url", "The tracker's base URL: a ticket's link starts here and its host is a tracker host for the fence.",
-       "https://tracker.example.test", required=True, security=True),
-    _k("jira_project", "str", "The tracker project key new tickets and the bump batch's ticket are made under.", "TASK", required=True),
+    _k("jira_url", "url", "An accepted older spelling of tracker.url: the tracker's base URL, where a ticket's link starts and whose host "
+       "is a tracker host for the fence.", "https://tracker.example.test", required=True, security=True),
+    _k("jira_project", "str", "An accepted older spelling of tracker.project: the tracker project key new tickets and the bump batch's "
+       "ticket are made under.", "TASK", required=True),
     _k("ticket_pattern", "regex", "The shape of a ticket key, never looser than the kernel's own.", r"^TASK-[0-9]+$",
        default=Ref("pack:DEFAULT_TICKET"), when=FALSY, site="pack._ticket_pattern", security=True),
     _k("branch_prefix", "str", "The first part of a ticket's branch: <branch_prefix>/<ticket>.", "work",
@@ -330,10 +332,11 @@ _TOP = (
     _k("tracker.kind", "str", "How the tracker is reached: Hermes's connector, its REST API (jira is the older name) or the pack's command.",
        "rest", enum=("connector", "rest", "jira", "command"), default="connector", cases=(("tracker.command", TRUTHY, "command"),),
        when=FALSY, site="tracker.tracker_kind", security=True),
-    _k("tracker.url", "url", "The tracker's base URL.", "https://tracker.example.test", default=Key("jira_url"), when=ABSENT,
-       site="tracker._config", security=True),
-    _k("tracker.project", "str", "The tracker project new tickets are made under.", "TASK", default=Key("jira_project"), when=ABSENT,
-       site="tracker._config"),
+    _k("tracker.url", "url", "The tracker's base URL: a ticket's link starts here and its host is a tracker host for the fence; a pack "
+       "gives it here or as jira_url.", "https://tracker.example.test", default=Key("jira_url"), when=ABSENT, site="tracker._config",
+       security=True, aliases=("jira_url",)),
+    _k("tracker.project", "str", "The tracker project key new tickets and the bump batch's ticket are made under; a pack gives it here "
+       "or as jira_project.", "TASK", default=Key("jira_project"), when=ABSENT, site="tracker._config", aliases=("jira_project",)),
     _k("tracker.auth_env", "list", "The two environment names that hold the email and the API token of a REST tracker.",
        ["TRACKER_EMAIL", "TRACKER_AUTH"], security=True),
     _k("tracker.issue_type", "str", "The issue type of a ticket an intent creates without naming one.", "Task", default="Task", when=FALSY,
@@ -344,8 +347,8 @@ _TOP = (
     _k("tracker.connector", "str", "The Hermes connector a connector tracker uses.", "jira", default="jira", when=FALSY,
        site="tracker.ConnectorTracker.__init__", security=True),
     _k("forge", "map", "Who the human is on the forge and how reviews and bumps are handled there.", {"human_login": "example-dev"}),
-    _k("forge.org", "str", "The forge organisation, when it is not github_org.", "example-org", default=Key("github_org"), when=FALSY,
-       site="forge.Forge.__init__"),
+    _k("forge.org", "str", "The forge organisation the pack's repos live under; a pack gives it here or as github_org.", "example-org",
+       default=Key("github_org"), when=FALSY, site="forge.Forge.__init__", aliases=("github_org",)),
     _k("forge.human_login", "str", "The human's login on the forge: their PRs and comments are theirs.", "example-dev", default="", when=FALSY,
        site="forge.Forge.__init__"),
     _k("forge.human_emails", "list", "The human's own author addresses besides the checkout's: a push with commits by them is not foreign.",
@@ -630,6 +633,7 @@ _MIGRATE = _in(
 
 ENTRIES = (*_TOP, *_REPOS, *_SKILLS, *_EGRESS, *_STAGING, *_HELPERS, *_ACCOUNTS, *_MIGRATE)
 _BY_KEY = {(entry["file"], entry["path"]): entry for entry in ENTRIES}
+_SPELLED = {(entry["file"], alias): entry for entry in ENTRIES for alias in entry["aliases"]}
 
 
 def entries(file: str = "") -> tuple:
@@ -640,6 +644,11 @@ def entries(file: str = "") -> tuple:
 def label(entry) -> str:
     """How a key is named outside its file: bare for pack.yaml, <file>:<path> for a companion file."""
     return entry["path"] if entry["file"] == PACK else f"{entry['file']}:{entry['path']}"
+
+
+def spelling_of(name: str):
+    """The entry a key is an older spelling of, or None for a key that is no alias."""
+    return _SPELLED.get(split(name))
 
 
 def split(name: str) -> tuple:

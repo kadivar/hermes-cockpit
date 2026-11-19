@@ -66,7 +66,9 @@ def test_every_entry_is_whole_and_named_once():
         key = (entry["file"], entry["path"])
         assert key not in seen, key
         seen.add(key)
-        assert entry["file"] in packkeys.FILES and entry["aliases"] == ()
+        assert entry["file"] in packkeys.FILES and isinstance(entry["aliases"], tuple)
+        assert all(packkeys.spelling_of(packkeys.label({**entry, "path": alias})) is entry and (entry["file"], alias) in packkeys._BY_KEY
+                   for alias in entry["aliases"]), key   # an older spelling is a key of its own, in the same file
         assert entry["doc"].endswith(".") and "\n" not in entry["doc"], key
         assert entry["type"] in ("str", "int", "number", "bool", "list", "map", "argv", "regex", "path", "url", "time"), key
         assert entry.get("when", packkeys.ABSENT) in packkeys.WHENS

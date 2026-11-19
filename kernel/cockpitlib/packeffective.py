@@ -61,6 +61,10 @@ class _Dump:
     def lookup(self, path: str):
         """The value in force of another pack.yaml key, by the registry's rule for it."""
         present, value = _raw_at(self.files[packkeys.PACK], path)
+        newer = packkeys.spelling_of(path)
+        if not present and newer is not None:   # an older spelling the pack does not use: what it gave under the newer one
+            present, value = _raw_at(self.files[packkeys.PACK], newer["path"])
+            return value
         entry = packkeys.find(path)
         if entry is not None and packkeys.defaulted(entry, present, value):
             return packkeys.default_of(entry, self.lookup)
@@ -70,8 +74,13 @@ class _Dump:
         """One line of the dump. `under` is the registry place that vouches for a value with no entry of its own: an
         item of a registered list, or a key of a block whose keys are its owner's."""
         key = path if file == packkeys.PACK else f"{file}:{path}"
+        if not present and packkeys.spelling_of(key) is not None:
+            return   # an older spelling the pack does not use: its value is printed once, under the newer key
         found = {"value": _shown(value, name), "source": PACK_SOURCE if present else DEFAULT, "registered": entry is not None or bool(under),
                  "pattern": entry["path"] if entry else under or ""}
+        unused = [alias for alias in (entry or {}).get("aliases", ()) if not _raw_at(self.files[file], alias)[0]]
+        if unused:
+            found["aliases"] = unused   # the older spellings this row also answers for, as the pack names none of them
         if entry is not None and packkeys.defaulted(entry, present, value):
             found["value"] = _shown(packkeys.default_of(entry, self.lookup))
             found["source"] = DEFAULT_FALSY if present else DEFAULT
@@ -171,8 +180,16 @@ def rows_of(pack) -> dict:
 
 
 def effective(pack, sources: bool = False) -> dict:
-    """The dump: {key: value}, or {key: {value, source}} with the sources."""
-    return {key: {"value": row["value"], "source": row["source"]} if sources else row["value"] for key, row in rows_of(pack).items()}
+    """The dump: {key: value}, or {key: {value, source}} with the sources. A key whose older spelling the pack does not
+    use says so beside its source (`aliases`): that row is the only one the value is printed under."""
+    return {key: _sourced(row) if sources else row["value"] for key, row in rows_of(pack).items()}
+
+
+def _sourced(row) -> dict:
+    found = {"value": row["value"], "source": row["source"]}
+    if row.get("aliases"):
+        found["aliases"] = list(row["aliases"])
+    return found
 
 
 def render(pack, sources: bool = False, as_json: bool = False) -> str:
@@ -183,7 +200,8 @@ def render(pack, sources: bool = False, as_json: bool = False) -> str:
     lines = []
     for key, row in found.items():
         value = json.dumps(row["value"] if sources else row, sort_keys=True, ensure_ascii=False)
-        lines.append(f"{key} = {value}" + (f"  [{row['source']}]" if sources else ""))
+        also = f"; also read as {', '.join(row['aliases'])}" if sources and row.get("aliases") else ""
+        lines.append(f"{key} = {value}" + (f"  [{row['source']}{also}]" if sources else ""))
     return "\n".join(lines)
 
 
@@ -201,14 +219,19 @@ def explain(pack, name: str) -> dict:
     else:
         values = {key: row for key, row in rows.items() if entry and row["registered"]
                   and (packkeys.split(key)[0], row["pattern"]) == (entry["file"], entry["path"])}
+    newer = packkeys.spelling_of(name)
+    if not values and newer is not None:   # an older spelling the pack does not use: the row of the key it gave instead
+        values = {key: row for key, row in rows.items() if key == packkeys.label(newer)}
     if not values:
         known = sorted({*rows, *(packkeys.label(item) for item in packkeys.ENTRIES)})
         close = difflib.get_close_matches(str(name), known, n=5, cutoff=0.5)
         raise UsageError(f"no pack key {name}" + (f" (close: {', '.join(close)})" if close else "") + "; e.g. cockpit pack explain forge.bump_batch")
-    found = {"key": wanted or exact, "values": {key: {"value": row["value"], "source": row["source"]} for key, row in values.items()}}
+    found = {"key": wanted or exact, "values": {key: _sourced(row) for key, row in values.items()}}
     if entry is None:
         return {**found, "doc": "A key the pack sets that the registry does not describe.", "file": file}
     found.update({"doc": entry["doc"], "file": entry["file"], "type": entry["type"]})
+    if entry["aliases"]:
+        found["aliases"] = list(entry["aliases"])
     for field in ("enum", "min", "max", "required", "security", "when", "example"):
         if field in entry:
             found[field] = _shown(entry[field])
