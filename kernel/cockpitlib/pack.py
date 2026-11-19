@@ -810,7 +810,7 @@ def _grooming(data) -> None:
     """grooming: the acts a dependency bump needs before it leaves the bump flow. A name the human ticks, or
     {name, intent, field, event}: done once an intent of that type for the PR is published (with that payload field,
     with that review event)."""
-    from .intents import FIELDS, TYPES
+    from .intents import FIELDS, TYPES, canonical
     raw = data.get("grooming") or []
     if not isinstance(raw, list):
         raise PackError("grooming")
@@ -820,10 +820,11 @@ def _grooming(data) -> None:
             names.append(item.strip())
             continue
         if not isinstance(item, dict) or set(item) - {"name", "intent", "field", "event"} or not str(item.get("name") or "").strip() \
-                or item.get("intent") not in TYPES or (item.get("field") and item["field"] not in FIELDS):
+                or canonical(item.get("intent")) not in TYPES or (item.get("field") and item["field"] not in FIELDS):
             raise PackError("grooming lists act names, or {name, intent, field, event} with an intent type and a payload field")
         names.append(item["name"].strip())
-        rules.append({"name": item["name"].strip(), "intent": item["intent"], "field": item.get("field") or "", "event": item.get("event") or ""})
+        rules.append({"name": item["name"].strip(), "intent": canonical(item["intent"]), "field": item.get("field") or "",
+                      "event": item.get("event") or ""})
     data["grooming"] = names
     data["grooming_rules"] = rules
 
@@ -833,7 +834,7 @@ def _bump_sequence(data) -> None:
     {stages: [{name, intent, field, event, after}], barrier: <stage name>}. A stage is the intent type that performs it
     (a pr-edit stage names the payload fields that make it, an approval its review event); each stage waits for the one
     before it, or for one of `after`. The stages after the barrier wait until every PR of the repo's batch is through it."""
-    from .intents import EVENTS, FIELDS, TYPES
+    from .intents import EVENTS, FIELDS, TYPES, canonical
     raw = data.get("bump_sequence")
     if raw is None:
         return
@@ -842,7 +843,7 @@ def _bump_sequence(data) -> None:
     stages = []
     for item in raw["stages"]:
         if not isinstance(item, dict) or set(item) - {"name", "intent", "field", "event", "after"} or not str(item.get("name") or "").strip() \
-                or item.get("intent") not in TYPES:
+                or canonical(item.get("intent")) not in TYPES:
             raise PackError("bump_sequence stage: {name, intent, field, event, after} with an intent type")
         fields = item.get("field") or []
         fields = [fields] if isinstance(fields, str) else fields
@@ -857,7 +858,7 @@ def _bump_sequence(data) -> None:
             raise PackError(f"bump_sequence stage {item['name']}: after names earlier stages")
         if item["name"] in known:
             raise PackError(f"bump_sequence stage {item['name']} is named twice")
-        stages.append({"name": item["name"], "intent": item["intent"], "fields": fields, "event": item.get("event") or "", "after": after})
+        stages.append({"name": item["name"], "intent": canonical(item["intent"]), "fields": fields, "event": item.get("event") or "", "after": after})
     barrier = raw.get("barrier") or ""
     if barrier and barrier not in [stage["name"] for stage in stages]:
         raise PackError(f"bump_sequence barrier {barrier} is not a stage")
@@ -1253,7 +1254,7 @@ def _outbox_policy(data) -> None:
     raw = data.get("outbox")
     if raw is None:
         return
-    from .intents import TYPES
+    from .intents import TYPES, canonical
     if not isinstance(raw, dict) or set(raw) - {"auto", "amend_on_treat", "ci_rework_chain", "comment_card", "missing_skill", "ci_override", "supersede_reviews",
                                                "sweep_passes"} \
             or not isinstance(raw.get("auto", []), list):
@@ -1276,8 +1277,9 @@ def _outbox_policy(data) -> None:
     for rule in raw.get("auto") or []:
         if not isinstance(rule, dict) or set(rule) != {"scope", "types"} or not isinstance(rule["scope"], str) or not rule["scope"]:
             raise PackError("outbox.auto lists {scope, types}")
-        if not isinstance(rule["types"], list) or any(kind not in TYPES or kind in ("ticket-done", "infra-note") for kind in rule["types"]):
+        if not isinstance(rule["types"], list) or any(canonical(kind) not in TYPES or kind in ("ticket-done", "infra-note") for kind in rule["types"]):
             raise PackError(f"outbox.auto types are intent types that publish ({', '.join(kind for kind in TYPES if kind not in ('ticket-done', 'infra-note'))})")
+        rule["types"] = [canonical(kind) for kind in rule["types"]]
 
 
 def _watchers(data) -> None:
@@ -1610,7 +1612,19 @@ def _skill_names(data) -> list:
                 if not isinstance(value, str):
                     raise PackError(f"skills.yaml {group}: {value!r} is not a skill name")
                 names.append(value)
+    skills["intent"] = _by_type(skills["intent"])
     return names
+
+
+def _by_type(block) -> dict:
+    """skills.yaml intent, keyed by the type itself: the readers look a type up by its own name, and a miss there means
+    no skill is required. A type the pack lists under two names requires what both lists say."""
+    from .intents import canonical
+    found = {}
+    for name, values in block.items():
+        kind = canonical(name)
+        found[kind] = [*found[kind], *values] if kind in found else values
+    return found
 
 
 def find_skill(data, name: str):

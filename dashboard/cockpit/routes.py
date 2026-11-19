@@ -493,8 +493,8 @@ def mount(router):
     @router.get("/intent-types")
     def intent_types():
         _guard()
-        from cockpitlib.intents import TYPES
-        return {"types": list(TYPES)}
+        from cockpitlib.intents import ALIASES, TYPES
+        return {"types": list(TYPES), "aliases": dict(ALIASES)}
 
     @router.post("/hold")
     def hold(body: dict):
