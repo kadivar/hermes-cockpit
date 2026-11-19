@@ -12,9 +12,9 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 |---|---|---|---|---|---|
 | `name` | str | required |  | The pack's name, which `pack check` prints and the pages show. | `example` |
 | `board` | str | required |  | The Hermes kanban board every card of this pack lives on. | `example` |
-| `github_org` | str | required |  | The forge organisation the pack's repos live under, unless forge.org names another. | `example-org` |
-| `jira_url` | url | required; security |  | The tracker's base URL: a ticket's link starts here and its host is a tracker host for the fence. | `https://tracker.example.test` |
-| `jira_project` | str | required |  | The tracker project key new tickets and the bump batch's ticket are made under. | `TASK` |
+| `github_org` | str | required |  | An accepted older spelling of forge.org: the forge organisation the pack's repos live under. | `example-org` |
+| `jira_url` | url | required; security |  | An accepted older spelling of tracker.url: the tracker's base URL, where a ticket's link starts and whose host is a tracker host for the fence. | `https://tracker.example.test` |
+| `jira_project` | str | required |  | An accepted older spelling of tracker.project: the tracker project key new tickets and the bump batch's ticket are made under. | `TASK` |
 | `ticket_pattern` | regex | security | `"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$"` (also when empty or 0) | The shape of a ticket key, never looser than the kernel's own. | `^TASK-[0-9]+$` |
 | `branch_prefix` | str |  | `"work"` (also when empty or 0) | The first part of a ticket's branch: <branch_prefix>/<ticket>. | `work` |
 | `commit_trailer` | str |  |  | A text the pack keeps for its own commit messages; no kernel code reads it. | `[{ticket}]` |
@@ -22,7 +22,7 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 | `workspace_branch` | str | security | `""` (also when empty or 0) | The workspace repo's own branch, which only the human writes and the records are committed on. | `main` |
 | `human_browser_port` | int | security |  | The debugging port of the human's own browser, which a lane reaches only on loan. | `9222` |
 | `shared_chrome_hours` | int | security | `0` (also when empty) | How many hours a loan of the human's browser lasts; the Settings page overlays it. | `4` |
-| `skills_dir` | list | required |  | The folders the pack's skills are found in, each absolute (a fixture pack may name @<folder> beside it). | `["/srv/example/skills"]` |
+| `skills_dir` | list | required |  | The folders the pack's skills are found in, each absolute or {pack}/<folder> for one inside the pack (a fixture pack may name @<folder>). | `["/srv/example/skills"]` |
 | `slot_provider` | str |  | `"pack"`; `"none"` when `seats.slots` is `0` | What runs a slot's stack: none, pack (the pack's slots block) or a provider's name. | `none` |
 | `finding_labels` | list |  | `["B", "CS", "Q", "PP", "NTH"]` (for anything but a list with items) | The tags that mark a review comment as a finding (`B:`, `Q:`), which is how a comment asks for work. | `["B", "Q"]` |
 | `working_days` | list |  | `[]` (also when the key has no value) | The days of the week work happens on, Monday 0 to Sunday 6: the crons and the standup window follow them. | `[0, 1, 2, 3, 4]` |
@@ -326,9 +326,9 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 | Key | Type | Notes | Default | What it does | Example |
 |---|---|---|---|---|---|
 | `tracker` | map | security |  | The tracker cockpit writes to and how it signs in. | `{"kind": "connector"}` |
-| `tracker.kind` | str | one of `connector`, `rest`, `jira`, `command`; security | `"connector"`; `"command"` when `tracker.command` is set (also when empty or 0) | How the tracker is reached: Hermes's connector, its REST API (jira is the older name) or the pack's command. | `rest` |
-| `tracker.url` | url | security | the value of `jira_url` | The tracker's base URL. | `https://tracker.example.test` |
-| `tracker.project` | str |  | the value of `jira_project` | The tracker project new tickets are made under. | `TASK` |
+| `tracker.kind` | str | one of `connector`, `rest`, `jira`, `command`; security | `"connector"`; `"command"` when `tracker.command` is set (also when empty or 0) | How the tracker is reached: Hermes's connector, Jira's REST API (jira; rest is accepted as another name for it) or the pack's command. | `jira` |
+| `tracker.url` | url | older spelling: `jira_url`; security | the value of `jira_url` | The tracker's base URL: a ticket's link starts here and its host is a tracker host for the fence; a pack gives it here or as jira_url. | `https://tracker.example.test` |
+| `tracker.project` | str | older spelling: `jira_project` | the value of `jira_project` | The tracker project key new tickets and the bump batch's ticket are made under; a pack gives it here or as jira_project. | `TASK` |
 | `tracker.auth_env` | list | security |  | The two environment names that hold the email and the API token of a REST tracker. | `["TRACKER_EMAIL", "TRACKER_AUTH"]` |
 | `tracker.issue_type` | str |  | `"Task"` (also when empty or 0) | The issue type of a ticket an intent creates without naming one. | `Task` |
 | `tracker.command` | argv | security |  | The pack's own tracker command ({pack} filled in), which receives each intent. | `["{pack}/bin/tracker"]` |
@@ -340,7 +340,7 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 | Key | Type | Notes | Default | What it does | Example |
 |---|---|---|---|---|---|
 | `forge` | map |  |  | Who the human is on the forge and how reviews and bumps are handled there. | `{"human_login": "example-dev"}` |
-| `forge.org` | str |  | the value of `github_org` (also when empty or 0) | The forge organisation, when it is not github_org. | `example-org` |
+| `forge.org` | str | older spelling: `github_org` | the value of `github_org` (also when empty or 0) | The forge organisation the pack's repos live under; a pack gives it here or as github_org. | `example-org` |
 | `forge.human_login` | str |  | `""` (also when empty or 0) | The human's login on the forge: their PRs and comments are theirs. | `example-dev` |
 | `forge.human_emails` | list | security |  | The human's own author addresses besides the checkout's: a push with commits by them is not foreign. | `["dev@example.test"]` |
 | `forge.bots` | list |  |  | Logins whose comments are a bot's, counted only when they carry a mention tag. | `["example-ci-bot"]` |
@@ -562,6 +562,7 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 |---|---|---|---|---|---|
 | `terminal_deny` | list | security |  | Command patterns no lane may run. | `["\\bvaultctl\\s+purge\\b"]` |
 | `production_hosts` | list | security |  | Host patterns the tool hook blocks; doctor fails when the list is empty. | `["app\\.example\\.test"]` |
+| `no_production_hosts` | bool | security |  | True when the project has no production at all, so doctor accepts an empty production_hosts. | `false` |
 | `sacred` | list | security |  | Path patterns no lane may write. | `["/release/"]` |
 | `infra_paths` | list | security |  | Path patterns of infrastructure a lane may not write. | `["/deploy/"]` |
 | `destructive_http` | list | security |  | Origin patterns where a destructive HTTP method is refused. | `["staging\\.example\\.test"]` |
@@ -604,7 +605,7 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 
 | Key | Type | Notes | Default | What it does | Example |
 |---|---|---|---|---|---|
-| `origins` | map | security |  | The staging origins the lanes open, by name; doctor fails when there are none. | `{"app": "https://app.example.test"}` |
+| `origins` | map | security |  | The staging origins the lanes open, by name; doctor warns when none has a URL. | `{"app": "https://app.example.test"}` |
 | `origins.*` | url | security |  | The origin of that name. | `https://app.example.test` |
 
 ## helpers.yaml

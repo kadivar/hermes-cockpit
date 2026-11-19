@@ -46,6 +46,10 @@
       "description": "The MCP tools that may write, as mcp__<server>__<tool>.",
       "type": "array"
     },
+    "no_production_hosts": {
+      "description": "True when the project has no production at all, so doctor accepts an empty production_hosts.",
+      "type": "boolean"
+    },
     "production_hosts": {
       "description": "Host patterns the tool hook blocks; doctor fails when the list is empty.",
       "type": "array"
