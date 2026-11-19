@@ -23,6 +23,10 @@ include = ["cockpitlib*", "dashboard*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["kernel", "."]
+markers = [
+  "structure: a fast test of the repository itself (entry points, the contribute skill, the reports folder); scripts/check runs these before the suite",
+  "known_bug(where, what): an open bug report under tests/reports/: the test fails as declared until the bug is fixed",
+]
 
 [tool.coverage.run]
 branch = false
