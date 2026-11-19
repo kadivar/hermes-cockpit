@@ -79,5 +79,12 @@ def apply(pack, iid: str) -> dict:
     intent.setdefault("history", []).append({"time": iso(), "event": "patch applied by the human", "commit": commit, "push": push["id"]})
     advance(intent, "published-manually", "human")
     save(intent)
+    # what waited for the note now waits for the push that carries it: the note is done, its commit is not out yet
+    from .intents import OPEN_STATUSES as still_open, all_intents as every
+    for other in every(intent["ticket"]):
+        if other["id"] != push["id"] and other.get("status") in still_open and (other.get("payload") or {}).get("waits_for") == iid:
+            other["payload"]["waits_for"] = push["id"]
+            other.setdefault("history", []).append({"time": iso(), "event": f"waits for {push['id']}: the note {iid} was applied and that push carries it"})
+            save(other)
     log(f"APPLY-NOTE {iid} {commit[:9]} → {push['id']}")
     return {"commit": commit, "files": files, "push": push["id"]}
