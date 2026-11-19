@@ -20,7 +20,7 @@ Where things are, and the exact steps for the four changes people make most. For
 | `prompts/` | Named prompts a soul includes (`{{prompt:name}}`); a pack may replace one. |
 | `skills/` | Cockpit's own skills, which every seat reaches as `cockpit:<name>`. |
 | `packs/` | Two fixture packs for the tests. They are not examples to copy. |
-| `scripts/` | `check` (everything CI runs, as one command), `test` (the suite), `gen` (the generated references and schemas), `gen-pointers` (the entry files other coding assistants read), `replay` (two kernels on the same records). |
+| `scripts/` | `check` (everything CI runs, as one command), `test` (the suite), `gen` (the generated references and schemas), `gen-pointers` (the entry files other coding assistants read), `replay` (two kernels on the same records), `lock` (the hashed lock files), `baselines` (the type and complexity baselines), `bump` (the version), `headers` (the copyright lines). |
 | `starter/` | The starter pack: the skills, the soul and the scripts `cockpit init` copies into a new pack. |
 | `AGENTS.md`, `.agents/` | The guide a coding assistant reads and the contribute skill; the other entry files are generated pointers to them. |
 | `evals/` | The scenarios the contribute skill is graded on. |
@@ -97,7 +97,10 @@ House rules that explain the shape of the code:
 
 1. Add `desktop/src/views/<name>.js` and import it in `desktop/src/app.js`.
 2. Styles go through `desktop/src/lib/sdk.js`; text the page prints names no AI vendor or product
-   (`tests/grep_tokens.py` scans the bundle).
+   (`tests/grep_tokens.py` scans the bundle). Make every element with `h(...)` from that file: an element with a
+   click handler that is no button or link then gets a role, a tab stop and Enter/Space from
+   `desktop/src/lib/a11y.js`. An element that only catches a click (a dialog's body) says `role: 'presentation'`, and
+   a button that shows only a sign needs a `title` or an `aria-label`. A rule in `desktop/test/rules.mjs` holds both.
 3. Add its rules to `desktop/test/rules.mjs` and run `npm test` in `desktop/`.
 4. Rebuild and commit the bundle: `cd desktop && npm ci && npm run build`, then commit `desktop/plugin.js`. A test
    rebuilds the bundle and compares, so a source change without its bundle fails.
@@ -136,7 +139,9 @@ same time. `kernel/cockpitlib/store.py` is the one place they are written.
   installation.
 - Restore what a test patched with another `monkeypatch.setattr`, not with `monkeypatch.undo()`: undo also drops the
   test's workspace. `tests/conftest.py` gives the whole run an empty Hermes home, so even then no real one is found.
-- The coverage gate is 99% of lines. Assert behaviour, not that lines ran.
+- The coverage gate counts lines and branches together. Its figure is `fail_under` in `pyproject.toml`, the one place
+  it is written: it is what the suite measures, rounded down, so it holds the level the code has. Assert behaviour,
+  not that lines ran: a new decision needs a test for each side.
 - Run a file with `scripts/test -q tests/<file>.py`; `scripts/test` alone runs the suite on several workers.
 - `scripts/check` runs everything CI runs, cheapest first, and ends with `CHECK pass` or `CHECK fail · <ids>`;
   `scripts/check --quick` runs the steps before the suite. [AGENTS.md](../../AGENTS.md) and
@@ -147,9 +152,44 @@ Two parsers read text someone else wrote, and a seeded generator holds them to i
 ends within a bound and never allows a line a kernel deny matches; the pack loader answers a damaged pack with a pack or
 a `PackError`. A failure names its seed and case. `FUZZ_CASES` and `FUZZ_SEED` in the environment run a longer hunt.
 
+## Lint, types and the ratchets
+
+`scripts/check` holds the code to four more things than its tests. Each is a step or a structure test, each fails on
+the change that makes it worse, and none asks for a clean-up of what is already there.
+
+| What | Where it runs | Its settings and its baseline |
+|---|---|---|
+| The linter's rules and the formatter's layout (`ruff check`, `ruff format --check`) | the `lint` step | `[tool.ruff]` in `pyproject.toml`. A rule that is off has its reason on its line. |
+| The type checker (`mypy`), as a count of errors per file | the `typecheck` step | `[tool.mypy]` in `pyproject.toml`; `tests/contract/type-errors.json` |
+| No function over 15 decisions or 80 lines | `tests/test_no_function_grows_past_the_ratchet.py` | `tests/contract/complexity.json` |
+| No line of a page's source past 400 characters | `tests/test_no_source_line_of_the_pages_runs_past_four_hundred_characters.py` | none |
+
+- **Lint.** Write `ruff format .` before you commit; `ruff check --fix .` sorts imports and applies the safe fixes. A
+  line that must keep a finding says why on that line: `# noqa: BLE001 - one source failing is its own status line`.
+  A `noqa` without a rule and a reason is not accepted in review. Markdown is not formatted, and a table of names with
+  a column of comments stands between `# fmt: off` and `# fmt: on`.
+- **Types.** The code is checked as it is, with untyped functions left unchecked, and what is installed beside it is
+  read as untyped so the count does not move with a dependency's release. A file may have as many errors as
+  `type-errors.json` counts for it and no more; a file that is not listed may have none. Fix an error rather than
+  silence it: no `# type: ignore` is added to reach a count.
+- **Complexity.** A function's decisions are its `if` and `elif`, `for`, `while`, `except`, `with`, each further
+  operand of `and`/`or`, each `if` of a comprehension and each `case`; a nested function is measured as itself. The
+  functions that are over a limit today are listed with their numbers. A listed function may not grow, a new one may
+  not be over, and one that got under both limits must leave the list, so the list only shrinks. The linter has no
+  complexity rule of its own for that reason: it knows one limit for every function and no baseline.
+- **Writing a baseline again.** `scripts/baselines` measures and writes both files; `scripts/baselines complexity` or
+  `scripts/baselines types` writes one. `scripts/baselines --check` compares and exits 1 on what got worse. Write a
+  baseline again only to record an improvement: a count that rose is a finding to fix, not a number to raise.
+- **The tools.** `ruff` and `mypy` are the `dev` extra of `pyproject.toml`, pinned, with a lock of their own
+  (`requirements-dev.lock`, written by `scripts/lock --dev`): they are run on the code and never shipped. Without
+  them the `lint` and `typecheck` steps are skipped and print the line that installs them; CI sets
+  `CHECK_LINT=required` and `CHECK_TYPES=required`.
+
 ## The token guard
 
-`tests/grep_tokens.py` (`scripts/check --only tokens`) keeps the tree free of the places it was used in. It has two
+`tests/grep_tokens.py` (`scripts/check --only tokens`) keeps the tree free of the places it was used in. It reads the
+files git knows (tracked, or new and not ignored), so a file is checked before its first commit and a scratch file git
+ignores never fails it. It has two
 layers:
 
 - **Word lists**, over the product folders: the fixture packs' names (`tests/forbidden-tokens.txt`, allowed only under
@@ -194,8 +234,9 @@ heading for that version with today's date. Nothing else states a version.
 
 ## Dependencies
 
-`pyproject.toml` declares what the code imports at run time (`dependencies`) and what only the tests need (the `test`
-extra); a structure test reads the imports and holds the two lists to them. `scripts/lock` resolves both for every
+`pyproject.toml` declares what the code imports at run time (`dependencies`), what only the tests need (the `test`
+extra) and the tools that read the code (the `dev` extra, locked apart in `requirements-dev.lock` by
+`scripts/lock --dev`); a structure test reads the imports and holds the first two lists to them. `scripts/lock` resolves both for every
 supported Python and system and writes `requirements.lock` and `requirements-test.lock` with the hash of every release
 file; `scripts/lock --check` reads them offline. After a change to a dependency, run `scripts/lock` and commit both
 files. CI, the release and the self-update install from the lock:

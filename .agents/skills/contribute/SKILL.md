@@ -173,7 +173,9 @@ was not verified.
 ## Mode: check
 
 1. Run `scripts/check` (or `scripts/check --quick` while you are still editing). It runs, cheapest first: `env`,
-   `generated`, `tokens`, `structure`, `security-surface`, `tests`, `coverage`, `dashboard`, `desktop`.
+   `generated`, `tokens`, `lint`, `typecheck`, `structure`, `security-surface`, `tests`, `coverage`, `dashboard`,
+   `desktop`. `lint` (`ruff`) and `typecheck` (`mypy`) are skipped with a note when the tool is not installed
+   (`requirements-dev.lock` installs both); CI requires them, so install them before you report a pass.
 2. Read the **last line**: `CHECK pass` or `CHECK fail · <ids>`. Nothing else is the verdict.
 3. For each failed id, read its failures (add `--json` and read `check-result.json`: each has `test`, `file`, `line`,
    `message` and a `rerun` command). Fix the cause, then run that `rerun` command.
@@ -264,8 +266,13 @@ intent" rung 4 asks you to quote.
       ticket = f"{pack['jira_project']}-100"      # never a literal from one pack
   ```
 
-- **Assert behaviour**, not that lines ran. The gate is 99% line coverage of `cockpitlib` and `dashboard.cockpit`:
-  every new branch needs a test that would fail without it.
+- **Assert behaviour**, not that lines ran. The gate counts lines and branches of `cockpitlib` and
+  `dashboard.cockpit`, and its figure is `fail_under` in `pyproject.toml`: every new decision needs a test for each
+  side, one that would fail without it.
+- **A function stays small**: at most 15 decisions and 80 lines. A function that is already over is listed in
+  `tests/contract/complexity.json` and may not grow; do not add to that list, split the function.
+- **A file gains no type error**: `tests/contract/type-errors.json` counts what each file has. Fix a new one; never
+  add `# type: ignore` or raise a count. A line that must keep a lint finding says why: `# noqa: <rule> - <reason>`.
 - **Generic data only**: `TASK-100`, `example.test`, `dev@example.test`.
 - A test of the repository itself (a file exists, a list matches) carries `pytestmark = pytest.mark.structure`.
 
@@ -337,6 +344,9 @@ Generated files are committed, and `scripts/check` fails when one is stale.
   plugin API: it rewrites the pages under `docs/reference/` (such as `docs/reference/pack-keys.md`) and the schemas
   under `kernel/schema/`.
 - After any change under `desktop/src`: `cd desktop && npm ci && npm run build`, and commit `desktop/plugin.js`.
+- `ruff format .` after any change to Python: the `lint` step compares the layout.
+- `scripts/baselines` only after a function left the complexity list or a file lost type errors: it records the
+  improvement. `scripts/lock --dev` after a change to the `dev` extra.
 
 Never edit a generated file by hand.
 

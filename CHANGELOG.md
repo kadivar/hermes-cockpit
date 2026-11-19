@@ -58,6 +58,17 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
   unset tracker credential variable, a repo folder that is not there, and a Python without PyYAML.
 - **`scripts/check`** runs everything CI runs as one command, cheapest first, and ends with `CHECK pass` or
   `CHECK fail` and the failed steps. CI runs exactly that.
+- **A linter, a formatter and a type checker**, as steps of `scripts/check` that CI requires: `ruff` holds the rules
+  and the layout (`[tool.ruff]` in `pyproject.toml`), and `mypy` runs as a ratchet: a file may have as many type errors
+  as `tests/contract/type-errors.json` counts for it and no more. The whole Python tree was formatted once, with no
+  change in meaning.
+- **A complexity ratchet.** No function may grow past 15 decisions or 80 lines; the ones already over are listed in
+  `tests/contract/complexity.json` and the list only shrinks. `scripts/baselines` writes both baselines.
+- **Doctor names three more things**: an entry of `terminal_deny` or `production_hosts` that is no regular expression
+  (a security error), a list of `egress.yaml` or a repo's `gates` written as one text (a warning), and a Hermes patch
+  release older than the one `plugin.yaml` asks for (an error).
+- **The Desktop pages can be used from the keyboard.** A clickable row, tile or card takes Tab and answers Enter and
+  Space, and a button that shows only a sign has a name.
 - **`cockpit pack pin`** prints the lines a pack adds so that a default which is going to change no longer decides
   anything for it (`--all`: any default). It never writes. The defaults listed for change are in
   `kernel/cockpitlib/pending_defaults.json`, and `cockpit pack effective --sources` marks the values that come from
@@ -101,6 +112,9 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
   `tracker_kind`.
 - **Doctor probes a newer Hermes instead of refusing it.** A newer minor is accepted, with a note, when its hooks
   answer the recorded shapes in a live probe.
+- **The starter pack is under 0BSD.** The files `cockpit init` copies into a new pack ask nothing of the copy, so a
+  pack made from them is yours. Everything else stays under AGPL-3.0-or-later.
+- **The coverage gate counts branches too**, and its figure is written once, as `fail_under` in `pyproject.toml`.
 - **Doctor sorts what it finds into errors, warnings and notes.** Only an error fails doctor and setup; `--strict`
   makes a warning fail too, `--json` prints every finding as data, and each error and warning comes with the line
   that resolves it. A line that failed doctor before and is now a warning: a missing or empty `staging.yaml`, no repo
@@ -135,6 +149,13 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
 - A tracker or forge key written with no value (`tracker: {url: }`, `github_org:`) falls back as an absent key does; it
   stood as the text `None`, or answered for the other spelling beside it.
 - A pull-request link on any forge is written to a card as `repo#n`, not only a `github.com` one.
+- **A review label with a space or a slash is taken off.** The label went into the code host's address as it was, and
+  the removal was refused; a label, a branch and an id are now encoded there.
+- **The pause after the code host refuses a burst twice is kept by every process.** It was never written (an import
+  that named no module, caught in silence), so each process went on asking.
+- **A ticket whose page cannot be built is named without a link** in the standup note and the review messages; a pack
+  with no tracker address got a link to `/browse/<key>`.
+- A pattern Python warns about (`[` inside a set) loads without printing that warning.
 - The CI watch never reads a lock or a temp file in a ticket's `ci/` folder as a commit's record.
 - Two tests that failed now and then on unchanged code fail only what they mean to (the CI watch's forgotten commit,
   the gate scan without `/proc`).
