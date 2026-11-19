@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 
 import pytest
@@ -70,8 +71,53 @@ def plain_git(monkeypatch, tmp_path_factory):
         _stop_agent(home)
 
 
+REPOS = ("api", "web", "ledger", "site")   # acme's repos and bravo's
+
+
+@pytest.fixture(scope="session")
+def repos_template(tmp_path_factory):
+    """The fixture repos, made once a worker: each with one commit on main and a bare origin it has pushed to and
+    fetched from, as a forge would be, so pushes and their read-backs are real git. A test gets its own copy
+    (_copy_repos): making them anew took some thirty git calls and over a second of every test."""
+    root = tmp_path_factory.mktemp("repos-template")
+    git = {**os.environ, "GIT_AUTHOR_NAME": "Dev", "GIT_AUTHOR_EMAIL": "dev@example.test", "GIT_COMMITTER_NAME": "Dev",
+           "GIT_COMMITTER_EMAIL": "dev@example.test", "GIT_CONFIG_COUNT": str(len(GIT_CONFIG))}
+    for index, (key, value) in enumerate(GIT_CONFIG):
+        git[f"GIT_CONFIG_KEY_{index}"] = key
+        git[f"GIT_CONFIG_VALUE_{index}"] = value
+
+    def run(*argv):
+        subprocess.run(["git", *argv], check=True, capture_output=True, env=git)
+
+    for name in REPOS:
+        repo = root / "repos" / name
+        repo.mkdir(parents=True)
+        run("init", str(repo))
+        (repo / "README").write_text("hello\n", encoding="utf-8")
+        run("-C", str(repo), "add", "README")
+        run("-C", str(repo), "commit", "-m", "init")
+        remote = root / "remotes" / f"{name}.git"
+        run("init", "--bare", "-q", str(remote))
+        run("-C", str(repo), "remote", "add", "origin", str(remote))
+        run("-C", str(repo), "push", "-q", "origin", "main")
+        run("-C", str(repo), "fetch", "-q", "origin")
+        run("-C", str(repo), "config", "user.email", "dev@example.test")
+        run("-C", str(repo), "config", "user.name", "Dev")
+    return root
+
+
+def _copy_repos(template: str, root: str) -> None:
+    """A test's own repos and origins under root, copied from the template; each origin is the copy's, not the template's."""
+    shutil.copytree(template, root, symlinks=True)
+    for name in REPOS:
+        for told in (os.path.join(root, "repos", name, ".git", "config"), os.path.join(root, "repos", name, ".git", "FETCH_HEAD")):
+            if os.path.isfile(told):
+                text = open(told, encoding="utf-8").read()
+                open(told, "w", encoding="utf-8").write(text.replace(template, root))
+
+
 @pytest.fixture
-def env(tmp_path, monkeypatch):
+def env(tmp_path, monkeypatch, repos_template):
     _plain_git(monkeypatch)
     workspace = tmp_path / "ws"
     root = tmp_path / "root"
@@ -79,26 +125,7 @@ def env(tmp_path, monkeypatch):
     workspace.mkdir()
     (workspace / "homes" / "acme").mkdir(parents=True)
     (workspace / "homes" / "bravo").mkdir(parents=True)
-    for name in ("api", "web", "ledger", "site"):   # acme's repos and bravo's
-        repo = root / "repos" / name
-        repo.mkdir(parents=True)
-        subprocess.run(["git", "init", str(repo)], check=True, capture_output=True)
-        env = os.environ.copy()
-        env["GIT_AUTHOR_NAME"] = "Dev"
-        env["GIT_AUTHOR_EMAIL"] = "dev@example.test"
-        env["GIT_COMMITTER_NAME"] = "Dev"
-        env["GIT_COMMITTER_EMAIL"] = "dev@example.test"
-        (repo / "README").write_text("hello\n", encoding="utf-8")
-        subprocess.run(["git", "-C", str(repo), "add", "README"], check=True, capture_output=True)
-        subprocess.run(["git", "-C", str(repo), "commit", "-m", "init"], check=True, capture_output=True, env=env)
-        # Each repo has a bare origin, as a forge would, so pushes and their read-backs are real git.
-        remote = root / "remotes" / f"{name}.git"
-        subprocess.run(["git", "init", "--bare", "-q", str(remote)], check=True, capture_output=True)
-        subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", str(remote)], check=True, capture_output=True)
-        subprocess.run(["git", "-C", str(repo), "push", "-q", "origin", "main"], check=True, capture_output=True)
-        subprocess.run(["git", "-C", str(repo), "fetch", "-q", "origin"], check=True, capture_output=True)
-        subprocess.run(["git", "-C", str(repo), "config", "user.email", "dev@example.test"], check=True, capture_output=True)
-        subprocess.run(["git", "-C", str(repo), "config", "user.name", "Dev"], check=True, capture_output=True)
+    _copy_repos(str(repos_template), str(root))
     home.mkdir()
     (home / "known-providers").write_text("fixture-a\nfixture-b\n", encoding="utf-8")
     monkeypatch.setenv("COCKPIT_WORKSPACE", str(workspace))
