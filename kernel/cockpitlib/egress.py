@@ -267,8 +267,9 @@ def check(command: str, extra_deny=(), production_hosts=(), sacred=(), infra_pat
     for pattern in list(KERNEL_DENY) + list(extra_deny or []):
         if re.search(pattern, text):
             return _blocked(f"a denied command (rule {pattern[:80]})")
-    if _git_push(text):
-        return _blocked("a denied command (git push, behind git's own options)")
+    behind = _git_behind_options(text)
+    if behind:
+        return _blocked(behind)
     if _wide_search(text):
         return _blocked("a search of a whole disk or home folder: search one project root")
     if _commit_skips_hooks(text):
@@ -285,18 +286,28 @@ def check(command: str, extra_deny=(), production_hosts=(), sacred=(), infra_pat
     return ""
 
 
+def _git_behind_options(text: str) -> str:
+    """Why a git line is refused though the kernel's patterns do not see it, or "": a push, a changed remote, or a
+    setting that redirects or disguises a push, read from git's argv."""
+    if _git_push(text):
+        return "a denied command (git push, behind git's own options)"
+    rewired = _git_rewires(text)
+    return f"a denied command ({rewired})" if rewired else ""
+
+
 def kernel_refusal(command, pack=None) -> str:
-    """The kernel's own refusal of a command line, or '': its deny list, the forge command line's write rules, a push
-    behind git's options, a commit that skips its hooks, and an HTTP write to the forge or the tracker. No pack list is
-    read, so nothing a pack lists (allowed.reads above all) answers for it."""
+    """The kernel's own refusal of a command line, or '': its deny list, the forge command line's write rules, a push,
+    a changed remote or a push setting behind git's options, a commit that skips its hooks, and an HTTP write to the
+    forge or the tracker. No pack list is read, so nothing a pack lists (allowed.reads above all) answers for it."""
     if command is None:
         return "unreadable tool call"
     text = str(command)
     for pattern in KERNEL_DENY:
         if re.search(pattern, text):
             return _blocked(f"a denied command (rule {pattern[:80]})")
-    if _git_push(text):
-        return _blocked("a denied command (git push, behind git's own options)")
+    behind = _git_behind_options(text)
+    if behind:
+        return _blocked(behind)
     if _commit_skips_hooks(text):
         return _blocked("a commit that skips the git hooks")
     if _http_write(text, forge_hosts(pack)):
@@ -656,11 +667,17 @@ _GIT_MOVE_OPTIONS = {
 }
 
 
-def _git_verb(argv: list) -> tuple:
-    """git's verb and the arguments after it, behind the global options; ("", []) for any other command or no verb."""
+def _git_argv(argv: list) -> list:
+    """The argv from `git` on, or [] for any other command."""
     while argv and os.path.basename(argv[0]) in _WRAPPERS:   # a wrapper that stayed in front (`exec git …` behind another)
         argv = argv[1:]
-    if not argv or os.path.basename(argv[0]) != "git":
+    return argv if argv and os.path.basename(argv[0]) == "git" else []
+
+
+def _git_verb(argv: list) -> tuple:
+    """git's verb and the arguments after it, behind the global options; ("", []) for any other command or no verb."""
+    argv = _git_argv(argv)
+    if not argv:
         return "", []
     index = 1
     while index < len(argv) and argv[index].startswith("-"):
@@ -679,9 +696,94 @@ def _git_push(text: str) -> bool:
             if re.search(r"(?<![\w/.-])git(?![\w-])[\s\S]*\bpush\b", argv[1]):
                 return True
             continue
-        if _git_verb(argv)[0] == "push":
+        if _git_verb(argv)[0] in _GIT_PUSH_VERBS:
             return True
     return False
+
+
+_GIT_PUSH_VERBS = ("push", "send-pack")   # send-pack is the push itself, without the porcelain
+_REMOTE_CHANGES = ("add", "set-url", "rename", "remove", "rm")
+_CONFIG_VERBS = {"get": "read", "list": "read", "set": "write", "unset": "write", "rename-section": "section",
+                 "remove-section": "section", "edit": "edit"}
+_CONFIG_OPTIONS = {"--get": "read", "--get-all": "read", "--get-regexp": "read", "--get-urlmatch": "read", "--get-color": "read",
+                   "--get-colorbool": "read", "--list": "read", "-l": "read", "--add": "write", "--replace-all": "write",
+                   "--unset": "write", "--unset-all": "write", "--rename-section": "section", "--remove-section": "section",
+                   "-e": "edit", "--edit": "edit"}
+_CONFIG_VALUE_OPTIONS = ("-f", "--file", "--blob", "-t", "--type", "--default", "--comment")
+# The settings that send a push somewhere else, run another program for it, or give it another name; and their sections.
+_PUSH_SETTING = re.compile(r"(?i)^(alias\..+|core\.(sshcommand|hookspath)|url\..+\.(insteadof|pushinsteadof)|remote\..+\.(url|pushurl))$")
+_PUSH_SECTION = re.compile(r"(?i)^(alias|url\..+|remote\..+)$")
+_UNREADABLE_CHANGE = re.compile(
+    r"(?i)(?<![\w/.-])git(?![\w-])[\s\S]*(\bremote\b[\s\S]*(?<![\w.-])(add|set-url|rename|remove|rm)(?![\w.-])|"
+    r"\bconfig\b[\s\S]*(\balias\.|sshcommand|hookspath|insteadof|pushurl|\bremote\.\S+\.url\b|--edit\b|-section\b))")
+
+
+def _git_settings(argv: list) -> list:
+    """The names of the settings a git command line gives itself before the verb: `-c name=value`, `--config-env
+    name=ENV`. [] for any other command."""
+    argv = _git_argv(argv)
+    names, index = [], 1
+    while index < len(argv) and argv[index].startswith("-"):
+        word = argv[index]
+        value = ""
+        if word in ("-c", "--config-env"):
+            value = argv[index + 1] if index + 1 < len(argv) else ""
+        elif word.startswith("--config-env="):
+            value = word.split("=", 1)[1]
+        if value:
+            names.append(value.split("=", 1)[0])
+        index += 2 if word in _GIT_VALUE_OPTIONS else 1
+    return names
+
+
+def _config_write(args: list) -> str:
+    """The push setting a `git config` invocation writes, unsets, renames or opens for editing, or "". Reading (--get,
+    --list, a name alone) and writing any other setting is none."""
+    names, modes, skip = [], set(), False
+    for arg in args:
+        if skip:
+            skip = False
+            continue
+        name = arg.split("=", 1)[0] if arg.startswith("--") else arg
+        if name in _CONFIG_OPTIONS:
+            modes.add(_CONFIG_OPTIONS[name])
+        elif name in _CONFIG_VALUE_OPTIONS:
+            skip = "=" not in arg
+        elif not arg.startswith("-"):
+            names.append(arg)
+    if names and names[0] in _CONFIG_VERBS and "section" not in modes:
+        modes.add(_CONFIG_VERBS[names.pop(0)])
+    if "edit" in modes:
+        return "any setting (--edit)"
+    if "section" in modes:
+        return next((name for name in names if _PUSH_SECTION.match(name)), "")
+    if "write" not in modes and ("read" in modes or len(names) < 2):
+        return ""
+    return names[0] if names and _PUSH_SETTING.match(names[0]) else ""
+
+
+def _git_rewires(text: str) -> str:
+    """What a git line changes about where or how a push goes, or "": `git remote add|set-url|rename|remove`, a `git
+    config` write to a push setting, or an alias given on the command line (`git -c alias.p=push p`), each read from
+    git's argv behind its own options, wrappers and inner shell lines. A line the fence cannot read is one when it
+    names git and then the change."""
+    for argv in _argvs(text):
+        if argv[0] == UNREADABLE:
+            if _UNREADABLE_CHANGE.search(argv[1]):
+                return "git remote or git config on a line the fence cannot read: fix the quoting"
+            continue
+        if any(name.lower().startswith("alias.") for name in _git_settings(argv)):
+            return "git -c alias: an alias on the command line can be a push"
+        verb, args = _git_verb(argv)
+        if verb == "remote":
+            change = next((arg for arg in args if not arg.startswith("-")), "")
+            if change in _REMOTE_CHANGES:
+                return f"git remote {change}, behind git's own options"
+        if verb == "config":
+            setting = _config_write(args)
+            if setting:
+                return f"git config changes {setting[:60]}"
+    return ""
 
 
 def _option_name(arg: str) -> str:

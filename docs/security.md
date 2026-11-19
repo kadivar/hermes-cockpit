@@ -30,7 +30,10 @@ stored secret still wait for the human ([operations/unattended-publishing.md](op
 `hooks/egress.py` (and the same check in-process, as the plugin's `pre_tool_call` hook). The kernel's own deny list
 (`egress.KERNEL_DENY` and the checks beside it) refuses, whatever the pack says:
 
-- `git push`, changes to remotes, `--no-verify` and hook-path changes;
+- `git push` (and `git send-pack`), changes to remotes (`git remote add|set-url|rename|remove`), writes to the git
+  settings that redirect or disguise a push (`remote.*.url`, `remote.*.pushurl`, `url.*.insteadOf`,
+  `url.*.pushInsteadOf`, `core.sshCommand`, `alias.*`, also as `git -c alias.…`), `--no-verify` and hook-path changes.
+  Each is read from git's own arguments, so an option between `git` and the verb (`git -C dir push`) hides none;
 - writes with the code host's command line (pull requests, releases, issues, workflows, secrets, and API calls with a
   method, fields or a mutation), and HTTP writes to the code host or the tracker host;
 - reads and writes of the vault files, seat `.env` and `auth.json` files, the board database and slot login files, and
@@ -46,7 +49,7 @@ They read command lines and tool inputs; they do not watch system calls. Known g
 
 - the fence judges the write targets it can see (shell redirects, `cp`/`mv`/`sed -i`-style targets, the write tools). It
   does not see a `git -C <other repo> commit`, or a write made from inside a code-execution tool;
-- git aliases are not resolved;
+- git aliases that already exist in a git config are not resolved (defining one is refused);
 - a program the agent writes and runs can do anything your user can do;
 - a lane that unsets `COCKPIT_LANE` in a child process is no longer recognised as a lane by that process.
 
