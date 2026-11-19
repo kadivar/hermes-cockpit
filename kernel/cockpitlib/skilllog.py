@@ -8,6 +8,7 @@ import json
 import os
 
 from .errors import CockpitError
+from .store import append_line
 
 
 def log_path(ticket: str, lane: str) -> str:
@@ -47,8 +48,7 @@ def append(ticket: str, lane: str, name: str) -> str:
     if label in loaded(ticket, lane):
         return label
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "a", encoding="utf-8") as handle:
-        handle.write(f"skill:{label}\n")
+    append_line(path, f"skill:{label}\n")
     return label
 
 

@@ -9,6 +9,7 @@ import time
 from .errors import CockpitError
 from .fence import outside
 from .paths import volumes
+from .store import append_line, dump_json, write_text
 
 
 def state_dir(slot: int) -> str:
@@ -43,10 +44,7 @@ def _mirror(slot: int, name: str, text: str) -> None:
     try:
         os.makedirs(folder, exist_ok=True)
         target = os.path.join(folder, name)
-        temporary = f"{target}.{os.getpid()}.tmp"
-        with open(temporary, "w", encoding="utf-8") as handle:   # whole or not at all: a slot script never reads half a file
-            handle.write(text)
-        os.replace(temporary, target)
+        write_text(target, text)   # whole or not at all: a slot script never reads half a file
     except OSError:
         pass
 
@@ -60,13 +58,13 @@ def read_owner(slot: int) -> str:
 
 def write_owner(slot: int, owner: str) -> None:
     os.makedirs(state_dir(slot), exist_ok=True)
-    open(os.path.join(state_dir(slot), "owner"), "w", encoding="utf-8").write(owner + "\n")
+    write_text(os.path.join(state_dir(slot), "owner"), owner + "\n")
     _mirror(slot, "owner", owner + "\n")
 
 
 def write_ticket(slot: int, ticket: str) -> None:
     os.makedirs(state_dir(slot), exist_ok=True)
-    open(os.path.join(state_dir(slot), "ticket"), "w", encoding="utf-8").write(ticket + "\n")
+    write_text(os.path.join(state_dir(slot), "ticket"), ticket + "\n")
     _mirror(slot, "ticket", ticket + "\n")
 
 
@@ -135,7 +133,7 @@ def start_slot_runtime(pack, slot: int) -> dict:
         record["servers"].append(subprocess.Popen(command, start_new_session=True).pid)
     if record["browser"] or record["servers"]:
         os.makedirs(state_dir(slot), exist_ok=True)
-        json.dump(record, open(_runtime_path(slot), "w", encoding="utf-8"))
+        dump_json(_runtime_path(slot), record)
     return record
 
 
@@ -161,7 +159,7 @@ def capture_baseline(pack, slot: int) -> dict:
         })
     record = {"provider": str((pack or {}).get("slot_provider") or "none"), "stores": stores}
     os.makedirs(state_dir(slot), exist_ok=True)
-    json.dump(record, open(_baseline_path(slot), "w", encoding="utf-8"))
+    dump_json(_baseline_path(slot), record)
     _write_stores(slot, stores)
     return record
 
@@ -171,7 +169,7 @@ def _write_stores(slot: int, stores: list) -> None:
     stores never loaded, and the slot would never be ready."""
     path = _stores_path(slot)
     if stores:
-        json.dump(stores, open(path, "w", encoding="utf-8"))
+        dump_json(path, stores)
     elif os.path.isfile(path):
         os.remove(path)
 
@@ -192,7 +190,7 @@ def restore_baseline(slot: int) -> dict:
         return {}
     stop_slot_runtime(slot)
     _write_stores(slot, record.get("stores") or [])
-    open(os.path.join(state_dir(slot), "state"), "w", encoding="utf-8").write("ready\n")
+    write_text(os.path.join(state_dir(slot), "state"), "ready\n")
     return record
 
 
@@ -216,11 +214,7 @@ def write_slot_secret(slot: int, secret) -> str:
     """The slot's own data copy. This is not the main runtime and not the demo file."""
     path = _slot_secret_path(slot)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        os.write(fd, json.dumps(secret).encode())
-    finally:
-        os.close(fd)
+    dump_json(path, secret, mode=0o600)
     return path
 
 
@@ -247,7 +241,7 @@ def read_slot_secret(slot: int) -> dict:
 def keep_stack(slot: int) -> None:
     """A session close that leaves the stack up marks it, so the cleanup takes it down once the slot is idle."""
     os.makedirs(state_dir(int(slot)), exist_ok=True)
-    open(os.path.join(state_dir(int(slot)), "stack-kept"), "w", encoding="utf-8").write("kept\n")
+    write_text(os.path.join(state_dir(int(slot)), "stack-kept"), "kept\n")
 
 
 def slot_apps(pack, slot: int, ticket: str = "") -> list:
@@ -298,8 +292,8 @@ def warm_slot(slot: int, ticket: str, owner: str, pack=None) -> str:
     write_owner(slot, owner)
     write_ticket(slot, ticket)
     clear_release_claim(slot)   # a new claim: a release claim marks it again (kickoff._claim_for_release)
-    open(os.path.join(folder, "state"), "w", encoding="utf-8").write("warming\n")
-    open(os.path.join(folder, "bringup.log"), "w", encoding="utf-8").write("started\n")
+    write_text(os.path.join(folder, "state"), "warming\n")
+    write_text(os.path.join(folder, "bringup.log"), "started\n")
     touch(slot)
     if os.environ.get("PYTEST_CURRENT_TEST"):
         return "warming"
@@ -348,8 +342,7 @@ def bringup(slot: int, pack) -> str:
 
 
 def _log_line(path: str, line: str) -> None:
-    with open(path, "a", encoding="utf-8") as handle:
-        handle.write(line + "\n")
+    append_line(path, line + "\n")
 
 
 def _finish(slot: int, state: str) -> str:
@@ -411,8 +404,8 @@ def _acquire(slot: int, wait: float = 0.0) -> bool:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     deadline = time.time() + max(0.0, wait)
     while True:
-        try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:   # the lock appears with its holder's name in it: nobody reads an empty lock and takes it for a dead one
+            write_text(path, _lock_token(), mode=0o600, exclusive=True)
         except FileExistsError:
             holder = _holder(slot)
             if holder == (os.getpid(), str(threading.get_ident())):
@@ -423,16 +416,12 @@ def _acquire(slot: int, wait: float = 0.0) -> bool:
                 raise CockpitError(f"slot {slot} lock is held")
             time.sleep(0.05)
             continue
-        try:
-            os.write(fd, _lock_token().encode())
-        finally:
-            os.close(fd)
         return True
 
 
 def _hand_lock(slot: int, pid: int) -> None:
     """The bring-up process holds the lock from here on."""
-    open(_lock_path(slot), "w", encoding="utf-8").write(f"{pid}:0")
+    write_text(_lock_path(slot), f"{pid}:0")
 
 
 class _held:
@@ -457,7 +446,7 @@ class _held:
 def touch(slot: int) -> None:
     """The slot was used now: a tool call on its ticket, a session, a gate, or a warm."""
     os.makedirs(state_dir(slot), exist_ok=True)
-    open(os.path.join(state_dir(slot), "last_activity"), "w", encoding="utf-8").write(str(time.time()))
+    write_text(os.path.join(state_dir(slot), "last_activity"), str(time.time()))
 
 
 def last_active(slot: int) -> float:
@@ -506,7 +495,7 @@ def apply_capacity(pack, slot: int) -> list:
         row["names"] = [str(label) for label in (item.get("names") or [])]
         written.append(row)
     os.makedirs(state_dir(slot), exist_ok=True)
-    json.dump(written, open(path, "w", encoding="utf-8"))
+    dump_json(path, written)
     return written
 
 
@@ -522,7 +511,7 @@ def slot_up(slot: int, ticket: str, pack=None) -> None:
         write_ticket(slot, ticket)
         state_path = os.path.join(state_dir(slot), "state")
         if os.path.isfile(state_path) and open(state_path, encoding="utf-8").read().strip() == "down":
-            open(state_path, "w", encoding="utf-8").write("ready\n")
+            write_text(state_path, "ready\n")
         if pack is not None:
             apply_capacity(pack, slot)
 
@@ -585,7 +574,7 @@ def slot_reset(slot: int, pack=None):
 def note_down(slot: int) -> None:
     """A down that arrives while warm holds the lock. Bring-up must not turn the slot back on."""
     os.makedirs(state_dir(slot), exist_ok=True)
-    open(os.path.join(state_dir(slot), "down"), "w", encoding="utf-8").write("1\n")
+    write_text(os.path.join(state_dir(slot), "down"), "1\n")
 
 
 def mark_ready(slot: int, state: str) -> None:
@@ -598,7 +587,7 @@ def mark_ready(slot: int, state: str) -> None:
         write_ticket(slot, "")
         clear_release_claim(slot)
         os.remove(down)
-    open(os.path.join(state_dir(slot), "state"), "w", encoding="utf-8").write(state + "\n")
+    write_text(os.path.join(state_dir(slot), "state"), state + "\n")
     lock = os.path.join(state_dir(slot), "lock")
     if os.path.isfile(lock):
         os.remove(lock)
@@ -738,7 +727,7 @@ def ready_answer(slot: int, pack=None) -> str:
 
 def claim(slot: int) -> None:
     os.makedirs(state_dir(slot), exist_ok=True)
-    open(os.path.join(state_dir(slot), "claim"), "w", encoding="utf-8").write(str(time.time()))
+    write_text(os.path.join(state_dir(slot), "claim"), str(time.time()))
 
 
 def claimed_recently(slot: int, seconds: int = 600) -> bool:
@@ -759,8 +748,7 @@ def _record_reset(slot: int) -> None:
     from .paths import qa
     folder = os.path.join(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(folder, "reset.log"), "a", encoding="utf-8") as handle:
-        handle.write(f"reset slot {slot}\n")
+    append_line(os.path.join(folder, "reset.log"), f"reset slot {slot}\n")
 
 
 def caller() -> str:
@@ -817,7 +805,7 @@ RELEASE_GRACE_SECONDS = 120
 def mark_release_claim(slot: int, ticket: str) -> None:
     folder = state_dir(slot)
     os.makedirs(folder, exist_ok=True)
-    open(os.path.join(folder, RELEASE_MARK), "w", encoding="utf-8").write(ticket + "\n")
+    write_text(os.path.join(folder, RELEASE_MARK), ticket + "\n")
 
 
 def clear_release_claim(slot: int) -> None:

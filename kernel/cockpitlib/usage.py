@@ -5,6 +5,7 @@ import sqlite3
 import time
 
 from .paths import hermes_home
+from .store import dump_json, read_db
 
 
 def _databases() -> list:
@@ -25,7 +26,7 @@ def _databases() -> list:
 
 def _rows(path: str) -> list:
     try:
-        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        connection = read_db(path)
         connection.row_factory = sqlite3.Row
         columns = {row[1] for row in connection.execute("pragma table_info(sessions)")}
         if "started_at" not in columns:
@@ -331,7 +332,7 @@ def plan_windows(pack, now=None, fresh=False) -> dict:
     windows = with_last_good(reads, moment)
     record = {"at": moment, "providers": wanted, "windows": windows, "error": "; ".join(errors), "unmetered": unmetered}
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    json.dump(record, open(path, "w", encoding="utf-8"))
+    dump_json(path, record)
     return {"windows": windows, "error": record["error"], "unmetered": unmetered}
 
 
@@ -364,7 +365,7 @@ def _session_rows(path: str) -> list:
     wanted = ("id", "title", "model", "started_at", "ended_at", "last_activity_at", "input_tokens", "output_tokens", "cache_read_tokens",
               "cache_write_tokens", "estimated_cost_usd", "actual_cost_usd", "duration_seconds", "api_call_count", "tool_call_count")
     try:
-        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        connection = read_db(path)
         connection.row_factory = sqlite3.Row
         columns = {row[1] for row in connection.execute("pragma table_info(sessions)")}
         if "started_at" not in columns:

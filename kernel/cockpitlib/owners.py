@@ -6,6 +6,7 @@ watcher does what it always did."""
 import json
 import os
 import time
+from .store import dump_json
 
 LAPSE_SECONDS = 3600
 
@@ -23,10 +24,7 @@ def own(plugin: str, tickets) -> int:
     listed = sorted({str(ticket).strip() for ticket in tickets or () if str(ticket).strip()})
     os.makedirs(_folder(), exist_ok=True)
     path = os.path.join(_folder(), f"{name}.json")
-    temp = f"{path}.{os.getpid()}"
-    with open(temp, "w", encoding="utf-8") as handle:
-        json.dump({"tickets": listed, "at": time.time()}, handle)
-    os.replace(temp, path)
+    dump_json(path, {"tickets": listed, "at": time.time()})
     return len(listed)
 
 
@@ -74,10 +72,7 @@ def own_prs(plugin: str, prs) -> int:
             continue
     path = _prs_path(plugin)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    temp = f"{path}.{os.getpid()}"
-    with open(temp, "w", encoding="utf-8") as handle:
-        json.dump({"prs": listed, "at": time.time()}, handle)
-    os.replace(temp, path)
+    dump_json(path, {"prs": listed, "at": time.time()})
     return len(listed)
 
 

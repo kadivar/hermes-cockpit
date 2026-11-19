@@ -8,6 +8,7 @@ from fastapi import HTTPException, Request
 
 from cockpitlib.errors import CockpitError, NeedMigrate
 from cockpitlib.paths import chat_dir, outbox, pack_path, platform_dir, qa, watch_dir
+from cockpitlib.store import dump_json, read_db, write_bytes, write_text
 
 
 def _pack():
@@ -33,8 +34,7 @@ def _read(path):
 
 def _write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(data, handle)
+    dump_json(path, data)
 
 
 MAX_BYTES = 40 * 1024 * 1024
@@ -293,7 +293,7 @@ def _card_detail(pack, card_id):
     path = db_path(pack["board"])
     if not os.path.isfile(path):
         return empty
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection = read_db(path)
     connection.row_factory = sqlite3.Row
     try:
         if "id" not in _table_columns(connection, "tasks"):
@@ -620,8 +620,7 @@ def mount(router):
             while os.path.exists(path):   # two files of one name in the same second are both kept
                 count += 1
                 path = os.path.join(folder, f"{stem}-{count}{ext}")
-            with open(path, "wb") as handle:
-                handle.write(raw)
+            write_bytes(path, raw)
             return {"ok": True, "path": path, "size": len(raw), "pack": pack["name"]}
         folder = os.path.join(qa(), ticket)
         os.makedirs(folder, exist_ok=True)
@@ -631,8 +630,7 @@ def mount(router):
             raise HTTPException(400, "file is over 40 MB")
         if _secret(text):
             raise HTTPException(400, "file contains a secret")
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(text)
+        write_text(path, text)
         return {"ok": True, "path": path, "pack": pack["name"]}
 
     @router.post("/ack")
@@ -1806,7 +1804,7 @@ def mount(router):
         logs = os.path.join(os.path.dirname(path), "logs")
         cards = {}
         if os.path.isfile(path):
-            connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            connection = read_db(path)
             try:
                 rows = connection.execute("select id, title, status, assignee from tasks").fetchall()
             except sqlite3.Error:

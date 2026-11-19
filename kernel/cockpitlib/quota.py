@@ -27,6 +27,7 @@ import os
 import re
 import sqlite3
 import time
+from .store import dump_json, read_db
 
 DEFAULT_HOLD = 30 * 60
 CAP = 7 * 86400
@@ -72,10 +73,7 @@ def _load(name: str) -> dict:
 def _save(name: str, data: dict) -> None:
     path = _watch(name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    temporary = path + ".tmp"
-    with open(temporary, "w", encoding="utf-8") as handle:
-        json.dump(data, handle)
-    os.replace(temporary, path)
+    dump_json(path, data)
 
 
 def when(epoch) -> str:
@@ -550,7 +548,7 @@ def step(pack, now=None) -> str:
     state = _load(HOLDS_FILE)
     lanes = lane_providers(pack)
     path = db_path((pack or {}).get("board") or "")
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True) if os.path.isfile(path) else None
+    connection = read_db(path) if os.path.isfile(path) else None
     try:
         if connection is not None:
             _walls(pack, connection, state, lanes, moment)

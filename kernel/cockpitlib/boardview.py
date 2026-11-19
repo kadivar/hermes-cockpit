@@ -6,6 +6,7 @@ import os
 import re
 import sqlite3
 import time
+from .store import read_db
 
 COLUMNS = ["triage", "todo", "ready", "claimed", "in_progress", "running", "review", "blocked", "done", "archived", "cancelled"]
 CLOSED = ("done", "archived", "cancelled")
@@ -18,7 +19,7 @@ def _connect(pack):
     path = db_path((pack or {}).get("board") or "")
     if not os.path.isfile(path):
         return None
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection = read_db(path)
     connection.row_factory = sqlite3.Row
     return connection
 

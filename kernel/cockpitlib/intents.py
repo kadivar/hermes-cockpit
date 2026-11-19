@@ -1,10 +1,13 @@
 """Intent types, status table, and files. The registry is the source of truth."""
+import contextlib
+import functools
+import json
 import os
 import re
 
-from .errors import CockpitError, UsageError
+from .errors import CockpitError, Conflict, UsageError
 from .paths import outbox
-from .store import log, read_json, write_json
+from .store import claim, locked, log, read_json, refuse_claimed, unclaim, write_bytes, write_json
 
 TYPES = [
     "push-branch",
@@ -116,15 +119,108 @@ def path_of(iid: str) -> str:
         raise FileNotFoundError(f"no intent {iid}") from exc
 
 
+class Intent(dict):
+    """An intent as its file said it. The bytes it was read from go with it (never into the file), so a save can tell
+    a record that was changed underneath from the one that was decided on."""
+
+    __slots__ = ("seen",)
+
+
+def _raw(path: str):
+    try:
+        with open(path, "rb") as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
+def _read(path: str):
+    """The record in a file with the bytes it came from, or None: a missing file, a number only reserved, not JSON."""
+    raw = _raw(path)
+    try:
+        data = json.loads(raw.decode("utf-8")) if raw else None
+    except json.JSONDecodeError:
+        return None
+    if isinstance(data, dict):
+        data = Intent(data)
+        data.seen = raw
+    return data
+
+
 def load(iid: str):
-    data = read_json(path_of(iid))
+    data = _read(path_of(iid))
     if data is None:
         raise FileNotFoundError(f"no intent {iid}")
     return data
 
 
+def _changed(iid: str, path: str) -> Conflict:
+    now = (read_json(path) or {}).get("status") or "gone"
+    return Conflict(f"{iid} was changed by someone else while this was being decided (it is {now} now): nothing was "
+                    "written, read it again and decide on what it says")
+
+
 def save(data) -> None:
-    write_json(path_of(data["id"]), data)
+    """The intent's file says this, written under the ticket's lock. An intent that was loaded is written only when
+    its file still says what was loaded: one changed underneath is a Conflict and nothing is written, so no change is
+    ever lost to a later writer. One being published by another process is not written under it."""
+    iid = data["id"]
+    path = path_of(iid)
+    with locked(iid.split("/", 1)[0]):
+        refuse_claimed(iid.split("/", 1)[0], iid)
+        seen = getattr(data, "seen", None)
+        if seen is not None and _raw(path) != seen:
+            raise _changed(iid, path)
+        written = write_json(path, data)
+        if isinstance(data, Intent):
+            data.seen = written
+
+
+@contextlib.contextmanager
+def publishing(intent):
+    """The intent is this caller's while it goes out: claimed under the ticket's lock only if its file still says what
+    the caller read, and no other process writes it or publishes it until the block ends. The lock itself is not held
+    while the act runs."""
+    iid = intent["id"]
+    ticket = iid.split("/", 1)[0]
+    with locked(ticket):
+        seen = getattr(intent, "seen", None)
+        if seen is not None and _raw(path_of(iid)) != seen:
+            raise _changed(iid, path_of(iid))
+        claim(ticket, iid)
+    try:
+        yield intent
+    finally:
+        unclaim(ticket, iid)
+
+
+def claimed(execute):
+    """A publisher that holds its intent's claim for as long as it runs. A dry run changes nothing and claims nothing."""
+    import inspect
+    shape = inspect.signature(execute)
+
+    @functools.wraps(execute)
+    def run(intent, *args, **kwargs):
+        if shape.bind(intent, *args, **kwargs).arguments.get("dry_run"):
+            return execute(intent, *args, **kwargs)
+        with publishing(intent):
+            return execute(intent, *args, **kwargs)
+    return run
+
+
+def settle(data) -> None:
+    """The record of an act that has left: written whatever the file says now, because what went out went out. The
+    publisher holds the intent's claim, so no other process wrote under it; a file that differs all the same is said in
+    the receipt log, and the record says what left."""
+    iid = data["id"]
+    path = path_of(iid)
+    with locked(iid.split("/", 1)[0]):
+        seen = getattr(data, "seen", None)
+        if seen is not None and _raw(path) != seen:
+            log(f"OVERWRITE? {iid} changed underneath while it went out: the record says what left")
+        written = write_json(path, data)
+        if isinstance(data, Intent):
+            data.seen = written
 
 
 def all_intents(ticket=None):
@@ -142,7 +238,7 @@ def all_intents(ticket=None):
             continue
         for filename in sorted(os.listdir(folder)):
             if is_intent_file(filename):
-                record = read_json(os.path.join(folder, filename))
+                record = _read(os.path.join(folder, filename))
                 if record is not None:
                     found.append(record)
     return found
@@ -170,6 +266,29 @@ def next_seq(ticket: str) -> str:
     if highest >= 999:
         raise CockpitError(f"{ticket}: intent sequence exhausted")
     return f"{highest + 1:03d}"
+
+
+def reserve_seq(ticket: str, kind: str) -> str:
+    """The next number of the ticket, taken: under the ticket's lock the intent's file is created empty and
+    exclusively, so two creators never share a number however long each then takes to fill its own. An empty file is
+    no intent to any reader."""
+    with locked(ticket):
+        seq = next_seq(ticket)
+        folder = os.path.join(outbox(), ticket)
+        os.makedirs(folder, exist_ok=True)
+        write_bytes(os.path.join(folder, f"{seq}-{kind}.json"), b"", 0o600, exclusive=True)
+    return seq
+
+
+def release_seq(ticket: str, seq: str, kind: str) -> None:
+    """A number that was reserved and never filled is given back: the empty file goes, a written intent stays."""
+    path = os.path.join(outbox(), ticket, f"{seq}-{kind}.json")
+    with locked(ticket):
+        try:
+            if os.path.getsize(path) == 0:
+                os.remove(path)
+        except OSError:
+            pass
 
 
 def check_ticket(ticket: str, pattern: str) -> str:

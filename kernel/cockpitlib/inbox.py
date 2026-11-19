@@ -16,6 +16,7 @@ import json
 import os
 import re
 import time
+from .store import append_line, dump_json
 
 TONES = ("info", "warn", "danger", "ok")
 # `detail`, when a row carries one: {title, status: {text, color}, fields: [{label, text, items}],
@@ -49,8 +50,7 @@ def put_row(plugin: str, row: dict) -> str:
     folder = _folder(row_id(plugin))
     os.makedirs(folder, exist_ok=True)
     kept = {field: row.get(field) for field in FIELDS if row.get(field) is not None}
-    with open(os.path.join(folder, f"{ident}.json"), "w", encoding="utf-8") as handle:
-        json.dump({**kept, "id": ident, "at": int(time.time())}, handle)
+    dump_json(os.path.join(folder, f"{ident}.json"), {**kept, "id": ident, "at": int(time.time())})
     return ident
 
 
@@ -168,8 +168,7 @@ def queue_act(plugin: str, ident: str, index: int, client: dict = None) -> dict:
     if client:   # who pressed it, when the call knows: advisory, nothing reads it as required
         entry["client"] = {key: str(value)[:200] for key, value in client.items() if value}
     try:
-        with open(os.path.join(folder, f"{row_id(ident)}-{index}.json"), "x", encoding="utf-8") as handle:
-            json.dump(entry, handle)
+        dump_json(os.path.join(folder, f"{row_id(ident)}-{index}.json"), entry, exclusive=True)
     except FileExistsError:
         return {"queued": "", "already": True, "plugin": name, "label": label}
     return {"queued": ident_act, "plugin": name, "label": label}
@@ -183,6 +182,5 @@ def wake(plugin: str, card: str = "") -> str:
     """Touch the plugin's wake marker, naming the card that needs it."""
     path = wake_path(plugin)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "a", encoding="utf-8") as handle:
-        handle.write(f"{int(time.time())} {card}\n")
+    append_line(path, f"{int(time.time())} {card}\n")
     return path

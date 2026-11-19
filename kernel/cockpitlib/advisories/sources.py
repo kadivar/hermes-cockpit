@@ -13,6 +13,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 from .match import canonical
+from ..store import write_text
 
 AGENT = "cockpit-advisories/1 (stack watch; read-only)"
 TIMEOUT = 20
@@ -44,8 +45,7 @@ class Cache:
             return open(path, encoding="utf-8").read()
         text = self.fetch(url, data)
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(text)
+        write_text(path, text)
         return text
 
 

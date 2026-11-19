@@ -34,6 +34,12 @@ HEAVY = (".git", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache"
 DIFFS_SHOWN = 5
 
 
+def scratch(name: str) -> bool:
+    """A lock or a temp file a kernel keeps beside its records: no record, so never copied, hashed or compared (one
+    kernel writes them and another does not, and what they hold is a pid)."""
+    return name.startswith(".") and name.endswith((".lock", ".tmp"))
+
+
 class ReplayError(Exception):
     """The tool cannot go on; the message says what to do."""
 
@@ -71,6 +77,8 @@ def copy_tree(source: str, target: str, limit: int, skip=()) -> dict:
         os.makedirs(made, exist_ok=True)
         folders.append((folder, made))
         for name in sorted(files) + [name for name in dirs if os.path.islink(os.path.join(folder, name))]:
+            if scratch(name):
+                continue
             path, copy = os.path.join(folder, name), os.path.join(made, name)
             if os.path.islink(path):
                 aim = os.readlink(path)
@@ -121,7 +129,7 @@ def walk_files(folder: str, skip=()) -> list:
     found = []
     for top, dirs, files in os.walk(folder):
         dirs[:] = sorted(name for name in dirs if name not in skip)
-        found += [os.path.join(top, name) for name in sorted(files) if not name.endswith(".pyc")]
+        found += [os.path.join(top, name) for name in sorted(files) if not name.endswith(".pyc") and not scratch(name)]
     return found
 
 

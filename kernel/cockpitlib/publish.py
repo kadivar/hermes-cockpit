@@ -7,7 +7,7 @@ import os
 import re
 
 from .errors import CockpitError
-from .intents import MANUAL_TYPES, advance, save
+from .intents import MANUAL_TYPES, advance, claimed, settle as save   # what left has left: its record is never refused
 from .store import log
 from .timeutil import iso
 
@@ -510,6 +510,7 @@ def _refuse(intent, pack, explicit_approve) -> None:
             raise CockpitError(waiting)
 
 
+@claimed
 def execute(intent, forge=None, dry_run=False, by_id=None, explicit_approve=False, pack=None, tracker=None, confirm=None):
     """Publish one intent (its first step too, when it follows another). The receipt; a refusal raises. A caller that
     asked the human passes what the human echoed back as confirm: it must be the intent's own id."""
@@ -613,6 +614,7 @@ def publish_all(rows, forge, confirms=None, pack=None) -> list:
     return done
 
 
+@claimed
 def submit_review(intent, forge, event=None, body=None, explicit=True, pack=None, dry_run=False) -> dict:
     """Stage 2: submit the human's pending review with the verdict and summary the human confirmed."""
     _refuse_lane()

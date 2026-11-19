@@ -8,6 +8,7 @@ import re
 import sqlite3
 
 from .paths import hermes_home
+from .store import dump_json, locked_file, read_db
 
 # `scheduled`: Hermes parks a card that waits on time (cockpitlib.quota at a provider's ceiling); it is not finished
 OPEN = ("ready", "todo", "triage", "claimed", "in_progress", "running", "review", "blocked", "scheduled")
@@ -94,18 +95,7 @@ def _index() -> dict:
 def _write_index(path: str, index: dict) -> None:
     """Write cards.json whole: a temp file in its folder, then moved over the old one, so a reader (the card fence)
     sees the old index or the new, never half of one. A failed write leaves the old index and no temp file."""
-    import tempfile
-    handle, temp = tempfile.mkstemp(prefix=".cards.json.", dir=os.path.dirname(path))
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            json.dump(index, stream)
-        os.replace(temp, path)
-    except BaseException:
-        try:
-            os.unlink(temp)
-        except OSError:
-            pass
-        raise
+    dump_json(path, index, mode=0o600)
 
 
 def remember_card(slug: str, card: str, kind: str, ticket: str = "", key: str = "", scope: str = "", repos=(), intent: str = "") -> None:
@@ -115,24 +105,26 @@ def remember_card(slug: str, card: str, kind: str, ticket: str = "", key: str = 
     the same intent goes onto that card while it is open (open_holder)."""
     path = _index_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    index = _index()
-    board = index.get(slug) if isinstance(index.get(slug), dict) else {}
-    board[card] = {"kind": kind, "ticket": ticket, "key": key, **({"scope": scope} if scope else {}), **({"repos": list(repos)} if repos else {}),
-                   **({"intent": intent} if intent else {})}
-    index[slug] = board
-    _write_index(path, index)
+    with locked_file(path):   # read, add, write as one step: two writers never drop each other's card
+        index = _index()
+        board = index.get(slug) if isinstance(index.get(slug), dict) else {}
+        board[card] = {"kind": kind, "ticket": ticket, "key": key, **({"scope": scope} if scope else {}), **({"repos": list(repos)} if repos else {}),
+                       **({"intent": intent} if intent else {})}
+        index[slug] = board
+        _write_index(path, index)
 
 
 def mark_card(slug: str, card: str, **fields) -> None:
     """Add facts to what cockpit recorded about a card. A card cockpit did not make gets an entry too."""
     path = _index_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    index = _index()
-    board = index.get(slug) if isinstance(index.get(slug), dict) else {}
-    entry = board.get(card) if isinstance(board.get(card), dict) else {}
-    board[card] = {**entry, **fields}
-    index[slug] = board
-    _write_index(path, index)
+    with locked_file(path):
+        index = _index()
+        board = index.get(slug) if isinstance(index.get(slug), dict) else {}
+        entry = board.get(card) if isinstance(board.get(card), dict) else {}
+        board[card] = {**entry, **fields}
+        index[slug] = board
+        _write_index(path, index)
 
 
 def card_entry(slug: str, card: str) -> dict:
@@ -170,7 +162,7 @@ def ticket_scope(slug: str, ticket: str, days: int = 14) -> str:
 def _created_at(slug: str, card: str):
     connection = None
     try:
-        connection = sqlite3.connect(f"file:{db_path(slug)}?mode=ro", uri=True)
+        connection = read_db(db_path(slug))
         row = connection.execute("select created_at from tasks where id = ?", (card,)).fetchone()
         return float(row[0]) if row and row[0] is not None else None
     except sqlite3.Error:
@@ -219,7 +211,7 @@ def board_cards(slug: str, pack=None) -> list:
     path = db_path(slug)
     if not os.path.isfile(path):
         return []
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection = read_db(path)
     connection.row_factory = sqlite3.Row
     try:
         columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
@@ -295,7 +287,7 @@ def _ticket_cards(slug: str, ticket: str, skip=()) -> list:
     path = db_path(slug)
     if not os.path.isfile(path):
         return []
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection = read_db(path)
     try:
         columns = {row[1] for row in connection.execute("pragma table_info(tasks)")}
         ids = _ticket_ids(connection, ticket)
@@ -331,7 +323,7 @@ def open_cards(slug: str, statuses=OPEN) -> dict:
     path = db_path(slug)
     if not os.path.isfile(path):
         return {}
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection = read_db(path)
     try:
         rows = connection.execute(
             f"select assignee, title from tasks where status in ({','.join('?' * len(statuses))})",
@@ -358,7 +350,7 @@ def open_card_rows(slug: str, pack=None) -> list:
     known = card_kinds(pack)   # once for the list, as in board_cards
     owners = {name: entry["owner"] for name, entry in known.items() if entry.get("owner")}
     kinds = _index().get(slug) or {}
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection = read_db(path)
     connection.row_factory = sqlite3.Row
     found = []
     try:
@@ -427,7 +419,7 @@ def open_same(slug: str, title: str) -> str:
     path = db_path(slug)
     if not os.path.isfile(path):
         return ""
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection = read_db(path)
     try:
         row = connection.execute(
             f"select id from tasks where title = ? and status in ({','.join('?' * len(OPEN))}) limit 1",
@@ -684,7 +676,7 @@ def task_runs(slug: str, card: str) -> list:
     path = db_path(slug)
     if not os.path.isfile(path):
         return []
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection = read_db(path)
     connection.row_factory = sqlite3.Row
     try:
         if "task_runs" not in {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}:

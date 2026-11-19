@@ -11,6 +11,7 @@ import tempfile
 from ..errors import CockpitError
 from . import base
 from .base import Forge
+from ..store import dump_json
 
 HOST = "github.com"
 THREADS = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100)"
@@ -134,7 +135,7 @@ class GitHubForge(Forge):
         try:
             path = self._pause_file()
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            json.dump({"until": until}, open(path, "w", encoding="utf-8"))
+            dump_json(path, {"until": until})
         except Exception:   # noqa: BLE001 - the pause is advice to the other processes; this call still says it
             pass
 

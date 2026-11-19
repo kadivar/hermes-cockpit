@@ -4,6 +4,7 @@ import os
 
 from .errors import CockpitError
 from .paths import watch_dir
+from .store import dump_json
 
 
 def _base(pack) -> dict:
@@ -96,8 +97,7 @@ def save(pack, body) -> dict:
         raise CockpitError(f"worktree_gc.days is a whole number of days from {DAYS_RANGE[0]} to {DAYS_RANGE[1]}")
     path = _overlay_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(record, handle)
+    dump_json(path, record)
     _freeze(current, record)
     return record
 
@@ -143,8 +143,7 @@ def _freeze(previous, record) -> None:
     _mark(names, "tester", True, old_slots, new_slots)
     path = frozen_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(sorted(names), handle)
+    dump_json(path, sorted(names))
 
 
 def missing_lanes(pack) -> list:
@@ -176,8 +175,7 @@ def lend_chrome(pack, ticket: str) -> dict:
     }
     path = os.path.join(watch_dir(), "shared-chrome.json")
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(record, handle)
+    dump_json(path, record)
     return record
 
 

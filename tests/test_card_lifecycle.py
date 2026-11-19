@@ -38,8 +38,9 @@ def test_housekeeping_completes_a_review_from_the_lane_report(env, pack_file, mo
     open(os.path.join(folder, "review.md"), "w", encoding="utf-8").write(" \n")
     assert settle_reviews(pack) == "0"
     assert any(card["id"] == held and card["status"] == "review" for card in board_cards(pack["board"]))
-    from cockpitlib.housekeeping import _db
-    connection = _db(pack)
+    import sqlite3
+    from cockpitlib.kanban import db_path
+    connection = sqlite3.connect(db_path(pack["board"]))   # the test's own handle: housekeeping's can only read
     if "result" not in {row[1] for row in connection.execute("pragma table_info(tasks)")}:
         connection.execute("alter table tasks add column result text")
     connection.execute("update tasks set result = ? where id = ?", (f"report {pack['name']}", held))
@@ -1205,20 +1206,21 @@ def test_the_card_index_is_replaced_whole_so_a_reader_never_sees_half_a_file(env
     before = open(path, encoding="utf-8").read()
     present = sorted(os.listdir(os.path.dirname(path)))
     assert card_entry("b", "t_1") == {"kind": "worker", "ticket": "TASK-1", "key": "", "repos": ["one"], "seen": True}
-    real = json.dump
+    from cockpitlib import store
+    real = os.write
 
-    def torn(data, handle, *args, **kwargs):
-        handle.write('{"b": {"t_1": {"kind"')   # half a file, then the writer dies
+    def torn(fd, data):
+        real(fd, b'{"b": {"t_1": {"kind"')   # half a file, then the writer dies
         raise OSError("disk full")
 
-    monkeypatch.setattr(kanban.json, "dump", torn)
+    monkeypatch.setattr(store.os, "write", torn)
     for write in (lambda: remember_card("b", "t_2", "worker", "TASK-2", repos=["two"]), lambda: mark_card("b", "t_1", seen=False)):
         with pytest.raises(OSError):
             write()
         assert open(path, encoding="utf-8").read() == before
         assert card_entry("b", "t_1")["repos"] == ["one"]
         assert sorted(os.listdir(os.path.dirname(path))) == present   # the temp file is gone
-    monkeypatch.setattr(kanban.json, "dump", real)
+    monkeypatch.setattr(store.os, "write", real)
     remember_card("b", "t_2", "worker", "TASK-2", repos=["two"])
     assert card_entry("b", "t_2")["repos"] == ["two"] and sorted(os.listdir(os.path.dirname(path))) == present
 

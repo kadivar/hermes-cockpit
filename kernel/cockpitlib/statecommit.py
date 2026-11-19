@@ -6,6 +6,7 @@ import time
 from .errors import CockpitError
 from .kanban import board_cards
 from .paths import records_name, workspace
+from .store import scratch
 from .timeutil import quiet
 
 RUNNING = ("in_progress", "running", "claimed")
@@ -50,7 +51,7 @@ def _concern(path) -> str:
     if not path.startswith(prefix):
         return ""
     parts = path[len(prefix):].split("/")
-    if len(parts) < 2:
+    if len(parts) < 2 or scratch(parts[-1]):   # a lock or a temp file of store's is no record: never committed
         return ""
     kind = parts[0]
     if kind == "outbox" and parts[1].startswith("_"):

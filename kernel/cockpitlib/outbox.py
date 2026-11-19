@@ -3,11 +3,12 @@ import os
 import re
 
 from .errors import CockpitError
-from .intents import OPEN_STATUSES, PUSHES, TYPES, advance, all_intents, canonical, check_ticket, load, next_seq, save
+from .intents import OPEN_STATUSES, PUSHES, TYPES, advance, all_intents, canonical, check_ticket, load, release_seq, reserve_seq, save
 from .localrefs import find_local_refs
 from .refusals import record
 from .store import log
 from .timeutil import iso
+from .store import append_line, copy_file, write_text
 
 
 def _payload_text(payload) -> str:
@@ -104,7 +105,7 @@ def _copy_files(payload, ticket: str, seq: str) -> None:
             continue
         ext = os.path.splitext(full)[1] or ".md"
         target = os.path.join(folder, f"{seq}-{field.replace('_file', '').replace('_', '-')}{ext}")
-        shutil.copyfile(full, target)
+        copy_file(full, target)
         payload[field] = os.path.relpath(target, home)
 
 
@@ -298,8 +299,7 @@ def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str
         from .paths import outbox, workspace
         from .patchapply import body, rows
         path = os.path.join(outbox(), ticket, f"{seq}-body.md")
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(body(payload, rows(payload["threads_file"])))
+        write_text(path, body(payload, rows(payload["threads_file"])))
         payload["body_file"] = os.path.relpath(path, workspace())
     return waits
 
@@ -346,11 +346,15 @@ def create(pack, ticket, kind, card, summary, payload, created_by="human", risk=
             log(f"TICKET-DONE {ticket} already open as {waiting[-1]['id']}")
             return waiting[-1]
     payload = dict(payload or {})
-    seq = next_seq(ticket)
+    seq = reserve_seq(ticket, kind)   # the number is this intent's from here: the probes below may take long
     try:
         waits = _prepare(pack, ticket, kind, payload, seq, created_by=created_by)
     except CockpitError as exc:
+        release_seq(ticket, seq, kind)
         record(ticket, kind, card, created_by, str(exc))
+        raise
+    except BaseException:
+        release_seq(ticket, seq, kind)
         raise
     payload["after"] = payload.get("after") or ""
     intent = {
@@ -652,8 +656,7 @@ def note_read(ticket: str, line: str) -> str:
         return text
     path = _reads_path(ticket)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "a", encoding="utf-8") as handle:
-        handle.write(text + "\n")
+    append_line(path, text + "\n")
     return text
 
 

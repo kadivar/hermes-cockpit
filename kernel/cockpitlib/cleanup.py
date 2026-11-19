@@ -13,6 +13,7 @@ from .errors import CockpitError
 from .kanban import OPEN, board_cards
 from .paths import watch_dir, wt
 from .worktree import list_worktrees, repo_source
+from .store import dump_json
 
 DEFAULT_DAYS = 14
 DAYS_RANGE = (1, 365)
@@ -203,8 +204,7 @@ def settings_of(pack) -> dict:
 
 def _write_record(record: dict) -> None:
     os.makedirs(watch_dir(), exist_ok=True)
-    with open(_record_path(), "w", encoding="utf-8") as handle:
-        json.dump(record, handle)
+    dump_json(_record_path(), record)
 
 
 def run_if_due(pack, now=None) -> str:

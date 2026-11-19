@@ -13,6 +13,7 @@ import sys
 import time
 
 from .paths import qa, workspace
+from .store import dump_json
 
 
 def _alive(pid: int) -> bool:
@@ -43,10 +44,7 @@ def _read(path: str) -> dict:
 
 def _write(path: str, data: dict) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as handle:
-        json.dump(data, handle)
-    os.replace(tmp, path)
+    dump_json(path, data)
 
 
 def _is_gate(argv, command: str) -> bool:

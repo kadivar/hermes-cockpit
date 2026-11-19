@@ -7,6 +7,7 @@ import re
 import shlex
 import threading
 import time
+from .store import dump_json, read_db
 
 _BEFORE_FORGE_CLI = (
     r"\bgit\s+push\b",
@@ -1389,7 +1390,7 @@ def _card_says_lent(pack, ticket: str) -> bool:
     if not os.path.isfile(path):
         return False
     import sqlite3
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection = read_db(path)
     try:
         columns = {row[1] for row in connection.execute("pragma table_info(task_comments)")}
         if "body" not in columns or "task_id" not in columns:
@@ -1486,7 +1487,7 @@ def _shared_browser(command: str, pack) -> str:
         tabs.extend(added)
         record["tabs"] = tabs
         try:
-            json.dump(record, open(path, "w", encoding="utf-8"))
+            dump_json(path, record)
         except OSError:
             return _blocked("the loan record of the human's Chrome cannot be written")
     return ""

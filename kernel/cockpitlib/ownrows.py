@@ -11,6 +11,7 @@ import json
 import os
 
 from .errors import CockpitError
+from .store import dump_json
 
 PLUGIN = "cockpit"
 
@@ -51,8 +52,7 @@ def _say(ident: str, text: str) -> None:
     if not isinstance(row.get("detail"), dict):
         return
     row["detail"]["said"] = text
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(row, handle)
+    dump_json(path, row)
 
 
 def _sweep(pack, act) -> str:

@@ -101,12 +101,40 @@ House rules that explain the shape of the code:
 4. Rebuild and commit the bundle: `cd desktop && npm ci && npm run build`, then commit `desktop/plugin.js`. A test
    rebuilds the bundle and compares, so a source change without its bundle fails.
 
+## Writing a record
+
+Records (`outbox/`, `qa/`, `watch/`, `platform/` under the workspace's records folder, and the state cockpit keeps in
+the Hermes home) are plain files that crons, lanes, the routes and the human's command line write and read at the
+same time. `kernel/cockpitlib/store.py` is the one place they are written.
+
+- **Write through `store`.** `store.write_json` (the kernel's own form), `store.dump_json` (what `json.dump` would
+  write, same parameters), `store.write_text`, `store.write_bytes`, `store.append_line` (a log line). Each puts the
+  bytes in a temp file beside the target and replaces the target in one step, so a reader sees the old file or the new
+  one. Never `open(path, "w")` on a record: `tests/test_a_record_write_goes_through_the_store.py` finds it, and
+  `tests/contract/record-writes.json` lists only the writes that are not records, each with its reason.
+- **Read without a lock.** A read is always safe; the Outbox list is read thousands of times while a page is built.
+- **Read-modify-write takes the lock.** `store.locked(ticket)` for a ticket's intents, `store.locked_file(path)` for
+  one shared file such as `watch/cards.json`. Inside the block: read again, check that what you decided on is still
+  true, write. An intent goes through `intents.load` and `intents.save`, which do exactly that: a `save` of an intent
+  whose file changed since it was loaded raises `Conflict` and writes nothing.
+- **Never hold the lock across the network, a subprocess or a gate run.** Do the slow work first, on your copy, and
+  take the lock only to write the answer. A new intent takes its number first (`intents.reserve_seq`), probes, then
+  writes. A publish, which is slow, holds a claim instead (`intents.claimed`): other writers of that intent are
+  refused while it runs, and its receipt is written with `intents.settle`.
+- **A lock file is no record.** `.lock` in a ticket's outbox folder, `.<name>.lock` beside a shared file and store's
+  temp files (`.<name>.<…>.tmp`) are `store.scratch` names: not intents, not committed by `workspace-watch`, not
+  copied or compared by `scripts/replay`. A listing of a records folder leaves them out.
+- **Hermes's databases are read through `store.read_db`**: read-only, with a busy timeout. A board write goes
+  through Hermes's own functions (`kanban.BoardWrites`).
+
 ## Tests
 
 - One behaviour sentence per test name: `test_a_missing_ticket_is_not_invented`.
 - Where a pack matters, parametrize over **both** fixture packs and derive identifiers from the pack's own values.
 - The `env` fixture gives a workspace with the fixture repos; `bare` gives one without. No test reads the machine's own
   installation.
+- Restore what a test patched with another `monkeypatch.setattr`, not with `monkeypatch.undo()`: undo also drops the
+  test's workspace. `tests/conftest.py` gives the whole run an empty Hermes home, so even then no real one is found.
 - The coverage gate is 99% of lines. Assert behaviour, not that lines ran.
 - Run a file with `scripts/test -q tests/<file>.py`; `scripts/test` alone runs the suite on several workers.
 - `scripts/check` runs everything CI runs, cheapest first, and ends with `CHECK pass` or `CHECK fail · <ids>`;

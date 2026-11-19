@@ -2,6 +2,7 @@
 import os
 
 from .pack import plugin_root
+from .store import append_line, dump_json
 
 NORMAL = {"completed", "blocked", "review_requested", "done"}
 MAX_CHARS = 6000
@@ -279,7 +280,7 @@ def mark_resume(key: str) -> None:
             shown = [str(item) for item in loaded]
     if key and key not in shown:
         shown.append(key)
-    json.dump(shown, open(path, "w", encoding="utf-8"))
+    dump_json(path, shown)
 
 
 def write_resume_log(note: str) -> None:
@@ -287,8 +288,7 @@ def write_resume_log(note: str) -> None:
     from .paths import watch_dir
     folder = watch_dir()
     os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(folder, "resume.log"), "a", encoding="utf-8") as handle:
-        handle.write((note or "") + "\n")
+    append_line(os.path.join(folder, "resume.log"), (note or "") + "\n")
 
 
 def progress_note(events, max_chars: int = MAX_CHARS) -> str:

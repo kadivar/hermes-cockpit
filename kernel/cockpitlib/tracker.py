@@ -14,6 +14,7 @@ import os
 from . import trackers
 from .errors import CockpitError
 from .pack import tracker_project, tracker_url
+from .store import dump_json
 from .trackers.command import CommandTracker  # noqa: F401 - imported from here by code and tests from before the package
 from .trackers.jira import MOVE_THROUGH_TRIES, ConnectorTracker, JiraTracker, adf, adf_count, adf_text  # noqa: F401 - the same
 
@@ -88,5 +89,5 @@ def titles(pack, tickets, refresh: bool = False, now=None) -> dict:
             changed = True
         if changed:
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            json.dump(kept, open(path, "w", encoding="utf-8"))
+            dump_json(path, kept)
     return {ticket: (kept.get(ticket) or {}).get("title") or "" for ticket in tickets}

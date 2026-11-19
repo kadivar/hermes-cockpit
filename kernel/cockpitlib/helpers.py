@@ -16,6 +16,7 @@ import sys
 import time
 
 from .errors import CockpitError, PackError
+from .store import dump_json
 
 GROUP_KEYS = {"label", "status"}
 HELPER_KEYS = {"label", "group", "argv", "verbs", "depends_on", "composite", "options", "who", "warn", "self", "status_names"}
@@ -156,10 +157,7 @@ def _read(path: str) -> dict:
 
 def _write(path: str, data: dict) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as handle:
-        json.dump(data, handle)
-    os.replace(tmp, path)
+    dump_json(path, data)
 
 
 def _alive(pid) -> bool:

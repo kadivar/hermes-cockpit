@@ -11,6 +11,7 @@ import subprocess
 
 from .errors import CockpitError
 from .store import log
+from .store import append_line, write_text
 
 TIMEOUT = 900
 DEFAULT_COMMAND = ["hermes", "--profile", "{profile}", "chat", "-Q", "--query-file", "{query_file}"]
@@ -49,8 +50,7 @@ def calls(ticket: str) -> list:
 def _record(ticket: str, row: dict) -> None:
     folder = _folder(ticket)
     os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(folder, "calls.jsonl"), "a", encoding="utf-8") as handle:
-        handle.write(json.dumps(row) + "\n")
+    append_line(os.path.join(folder, "calls.jsonl"), json.dumps(row) + "\n")
 
 
 def parse(answers: list, reply: str) -> str:
@@ -148,8 +148,7 @@ def advise(pack, checkpoint: str, note: str = "", ticket: str = "", card: str = 
         number = len(made) + 1
         query_file = os.path.join(folder, f"{number:02d}-{checkpoint}.md")
         report_file = os.path.join(folder, f"{number:02d}-{checkpoint}.report.json")
-        with open(query_file, "w", encoding="utf-8") as handle:
-            handle.write(_prompt(pack, checkpoint, ticket, note))
+        write_text(query_file, _prompt(pack, checkpoint, ticket, note))
         reply, error = _run(pack, query_file, report_file, checkpoint, ticket)
         verdict = "" if error else parse(answers, reply)
     reason = error or ("" if verdict else f"the advisor's answer names none of {', '.join(answers)}"

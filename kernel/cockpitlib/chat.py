@@ -11,6 +11,7 @@ import uuid
 from datetime import datetime, timezone
 
 from .paths import root, workspace, wt
+from .store import dump_json, write_text
 
 _LOCK = threading.Lock()
 _TERMS = {}
@@ -545,8 +546,7 @@ def _read_record(ticket: str) -> dict:
 def _write_record(ticket: str, record: dict) -> None:
     path = _record_path(ticket)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(record, handle)
+    dump_json(path, record)
 
 
 def _start_record(ticket: str, run, reset: bool) -> dict:
@@ -572,8 +572,7 @@ def _start_record(ticket: str, run, reset: bool) -> dict:
     if run and not personal:
         folder = os.path.dirname(_record_path(ticket))
         os.makedirs(folder, exist_ok=True)
-        with open(os.path.join(folder, "fork-context.txt"), "w", encoding="utf-8") as handle:
-            handle.write(_context(run["path"]))
+        write_text(os.path.join(folder, "fork-context.txt"), _context(run["path"]))
     return record
 
 

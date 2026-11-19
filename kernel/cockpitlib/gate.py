@@ -7,8 +7,9 @@ import re
 
 from .errors import CockpitError
 from .intents import OPEN_STATUSES, ORDER, PUSHES, advance, all_intents, load, save
-from .store import log
+from .store import log, read_db
 from .timeutil import iso
+from .store import append_line, dump_json, write_text
 
 SWEEP_KIND = "sweep"
 SWEEP_BODY = """Sweep the outbox. For each pending intent below:
@@ -34,8 +35,7 @@ def request_sweep(ticket: str = "") -> None:
     """An intent changed: ask for a sweep. The housekeeping step starts one gatekeeper card for it."""
     path = _outbox_file("_sweep.requested")
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "a", encoding="utf-8") as handle:
-        handle.write((ticket or "-") + "\n")
+    append_line(path, (ticket or "-") + "\n")
 
 
 def _platform_ticket(pack, what: str) -> str:
@@ -78,8 +78,7 @@ def sweep(pack) -> str:
     except CockpitError:
         os.replace(serving, requested)
         raise
-    with open(serving, "w", encoding="utf-8") as handle:   # the card, then the intents it was asked to decide
-        handle.write("".join(line + "\n" for line in (card, *(row["id"] for row in pending))))
+    write_text(serving, "".join(line + "\n" for line in (card, *(row["id"] for row in pending))))   # the card, then the intents it was asked to decide
     log(f"SWEEP {card} for {len(pending)} pending")
     return "1"
 
@@ -107,8 +106,7 @@ def _save_passes(state: dict) -> None:
         if os.path.exists(path):
             os.remove(path)
         return
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(state, handle)
+    dump_json(path, state)
 
 
 def _stamp(intent) -> str:
@@ -202,7 +200,7 @@ def _ticket_cards(pack, ticket: str) -> list:
     path = db_path(pack["board"])
     if not os.path.isfile(path):
         return []
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection = read_db(path)
     try:
         rows = connection.execute("select id, title, status, completed_at from tasks").fetchall()
     except sqlite3.Error:
@@ -434,8 +432,7 @@ def return_intent(pack, iid: str, instruction: str, assignee: str = "", evidence
                                                             writer=intent.get("created_by") or "its lane")
     seq = iid.split("/", 1)[1][:3]
     path = _outbox_file(os.path.join(intent["ticket"], f"{seq}-return.md"))
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(body)
+    write_text(path, body)
     stamp = iso()
     card, why = _rework_card(pack, intent, lane, body, extra_skills, stamp)
     chained = _chain(pack, intent, card, instruction) if card and chain and intent["type"] in (*PUSHES, "open-pr") else []
@@ -675,8 +672,7 @@ def digest(pack=None) -> list:
     numbered = {str(index): row["id"] for index, row in enumerate(rows, 1)}
     path = _outbox_file("_digest.json")
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump({"time": iso(), "map": numbered}, handle, indent=2)
+    dump_json(path, {"time": iso(), "map": numbered}, indent=2)
     return [{"number": int(number), "id": iid} for number, iid in numbered.items()]
 
 
@@ -837,8 +833,7 @@ def announce(pack, ticket: str) -> str:
         from .paths import qa
         path = os.path.join(qa(), ticket, "ready-for-review.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as handle:
-            json.dump({"time": iso(), "prs": state["prs"]}, handle)
+        dump_json(path, {"time": iso(), "prs": state["prs"]})
     return f"{ticket}: {sent['out']}"
 
 

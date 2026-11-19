@@ -4,6 +4,7 @@ import datetime
 import json
 import os
 import sqlite3
+from .store import read_db
 
 # A card's heartbeat is liveness, not a step: the board shows it ("alive · heartbeat N ago"). As activity it was one empty
 # row a minute per running card, each counted against its lane's row limit in a job stream, so it pushed the lane's real
@@ -66,7 +67,7 @@ def _board_rows(pack, ticket: str) -> list:
     if not os.path.isfile(path):
         return []
     rows = []
-    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    connection = read_db(path)
     try:
         cards = {row[0]: (row[1] or "", row[2] or "") for row in connection.execute("select id, title, assignee from tasks")
                  if ticket_of(row[1] or "") == ticket}
