@@ -11,6 +11,16 @@ import time
 
 EVENT = re.compile(r"^[a-z][a-z0-9_-]*$")
 TIMEOUT = 120
+# Every event kernel code sends, and the CI states it announces as ci_<state>. Doctor warns about a notify key outside
+# them (its command would never run); a test holds this list against the places that send.
+EVENTS = ("standup", "advisory", "ready_for_review", "updated_after_review", "tracker_comment", "pr_comments", "rereview",
+          "pr_stale", "pr_stale_review", "ticket_done")
+CI_STATES = ("failed", "green")
+
+
+def known_event(name: str) -> bool:
+    """Whether kernel code sends an event of that name."""
+    return name in EVENTS or name in [f"ci_{state}" for state in CI_STATES]
 
 
 def command(pack, event: str) -> list:

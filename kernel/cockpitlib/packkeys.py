@@ -100,7 +100,7 @@ _TOP = (
        default=90, when=FALSY, site="settings._base"),
     _k("shared_chrome_hours", "int", "How many hours a loan of the human's browser lasts; the Settings page overlays it.", 4,
        default=0, when=BLANK, site="settings._base", security=True),
-    _k("skills_dir", "list", "The folders the pack's skills are found in, each absolute (a fixture pack may name @<folder> beside it).",
+    _k("skills_dir", "list", "The folders the pack's skills are found in, each absolute or {pack}/<folder> for one inside the pack (a fixture pack may name @<folder>).",
        ["/srv/example/skills"], required=True, needs=True),
     _k("providers", "map", "The model providers by name, with `coding` (the human's coding tool) and optionally `chat`.", required=True),
     _k("providers.coding", "map", "The coding tool a kickoff's chat and the human's sessions start.", required=True),
@@ -511,6 +511,8 @@ _EGRESS = _in(
     _k("terminal_deny", "list", "Command patterns no lane may run.", [r"\bvaultctl\s+purge\b"], security=True),
     _k("production_hosts", "list", "Host patterns the tool hook blocks; doctor fails when the list is empty.", [r"app\.example\.test"],
        security=True),
+    _k("no_production_hosts", "bool", "True when the project has no production at all, so doctor accepts an empty production_hosts.",
+       False, security=True),
     _k("sacred", "list", "Path patterns no lane may write.", [r"/release/"], security=True),
     _k("infra_paths", "list", "Path patterns of infrastructure a lane may not write.", [r"/deploy/"], security=True),
     _k("destructive_http", "list", "Origin patterns where a destructive HTTP method is refused.", [r"staging\.example\.test"], security=True),
@@ -530,7 +532,7 @@ _EGRESS = _in(
 
 _STAGING = _in(
     STAGING,
-    _k("origins", "map", "The staging origins the lanes open, by name; doctor fails when there are none.",
+    _k("origins", "map", "The staging origins the lanes open, by name; doctor warns when none has a URL.",
        {"app": "https://app.example.test"}, security=True),
     _k("origins.*", "url", "The origin of that name.", "https://app.example.test", security=True),
 )

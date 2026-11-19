@@ -428,7 +428,7 @@ def test_map_rejects_duplicate_ids_and_a_missing_file(env, tmp_path, monkeypatch
     from cockpitlib import cli
     monkeypatch.setattr(cli, "do_setup", lambda _pack, **_kwargs: None)
     monkeypatch.setattr(cli, "gateway_up", lambda: None)
-    monkeypatch.setattr(cli, "doctor_run", lambda _pack: [])
+    monkeypatch.setattr(cli, "doctor_report", lambda _pack: {"findings": []})
     monkeypatch.setattr("cockpitlib.mapbuild.map_yaml_path", lambda _pack: str(tmp_path / "absent.yaml"))
     assert cli.cmd_setup([]) == 0
     assert "platform-map" in capsys.readouterr().out

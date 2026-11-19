@@ -198,6 +198,11 @@ def test_the_helper_puts_hermess_own_dispatch_back_and_reports_a_part_it_could_n
 
 # ---------- doctor ----------
 
+def _told(found) -> dict:
+    """What doctor.report answers for those findings: only an error fails it."""
+    return {"ok": not any(item["severity"] == "error" for item in found), "findings": found}
+
+
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_doctor_lists_the_version_only_when_the_probe_does_not_pass(newer, monkeypatch, pack_file):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -208,19 +213,20 @@ def test_doctor_lists_the_version_only_when_the_probe_does_not_pass(newer, monke
 
 
 def test_the_command_prints_a_note_after_its_verdict_and_the_note_never_changes_the_verdict(newer, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "doctor_run", lambda pack: [])
+    monkeypatch.setattr(cli, "doctor_report", lambda pack, **_how: _told([{"severity": "info", "message": doctor.notes(pack)[0], "fix": ""}]))
     assert cli.main(["doctor"]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == "doctor: OK" and len(lines) == 2 and lines[1].startswith("note: hermes 0.24.0 is newer than the versions")
     monkeypatch.setenv("COCKPIT_STUB_HOOKS", "drop-kwarg")
-    monkeypatch.setattr(cli, "doctor_run", lambda pack: [UNCHECKED])
+    monkeypatch.setattr(cli, "doctor_report", lambda pack, **_how: _told([{"severity": "error", "message": UNCHECKED, "fix": ""},
+                                                                         {"severity": "info", "message": doctor.notes(pack)[0], "fix": ""}]))
     assert cli.main(["doctor"]) == 1
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == UNCHECKED and lines[1].startswith("note: hermes 0.24.0: the live hook probe did not pass") and "tool_call_id" in lines[1]
 
 
 def test_a_verified_hermes_prints_no_note(env, monkeypatch, capsys):
-    monkeypatch.setattr(cli, "doctor_run", lambda pack: [])
+    monkeypatch.setattr(cli, "doctor_report", lambda pack, **_how: _told([]))
     assert cli.main(["doctor"]) == 0 and capsys.readouterr().out == "doctor: OK\n"
-    monkeypatch.setattr(cli, "doctor_run", lambda pack: ["board metadata missing"])
+    monkeypatch.setattr(cli, "doctor_report", lambda pack, **_how: _told([{"severity": "error", "message": "board metadata missing", "fix": ""}]))
     assert cli.main(["doctor"]) == 1 and capsys.readouterr().out == "board metadata missing\n"

@@ -65,7 +65,7 @@ def test_a_command_that_needs_a_migration_exits_with_its_own_code(bare, monkeypa
     monkeypatch.setitem(cli.COMMANDS, "doctor", needs)
     code = cli.main(["doctor"])
     assert code == NeedMigrate.exit_code == 2
-    assert "cockpit: load skill cockpit-migrate" in capsys.readouterr().err
+    assert 'cockpit: no workspace is bound: run "cockpit init" (replacing an older pipeline: skill cockpit-migrate)' in capsys.readouterr().err
 
 
 def test_setup_command_prints_the_doctor_problems_and_fails(bare, monkeypatch, capsys):
@@ -74,7 +74,8 @@ def test_setup_command_prints_the_doctor_problems_and_fails(bare, monkeypatch, c
     monkeypatch.setattr(cli, "do_setup", lambda data, rerender, seat: ran.append(("setup", rerender, seat)))
     monkeypatch.setattr(cli, "gateway_up", lambda: ran.append(("up",)))
     monkeypatch.setattr("cockpitlib.vault.init_vault", lambda: True)
-    monkeypatch.setattr(cli, "doctor_run", lambda data: ["FAIL gateway is down", "FAIL no board"])
+    failed = [{"severity": "error", "message": line, "fix": ""} for line in ("FAIL gateway is down", "FAIL no board")]
+    monkeypatch.setattr(cli, "doctor_report", lambda data: {"findings": failed})
     assert cli.cmd_setup(["--rerender"]) == 1
     assert ran == [("setup", True, ""), ("up",)]
     assert capsys.readouterr().err.strip().splitlines() == ["FAIL gateway is down", "FAIL no board"]
@@ -1272,10 +1273,10 @@ def test_discover_puts_the_editors_skills_first_and_a_planted_secret_removes_the
     found = migrate.discover(str(workspace))
     assert found["skills_dir"] == [os.path.realpath(str(workspace / ".cursor" / "skills"))]
     dest = tmp_path / "draft"
-    monkeypatch.setattr(migrate, "secrets_scan", lambda text: "token" if text.startswith("repos:") else "")
+    monkeypatch.setattr(migrate, "secrets_scan", lambda text: "token" if "The repositories a ticket may touch" in text else "")
     with pytest.raises(CockpitError, match="secret in draft"):
         migrate.draft(found, str(dest))
-    assert os.listdir(dest) == []                                      # pack.yaml, written before the hit, is gone again
+    assert not os.path.exists(dest)                                    # the hit came before the first write: nothing was made
 
 
 def test_a_forge_pause_that_cannot_be_written_does_not_fail_the_call(monkeypatch):
