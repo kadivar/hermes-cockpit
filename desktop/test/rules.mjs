@@ -1447,6 +1447,7 @@ test('inbox: a note with a patch is a row to apply, pending or endorsed; a note 
   const payload = { repo: 'lab-app', branch: 'bump/x', patch_file: 'records/qa/TASK-501/node.patch' }
   assert.equal(only(inbox([intent({ ticket: 'TASK-501', type: 'infra-note', status: 'pending', payload })])).action, 'apply patch')
   assert.equal(only(inbox([intent({ ticket: 'TASK-501', type: 'infra-note', status: 'endorsed', endorsed: endorsed(), payload })])).action, 'apply patch')
+  for (const status of ['published-manually', 'dropped', 'published']) none(inbox([intent({ ticket: 'TASK-501', type: 'infra-note', status, payload })]))   // applied or dropped: it has left
   none(inbox([intent({ ticket: 'TASK-501', type: 'infra-note', status: 'endorsed', endorsed: endorsed(), payload: { repo: 'lab-app' } })]))
 })
 test('board: a live ticket\'s done group stays in view whatever its age, and says what it waits for', () => {

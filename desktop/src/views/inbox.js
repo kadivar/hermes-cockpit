@@ -422,8 +422,9 @@ function Inbox({ rows, refresh, openAll }) {
     if (r.type === 'ticket-done' && r.status === 'pending') reasons.push({ icon: '🏁', text: 'PR merged, nothing open — confirm done or reopen', action: 'confirm done', ts: r.created_at, color: 'var(--ui-accent)' })
     if (r.stale_head) reasons.push({ icon: '↻', text: `PR head moved after this review was written (${r.stale_head.reviewed} → ${r.stale_head.now}): publish would mis-anchor — re-review at the new head`, action: 're-review', ts: r.endorsed ? r.endorsed.time : r.created_at, color: 'var(--ui-warning, #c98a00)' })
     else if (r.type === 'infra-note') {
-      // a note with a patch is yours to apply whatever the gate said of it; a note without one is read in its pane
-      if (r.payload && r.payload.repo && r.payload.branch && r.payload.patch_file) reasons.push({ icon: '🩹', text: `${r.created_by || 'a lane'} left a patch it may not write itself (${r.payload.patch_file.split('/').pop()}) — apply it as your commit`, action: 'apply patch', ts: r.created_at, color: 'var(--ui-accent)' })
+      // a note with a patch is yours to apply whatever the gate said of it; a note without one is read in its pane.
+      // Once applied (or dropped) it has left: it stayed a row with "apply it" after its patch was committed and pushed
+      if (OPEN.has(r.status) && r.payload && r.payload.repo && r.payload.branch && r.payload.patch_file) reasons.push({ icon: '🩹', text: `${r.created_by || 'a lane'} left a patch it may not write itself (${r.payload.patch_file.split('/').pop()}) — apply it as your commit`, action: 'apply patch', ts: r.created_at, color: 'var(--ui-accent)' })
     }
     else if (r.status === 'endorsed' && r.type !== 'ticket-done' && stepReady && !r.waits) reasons.push({ icon: '✓', text: `endorsed by ${endorserOf(r)}${r.endorsed && r.endorsed.notes ? ': ' + r.endorsed.notes.slice(0, 90) : ''}`, action: 'publish', ts: r.endorsed ? r.endorsed.time : r.created_at, color: 'var(--ui-success, #2a9d5c)' })
     if (r.status === 'posted') reasons.push({ icon: '◔', text: `pending review on the forge (${r.review && r.review.proposed_event ? r.review.proposed_event : 'verdict'}) — look at the PR page, then publish or discard`, action: 'publish review', ts: r.review && r.review.posted_at, color: 'var(--ui-warning, #c98a00)' })
