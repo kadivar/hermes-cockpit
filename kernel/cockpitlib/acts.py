@@ -2203,14 +2203,15 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
     if amended:
         lines.append(("Open intents of this PR (amend one when your change touches it; an untouched one keeps its endorsement): "
                       if leave else "Amend: ") + ", ".join(amended))
-    for comment in comments:
+    from .quoted import external
+    for comment in comments:   # a reviewer's words are quoted: the card's own lines stay the task
         if isinstance(comment, str):
-            lines.append(comment)
+            lines.append(external(comment))
             continue
         if isinstance(comment, dict):
             where = f" · {comment['path']}" + (f":{comment['line']}" if comment.get("line") else "") if comment.get("path") else ""
             lines.append(f"### {comment.get('author') or '?'}{where} · {comment.get('url') or ''} · id {comment.get('id') or ''}".rstrip(" ·"))
-            lines.append(comment.get("body") or "")
+            lines.append(external(comment.get("body")))
     if note:
         lines.append(note)
     body = "\n".join(lines)

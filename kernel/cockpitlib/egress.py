@@ -1356,7 +1356,9 @@ def _worker_write(command: str, pack, targets=None, shell: bool = True) -> str:
 
 
 def _lend_phrase(text: str) -> bool:
-    lowered = (text or "").lower()
+    """The loan a kickoff or the human wrote on a card. Text the card quotes from outside never lends."""
+    from .quoted import without
+    lowered = without(text).lower()
     return "browser lent" in lowered or "chrome: shared" in lowered
 
 

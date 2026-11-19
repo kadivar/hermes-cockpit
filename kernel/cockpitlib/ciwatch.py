@@ -99,7 +99,8 @@ def _tail(forge, repo: str, run: dict) -> str:
         except CockpitError as exc:
             text = f"(log unreadable: {exc})"
         tail = str(text if isinstance(text, str) else json.dumps(text)).splitlines()[-TAIL_LINES:]
-        lines += [f"### {job.get('name')}", *tail]
+        from .quoted import external
+        lines += [f"### {job.get('name')}", external("\n".join(tail))]   # a log is whatever the run printed: quoted
     return "\n".join(lines)
 
 

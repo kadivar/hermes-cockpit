@@ -26,8 +26,9 @@ def chrome_mcp(name: str) -> bool:
 
 def _lend_phrase(text: str) -> bool:
     """What the kickoff writes on the card it makes (cockpitlib.kickoff): "browser lent for <n>h" and "browser: external".
-    A comment never counts: a lane can write one."""
-    lowered = (text or "").lower()
+    A comment never counts: a lane can write one. Neither does text the card quotes from outside."""
+    from .quoted import without
+    lowered = without(text).lower()
     return "browser lent for" in lowered or "browser: external" in lowered
 
 
@@ -49,7 +50,8 @@ def facts(pack, card: str) -> dict:
     entry = ((_index().get(slug) or {}).get(card) or {}) if slug and card else {}
     entry = entry if isinstance(entry, dict) else {}
     row = next((item for item in board_cards(slug) if item["id"] == card), {}) if slug and card else {}
-    body = str(row.get("body") or "")
+    from .quoted import without
+    body = without(str(row.get("body") or ""))   # the kickoff's own lines: never what the card quotes from outside
     kind = str(entry.get("kind") or "")
     if not kind and row:
         title = str(row.get("title") or "")
