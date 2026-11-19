@@ -635,7 +635,9 @@ def test_a_board_card_is_a_ticket_and_empty_bumps_are_not_rows(env):
 
 def test_watchers_do_not_exit_without_a_record(env):
     env_path = os.environ.copy()
-    env_path["PATH"] = "/usr/bin:/bin"
+    # a cron's bare PATH, with the forge stand-in first: the launcher adds the machine's usual folders to a bare PATH,
+    # and without the stand-in the watchers found the machine's own gh there and asked the real forge
+    env_path["PATH"] = os.path.join(ROOT, "tests", "bin") + ":/usr/bin:/bin"
     for script in ("ci-watch.sh", "pr-watch.sh", "base-watch.sh", "bumps.sh", "standup.sh", "slot-gc.sh", "workspace-watch.sh", "export.sh"):
         result = subprocess.run(["sh", os.path.join(ROOT, "cron", script)], capture_output=True, text=True, env=env_path)
         assert result.returncode == 0, result.stderr
