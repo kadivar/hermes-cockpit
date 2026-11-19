@@ -72,6 +72,12 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
   a fourth worker or a second reviewer is listed beside its kind and no longer after everything else.
 - **`cockpit pack check --all`** reports every problem of a pack, where a load stops at the first; a check that waits
   for a failed one says which. The plain `pack check` prints what it always did.
+- **An origin check for the dashboard routes**, off unless `COCKPIT_ORIGIN_CHECK` is set: the router then answers 403
+  to a request whose `Origin` is another site's. No `Origin`, a loopback origin, the address the request was sent to and
+  each origin in `COCKPIT_ALLOWED_ORIGINS` pass. See `docs/security.md`.
+- **Two doctor lines for a pack's own egress rules**: an error when the pack's denies refuse a plain `git status`,
+  `git diff` or `git log` to a worker (`egress.pack-refuses-read`), and a warning that names a key of `egress.yaml` no
+  rule reads, with the closest known key (`egress.unknown-key`).
 - **A bug report is a pull request** that adds one failing test under `tests/reports/`; there is no issue tracker.
   `CONTRIBUTING.md` and `CLA.md` say how a change is proposed and under what agreement.
 - **A contribute skill** and `AGENTS.md` for a coding assistant: every wish is placed on a ladder (a pack recipe, a
@@ -89,6 +95,14 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
   unsealed key with nothing stored.
 - **A plugin built for an older API version keeps working** on a newer kernel.
 - A default applied where a pack key is read must be on a reviewed list, so a new one cannot appear unseen.
+- **A record is written whole or not at all.** Every record write goes through one path (`store`): the bytes go to a
+  temp file beside the record and replace it in one step, so a reader sees the old file or the new one and never half
+  of either. A write outside it must be on a reviewed list that only shrinks. The bytes of every record are unchanged.
+- **An intent is written under its ticket's lock** (`outbox/<ticket>/.lock`), and a writer whose copy changed
+  underneath is refused instead of overwriting the newer record; an intent being published is not written by anyone
+  else until it has left. The card index, the tickets and the pull requests kept in files take a lock the same way. A
+  lock or a temp file is never listed, committed or read as a record.
+- Hermes's databases are opened through one read-only helper.
 - The test suite passes on any machine: no test reads the installation, a time zone or a git author. The large
   regression file is split by area.
 
@@ -101,6 +115,15 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
   name; now the repo's `branch_suffix_when_held` does. A repo that names none still loses `-wt`, which is the default
   of the new `desktop.diff_held_suffix`.
 
+- **`cockpit publish --all` no longer stops at a move that already left.** A move the tracker reaches only through
+  an earlier move sends that earlier one first; the batch now reads each intent again before its turn, so the earlier
+  one is not sent twice and is not refused as changed.
+- A tracker or forge key written with no value (`tracker: {url: }`, `github_org:`) falls back as an absent key does; it
+  stood as the text `None`, or answered for the other spelling beside it.
+- A pull-request link on any forge is written to a card as `repo#n`, not only a `github.com` one.
+- The CI watch never reads a lock or a temp file in a ticket's `ci/` folder as a commit's record.
+- Two tests that failed now and then on unchanged code fail only what they mean to (the CI watch's forgotten commit,
+  the gate scan without `/proc`).
 - A running card whose worker is gone is handed back, so it and the cards behind it move again.
 - A pull request is not offered for publishing while the push of its own branch is still to go out.
 - A pull request whose base branch left the remote goes back for its rebase by itself.
@@ -123,6 +146,18 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
 - **Text from outside is quoted as data** on cards and in prompts, and cockpit reads no option out of a quote.
 - The kernel's push deny reads git's own arguments, so an option between `git` and the verb does not carry a push past
   it.
+- **A pack's `allowed.reads` is held to the kernel's denies.** An entry that was a push, a code-host write or a commit
+  without hooks ran because the list was read first; the kernel's denies are judged first now, and doctor fails on
+  such an entry (`egress.allowed-read-denied`, a security check). An allowed read is past the pack's own rules, as before.
+- **A changed remote and a push setting are refused behind git's own options too**: `git -C dir remote set-url`, a
+  write to `remote.*.url`, `remote.*.pushurl`, `url.*.insteadOf`, `core.sshCommand`, `core.hooksPath` or `alias.*`,
+  `git config --edit`, an alias given as `git -c alias.…`, and `git send-pack`.
+- **An endorsement binds the attachments too**, and a pending review is submitted with the summary it was posted with:
+  an attachment or a drafted summary that changed after the approval is refused.
+- **Every path from a ticket key is built in one checked place** (`paths.qa_of`, `outbox_of`, `worktree_of`), and a test
+  reads the source to keep it so. A ticket folder that is a link out of the records is refused.
+- A halt marker is written and removed for a named ticket only: `halt.write("")` made a marker at the records' own
+  level and is refused now, as every other write with no ticket key already was. One left there is still read.
 - A pack file that is not YAML, or a value whose shape no check expected, is refused as a pack error that names the
   file or the check; it raised a raw error before.
 - A command holding a NUL byte is checked by the fence like any other; it raised an error out of the check before.

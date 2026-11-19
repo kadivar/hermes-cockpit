@@ -63,6 +63,14 @@ is checked in `pack.py` `_egress`).
   kernel's denies are judged first, so an entry that is a push, a changed remote, a code-host write, a commit that skips
   its hooks or a read of a secret file is still refused, and `cockpit doctor` fails on it
   (`allowed.reads lists a command the kernel refuses: <entry>`).
+  An allowed read is also past two narrowing checks that are not kernel denies, as it always was: the refusal of a
+  search over a home folder or the machine's root, and the write fence. List reads, and nothing that writes.
+- **Known limit: a read of a remote is judged by where its words stand.** `git remote -v`, `git remote show`,
+  `git remote get-url` and `git config --get remote.origin.pushurl` are refused when the words stand together (the
+  older rule refuses every such line, reads included), and pass behind an option (`git -C <dir> remote -v`,
+  `git -C <dir> config --get remote.origin.url`), where git's own arguments are read and only a change is refused. A
+  change is refused in both forms. The two forms were not made alike because that would allow lines that are refused
+  today; a lane that needs a remote's address uses the `-C` form.
 - **The hook fails closed:** a tool call it cannot read is blocked, and when the bound pack does not load, every tool
   that can reach the network or change anything is refused until `cockpit pack check` passes.
 - **What it is not:** a sandbox. It reads command lines and tool inputs

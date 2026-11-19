@@ -60,7 +60,10 @@ tracker command, the accounts command) run with the human's environment, and sev
 deny lists are added to the kernel's and cannot remove them. A command line that exactly equals an entry of
 `allowed.reads` is past the pack's **own** rules only (its deny patterns, its hosts, its write roots): the kernel's deny
 list above is judged first (`egress.kernel_refusal`), so an entry that is a push or a code-host write is refused like any
-other, and doctor fails on it. Review a pack as you would review a shell script you are about to run.
+other, and doctor fails on it. Two narrowing checks, which are no kernel denies, still do not apply to an allowed read,
+as they never did: the refusal of a search over a home folder or the machine's root, and the fence that keeps a seat's
+writes inside its roots. So list reads there, and nothing that writes. Review a pack as you would review a shell script
+you are about to run.
 
 **A plugin beside cockpit is trusted code too.** It runs in Hermes's process and calls `cockpitlib.api`.
 
@@ -101,6 +104,24 @@ It does **not** bind:
   and it publishes as it did then;
 - anything outside the intent: the state of the branch on the code host is checked by the publish's own lease and
   read-back, not by the endorsement.
+
+## Records and their locks
+
+A record is a plain file under the records folder that crons, lanes, the routes and the human's command line read and
+write at the same time. Every write goes through `cockpitlib.store`: the bytes go to a temp file beside the record and
+replace it in one step, so a reader sees the old record or the new one, never half of either.
+
+A change that reads an intent, decides and writes it back holds the ticket's lock for exactly that:
+`outbox/<ticket>/.lock`. A writer whose copy changed underneath is refused and writes nothing; an intent that is being
+published is claimed in the lock file, and no other process writes or publishes it until it has left. A file several
+writers share (the card index, a ticket or a pull request kept in files) has its lock beside it, `.<name>.lock`. A lock
+file holds the holder's process id, the words of its command (never an argument's value) and when it took the lock, so
+the one who waits can be told who holds it. Lock and temp files are never listed, committed or read as a record.
+
+The lock keeps cockpit's own processes from losing each other's changes. It is **not** access control: it is advisory,
+and a program that writes a record's file directly is not stopped by it. The PR and CI watch records are written whole
+but without a lock: a watch pass reads the code host between reading a record and writing it, and no lock is held
+across the network.
 
 ## Text from outside is data
 
