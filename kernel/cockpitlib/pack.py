@@ -194,6 +194,7 @@ def _load(path: str) -> dict:
     data = dict(raw)
     data["_path"] = path
     data["_dir"] = os.path.dirname(path)
+    _resolve_spellings(data)
     _require(data)
     _ticket_pattern(data)
     _protected_branches(data)
@@ -250,10 +251,43 @@ def _load(path: str) -> dict:
     return data
 
 
+# A value with two spellings: (the older top-level key, the block, the block's key). Both are accepted for good.
+SPELLINGS = (("github_org", "forge", "org"), ("jira_url", "tracker", "url"), ("jira_project", "tracker", "project"))
+
+
+def _resolve_spellings(data) -> None:
+    """A value given under one spelling is written under the other too, so every reader finds it under the one it
+    reads. A value given under both is left as written: each reader keeps the spelling it has always read."""
+    for old, block, field in SPELLINGS:
+        inner = data.get(block)
+        if inner is not None and not isinstance(inner, dict):
+            continue   # the block's own validator says what is wrong with it
+        if old in data and field not in (inner or {}):
+            data[block] = {**(inner or {}), field: data[old]}
+        elif old not in data and field in (inner or {}):
+            data[old] = inner[field]
+
+
+def spelling_conflicts(pack) -> list:
+    """One line per value the pack gives under both spellings with two answers: the readers of each then disagree."""
+    found = []
+    for old, block, field in SPELLINGS:
+        inner = (pack or {}).get(block)
+        if old not in (pack or {}) or not isinstance(inner, dict) or field not in inner:
+            continue
+        first, second = pack[old], inner[field]
+        if field == "org" and not second:
+            continue   # an empty forge.org has always meant the top-level one
+        if str(first or "").rstrip("/") != str(second or "").rstrip("/"):
+            found.append(f"{block}.{field} is given twice with different values ({first} as {old} and {second} as {block}.{field})")
+    return found
+
+
 def _require(data) -> None:
+    newer = {old: f"{block}.{field}" for old, block, field in SPELLINGS}
     for key in ("name", "board", "github_org", "jira_url", "jira_project", "seats", "providers", "roles", "skills_dir"):
         if key not in data:
-            raise PackError(f"missing {key}")
+            raise PackError(f"missing {newer[key]} (or its older spelling {key})" if key in newer else f"missing {key}")
 
 
 def _ticket_pattern(data) -> None:
