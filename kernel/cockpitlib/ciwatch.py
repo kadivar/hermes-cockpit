@@ -38,6 +38,12 @@ def record_path(ticket: str, repo: str, sha: str) -> str:
     return within(_folder(ticket), f"{repo}-{sha[:12]}.json", "repo")
 
 
+def _records(folder: str) -> list:
+    """The names of a folder's records, in order: a lock or a temp file of store's is no record, and is never read as one."""
+    from .store import scratch
+    return sorted(name for name in os.listdir(folder) if not scratch(name)) if os.path.isdir(folder) else []
+
+
 def _read(path: str) -> dict:
     try:
         data = json.load(open(path, encoding="utf-8"))
@@ -111,7 +117,7 @@ def _flaky(ticket: str, repo: str, name: str) -> int:
     """How often this run name failed on an earlier commit of the ticket and then passed on a rerun."""
     count = 0
     folder = _folder(ticket)
-    for file in os.listdir(folder) if os.path.isdir(folder) else []:
+    for file in _records(folder):
         record = _read(os.path.join(folder, file))
         if record.get("repo") != repo:
             continue
@@ -128,7 +134,7 @@ def _repo_flaky(repo: str, name: str) -> list:
     found = {}
     for ticket in os.listdir(root) if os.path.isdir(root) else []:
         folder = qa_of(ticket, "ci")
-        for file in os.listdir(folder) if os.path.isdir(folder) else []:
+        for file in _records(folder):
             record = _read(os.path.join(folder, file))
             if record.get("repo") != repo:
                 continue
@@ -356,7 +362,7 @@ def dismiss(pack, ticket: str, repo: str, sha: str) -> dict:
     record.setdefault("items", []).append({"ticket": ticket, "repo": repo, "sha": sha, "time": iso()})
     _write(path, record)
     marked = []
-    for found in sorted(os.listdir(_folder(ticket))) if os.path.isdir(_folder(ticket)) else []:
+    for found in _records(_folder(ticket)):
         full = os.path.join(_folder(ticket), found)
         data = _read(full)
         if data.get("repo") == repo and str(data.get("sha", "")).startswith(sha):
@@ -368,7 +374,7 @@ def dismiss(pack, ticket: str, repo: str, sha: str) -> dict:
 
 def rearm(ticket: str, repo: str, run_id) -> str:
     """A rerun was published: the commit whose run it is is read again."""
-    for name in sorted(os.listdir(_folder(ticket))) if os.path.isdir(_folder(ticket)) else []:
+    for name in _records(_folder(ticket)):
         path = os.path.join(_folder(ticket), name)
         record = _read(path)
         if record.get("repo") == repo and any(str(run.get("id")) == str(run_id) for run in record.get("runs") or []):
@@ -382,7 +388,7 @@ def rearm(ticket: str, repo: str, run_id) -> str:
 def forget(ticket: str, sha: str) -> dict:
     """Drop a commit's record: the next pass starts it again."""
     removed = []
-    for name in sorted(os.listdir(_folder(ticket))) if os.path.isdir(_folder(ticket)) else []:
+    for name in _records(_folder(ticket)):
         if re.search(rf"-{re.escape(sha[:12])}", name):
             os.remove(os.path.join(_folder(ticket), name))
             removed.append(name)
