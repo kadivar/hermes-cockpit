@@ -58,6 +58,7 @@ const entry = [
   `export { calls } from ${JSON.stringify(path.join(here, 'sdk-stub.js'))}`,
   `export { post, CSS, openWeb, isWeb } from ${JSON.stringify(src('lib/sdk.js'))}`,
   `export { escapeHtml } from ${JSON.stringify(src('lib/markdown.js'))}`,
+  `export * as words from ${JSON.stringify(src('lib/packwords.js'))}`,
 ].join('\n')
 const outfile = path.join(outDir, 'rules.test.mjs')
 await build({
@@ -1579,6 +1580,22 @@ test('diff: the commits a rebase brings are read from commits_base, and from com
   }
   assert.ok(!pane({}).includes('through the rebase'))
   assert.ok(!pane({ commits_base: [], commits_rc: [] }).includes('through the rebase'))
+})
+
+// ---------- what a pack words its own way ----------
+test('qa: a run is named by the words the route sends, and by the kernel\'s own where it sends none', () => {
+  const { runNames, evidenceRel, RUN_NAMES } = mod.words
+  assert.deepEqual(RUN_NAMES, { title: 'Test Run', results: 'test-results.md', evidence: 'evidences', plan: 'test-scenarios.md' })
+  for (const none of [undefined, null, {}, { title: '', results: 7, other: 'x' }]) assert.deepEqual(runNames(none), RUN_NAMES)
+  assert.deepEqual(runNames({ title: 'Check', results: 'results.md', evidence: 'proof', plan: 'plan.md', other: 'x' }),
+    { title: 'Check', results: 'results.md', evidence: 'proof', plan: 'plan.md' })
+  assert.deepEqual(runNames({ evidence: 'proof' }), { ...RUN_NAMES, evidence: 'proof' })
+  // a row's link loses the evidence folder, written the three ways a results file writes it; any other link stays whole
+  for (const rel of ['evidences/1-a.png', './evidences/1-a.png', '/evidences/1-a.png']) assert.equal(evidenceRel(rel, 'evidences'), '1-a.png')
+  assert.equal(evidenceRel('./other/1-a.png', 'evidences'), './other/1-a.png')
+  assert.equal(evidenceRel('evidences/1-a.png', 'proof'), 'evidences/1-a.png')
+  assert.equal(evidenceRel('pr.of/videos/s1.mp4', 'pr.of'), 'videos/s1.mp4')
+  assert.equal(evidenceRel('prXof/s1.mp4', 'pr.of'), 'prXof/s1.mp4')   // the folder's name is read as a name, not as a pattern
 })
 
 // ---------- report ----------

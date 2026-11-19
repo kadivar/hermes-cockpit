@@ -246,6 +246,14 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 | `testflow.send_back` | int |  |  | The seconds a review request of an unfinished run waits before housekeeping sends it back. | `300` |
 | `testflow.test_run_posts` | str | one of `kickoff`; security |  | A Test Run report needs a Test kickoff and the human's go. | `kickoff` |
 | `testflow.attach` | str | one of `failed` |  | A Test Run results post attaches the failed rows' screenshots and videos only. | `failed` |
+| `testflow.title` | str |  | `"Test Run"` (also when empty or 0) | The heading a test report starts with, by which a tracker comment is known as one. | `Test report` |
+| `testflow.banners` | map |  |  | The line a test report gives its verdict in, per outcome; a report is written and read back by them. | `{"in_progress": "Running", "not_ok": "Failed", "ok": "Passed"}` |
+| `testflow.banners.ok` | str |  | `"Tested and Ok"` (also when empty or 0) | The verdict line of a run whose every row passed. | `Passed` |
+| `testflow.banners.not_ok` | str |  | `"Tested and Not Ok"` (also when empty or 0) | The verdict line of a run with a failed row. | `Failed` |
+| `testflow.banners.in_progress` | str |  | `"In progress"` (also when empty or 0) | The line of a report whose run is not finished, which is held to no row. | `Running` |
+| `testflow.evidence_dir` | str |  | `"evidences"` (also when empty or 0) | The folder of a test run its screenshots and videos are kept in. | `evidence` |
+| `testflow.plan_file` | str |  | `"test-scenarios.md"` (also when empty or 0) | The file of a ticket's test folder its test plan is written in. | `test-plan.md` |
+| `testflow.results_file` | str |  | `"test-results.md"` (also when empty or 0) | The file of a test run its results table is written in. | `results.md` |
 
 ### mcp_servers
 

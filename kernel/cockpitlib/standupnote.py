@@ -79,6 +79,8 @@ def collect(since: float, until: float, pack=None) -> dict:
     one dict per act (what, url, at)."""
     from .intents import all_intents
     from .paths import qa
+    from .testflow import results_file
+    results_name = results_file(pack)
     out = {}
 
     def add(ticket, kind, what, url="", at=0.0):
@@ -127,7 +129,7 @@ def collect(since: float, until: float, pack=None) -> dict:
                     add(ticket, "bumps", name, state.get("url") or "", at)
                 else:
                     add(ticket, "merged", name + (" (our PR)" if state.get("role") == "author" else " (reviewed by us)"), state.get("url") or "", at)
-        for path in _runs(pack, ticket, "test-results.md"):   # runs finished
+        for path in _runs(pack, ticket, results_name):   # runs finished
             at = os.path.getmtime(path)
             if since <= at < until and not any(x["what"] == "test results posted on the tracker" for x in out.get(ticket, {}).get("tested", [])):
                 add(ticket, "bumps" if ticket.startswith(BUMPS) else "tested", f"{os.path.basename(os.path.dirname(path))} finished", "", at)

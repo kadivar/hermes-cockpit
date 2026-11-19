@@ -236,7 +236,7 @@ def _attach_failed(pack, ticket: str, kind: str, payload: dict, created_by: str 
     if kind != "jira-comment" or str(((pack or {}).get("testflow") or {}).get("attach") or "") != "failed":
         return
     from .testflow import failed_media, results_post
-    if not results_post(payload):
+    if not results_post(payload, pack):
         return
     wanted = failed_media(pack, ticket, str(payload.get("run") or ""))
     given = list(payload.get("attach") or [])

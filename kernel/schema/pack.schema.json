@@ -1428,10 +1428,58 @@
             "failed"
           ]
         },
+        "banners": {
+          "description": "The line a test report gives its verdict in, per outcome; a report is written and read back by them.",
+          "type": "object",
+          "properties": {
+            "in_progress": {
+              "description": "The line of a report whose run is not finished, which is held to no row.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "not_ok": {
+              "description": "The verdict line of a run with a failed row.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "ok": {
+              "description": "The verdict line of a run whose every row passed.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "evidence_dir": {
+          "description": "The folder of a test run its screenshots and videos are kept in.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "never_write": {
           "description": "Patterns of \"METHOD URL\" a tester's browser may never send, beside the kernel's own.",
           "type": [
             "array",
+            "null"
+          ]
+        },
+        "plan_file": {
+          "description": "The file of a ticket's test folder its test plan is written in.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "results_file": {
+          "description": "The file of a test run its results table is written in.",
+          "type": [
+            "string",
             "null"
           ]
         },
@@ -1458,6 +1506,13 @@
           "type": "string",
           "enum": [
             "kickoff"
+          ]
+        },
+        "title": {
+          "description": "The heading a test report starts with, by which a tracker comment is known as one.",
+          "type": [
+            "string",
+            "null"
           ]
         }
       }

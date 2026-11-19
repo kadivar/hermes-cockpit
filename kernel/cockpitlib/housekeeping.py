@@ -116,6 +116,8 @@ def return_unfinished(pack) -> str:
         raise RuntimeError(str(exc)) from exc
     writes = BoardWrites(pack["board"])
     owned = _owned_cards(pack)
+    from .testflow import results_file
+    results_name = results_file(pack)
     for card_id, title, assignee in rows:
         if _hand_over(owned, card_id):
             continue
@@ -123,7 +125,7 @@ def return_unfinished(pack) -> str:
         if not review:
             continue
         ticket = ticket_of(title or "")   # the Jira key: a per-repo card is "<ticket> <repo>: …"
-        results = os.path.join(qa(), ticket, "test-results.md")
+        results = os.path.join(qa(), ticket, results_name)
         if not os.path.isfile(results):
             continue
         text = open(results, encoding="utf-8").read()

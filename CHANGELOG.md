@@ -41,6 +41,9 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
   anything for it (`--all`: any default). It never writes. The defaults listed for change are in
   `kernel/cockpitlib/pending_defaults.json`, and `cockpit pack effective --sources` marks the values that come from
   one. See `docs/operations/pinning.md`.
+- **A pack words its test reports and names its run files**: `testflow.title`, `testflow.banners` (`ok`, `not_ok`,
+  `in_progress`), `testflow.evidence_dir`, `testflow.plan_file` and `testflow.results_file`. Each defaults to what the
+  kernel wrote and read before, and a report is read back by the same words it is written with.
 - **A bug report is a pull request** that adds one failing test under `tests/reports/`; there is no issue tracker.
   `CONTRIBUTING.md` and `CLA.md` say how a change is proposed and under what agreement.
 - **A contribute skill** and `AGENTS.md` for a coding assistant: every wish is placed on a ladder (a pack recipe, a

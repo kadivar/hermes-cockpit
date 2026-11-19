@@ -11,9 +11,34 @@
    "reason": "today's text names review skills and sub-commands only one pack has"
   },
   {
+   "key": "testflow.banners.not_ok",
+   "planned": "Failed",
+   "reason": "the verdict words are one team's"
+  },
+  {
+   "key": "testflow.banners.ok",
+   "planned": "Passed",
+   "reason": "the verdict words are one team's"
+  },
+  {
+   "key": "testflow.evidence_dir",
+   "planned": "evidence",
+   "reason": "the folder name is one team's"
+  },
+  {
+   "key": "testflow.plan_file",
+   "planned": "test-plan.md",
+   "reason": "the file name is one team's"
+  },
+  {
    "key": "testflow.review_mark",
    "planned": "ready for review",
    "reason": "the words are one team's phrasing"
+  },
+  {
+   "key": "testflow.title",
+   "planned": "Test run",
+   "reason": "the capitalised heading is one team's"
   }
  ]
 }

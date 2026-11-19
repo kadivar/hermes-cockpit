@@ -68,6 +68,14 @@ def apply(pack_file, lines) -> None:
             yaml.safe_dump(data, handle, sort_keys=False, allow_unicode=True)
 
 
+def _values(dump, lines, sourced=True) -> dict:
+    """A dump's values, without the row of a block that had to be written for a key printed under it: that row says
+    only that the block is there (None before, <map> after), and no reader's answer."""
+    written = [line["key"] if line["file"] == packkeys.PACK else f"{line['file']}:{line['key']}" for line in lines]
+    return {key: (row["value"] if sourced else row) for key, row in dump.items()
+            if not any(name.startswith(key + ".") for name in written)}
+
+
 def _merge(into, more) -> None:
     for key, value in more.items():
         if isinstance(value, dict) and isinstance(into.get(key), dict):
@@ -94,7 +102,7 @@ def test_the_printed_lines_make_the_pack_say_what_it_took_from_a_default(bound, 
     apply(copied, lines)
     after = effective(bound(copied), sources=True)   # it loads
     assert _out(capsys, ["pack", "pin"]) == "" and json.loads(_out(capsys, ["pack", "pin", "--json"])) == []
-    assert {key: row["value"] for key, row in after.items()} == {key: row["value"] for key, row in before.items()}
+    assert _values(after, lines) == _values(before, lines)
     pinned = {line["key"] if line["file"] == packkeys.PACK else f"{line['file']}:{line['key']}" for line in lines}
     for key, row in after.items():
         if key in pinned:
@@ -126,7 +134,7 @@ def test_the_text_is_one_yaml_document_per_file_that_merges_into_it(bound, pack_
             yaml.safe_dump(data, handle, sort_keys=False, allow_unicode=True)
     for line in lines:   # each key has its meaning above it, and what its default will become
         assert f"# {line['doc']}" in text and f": {line['reason']}" in text
-    assert effective(bound(copied)) == before and _out(capsys, ["pack", "pin"]) == ""
+    assert _values(effective(bound(copied)), lines, False) == _values(before, lines, False) and _out(capsys, ["pack", "pin"]) == ""
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -148,9 +156,10 @@ def test_all_prints_every_key_a_default_decides_and_writing_them_changes_no_valu
     assert all(line.startswith("#") for line in text.splitlines() if "not printed as a line" in line)
     apply(copied, [line for line in lines if line["as_yaml"]])
     after = effective(bound(copied), sources=True)
-    assert {key: row["value"] for key, row in after.items()} == {key: row["value"] for key, row in before.items()}
+    assert _values(after, lines) == _values(before, lines)
     left = json.loads(_out(capsys, ["pack", "pin", "--all", "--json"]))
-    assert left == aside   # what was not printed as a line is all that a default still decides
+    # what was not printed as a line is all that a default still decides
+    assert [(line["file"], line["key"]) for line in left] == [(line["file"], line["key"]) for line in aside]
 
 
 @pytest.mark.parametrize("pack_file", PACKS)

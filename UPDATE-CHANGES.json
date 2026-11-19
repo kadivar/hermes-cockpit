@@ -1,0 +1,9 @@
+{
+ "effective_changes": [
+  "testflow.banners",
+  "testflow.evidence_dir",
+  "testflow.plan_file",
+  "testflow.results_file",
+  "testflow.title"
+ ]
+}

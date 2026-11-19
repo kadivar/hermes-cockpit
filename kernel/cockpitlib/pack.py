@@ -748,14 +748,50 @@ def _patterns_list(value, label) -> None:
             raise PackError(f"{label}: {exc}") from exc
 
 
+TESTFLOW_KEYS = {"never_write", "run_dir", "review_mark", "send_back", "test_run_posts", "attach", "title", "banners", "evidence_dir",
+                 "plan_file", "results_file"}
+BANNER_KEYS = ("ok", "not_ok", "in_progress")
+FILE_NAME = re.compile(r"[\w-][\w.-]*")   # one name inside a folder: no separator, no leading dot
+
+
+def _testflow_words(raw) -> None:
+    """testflow.title and testflow.banners {ok, not_ok, in_progress}: what a test report is called and the line it gives
+    its verdict in. Each is one line of text; the banners differ, since a report is read back by them."""
+    line = (lambda value: isinstance(value, str) and bool(value.strip()) and "\n" not in value and value == value.strip())
+    if "title" in raw and raw["title"] is not None and not line(raw["title"]):
+        raise PackError("testflow.title is the heading of a test report: one line of text")
+    banners = raw.get("banners")
+    if banners is None:
+        return
+    if not isinstance(banners, dict) or set(banners) - set(BANNER_KEYS):
+        raise PackError("testflow.banners takes ok, not_ok and in_progress")
+    given = [banners[key] for key in BANNER_KEYS if banners.get(key) is not None]
+    if not all(line(value) for value in given):
+        raise PackError("testflow.banners: each of ok, not_ok and in_progress is one line of text")
+    from .testflow import banners as in_force
+    words = list(in_force({"testflow": {"banners": banners}}).values())
+    if len(set(words)) != len(words):
+        raise PackError(f"testflow.banners: the three lines must differ ({', '.join(words)}): a report is read back by them")
+
+
 def _testflow(data) -> None:
     """testflow: {never_write: [patterns], run_dir, review_mark}. A pattern is matched against "METHOD URL"; review_mark is the
-    words a tester's block uses to ask for the review of its run (default "ready for your review")."""
+    words a tester's block uses to ask for the review of its run (default "ready for your review"). title, banners,
+    evidence_dir, plan_file and results_file name a test report and a run's files (defaults: the kernel's own)."""
     raw = data.get("testflow")
     if raw is None:
         return
-    if not isinstance(raw, dict) or set(raw) - {"never_write", "run_dir", "review_mark", "send_back", "test_run_posts", "attach"}:
-        raise PackError("testflow takes never_write, run_dir and review_mark (and, optionally, send_back, test_run_posts and attach)")
+    if not isinstance(raw, dict) or set(raw) - TESTFLOW_KEYS:
+        raise PackError("testflow takes never_write, run_dir and review_mark (and, optionally, send_back, test_run_posts, attach, title, "
+                        "banners, evidence_dir, plan_file and results_file)")
+    _testflow_words(raw)
+    for key in ("evidence_dir", "plan_file", "results_file"):
+        if raw.get(key) is not None and (not isinstance(raw[key], str) or not FILE_NAME.fullmatch(raw[key])):
+            raise PackError(f"testflow.{key} is one file or folder name inside a run's folder (letters, digits, dot, dash, underscore)")
+    from .testflow import evidence_dir, plan_file, results_file
+    names = [reader({"testflow": raw}) for reader in (evidence_dir, plan_file, results_file)]
+    if len(set(names)) != len(names):
+        raise PackError(f"testflow.evidence_dir, plan_file and results_file must be three names ({', '.join(names)})")
     if raw.get("attach") not in (None, "failed"):
         raise PackError("testflow.attach is failed (a Test Run results post attaches the failed rows' screenshots and videos, those only)")
     if raw.get("test_run_posts") not in (None, "kickoff"):

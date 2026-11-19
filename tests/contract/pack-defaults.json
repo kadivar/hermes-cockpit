@@ -278,11 +278,39 @@
   },
   {
    "file": "testflow.py",
+   "key": "testflow.banners.in_progress"
+  },
+  {
+   "file": "testflow.py",
+   "key": "testflow.banners.not_ok"
+  },
+  {
+   "file": "testflow.py",
+   "key": "testflow.banners.ok"
+  },
+  {
+   "file": "testflow.py",
+   "key": "testflow.evidence_dir"
+  },
+  {
+   "file": "testflow.py",
+   "key": "testflow.plan_file"
+  },
+  {
+   "file": "testflow.py",
+   "key": "testflow.results_file"
+  },
+  {
+   "file": "testflow.py",
    "key": "testflow.review_mark"
   },
   {
    "file": "testflow.py",
    "key": "testflow.run_dir"
+  },
+  {
+   "file": "testflow.py",
+   "key": "testflow.title"
   },
   {
    "file": "tracker.py",

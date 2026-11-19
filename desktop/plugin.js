@@ -588,6 +588,14 @@ import { useState as useState9, useEffect as useEffect6 } from "react";
 
 // src/views/qa.js
 import { useState as useState4, useEffect as useEffect3 } from "react";
+
+// src/lib/packwords.js
+var RUN_NAMES = { title: "Test Run", results: "test-results.md", evidence: "evidences", plan: "test-scenarios.md" };
+var runNames = (names) => ({ ...RUN_NAMES, ...Object.fromEntries(Object.entries(names || {}).filter(([k, v]) => k in RUN_NAMES && typeof v === "string" && v)) });
+var escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+var evidenceRel = (rel, evidence) => String(rel).replace(new RegExp("^\\.?\\/?" + escapeRe(evidence) + "\\/"), "");
+
+// src/views/qa.js
 var fmtSize = (n) => n > 1e6 ? (n / 1e6).toFixed(1) + " MB" : n > 1e3 ? Math.round(n / 1e3) + " KB" : n + " B";
 var verdictMark = (v) => v === "pass" ? { t: "\u2705 pass", c: "var(--ui-success, #2a9d5c)" } : v === "fail" ? { t: "\u274C fail", c: "var(--ui-danger, #d33)" } : v === "warn" ? { t: "\u26A0 partial", c: "var(--ui-warning, #c98a00)" } : { t: v, c: "var(--ui-text-tertiary)" };
 var blobCache = /* @__PURE__ */ new Map();
@@ -625,12 +633,13 @@ function Viewer({ file, onClose }) {
     body
   );
 }
-function Run({ run, ticket, onView, selected }) {
+function Run({ run, ticket, onView, selected, names }) {
   const [open, setOpen] = useState4(true);
+  const named = runNames(names);
   const r = run.results;
   const byRel = Object.fromEntries(run.files.map((f) => [f.rel, f]));
   const resolve = (rel) => {
-    const k = rel.replace(/^\.?\/?evidences\//, "");
+    const k = evidenceRel(rel, named.evidence);
     if (byRel[k]) return byRel[k];
     const pre = k.replace(/\*.*$/, "");
     const hit = run.files.find((f) => f.rel.startsWith(pre) || f.rel.split("/").pop().startsWith(pre));
@@ -645,12 +654,12 @@ function Run({ run, ticket, onView, selected }) {
       "div",
       { className: "flex items-center gap-2 px-2 py-1 text-xs cursor-pointer", onClick: () => setOpen(!open), style: { background: "rgba(127,127,127,.08)" } },
       h("span", null, open ? "\u25BE" : "\u25B8"),
-      h("span", { className: "font-medium" }, run.name.replace("test_run_", "Test Run ")),
-      r ? h("span", { style: sub, title: r.date_detail || "" }, r.date || "") : h("span", { style: sub }, "no test-results.md"),
+      h("span", { className: "font-medium" }, run.name.replace("test_run_", named.title + " ")),
+      r ? h("span", { style: sub, title: r.date_detail || "" }, r.date || "") : h("span", { style: sub }, "no " + named.results),
       counts ? h(Counts, { c: counts, total: r.rows.length }) : null,
       h("span", { className: "ml-auto", style: sub }, `${run.files.length} files \xB7 ${media.length} media`),
       btn("Reveal", () => CTX.os.revealPath(run.dir)),
-      btn("Open", () => openFile(run.dir + "/test-results.md"))
+      btn("Open", () => openFile(run.dir + "/" + named.results))
     ),
     open ? h(
       "div",
@@ -704,10 +713,10 @@ function Evidence({ ticket }) {
       { className: "text-xs flex items-center gap-2" },
       h("span", { style: sub }, d.dir),
       btn("Reveal", () => CTX.os.revealPath(d.dir)),
-      d.scenarios ? h("details", { className: "ml-auto" }, h("summary", { className: "cursor-pointer", style: sub }, "test plan (test-scenarios.md)"), h(RichMd, { className: "rounded border px-3 py-1 mt-1", style: { borderColor: stroke }, html: d.scenarios })) : null
+      d.scenarios ? h("details", { className: "ml-auto" }, h("summary", { className: "cursor-pointer", style: sub }, `test plan (${runNames(d.names).plan})`), h(RichMd, { className: "rounded border px-3 py-1 mt-1", style: { borderColor: stroke }, html: d.scenarios })) : null
     ),
     file ? h(Viewer, { file, onClose: () => setFile(null) }) : null,
-    ...d.runs.map((run) => h(Run, { key: run.name, run, ticket, onView: setFile, selected: file })),
+    ...d.runs.map((run) => h(Run, { key: run.name, run, ticket, onView: setFile, selected: file, names: d.names })),
     !d.runs.length ? h("div", { className: "text-xs", style: sub }, "No test runs yet.") : null,
     d.review.length ? h("div", { className: "text-xs flex flex-wrap gap-1 items-center" }, h("span", { style: sub }, "review files:"), ...d.review.map((f) => h("button", { key: f.rel, type: "button", onClick: () => setFile(f), className: "rounded border px-1 text-[0.6875rem]", style: { borderColor: stroke } }, f.rel))) : null
   );
