@@ -8,6 +8,7 @@ import re
 import sqlite3
 
 from .paths import hermes_home
+from .store import dump_json
 
 # `scheduled`: Hermes parks a card that waits on time (cockpitlib.quota at a provider's ceiling); it is not finished
 OPEN = ("ready", "todo", "triage", "claimed", "in_progress", "running", "review", "blocked", "scheduled")
@@ -94,18 +95,7 @@ def _index() -> dict:
 def _write_index(path: str, index: dict) -> None:
     """Write cards.json whole: a temp file in its folder, then moved over the old one, so a reader (the card fence)
     sees the old index or the new, never half of one. A failed write leaves the old index and no temp file."""
-    import tempfile
-    handle, temp = tempfile.mkstemp(prefix=".cards.json.", dir=os.path.dirname(path))
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            json.dump(index, stream)
-        os.replace(temp, path)
-    except BaseException:
-        try:
-            os.unlink(temp)
-        except OSError:
-            pass
-        raise
+    dump_json(path, index, mode=0o600)
 
 
 def remember_card(slug: str, card: str, kind: str, ticket: str = "", key: str = "", scope: str = "", repos=(), intent: str = "") -> None:

@@ -27,6 +27,7 @@ import os
 import re
 import sqlite3
 import time
+from .store import dump_json
 
 DEFAULT_HOLD = 30 * 60
 CAP = 7 * 86400
@@ -72,10 +73,7 @@ def _load(name: str) -> dict:
 def _save(name: str, data: dict) -> None:
     path = _watch(name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    temporary = path + ".tmp"
-    with open(temporary, "w", encoding="utf-8") as handle:
-        json.dump(data, handle)
-    os.replace(temporary, path)
+    dump_json(path, data)
 
 
 def when(epoch) -> str:

@@ -3,6 +3,7 @@ import json
 import os
 
 from .paths import qa, segment
+from .store import dump_json
 
 
 def path(ticket: str) -> str:
@@ -19,7 +20,7 @@ def halted(ticket: str):
 
 def write(ticket: str, note: str = "") -> None:
     os.makedirs(os.path.dirname(path(ticket)), exist_ok=True)
-    json.dump({"note": note}, open(path(ticket), "w", encoding="utf-8"))
+    dump_json(path(ticket), {"note": note})
 
 
 def clear(ticket: str) -> bool:

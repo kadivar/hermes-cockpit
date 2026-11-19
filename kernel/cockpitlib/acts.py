@@ -20,6 +20,7 @@ from .intents import check_ticket, ticket_folder
 from .pack import batch_project, forge_org
 from .paths import PLUGIN_ROOT, inside, outbox, platform_dir, qa, segment, watch_dir, within, wt
 from .worktree import dest, list_worktrees, repo_source
+from .store import append_line, dump_json, write_text
 
 RUNNING = ("in_progress", "running", "claimed")
 STOP = re.compile(r"^\s*stop\b", re.I)
@@ -420,11 +421,7 @@ def fail_login(pack, card: str, reason: str) -> dict:
     if card in seen:
         return {"ok": True, "blocked": False, "reason": reason, "card": card}
     seen.append(card)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        os.write(fd, json.dumps(seen).encode())
-    finally:
-        os.close(fd)
+    dump_json(path, seen, mode=0o600)
     connection = _open(pack["board"])
     if connection is None:
         return {"ok": True, "blocked": False, "reason": reason, "card": card}
@@ -488,7 +485,7 @@ def _reset_named_rows(ticket: str, rows) -> list:
             changed.append(number)
             continue
         kept.append(line if line.endswith("\n") else line + "\n")
-    open(path, "w", encoding="utf-8").write("".join(kept))
+    write_text(path, "".join(kept))
     return changed
 
 
@@ -591,7 +588,7 @@ def start_manual_plan(pack, ticket: str) -> dict:
     folder = os.path.join(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "manual-plan.md")
-    open(path, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+    write_text(path, "\n".join(lines) + "\n")
     current = {}
     settings_path = os.path.join(folder, "settings.json")
     if os.path.isfile(settings_path):
@@ -636,7 +633,7 @@ def post_test_plan(pack, ticket: str, body: str) -> dict:
     from .paths import qa
     folder = os.path.join(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
-    open(os.path.join(folder, "test-kickoff.md"), "w", encoding="utf-8").write(body or "")
+    write_text(os.path.join(folder, "test-kickoff.md"), body or "")
     from .testflow import rows_from_plan
     rows = rows_from_plan(body or "")
     if any(row.get("human") for row in rows):
@@ -756,7 +753,7 @@ def keep_created(ticket: str, name: str, body, pack=None) -> dict:
     origin = _public_origin(pack)
     link = f"{origin}/data/{safe}" if origin else ""
     path = os.path.join(folder, safe + ".json")
-    open(path, "w", encoding="utf-8").write(json.dumps({"name": label, "body": body, "link": link}))
+    write_text(path, json.dumps({"name": label, "body": body, "link": link}))
     return {"name": label, "path": path, "link": link}
 
 
@@ -765,7 +762,7 @@ def snapshot_settings(ticket: str, settings: dict) -> dict:
     folder = ticket_folder(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "settings-before.json")
-    open(path, "w", encoding="utf-8").write(json.dumps(settings or {}))
+    write_text(path, json.dumps(settings or {}))
     return dict(settings or {})
 
 
@@ -781,7 +778,7 @@ def cleanup_settings(ticket: str) -> dict:
     if not isinstance(before, dict):
         before = {}
     restored = dict(before)
-    open(os.path.join(qa(), ticket, "settings.json"), "w", encoding="utf-8").write(json.dumps(restored))
+    write_text(os.path.join(qa(), ticket, "settings.json"), json.dumps(restored))
     return restored
 
 
@@ -798,7 +795,7 @@ def record_fail(ticket: str, n, note: str) -> dict:
         if name == f"{prefix}.txt" or name.startswith(prefix + "-"):
             os.remove(os.path.join(folder, name))
     path = os.path.join(folder, f"{prefix}.txt")
-    open(path, "w", encoding="utf-8").write(text + "\n")
+    write_text(path, text + "\n")
     kept = [name for name in os.listdir(folder) if name == f"{prefix}.txt" or name.startswith(prefix + "-")]
     return {"n": n, "recordings": len(kept), "path": path}
 
@@ -834,7 +831,7 @@ def handover_human_rows(ticket: str, rows, slot: int = 1) -> dict:
     folder = os.path.join(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "human-rows.json")
-    open(path, "w", encoding="utf-8").write(json.dumps(ordered))
+    write_text(path, json.dumps(ordered))
     return {"logged_out": True, "path": path, "rows": ordered}
 
 
@@ -917,10 +914,10 @@ def begin_change(pack, ticket: str, text: str, lane: str) -> dict:
     folder = os.path.join(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
     read = os.path.join(folder, "ticket.md")
-    open(read, "w", encoding="utf-8").write((text or ticket).strip() + "\n")
+    write_text(read, (text or ticket).strip() + "\n")
     claimed = claim_slot(pack, ticket, lane)
     trace = os.path.join(folder, "trace.md")
-    open(trace, "w", encoding="utf-8").write(f"trace after slot {claimed['slot']}\n")
+    write_text(trace, f"trace after slot {claimed['slot']}\n")
     return {"read": read, "slot": claimed["slot"], "warm": claimed["warm"], "trace": trace}
 
 
@@ -966,7 +963,7 @@ def finish_intake(pack, card_id, proposal) -> dict:
         folder = os.path.join(qa(), ticket)
         os.makedirs(folder, exist_ok=True)
         path = os.path.join(folder, "proposal.md")
-        open(path, "w", encoding="utf-8").write(text + "\n")
+        write_text(path, text + "\n")
         _comment(connection, card_id, "intake", "waiting for go")
         _status(connection, card_id, "blocked", "waiting for go")
         connection.commit()
@@ -1056,7 +1053,7 @@ def continue_ticket(pack, ticket: str, prompt: str, evidence=None, kind: str = "
     body = text + "\n"
     if paths:
         body += "\n".join(f"evidence: {item}" for item in paths) + "\n"
-    open(path, "w", encoding="utf-8").write(body)
+    write_text(path, body)
     card_body = REOPEN_BODY[mode].format(ticket=ticket, text=text, path=path,
                                          evidence="\n".join(f"- {item}" for item in paths) or "- none attached")
     made = []
@@ -1431,8 +1428,7 @@ def _read(path):
 
 def _write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(data, handle)
+    dump_json(path, data)
 
 
 def _login(pr) -> str:
@@ -2204,8 +2200,7 @@ def treat_pr(pack, ticket, repo, number, note="") -> dict:
     folder = os.path.join(qa(), ticket, "human")
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"pr-{repo}-{number}.md")
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(body + "\n")
+    write_text(path, body + "\n")
     card_id = place_card(pack["board"], title, lane, "ready", body=body, kind="pr-treat", ticket=ticket, key=f"{repo}#{number}",
                          pack=pack, repos=[repo])
     from .prwatch import seen, treated
@@ -2427,8 +2422,7 @@ def request_sweep() -> str:
     ask("human")
     log = os.path.join(watch_dir(), "sweep.log")
     os.makedirs(os.path.dirname(log), exist_ok=True)
-    with open(log, "a", encoding="utf-8") as handle:
-        handle.write("sweep\n")
+    append_line(log, "sweep\n")
     return "sweep"
 
 
@@ -2764,23 +2758,20 @@ def standup_send(pack, text) -> dict:
     today = time.strftime("%Y-%m-%d")
     if _read(os.path.join(folder, "standup-sent.json")).get("sent_on") == today:
         raise CockpitError(f"today's standup ({today}) was already sent")
-    with open(os.path.join(folder, "standup.md"), "w", encoding="utf-8") as handle:
-        handle.write(body + "\n")
+    write_text(os.path.join(folder, "standup.md"), body + "\n")
     sent_path = os.path.join(folder, "standup.sent")
     if not command(pack, "standup"):
         # no channel to send it to: the confirmed note is kept here, and that closes its row (it stayed a draft, so
         # Confirm seemed to do nothing)
         if os.path.isfile(sent_path):
             os.remove(sent_path)
-        with open(os.path.join(folder, "standup.kept"), "w", encoding="utf-8") as handle:
-            handle.write(body + "\n")
+        write_text(os.path.join(folder, "standup.kept"), body + "\n")
         return {"ok": True, "sent": False, "out": "standup kept: the pack has no notify.standup command to send it"}
     # The human sends the standup and sees a failure at once, so it is not kept for the Inbox.
     sent, detail = run(pack, "standup", body, key=time.strftime("%Y-%m-%d"))
     if not sent:
         raise CockpitError(detail)
-    with open(sent_path, "w", encoding="utf-8") as handle:
-        handle.write(body + "\n")
+    write_text(sent_path, body + "\n")
     _write(os.path.join(folder, "standup-sent.json"), {"day": _standup_window_day(pack, folder), "sent_on": today,
                                                         "time": time.strftime("%Y-%m-%dT%H:%M:%S")})
     return {"ok": True, "sent": True, "out": detail}

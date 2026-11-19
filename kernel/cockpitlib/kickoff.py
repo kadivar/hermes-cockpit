@@ -9,6 +9,7 @@ intake: no plan file at all) records that on a new plan instead of waiting for a
 import os
 
 from .errors import CockpitError, Conflict
+from .store import write_text
 
 RELEASE_GO = "go: release scope (recorded by the release policy)"
 OUTSIDE_GO = "go: outside work, no intake plan (recorded by the kickoff)"
@@ -154,8 +155,7 @@ def _bumps_batch(pack, mode, named, body, prompt) -> dict:
         text = kickoff_text(pack, batch, "bumps", prompt)
         folder = os.path.join(qa(), batch, "human")
         os.makedirs(folder, exist_ok=True)
-        with open(os.path.join(folder, f"{repo_name}.md"), "w", encoding="utf-8") as handle:
-            handle.write(text)
+        write_text(os.path.join(folder, f"{repo_name}.md"), text)
         skills = ((pack.get("skills") or {}).get("kickoff") or {}).get("bumps") or []
         repo_card = place_card(pack["board"], repo_title, repo_lane, "ready", body=text, skills=skills,
                                kind="bumps", ticket=batch, key=repo_name, pack=pack, repos=[repo_name])
@@ -295,8 +295,7 @@ def start(pack, mode: str, ticket: str = "", prompt: str = "", repos=(), repo: s
                  "failure videos come from it)\n")
     folder = os.path.join(qa(), ticket, "human") if ticket else os.path.join(platform_dir(), "human")
     os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(folder, f"{mode}.md"), "w", encoding="utf-8") as handle:
-        handle.write(text)
+    write_text(os.path.join(folder, f"{mode}.md"), text)
     skills = ((pack.get("skills") or {}).get("kickoff") or {}).get(mode) or []
     if mode == "rework" and named:
         from .acts import _rework_per_repo

@@ -1,10 +1,10 @@
 """After go, intake breaks the ticket into cards: per repo, the pack's chain of kinds (a worker, then a tester, then a
 reviewer, say), each the child of the one before. Intake writes the breakdown; the kernel checks it against the pack
 and the plan and makes the cards through the board."""
-import json
 import os
 
 from .errors import CockpitError
+from .store import dump_json
 
 DEFAULT_CHAIN = ("work", "tester", "review")   # the chain's tester runs the approved plan's rows; `test` is a Test kickoff
 ROLE_OF = {"work": "worker", "rework": "worker", "test": "tester", "tester": "tester", "review": "reviewer"}
@@ -168,5 +168,5 @@ def decompose(pack, ticket: str, breakdown, parent_card=None) -> dict:
     from .paths import qa
     folder = os.path.join(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
-    json.dump({"rows": rows, "cards": made}, open(os.path.join(folder, "breakdown.json"), "w", encoding="utf-8"), indent=1)
+    dump_json(os.path.join(folder, "breakdown.json"), {"rows": rows, "cards": made}, indent=1)
     return {"ok": True, "ticket": ticket, "cards": made}

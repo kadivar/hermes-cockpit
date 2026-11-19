@@ -19,6 +19,7 @@ import uuid
 
 from .errors import CockpitError
 from .pack import tracker_project, tracker_url
+from .store import dump_json
 
 
 def _config(pack) -> dict:
@@ -595,5 +596,5 @@ def titles(pack, tickets, refresh: bool = False, now=None) -> dict:
             changed = True
         if changed:
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            json.dump(kept, open(path, "w", encoding="utf-8"))
+            dump_json(path, kept)
     return {ticket: (kept.get(ticket) or {}).get("title") or "" for ticket in tickets}

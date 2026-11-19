@@ -8,6 +8,7 @@ from .localrefs import find_local_refs
 from .refusals import record
 from .store import log
 from .timeutil import iso
+from .store import append_line, copy_file, write_text
 
 
 def _payload_text(payload) -> str:
@@ -104,7 +105,7 @@ def _copy_files(payload, ticket: str, seq: str) -> None:
             continue
         ext = os.path.splitext(full)[1] or ".md"
         target = os.path.join(folder, f"{seq}-{field.replace('_file', '').replace('_', '-')}{ext}")
-        shutil.copyfile(full, target)
+        copy_file(full, target)
         payload[field] = os.path.relpath(target, home)
 
 
@@ -292,8 +293,7 @@ def _prepare(pack, ticket: str, kind: str, payload: dict, seq: str, self_id: str
         from .paths import outbox, workspace
         from .patchapply import body, rows
         path = os.path.join(outbox(), ticket, f"{seq}-body.md")
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(body(payload, rows(payload["threads_file"])))
+        write_text(path, body(payload, rows(payload["threads_file"])))
         payload["body_file"] = os.path.relpath(path, workspace())
     return waits
 
@@ -646,8 +646,7 @@ def note_read(ticket: str, line: str) -> str:
         return text
     path = _reads_path(ticket)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "a", encoding="utf-8") as handle:
-        handle.write(text + "\n")
+    append_line(path, text + "\n")
     return text
 
 

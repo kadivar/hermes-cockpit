@@ -1205,20 +1205,21 @@ def test_the_card_index_is_replaced_whole_so_a_reader_never_sees_half_a_file(env
     before = open(path, encoding="utf-8").read()
     present = sorted(os.listdir(os.path.dirname(path)))
     assert card_entry("b", "t_1") == {"kind": "worker", "ticket": "TASK-1", "key": "", "repos": ["one"], "seen": True}
-    real = json.dump
+    from cockpitlib import store
+    real = os.write
 
-    def torn(data, handle, *args, **kwargs):
-        handle.write('{"b": {"t_1": {"kind"')   # half a file, then the writer dies
+    def torn(fd, data):
+        real(fd, b'{"b": {"t_1": {"kind"')   # half a file, then the writer dies
         raise OSError("disk full")
 
-    monkeypatch.setattr(kanban.json, "dump", torn)
+    monkeypatch.setattr(store.os, "write", torn)
     for write in (lambda: remember_card("b", "t_2", "worker", "TASK-2", repos=["two"]), lambda: mark_card("b", "t_1", seen=False)):
         with pytest.raises(OSError):
             write()
         assert open(path, encoding="utf-8").read() == before
         assert card_entry("b", "t_1")["repos"] == ["one"]
         assert sorted(os.listdir(os.path.dirname(path))) == present   # the temp file is gone
-    monkeypatch.setattr(kanban.json, "dump", real)
+    monkeypatch.setattr(store.os, "write", real)
     remember_card("b", "t_2", "worker", "TASK-2", repos=["two"])
     assert card_entry("b", "t_2")["repos"] == ["two"] and sorted(os.listdir(os.path.dirname(path))) == present
 

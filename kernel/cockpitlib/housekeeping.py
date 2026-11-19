@@ -11,6 +11,7 @@ from .kanban import BoardWrites, block_reason, db_path, ticket_of
 from .lend import take_back
 from .ops import _health, _health_hold
 from .slots import claim, data_ready, free_slots, warm_slot
+from .store import dump_json, write_text
 
 
 def _db(pack):
@@ -183,9 +184,7 @@ def note_other_session(lane: str, account: str, own: str) -> dict:
                 once = [str(item) for item in loaded]
         if lane in once:
             return {"question": False, "once": True, "lane": lane}
-        open(os.path.join(folder, "own-session.json"), "w", encoding="utf-8").write(
-            json.dumps({"lane": lane, "account": account})
-        )
+        write_text(os.path.join(folder, "own-session.json"), json.dumps({"lane": lane, "account": account}))
         return {"question": False, "pending": True, "lane": lane}
     path = os.path.join(folder, "session-questions.json")
     rows = []
@@ -197,7 +196,7 @@ def note_other_session(lane: str, account: str, own: str) -> dict:
         if isinstance(loaded, list):
             rows = loaded
     rows.append({"lane": lane, "account": account})
-    open(path, "w", encoding="utf-8").write(json.dumps(rows))
+    write_text(path, json.dumps(rows))
     return {"question": True, "account": account, "lane": lane}
 
 
@@ -229,7 +228,7 @@ def _clear_noted_session() -> int:
     os.remove(path)
     if lane:
         once.append(lane)
-        open(once_path, "w", encoding="utf-8").write(json.dumps(once))
+        write_text(once_path, json.dumps(once))
     return 1
 
 
@@ -294,7 +293,7 @@ def _remember_question(lane: str, account: str) -> None:
         if str(row.get("lane") or "") == lane and str(row.get("account") or "") == account:
             return
     kept.append({"lane": lane, "account": account})
-    open(path, "w", encoding="utf-8").write(json.dumps(kept))
+    write_text(path, json.dumps(kept))
 
 
 def _answer_other_session(pack) -> int:
@@ -344,7 +343,7 @@ def _answer_other_session(pack) -> int:
             cleared.add(card)
             sent += 1
         if sent:
-            json.dump(sorted(cleared), open(cleared_path, "w", encoding="utf-8"))
+            dump_json(cleared_path, sorted(cleared))
     except sqlite3.Error as exc:
         raise RuntimeError(str(exc)) from exc
     finally:
@@ -386,7 +385,7 @@ def _load_rates() -> dict:
 def _save_rates(record: dict) -> None:
     path = _rate_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    json.dump(record, open(path, "w", encoding="utf-8"))
+    dump_json(path, record)
 
 
 def stamp_rate_limit(pack, card: str, ticket: str = "", now=None) -> dict:
@@ -716,7 +715,7 @@ def _save_logins(seen) -> None:
     from .paths import watch_dir
     folder = watch_dir()
     os.makedirs(folder, exist_ok=True)
-    json.dump(sorted(seen), open(os.path.join(folder, "login-unblocked.json"), "w", encoding="utf-8"))
+    dump_json(os.path.join(folder, "login-unblocked.json"), sorted(seen))
 
 
 def _credential_cards(connection, columns) -> list:
@@ -966,7 +965,7 @@ def slot_assign(pack) -> str:
         commented += 1
     writes.flush()
     os.makedirs(watch_dir(), exist_ok=True)
-    json.dump(told, open(path, "w", encoding="utf-8"))
+    dump_json(path, told)
     return str(commented)
 
 
@@ -985,9 +984,9 @@ def staging_audit(pack) -> str:
     findings = audit(pack)
     os.makedirs(watch_dir(), exist_ok=True)
     if findings:
-        json.dump({"findings": [str(item) for item in findings]}, open(path, "w", encoding="utf-8"))
+        dump_json(path, {"findings": [str(item) for item in findings]})
         raise CockpitError(f"vault audit: {len(findings)} findings ({findings[0]}); cockpit vault audit --fix")
-    json.dump({"stamps": stamps}, open(path, "w", encoding="utf-8"))
+    dump_json(path, {"stamps": stamps})
     return "0"
 
 

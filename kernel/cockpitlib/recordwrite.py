@@ -11,6 +11,7 @@ import json
 import os
 
 from .timeutil import iso, stamp
+from .store import dump_json
 
 IGNORED = ("last_check",)
 
@@ -41,10 +42,7 @@ def write_record(path: str, data: dict) -> bool:
 
 def _dump(path: str, data) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as handle:
-        json.dump(data, handle, indent=1)
-    os.replace(tmp, path)
+    dump_json(path, data, indent=1)
 
 
 def _checks_path(kind: str) -> str:

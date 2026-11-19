@@ -19,6 +19,7 @@ import tempfile
 import time
 
 from .errors import CockpitError
+from .store import dump_json
 
 CHECK_EVERY = 3600
 PREFLIGHT_TIMEOUT = 120
@@ -69,8 +70,7 @@ def _write_check(data: dict) -> None:
     except NeedMigrate:
         return   # no workspace bound: there is nowhere to keep the record, and nothing reads it
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(data, handle)
+    dump_json(path, data)
 
 
 KEPT = ("previous", "rolled_back_from")

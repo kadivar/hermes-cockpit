@@ -4,6 +4,7 @@ import re
 
 from .paths import qa
 from .timeutil import iso
+from .store import write_text
 
 CHANGES = "Changes (go)"
 
@@ -99,7 +100,7 @@ def init(ticket: str, body: str, decision: str, outline: bool = False) -> str:
                 new_head, sections = _parse(body)
                 names = {name for name, _body in sections}
                 kept = sections + [section for section in found if section[0] not in names]   # the outline's sections, then the go
-                open(path, "w", encoding="utf-8").write(_render(new_head, kept))
+                write_text(path, _render(new_head, kept))
         return path
     os.makedirs(os.path.dirname(path), exist_ok=True)
     head, found = _parse(show(ticket)) if os.path.isfile(path) else ("", [])
@@ -109,7 +110,7 @@ def init(ticket: str, body: str, decision: str, outline: bool = False) -> str:
     if changes:
         _put(found, CHANGES, f"{decision.split(':', 1)[-1].strip()} ({stamp})", add=True)
     _put(found, "Decision", f"{decision} ({stamp})")
-    open(path, "w", encoding="utf-8").write(_render(head, found))
+    write_text(path, _render(head, found))
     return path
 
 
@@ -133,7 +134,7 @@ def append(ticket: str, section: str, body: str) -> str:
         raise CockpitError(f"no plan for {ticket}: intake writes it at go")
     head, found = _parse(show(ticket))
     _put(found, section.strip(), f"{body.rstrip()}\n\n_{iso()}_", add=True)
-    open(path, "w", encoding="utf-8").write(_render(head, found))
+    write_text(path, _render(head, found))
     return path
 
 

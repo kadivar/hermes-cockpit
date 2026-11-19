@@ -24,6 +24,7 @@ import time
 import urllib.request
 
 from .errors import CockpitError
+from .store import append_line, dump_json
 
 FPS = 8
 MAX_SECONDS = 180
@@ -248,10 +249,7 @@ def _states() -> list:
 
 
 def _write_json(path: str, data: dict) -> None:
-    temp = f"{path}.tmp"
-    with open(temp, "w", encoding="utf-8") as handle:
-        json.dump(data, handle)
-    os.replace(temp, path)
+    dump_json(path, data)
 
 
 def _alive(pid) -> bool:
@@ -685,6 +683,5 @@ def _readme(state: dict, video: str, probe: dict, frames: int) -> str:
               f"- Tab at start: {state.get('url') or '?'}",
               f"- Duration: {probe['duration']} s at {FPS} fps ({frames} frames captured), {browser}",
               f"- Recorded: {when}" + (f" by {state['lane']}" if state.get("lane") else ""), ""]
-    with open(path, "a", encoding="utf-8") as handle:
-        handle.write("\n".join(lines) + "\n")
+    append_line(path, "\n".join(lines) + "\n")
     return path

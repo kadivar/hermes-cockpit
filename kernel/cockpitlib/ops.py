@@ -8,15 +8,15 @@ from .intents import all_intents
 from .pack import forge_org
 from .paths import platform_dir, watch_dir
 from .worktree import add, list_worktrees, repo_source
+from .store import dump_json, write_text
 
 
 def _write(path, data):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        if isinstance(data, str):
-            handle.write(data)
-            return
-        json.dump(data, handle)
+    if isinstance(data, str):
+        write_text(path, data)
+        return
+    dump_json(path, data)
 
 
 def _health(name, detail):
@@ -197,10 +197,8 @@ def standup_draft(pack, after_send: str = "refuse"):
     built = draft(pack, start.timestamp(), now)
     folder = platform_dir()
     os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(folder, "standup.md"), "w", encoding="utf-8") as handle:
-        handle.write(built["markdown"])
-    with open(os.path.join(folder, "standup.slack"), "w", encoding="utf-8") as handle:
-        handle.write(built["slack"])
+    write_text(os.path.join(folder, "standup.md"), built["markdown"])
+    write_text(os.path.join(folder, "standup.slack"), built["slack"])
     import datetime as _datetime
     _write(os.path.join(folder, "standup.json"), {"day": _datetime.date.fromtimestamp(now).isoformat(), "since": built["since"], "until": built["until"],
                                                   "items": built["items"], "drafted_at": _datetime.datetime.fromtimestamp(now).astimezone().isoformat(timespec="minutes"),

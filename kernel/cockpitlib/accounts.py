@@ -22,6 +22,7 @@ import time
 import yaml
 
 from .errors import CockpitError, PackError
+from .store import dump_json
 
 KEYS = {"origin", "identifier", "owner", "readers", "totp", "renew_days"}
 
@@ -88,7 +89,7 @@ def _state() -> dict:
 
 def _save_state(state: dict) -> None:
     os.makedirs(os.path.dirname(_state_path()), exist_ok=True)
-    json.dump(state, open(_state_path(), "w", encoding="utf-8"))
+    dump_json(_state_path(), state)
 
 
 def _key(row) -> str:

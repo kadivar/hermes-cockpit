@@ -5,6 +5,7 @@ import sqlite3
 import time
 
 from .paths import hermes_home
+from .store import dump_json
 
 
 def _databases() -> list:
@@ -331,7 +332,7 @@ def plan_windows(pack, now=None, fresh=False) -> dict:
     windows = with_last_good(reads, moment)
     record = {"at": moment, "providers": wanted, "windows": windows, "error": "; ".join(errors), "unmetered": unmetered}
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    json.dump(record, open(path, "w", encoding="utf-8"))
+    dump_json(path, record)
     return {"windows": windows, "error": record["error"], "unmetered": unmetered}
 
 

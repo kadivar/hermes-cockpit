@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import time
+from .store import dump_json
 
 EVENT = re.compile(r"^[a-z][a-z0-9_-]*$")
 TIMEOUT = 120
@@ -83,7 +84,6 @@ def notify(pack, event: str, key: str, body: str, **fields) -> dict:
     sent[key] = int(time.time())
     ledger[event] = sent
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(ledger, handle)
+    dump_json(path, ledger)
     _health(f"notify-{event}", detail)
     return {"ok": True, "sent": True, "already": False, "out": detail}

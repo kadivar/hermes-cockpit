@@ -15,6 +15,7 @@ import subprocess
 import sys
 
 from .errors import CockpitError
+from .store import dump_json
 
 RUNTIME_FILE = os.path.join("cockpit", "hermes-runtime.json")
 # Run with -c, not as a file: a script's own folder goes first on sys.path, and cockpit's module names would then
@@ -55,10 +56,7 @@ def record_runtime() -> None:
         except (OSError, ValueError):
             pass
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        temp = f"{path}.{os.getpid()}"
-        with open(temp, "w", encoding="utf-8") as handle:
-            json.dump(found, handle)
-        os.replace(temp, path)
+        dump_json(path, found)
     except Exception:
         return
 

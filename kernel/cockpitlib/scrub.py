@@ -13,6 +13,7 @@ import secrets
 import time
 
 from .paths import hermes_home
+from .store import dump_json
 
 MIN_LEN = 6
 SCAN_LIMIT = 2_000_000
@@ -123,11 +124,7 @@ def rebuild(previous=None, learned=(), wrote=False) -> dict:
     index = {"salt": salt, "min_len": MIN_LEN, "built": int(time.time()), "sources": sources}
     path = index_path()
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        os.write(fd, json.dumps(index).encode("utf-8"))
-    finally:
-        os.close(fd)
+    dump_json(path, index, mode=0o600)
     return index
 
 

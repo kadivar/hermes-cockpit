@@ -3,7 +3,7 @@
 Records are plain files that crons, lanes, the routes and the human's CLI write at the same time. `store` writes one
 whole or not at all (a temp file beside it, then a replace); any other write can be read half done. The scan reads
 kernel/cockpitlib and dashboard/cockpit for every write; each one that is not store's must be in
-tests/contract/record-writes.json, with the reason it stays as it is.
+tests/contract/record-writes.json, with the reason it stays as it is: no write of a shared record is on it.
 """
 import json
 import os
@@ -39,15 +39,13 @@ def test_the_reviewed_list_only_shrinks():
     assert gone == [], "a listed write is gone or moved onto store: take it out of tests/contract/record-writes.json"
 
 
-def test_the_reviewed_list_is_sorted_and_says_why_a_write_that_is_no_record_stays():
+def test_the_reviewed_list_is_sorted_and_says_why_each_write_stays_as_it_is():
     rows = _rows()
     keys = [(row["file"], row["function"], row["form"], row["target"]) for row in rows]
     assert keys == sorted(set(keys))
     for row in rows:
-        assert set(row) - {"reason"} == {"file", "function", "form", "target", "count", "record"}
-        assert row["count"] >= 1 and isinstance(row["record"], bool)
-        assert row["record"] or len(row.get("reason", "")) > 20, f"{row['file']} {row['function']}: a write that stays says why"
-        assert not (row["record"] and row.get("reason")), "a record write waits to move onto store: it has no reason to stay"
+        assert set(row) == {"file", "function", "form", "target", "count", "reason"}
+        assert row["count"] >= 1 and len(row["reason"]) > 20, f"{row['file']} {row['function']}: a write that stays says why"
 
 
 SAMPLE = '''

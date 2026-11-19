@@ -5,6 +5,7 @@ import time
 
 from .errors import CockpitError, Conflict
 from .paths import watch_dir
+from .store import append_line, dump_json
 
 MARK = "PRIVILEGED LOGIN NEEDED"
 TWO_FACTOR_MARK = "2FA:"   # how a lane starts the reason of a block on a 2FA step with no stored authenticator key (souls/_common.md)
@@ -31,17 +32,12 @@ def _read(name: str):
 def _write(name: str, rows) -> None:
     os.makedirs(watch_dir(), mode=0o700, exist_ok=True)
     path = _path(name)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        os.write(fd, json.dumps(rows).encode())
-    finally:
-        os.close(fd)
+    dump_json(path, rows, mode=0o600)
 
 
 def _log(line: str) -> None:
     os.makedirs(watch_dir(), mode=0o700, exist_ok=True)
-    with open(_path("admin-lends.log"), "a", encoding="utf-8") as handle:
-        handle.write(line + "\n")
+    append_line(_path("admin-lends.log"), line + "\n")
 
 
 def request_line(pack, step: str, why: str) -> str:

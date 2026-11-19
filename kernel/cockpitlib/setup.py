@@ -10,6 +10,7 @@ from .errors import CockpitError
 from .lanes import profile_dir, role_provider, seats_from
 from .pack import check_known_providers, extra_plugins_for, mcp_config, plugin_root, seat_env, seat_skills_for
 from .paths import hermes_home
+from .store import write_text
 
 # Schedules match the watcher table. --no-agent: the script is the job.
 CRON_JOBS = (
@@ -1200,7 +1201,7 @@ def seat_cockpit(lane: str) -> str:
 
 def _write(path, text) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    open(path, "w", encoding="utf-8").write(text)
+    write_text(path, text)
 
 
 def gateway_up() -> str:

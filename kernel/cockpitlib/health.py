@@ -3,6 +3,7 @@ import json
 import os
 import re
 import time
+from .store import dump_json
 
 TRANSIENT = ("timeout", "timed out", "429", "502", "503", "504", "unreachable")
 
@@ -138,4 +139,4 @@ def load(folder: str, name: str):
 
 def save(folder: str, name: str, record) -> None:
     os.makedirs(folder, exist_ok=True)
-    json.dump(record, open(os.path.join(folder, f"{name}.json"), "w", encoding="utf-8"))
+    dump_json(os.path.join(folder, f"{name}.json"), record)
