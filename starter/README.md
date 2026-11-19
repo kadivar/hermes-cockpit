@@ -7,6 +7,10 @@ is, how your team works, and what no lane may reach. This folder is the material
 copies are yours: edit them, delete what you do not use, add your own. Nothing reads this folder after the copy, and
 an update of cockpit never touches a pack.
 
+That is also why no file here carries a copyright header: a header would put this project's name on a file that
+becomes yours. In this repository the folder is under the project's licence like everything else (`REUSE.toml` at the
+root says so); the licence's terms for a copy you received still apply to that copy.
+
 ## What is here
 
 | Path | What it is | Used through |

@@ -47,9 +47,13 @@ evidence, a sentence on compatibility, the last line of `scripts/check`, and wha
 
 ## The contributor agreement
 
-The project is published under AGPL-3.0-or-later and is also offered under commercial licences. So that both stay
-possible, every contributor signs the agreement in `CLA.md` once. You keep the copyright in your contribution. A
-pull request is merged only after its author has signed.
+The project is published under AGPL-3.0-or-later (`LICENSE`) and is also offered under commercial licences
+(`COMMERCIAL.md`). So that both stay possible, every contributor signs the agreement in `CLA.md` once. You keep the
+copyright in your contribution. A pull request is merged only after its author has signed.
+
+A new source file opens with the project's two header lines (copyright and licence): `scripts/headers --write` adds
+them, and `scripts/check` fails without them. A file that cannot carry a comment is covered by `REUSE.toml`. A new
+dependency must be under a licence on the list in `docs/contributing/dependencies.md`.
 
 ## What will not be merged
 

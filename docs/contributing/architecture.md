@@ -171,6 +171,17 @@ file; `scripts/lock --check` reads them offline. After a change to a dependency,
 files. CI, the release and the self-update install from the lock:
 `pip install --require-hashes -r requirements-test.lock && pip install --no-deps -e .`
 
+Every dependency's licence must be one the project can be distributed with: [dependencies.md](dependencies.md) lists
+each locked package with its licence, and a structure test fails on one outside the list.
+
+## Copyright and licence of a file
+
+The project is under AGPL-3.0-or-later (`LICENSE`, `NOTICE`). A source file states the copyright holder and the licence
+in two comment lines at its top, after a shebang; `scripts/headers --write` adds them by file type and
+`scripts/headers --check` names a file without them. Files that cannot carry a comment or must not (Markdown, JSON,
+line-oriented data, lock files, generated and built files, the starter that becomes a user's own pack) are covered by
+`REUSE.toml`. A structure test holds that every tracked file is covered one way or the other.
+
 ## A release
 
 A release is a signed tag `v<version>` pushed to the repository; `.github/workflows/release.yml` does the rest. It

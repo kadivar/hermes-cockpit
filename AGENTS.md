@@ -61,6 +61,7 @@ Desktop's packages itself.
 | `tests/` | the suite; `tests/reports/` holds the open bug reports |
 | `docs/` | the documentation: `docs/customize/` has a recipe per extension point, `docs/security.md` the invariants, `docs/reference/` is written by `scripts/gen` |
 | `starter/` | what `cockpit init` copies into a first pack: generic skills, a soul, one script per command contract |
+| `LICENSE`, `NOTICE`, `LICENSES/`, `REUSE.toml` | the licence (AGPL-3.0-or-later), the copyright notice, and the licence of every file without a header; a new source file gets its header from `scripts/headers --write` |
 
 ## When you are stuck
 

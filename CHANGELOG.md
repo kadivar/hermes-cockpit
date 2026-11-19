@@ -85,6 +85,10 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
 
 ### Changed
 
+- **The licence is AGPL-3.0-or-later.** The project is open source under the GNU Affero General Public License,
+  version 3 or any later version, in place of the noncommercial licence it carried before publication; a commercial
+  licence is available on request (`COMMERCIAL.md`). `LICENSE` is the licence's own text, `NOTICE` names the copyright
+  holder, every source file states both in its first lines, and `REUSE.toml` covers the files that cannot.
 - **Doctor probes a newer Hermes instead of refusing it.** A newer minor is accepted, with a note, when its hooks
   answer the recorded shapes in a live probe.
 - **Doctor sorts what it finds into errors, warnings and notes.** Only an error fails doctor and setup; `--strict`

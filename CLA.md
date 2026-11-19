@@ -5,11 +5,12 @@
 > anyone to sign it. Until then it states the intent only.
 
 This agreement is between **you** (the person submitting a contribution) and **the Maintainer** (the copyright
-holder who publishes this project, named in `LICENSE`).
+holder who publishes this project, named in `NOTICE`).
 
 The project is published under the GNU Affero General Public License, version 3 or any later version
-(AGPL-3.0-or-later). The Maintainer also offers it under separate commercial licences (`COMMERCIAL.md`). This
-agreement is what makes both possible for the parts you contribute.
+(AGPL-3.0-or-later; the text is in `LICENSE`). The Maintainer also offers it under separate commercial licences
+(`COMMERCIAL.md`). This agreement is what makes both possible for the parts you contribute: you keep your copyright,
+and you grant the Maintainer the right to license your contribution under AGPL-3.0-or-later and under other terms.
 
 ## 1. What a contribution is
 
