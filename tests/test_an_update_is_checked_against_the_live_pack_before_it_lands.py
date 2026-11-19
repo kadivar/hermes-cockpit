@@ -12,7 +12,17 @@ from fastapi.testclient import TestClient
 from cockpitlib import selfupdate
 from cockpitlib.errors import CockpitError
 from dashboard.cockpit.api import router
-from tests.updatekit import git, install
+def _beside(name):
+    """A helper module beside this file, loaded by its path: the name `tests` may resolve to another folder on a machine
+    whose checkout sits next to one."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(f"cockpit_tests_{name}", os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+git, install = _beside("updatekit").git, _beside("updatekit").install
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))

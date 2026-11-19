@@ -12,7 +12,18 @@ import pytest
 from cockpitlib import cli, doctor, hermesrt, hookprobe
 from cockpitlib.errors import CockpitError
 from cockpitlib.pack import load
-from tests.hermes_contract import CONTRACT, as_hermes_process
+def _beside(name):
+    """A helper module beside this file, loaded by its path: the name `tests` may resolve to another folder on a machine
+    whose checkout sits next to one."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(f"cockpit_tests_{name}", os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{name}.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_recorded = _beside("hermes_contract")
+CONTRACT, as_hermes_process = _recorded.CONTRACT, _recorded.as_hermes_process
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))

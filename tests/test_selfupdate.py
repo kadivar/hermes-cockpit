@@ -36,8 +36,11 @@ def _plugin_pair(tmp_path):
     (seed / "desktop" / "plugin.js").write_text("export {}\n", encoding="utf-8")
     (seed / "kernel" / "cockpitlib").mkdir(parents=True)
     (seed / "kernel" / "cockpitlib" / "a.py").write_text("x = 1\n", encoding="utf-8")
-    from tests.updatekit import launcher
-    launcher(seed)   # the update runs the incoming tree's own `bin/cockpit pack check` before it moves: this one passes
+    import importlib.util   # by path: the name `tests` may resolve to another folder beside this checkout
+    spec = importlib.util.spec_from_file_location("cockpit_tests_updatekit", os.path.join(os.path.dirname(os.path.abspath(__file__)), "updatekit.py"))
+    kit = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(kit)
+    kit.launcher(seed)   # the update runs the incoming tree's own `bin/cockpit pack check` before it moves: this one passes
     _git(str(seed), "add", "-A")
     _git(str(seed), "commit", "-q", "-m", "first")
     _git(str(seed), "remote", "add", "origin", str(origin))
