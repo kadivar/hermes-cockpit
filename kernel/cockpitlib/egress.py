@@ -260,6 +260,8 @@ def check(command: str, extra_deny=(), production_hosts=(), sacred=(), infra_pat
     for pattern in list(KERNEL_DENY) + list(extra_deny or []):
         if re.search(pattern, text):
             return _blocked(f"a denied command (rule {pattern[:80]})")
+    if _git_push(text):
+        return _blocked("a denied command (git push, behind git's own options)")
     if _wide_search(text):
         return _blocked("a search of a whole disk or home folder: search one project root")
     if _commit_skips_hooks(text):
@@ -639,6 +641,20 @@ def _git_verb(argv: list) -> tuple:
     if index >= len(argv):
         return "", []
     return argv[index], argv[index + 1:]
+
+
+def _git_push(text: str) -> bool:
+    """A push the kernel's pattern does not see, because git's own options stand between `git` and the verb (`git -C dir
+    push`, `-c k=v`, `--git-dir=…`, `--no-pager`): the argv is read, behind wrappers and inside inner shell lines. A
+    line the fence cannot read is a push when it names git and then push."""
+    for argv in _argvs(text):
+        if argv[0] == UNREADABLE:
+            if re.search(r"(?<![\w/.-])git(?![\w-])[\s\S]*\bpush\b", argv[1]):
+                return True
+            continue
+        if _git_verb(argv)[0] == "push":
+            return True
+    return False
 
 
 def _option_name(arg: str) -> str:
