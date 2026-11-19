@@ -3,7 +3,7 @@ import os
 import re
 
 from fastapi import APIRouter, Depends, HTTPException
-from starlette.requests import HTTPConnection
+from fastapi.requests import HTTPConnection   # fastapi's own name for it: the project declares fastapi, not what it is built on
 
 from cockpitlib.errors import NeedMigrate
 from cockpitlib.paths import pack_path
