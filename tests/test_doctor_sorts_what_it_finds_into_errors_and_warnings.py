@@ -617,10 +617,11 @@ def test_the_event_list_is_exactly_what_kernel_code_sends():
         text = open(os.path.join(folder, name), encoding="utf-8").read()
         if "from .notify import" not in text:
             continue
-        sent.update(re.findall(r"""\bnotify\(pack, "([a-z_]+)\"""", text))
-        sent.update(re.findall(r"""\bcommand\(pack, "([a-z_]+)"\)""", text))
+        # a call the formatter wrapped opens its bracket on one line and names the event on the next
+        sent.update(re.findall(r"""\bnotify\(\s*pack,\s*"([a-z_]+)\"""", text))
+        sent.update(re.findall(r"""\bcommand\(\s*pack,\s*"([a-z_]+)",?\s*\)""", text))
         if 'notify(pack, f"ci_{what}"' in text:
-            states.update(re.findall(r"""_announce\(pack, ticket, sha, "([a-z_]+)"\)""", text))
+            states.update(re.findall(r"""_announce\(\s*pack,\s*ticket,\s*sha,\s*"([a-z_]+)",?\s*\)""", text))
     assert sent == set(notify.EVENTS) and len(notify.EVENTS) == len(set(notify.EVENTS))
     assert states == set(notify.CI_STATES)
     assert (
