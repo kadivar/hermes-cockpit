@@ -72,8 +72,8 @@ post({ type: 'ready' }); sendSize();
 </script></body></html>`
   const src = useMemo(() => 'data:text/html;charset=utf-8,' + encodeURIComponent(page), [id])
   const st = state
-  return h('div', { onClick: onClose, style: { position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,.72)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2vh 2vw' } },
-    h('div', { onClick: (e) => { e.stopPropagation(); send({ type: 'focus' }) }, className: 'rounded-lg border flex flex-col', style: { borderColor: stroke, background: '#0d1117', width: '96vw', height: '96vh', overflow: 'hidden' } },
+  return h('div', { role: 'presentation', onClick: onClose, style: { position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,.72)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2vh 2vw' } },
+    h('div', { role: 'presentation', onClick: (e) => { e.stopPropagation(); send({ type: 'focus' }) }, className: 'rounded-lg border flex flex-col', style: { borderColor: stroke, background: '#0d1117', width: '96vw', height: '96vh', overflow: 'hidden' } },
       h('div', { className: 'flex items-center gap-2 px-3 py-1.5 text-xs', style: { borderBottom: `1px solid ${stroke}`, background: 'var(--ui-bg-elevated, #1e1e1e)' } },
         h('span', { className: 'font-medium' }, ticket === 'own' ? 'coding tool · yours' : `${ticket} · coding tool`),
         st.session ? h('span', { style: mono, title: 'your session for this ticket; it persists until the flow ends' }, st.session.slice(0, 8)) : null,

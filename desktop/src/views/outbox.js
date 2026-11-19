@@ -50,7 +50,7 @@ function Attach({ ticket, files, setFiles }) {
     h('label', { className: 'rounded border px-2 py-0.5 cursor-pointer', style: { borderColor: stroke, color: 'var(--ui-text-secondary)' } }, '📎 Attach files',
       h('input', { type: 'file', multiple: true, style: { display: 'none' }, onChange: (e) => { uploadFiles(ticket, e.target.files, setFiles); e.target.value = '' } })),
     h('span', { style: sub }, files.length ? '' : 'screenshots, recordings, logs — or paste an image into the text box'),
-    ...files.map((f) => h('span', { key: f.path, className: 'rounded border px-1', style: { borderColor: stroke }, title: f.path }, f.name, ' ', h('button', { type: 'button', onClick: () => setFiles(files.filter((x) => x.path !== f.path)), style: sub }, '✕'))))
+    ...files.map((f) => h('span', { key: f.path, className: 'rounded border px-1', style: { borderColor: stroke }, title: f.path }, f.name, ' ', h('button', { type: 'button', onClick: () => setFiles(files.filter((x) => x.path !== f.path)), style: sub, 'aria-label': `remove ${f.name}` }, '✕'))))
 }
 const onPasteImages = (ticket, setFiles) => (e) => { const items = Array.from(e.clipboardData?.items || []).filter((i) => i.kind === 'file'); if (items.length) { e.preventDefault(); uploadFiles(ticket, items.map((i) => i.getAsFile()), setFiles) } }
 // what you found missing on a delivered PR: straight to the worker on the branch (tester and reviewer behind it); the push updates the PR

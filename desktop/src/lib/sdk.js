@@ -5,13 +5,19 @@
 import { host, haptic, useQuery, useQueryClient, ROUTES_AREA, SIDEBAR_NAV_AREA, SandboxedFrame } from '@hermes/plugin-sdk'
 import { useState, useEffect } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
+import { pressable } from './a11y.js'
 
 let CTX = null
 const KEY = ['cockpit', 'list']
 const OPEN = new Set(['pending', 'endorsed', 'held', 'returned', 'posted'])
 const POLL_MS = 10000
 
-const h = (tag, props, ...children) => (children.length > 1 ? jsxs(tag, { ...props, children }) : jsx(tag, { ...props, children: children[0] }))
+// every element goes through pressable (lib/a11y.js): one with a click handler that is no native control gets a role, a
+// place in the tab order and Enter/Space; a button that shows only a sign is named by its title
+const h = (tag, props, ...children) => {
+  const given = pressable(tag, props, children)
+  return children.length > 1 ? jsxs(tag, { ...given, children }) : jsx(tag, { ...given, children: children[0] })
+}
 const sub = { color: 'var(--ui-text-tertiary)' }
 const mono = { fontFamily: 'var(--ui-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)' }
 const stroke = 'var(--ui-stroke-secondary)'
@@ -198,7 +204,7 @@ function Section({ title, open: initial = false, color, extra, children }) {
   const [open, setOpen] = useState(Boolean(initial))
   return h('div', { className: 'rounded border', style: { borderColor: color || stroke } },
     h('div', { className: 'flex items-center gap-2 px-2 py-1 cursor-pointer select-none', onClick: () => setOpen(!open), style: { background: 'rgba(127,127,127,.06)' } },
-      h('span', { style: sub }, open ? '▾' : '▸'), h('span', { className: 'font-medium', style: color ? { color } : {} }, title), extra ? h('span', { className: 'ml-auto flex gap-1', onClick: (e) => e.stopPropagation() }, extra) : null),
+      h('span', { style: sub }, open ? '▾' : '▸'), h('span', { className: 'font-medium', style: color ? { color } : {} }, title), extra ? h('span', { className: 'ml-auto flex gap-1', role: 'presentation', onClick: (e) => e.stopPropagation() }, extra) : null),
     open ? h('div', { className: 'px-2.5 py-2 cockpit-section' }, children) : null)
 }
 

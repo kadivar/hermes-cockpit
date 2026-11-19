@@ -38,8 +38,8 @@ function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
     } catch (e) { host.notifyError(e, 'verdict failed') } finally { setBusy(false) }
   }
   const title = (id) => (byId[id] && byId[id].title) || id
-  return h('div', { onClick: onClose, style: { position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,.72)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '3vh 3vw' } },
-    h('div', { onClick: (e) => e.stopPropagation(), className: 'rounded-lg border flex flex-col text-xs', style: { borderColor: stroke, background: 'var(--ui-bg-elevated, #1e1e1e)', width: '94vw', height: '94vh', overflow: 'hidden' } },
+  return h('div', { role: 'presentation', onClick: onClose, style: { position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,.72)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '3vh 3vw' } },
+    h('div', { role: 'presentation', onClick: (e) => e.stopPropagation(), className: 'rounded-lg border flex flex-col text-xs', style: { borderColor: stroke, background: 'var(--ui-bg-elevated, #1e1e1e)', width: '94vw', height: '94vh', overflow: 'hidden' } },
       h('div', { className: 'flex items-center gap-2 px-3 py-1.5', style: { borderBottom: `1px solid ${stroke}` } },
         h('span', { className: 'font-medium text-sm' }, `${repo} #${number}`), c ? h('span', { className: 'truncate' }, c.title) : null, c ? h('span', { style: sub }, `${c.author} · merged ${ago(c.merged_at)} ago`) : null,
         h('span', { className: 'ml-auto flex items-center gap-1' }, c ? btn('PR on the forge', () => openWeb(c.url)) : null, c && !c.seen ? btn('Mark as seen', onSeen, { accent: true }) : null, c && c.seen ? btn('Undo seen', onUnseen) : null, btn('✕ close', onClose))),
@@ -112,7 +112,7 @@ function MapGraph({ nodes, byId, counts, inherited, onPick, picked }) {
       n.kind === 'feature' ? label(n, p, 8.5, -(r + 4), total(n.id) > 0) : null,
       badge(p, r, n.id)) }
   return h('div', { className: 'relative h-full w-full', style: { background: 'radial-gradient(ellipse at center, rgba(56,139,253,.07), transparent 60%)' } },
-    h('svg', { viewBox: `${vb.x} ${vb.y} ${vb.w} ${vb.h}`, style: { width: '100%', height: '100%', display: 'block', cursor: drag.current ? 'grabbing' : 'grab' }, onWheel, onMouseDown: onDown, onMouseMove: onMove, onMouseUp: onUp, onMouseLeave: onUp, onClick: () => onPick(null) },
+    h('svg', { viewBox: `${vb.x} ${vb.y} ${vb.w} ${vb.h}`, style: { width: '100%', height: '100%', display: 'block', cursor: drag.current ? 'grabbing' : 'grab' }, onWheel, onMouseDown: onDown, onMouseMove: onMove, onMouseUp: onUp, onMouseLeave: onUp, role: 'presentation', onClick: () => onPick(null) },
       h('defs', null, h('filter', { id: 'ppsoft' }, h('feGaussianBlur', { stdDeviation: 1.2 }))),
       h('circle', { cx: W / 2, cy: H / 2, r: 300, fill: 'none', stroke: 'rgba(127,127,127,.15)', strokeDasharray: '3 5' }),
       h('circle', { cx: W / 2, cy: H / 2, r: nodes.filter((n) => n.kind === 'component').length > 12 ? 150 : 125, fill: 'none', stroke: 'rgba(201,138,0,.18)', strokeDasharray: '3 5' }),
@@ -126,7 +126,7 @@ function MapGraph({ nodes, byId, counts, inherited, onPick, picked }) {
 function MapPopover({ node, byId, changes, onDetails, onClose, onOpenChange, onRead, base = 'the base branch' }) {
   const title = (id) => (byId[id] && byId[id].title) || id
   const unread = changes.filter((c) => !c.seen && c.status !== 'skipped')
-  return h('div', { className: 'absolute rounded-lg border text-xs flex flex-col gap-2 p-3', style: { right: '1rem', top: '1rem', width: '26rem', maxHeight: 'calc(100% - 2rem)', overflow: 'auto', background: 'var(--ui-bg-elevated, #1e1e1e)', borderColor: 'var(--ui-accent)', boxShadow: '0 8px 30px rgba(0,0,0,.45)' }, onClick: (e) => e.stopPropagation() },
+  return h('div', { className: 'absolute rounded-lg border text-xs flex flex-col gap-2 p-3', style: { right: '1rem', top: '1rem', width: '26rem', maxHeight: 'calc(100% - 2rem)', overflow: 'auto', background: 'var(--ui-bg-elevated, #1e1e1e)', borderColor: 'var(--ui-accent)', boxShadow: '0 8px 30px rgba(0,0,0,.45)' }, role: 'presentation', onClick: (e) => e.stopPropagation() },
     h('div', { className: 'flex items-start gap-2' },
       h('div', { className: 'min-w-0 flex-1' }, h('div', { className: 'font-medium text-sm leading-tight' }, node.title), h('div', { className: 'cockpit-head' }, node.kind + (unread.length ? ` · ${unread.length} unread` : ''))),
       h('span', { className: 'flex items-center gap-1 shrink-0' },

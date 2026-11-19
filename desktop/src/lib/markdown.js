@@ -29,8 +29,8 @@ function MermaidModal({ source, onClose }) {
   useEffect(() => { const onMsg = (e) => { const d = e.data || {}; if (d.cockpitMermaid !== id) return; if (d.height) setHeight(Math.max(300, Math.ceil(d.height) + 24)) }; window.addEventListener('message', onMsg); return () => window.removeEventListener('message', onMsg) }, [id])
   const page = mermaidPage(url, id, source, 12, 14, true)
   const src = 'data:text/html;charset=utf-8,' + encodeURIComponent(page)
-  return h('div', { onClick: onClose, style: { position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,.72)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2vh 2vw' } },
-    h('div', { onClick: (e) => e.stopPropagation(), className: 'rounded-lg border flex flex-col', style: { borderColor: stroke, background: 'var(--ui-bg-elevated, #1e1e1e)', width: '96vw', height: '96vh', overflow: 'hidden' } },
+  return h('div', { role: 'presentation', onClick: onClose, style: { position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(0,0,0,.72)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2vh 2vw' } },
+    h('div', { role: 'presentation', onClick: (e) => e.stopPropagation(), className: 'rounded-lg border flex flex-col', style: { borderColor: stroke, background: 'var(--ui-bg-elevated, #1e1e1e)', width: '96vw', height: '96vh', overflow: 'hidden' } },
       h('div', { className: 'flex items-center gap-2 px-3 py-1.5 text-xs', style: { borderBottom: `1px solid ${stroke}` } }, h('span', { className: 'font-medium' }, 'Diagram'), h('span', { style: sub }, 'Esc or click outside to close'), h('span', { className: 'ml-auto' }, btn('✕ close', onClose))),
       h('div', { style: { flex: 1, overflow: 'auto' } }, h(SandboxedFrame, { src, title: 'diagram full ' + id, style: { width: '100%', height: height + 'px', border: 0, display: 'block' } }))))
 }

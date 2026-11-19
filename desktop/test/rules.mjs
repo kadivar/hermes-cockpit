@@ -37,6 +37,16 @@ writeFileSync(
   path.join(outDir, 'react-effects.mjs'),
   "export * from 'react'\nexport function useEffect(fn) { (globalThis.__cockpitEffects ||= []).push(fn) }\n",
 )
+// every element the views make goes through this stand-in for react/jsx-runtime: it keeps each one that has a click
+// handler, and each button, with the props it was made with, for the rules at the end of this file
+writeFileSync(
+  path.join(outDir, 'jsx-record.mjs'),
+  "import * as real from 'react/jsx-runtime'\nexport const Fragment = real.Fragment\n" +
+  "const seen = (globalThis.__cockpitElements ||= [])\n" +
+  "const note = (tag, props) => { if (typeof tag === 'string' && props && (props.onClick || tag === 'button')) seen.push({ tag, props }) }\n" +
+  "export const jsx = (tag, props, key) => { note(tag, props); return real.jsx(tag, props, key) }\n" +
+  "export const jsxs = (tag, props, key) => { note(tag, props); return real.jsxs(tag, props, key) }\n",
+)
 const entry = [
   `export { default as plugin } from ${JSON.stringify(src('index.js'))}`,
   `export { OutboxPage, KickoffForm } from ${JSON.stringify(src('app.js'))}`,
@@ -61,15 +71,18 @@ const entry = [
   `export { calls } from ${JSON.stringify(path.join(here, 'sdk-stub.js'))}`,
   `export { post, CSS, openWeb, isWeb } from ${JSON.stringify(src('lib/sdk.js'))}`,
   `export { escapeHtml } from ${JSON.stringify(src('lib/markdown.js'))}`,
+  `export { pressable, iconOnly } from ${JSON.stringify(src('lib/a11y.js'))}`,
   `export * as words from ${JSON.stringify(src('lib/packwords.js'))}`,
 ].join('\n')
 const outfile = path.join(outDir, 'rules.test.mjs')
 await build({
   stdin: { contents: entry, resolveDir: root, loader: 'js' },
   bundle: true, format: 'esm', outfile, target: 'es2022', logLevel: 'silent',
-  external: ['react/jsx-runtime'],
   alias: { '@hermes/plugin-sdk': path.join(here, 'sdk-stub.js') },
-  plugins: [{ name: 'react-effects', setup(b) { b.onResolve({ filter: /^react$/ }, () => ({ path: './react-effects.mjs', external: true })) } }],
+  plugins: [{ name: 'react-effects', setup(b) {
+    b.onResolve({ filter: /^react$/ }, () => ({ path: './react-effects.mjs', external: true }))
+    b.onResolve({ filter: /^react\/jsx-runtime$/ }, () => ({ path: './jsx-record.mjs', external: true }))
+  } }],
 })
 
 globalThis.document = { head: { appendChild() {} }, createElement: () => ({ setAttribute() {}, remove() {}, textContent: '' }) }
@@ -1673,6 +1686,50 @@ test('live: the lanes are listed in the order of the pack\'s seats; the list the
   // a pack with no advisor seat, and one with no analyst: the names that are no seat still have a place
   assert.deepEqual(laneOrder(['intake', 'reviewer', 'gatekeeper', 'analyst']), ['intake', 'orchestrator', 'reviewer', 'gatekeeper', 'analyst', TOOL_PROFILE, 'default'])
   assert.deepEqual(laneOrder(['reviewer', 'gatekeeper', 'advisor']), ['orchestrator', 'reviewer', 'gatekeeper', TOOL_PROFILE, 'advisor', 'default'])
+})
+
+// ---------- a page that can be used without a mouse ----------
+// Every test above rendered views through the recording jsx: these rules read what those renders made.
+const NATIVE = new Set(['button', 'a', 'input', 'select', 'textarea', 'summary', 'label', 'option'])
+const shown = (e) => `<${e.tag}> ${e.props.title || e.props.className || JSON.stringify(e.props.style || {})}`.slice(0, 120)
+test('keys: every element with a click handler is a native control, or has a role, a tab stop and a key handler', () => {
+  const made = globalThis.__cockpitElements.filter((e) => e.props.onClick && !NATIVE.has(e.tag))
+  // the rule is not about nothing: the rows, groups, tiles and cards of the views were made
+  assert.ok(new Set(made.map(shown)).size >= 12, `only ${new Set(made.map(shown)).size} kinds of clickable element were rendered`)
+  const bare = made.filter((e) => e.props.role !== 'presentation' &&
+    !(e.props.role && typeof e.props.onKeyDown === 'function' && e.props.tabIndex === 0))
+  assert.deepEqual([...new Set(bare.map(shown))], [])
+  // what only catches a click (a dialog's body, its backdrop) is no control and takes no tab stop
+  const caught = made.filter((e) => e.props.role === 'presentation')
+  assert.ok(caught.length > 0 && caught.every((e) => e.props.tabIndex == null))
+})
+test('keys: Enter and Space press a clickable element; another key, a handled key and a key from inside it do not', () => {
+  const { pressable } = mod
+  let pressed = 0; const keys = []
+  const row = pressable('div', { onClick: () => { pressed += 1 }, onKeyDown: (e) => keys.push(e.key), className: 'x' }, [])
+  assert.equal(row.role, 'button'); assert.equal(row.tabIndex, 0); assert.equal(row.className, 'x')
+  const key = (k, over = {}) => { const e = { key: k, target: row, currentTarget: row, defaultPrevented: false, preventDefault() { this.defaultPrevented = true }, ...over }; row.onKeyDown(e); return e }
+  assert.ok(key('Enter').defaultPrevented); assert.ok(key(' ').defaultPrevented); assert.equal(pressed, 2)
+  key('a'); key('Escape'); key('Enter', { defaultPrevented: true }); key(' ', { target: {} })
+  assert.equal(pressed, 2); assert.deepEqual(keys, ['Enter', ' ', 'a', 'Escape', 'Enter', ' '])   // the element's own handler hears every key
+  // what is left as it was written: a native control, an element that names its own role, one without a handler, a component
+  const own = { onClick() {}, role: 'presentation' }
+  assert.equal(pressable('div', own, []), own)
+  for (const tag of NATIVE) { if (tag === 'button') continue; const p = { onClick() {} }; assert.equal(pressable(tag, p, []), p) }
+  const plain = { className: 'x' }; assert.equal(pressable('div', plain, []), plain); assert.equal(pressable('div', null, []), null)
+  const part = { onClick() {} }; assert.equal(pressable(() => null, part, []), part)
+  assert.equal(pressable('span', { onClick() {}, tabIndex: -1 }, []).tabIndex, -1)   // a tab stop the view chose is kept
+})
+test('keys: a button that shows only a sign is named', () => {
+  const { pressable, iconOnly } = mod
+  assert.ok(iconOnly('✕') && iconOnly(['▾', null, false]) && iconOnly(undefined) && !iconOnly('✕ close') && !iconOnly(['▸ ', 7]))
+  assert.ok(!iconOnly(createElement('span', null, 'open')) && iconOnly(createElement('span', null, '⟳')))
+  assert.equal(pressable('button', { title: 'clear' }, ['✕'])['aria-label'], 'clear')
+  assert.equal(pressable('button', { title: 'clear', 'aria-label': 'empty the field' }, ['✕'])['aria-label'], 'empty the field')
+  const worded = { title: 'close (Esc)' }; assert.equal(pressable('button', worded, ['✕ close']), worded)
+  const untitled = { type: 'button' }; assert.equal(pressable('button', untitled, ['✕']), untitled)
+  const unnamed = globalThis.__cockpitElements.filter((e) => e.tag === 'button' && iconOnly(e.props.children) && !e.props['aria-label'])
+  assert.deepEqual([...new Set(unnamed.map(shown))], [])
 })
 
 // ---------- report ----------

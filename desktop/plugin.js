@@ -2,11 +2,46 @@
 import { host, haptic, useQuery, useQueryClient, ROUTES_AREA, SIDEBAR_NAV_AREA, SandboxedFrame } from "@hermes/plugin-sdk";
 import { useState, useEffect } from "react";
 import { jsx, jsxs } from "react/jsx-runtime";
+
+// src/lib/a11y.js
+var NATIVE = /* @__PURE__ */ new Set(["button", "a", "input", "select", "textarea", "summary", "label", "option"]);
+var WORD = /[\p{L}\p{N}]/u;
+function textOf(children) {
+  if (children == null || typeof children === "boolean") return "";
+  if (typeof children === "string" || typeof children === "number") return String(children);
+  if (Array.isArray(children)) return children.map(textOf).join("");
+  return children.props ? textOf(children.props.children) : "";
+}
+var iconOnly = (children) => !WORD.test(textOf(children));
+function pressable(tag, props, children) {
+  if (typeof tag !== "string" || !props) return props;
+  if (tag === "button") {
+    return props.title && !props["aria-label"] && iconOnly(children) ? { ...props, "aria-label": props.title } : props;
+  }
+  if (typeof props.onClick !== "function" || NATIVE.has(tag) || props.role) return props;
+  const { onClick, onKeyDown } = props;
+  return {
+    role: "button",
+    tabIndex: 0,
+    ...props,
+    onKeyDown: (e) => {
+      if (onKeyDown) onKeyDown(e);
+      if (e.defaultPrevented || e.target !== e.currentTarget || e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      onClick(e);
+    }
+  };
+}
+
+// src/lib/sdk.js
 var CTX = null;
 var KEY = ["cockpit", "list"];
 var OPEN = /* @__PURE__ */ new Set(["pending", "endorsed", "held", "returned", "posted"]);
 var POLL_MS = 1e4;
-var h = (tag, props, ...children) => children.length > 1 ? jsxs(tag, { ...props, children }) : jsx(tag, { ...props, children: children[0] });
+var h = (tag, props, ...children) => {
+  const given = pressable(tag, props, children);
+  return children.length > 1 ? jsxs(tag, { ...given, children }) : jsx(tag, { ...given, children: children[0] });
+};
 var sub = { color: "var(--ui-text-tertiary)" };
 var mono = { fontFamily: "var(--ui-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)" };
 var stroke = "var(--ui-stroke-secondary)";
@@ -287,7 +322,7 @@ function Section({ title, open: initial = false, color, extra, children }) {
       { className: "flex items-center gap-2 px-2 py-1 cursor-pointer select-none", onClick: () => setOpen(!open), style: { background: "rgba(127,127,127,.06)" } },
       h("span", { style: sub }, open ? "\u25BE" : "\u25B8"),
       h("span", { className: "font-medium", style: color ? { color } : {} }, title),
-      extra ? h("span", { className: "ml-auto flex gap-1", onClick: (e) => e.stopPropagation() }, extra) : null
+      extra ? h("span", { className: "ml-auto flex gap-1", role: "presentation", onClick: (e) => e.stopPropagation() }, extra) : null
     ),
     open ? h("div", { className: "px-2.5 py-2 cockpit-section" }, children) : null
   );
@@ -387,10 +422,10 @@ function MermaidModal({ source, onClose }) {
   const src = "data:text/html;charset=utf-8," + encodeURIComponent(page);
   return h(
     "div",
-    { onClick: onClose, style: { position: "fixed", inset: 0, zIndex: 1e3, background: "rgba(0,0,0,.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: "2vh 2vw" } },
+    { role: "presentation", onClick: onClose, style: { position: "fixed", inset: 0, zIndex: 1e3, background: "rgba(0,0,0,.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: "2vh 2vw" } },
     h(
       "div",
-      { onClick: (e) => e.stopPropagation(), className: "rounded-lg border flex flex-col", style: { borderColor: stroke, background: "var(--ui-bg-elevated, #1e1e1e)", width: "96vw", height: "96vh", overflow: "hidden" } },
+      { role: "presentation", onClick: (e) => e.stopPropagation(), className: "rounded-lg border flex flex-col", style: { borderColor: stroke, background: "var(--ui-bg-elevated, #1e1e1e)", width: "96vw", height: "96vh", overflow: "hidden" } },
       h("div", { className: "flex items-center gap-2 px-3 py-1.5 text-xs", style: { borderBottom: `1px solid ${stroke}` } }, h("span", { className: "font-medium" }, "Diagram"), h("span", { style: sub }, "Esc or click outside to close"), h("span", { className: "ml-auto" }, btn("\u2715 close", onClose))),
       h("div", { style: { flex: 1, overflow: "auto" } }, h(SandboxedFrame, { src, title: "diagram full " + id, style: { width: "100%", height: height + "px", border: 0, display: "block" } }))
     )
@@ -1203,10 +1238,10 @@ post({ type: 'ready' }); sendSize();
   const st = state;
   return h(
     "div",
-    { onClick: onClose, style: { position: "fixed", inset: 0, zIndex: 1e3, background: "rgba(0,0,0,.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: "2vh 2vw" } },
+    { role: "presentation", onClick: onClose, style: { position: "fixed", inset: 0, zIndex: 1e3, background: "rgba(0,0,0,.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: "2vh 2vw" } },
     h(
       "div",
-      { onClick: (e) => {
+      { role: "presentation", onClick: (e) => {
         e.stopPropagation();
         send({ type: "focus" });
       }, className: "rounded-lg border flex flex-col", style: { borderColor: stroke, background: "#0d1117", width: "96vw", height: "96vh", overflow: "hidden" } },
@@ -1674,7 +1709,7 @@ function Attach({ ticket, files, setFiles }) {
       } })
     ),
     h("span", { style: sub }, files.length ? "" : "screenshots, recordings, logs \u2014 or paste an image into the text box"),
-    ...files.map((f) => h("span", { key: f.path, className: "rounded border px-1", style: { borderColor: stroke }, title: f.path }, f.name, " ", h("button", { type: "button", onClick: () => setFiles(files.filter((x) => x.path !== f.path)), style: sub }, "\u2715")))
+    ...files.map((f) => h("span", { key: f.path, className: "rounded border px-1", style: { borderColor: stroke }, title: f.path }, f.name, " ", h("button", { type: "button", onClick: () => setFiles(files.filter((x) => x.path !== f.path)), style: sub, "aria-label": `remove ${f.name}` }, "\u2715")))
   );
 }
 var onPasteImages = (ticket, setFiles) => (e) => {
@@ -5436,10 +5471,10 @@ function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
   const title = (id) => byId[id] && byId[id].title || id;
   return h(
     "div",
-    { onClick: onClose, style: { position: "fixed", inset: 0, zIndex: 1e3, background: "rgba(0,0,0,.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: "3vh 3vw" } },
+    { role: "presentation", onClick: onClose, style: { position: "fixed", inset: 0, zIndex: 1e3, background: "rgba(0,0,0,.72)", display: "flex", alignItems: "center", justifyContent: "center", padding: "3vh 3vw" } },
     h(
       "div",
-      { onClick: (e) => e.stopPropagation(), className: "rounded-lg border flex flex-col text-xs", style: { borderColor: stroke, background: "var(--ui-bg-elevated, #1e1e1e)", width: "94vw", height: "94vh", overflow: "hidden" } },
+      { role: "presentation", onClick: (e) => e.stopPropagation(), className: "rounded-lg border flex flex-col text-xs", style: { borderColor: stroke, background: "var(--ui-bg-elevated, #1e1e1e)", width: "94vw", height: "94vh", overflow: "hidden" } },
       h(
         "div",
         { className: "flex items-center gap-2 px-3 py-1.5", style: { borderBottom: `1px solid ${stroke}` } },
@@ -5587,7 +5622,7 @@ function MapGraph({ nodes, byId, counts, inherited, onPick, picked }) {
     { className: "relative h-full w-full", style: { background: "radial-gradient(ellipse at center, rgba(56,139,253,.07), transparent 60%)" } },
     h(
       "svg",
-      { viewBox: `${vb.x} ${vb.y} ${vb.w} ${vb.h}`, style: { width: "100%", height: "100%", display: "block", cursor: drag.current ? "grabbing" : "grab" }, onWheel, onMouseDown: onDown, onMouseMove: onMove, onMouseUp: onUp, onMouseLeave: onUp, onClick: () => onPick(null) },
+      { viewBox: `${vb.x} ${vb.y} ${vb.w} ${vb.h}`, style: { width: "100%", height: "100%", display: "block", cursor: drag.current ? "grabbing" : "grab" }, onWheel, onMouseDown: onDown, onMouseMove: onMove, onMouseUp: onUp, onMouseLeave: onUp, role: "presentation", onClick: () => onPick(null) },
       h("defs", null, h("filter", { id: "ppsoft" }, h("feGaussianBlur", { stdDeviation: 1.2 }))),
       h("circle", { cx: W / 2, cy: H / 2, r: 300, fill: "none", stroke: "rgba(127,127,127,.15)", strokeDasharray: "3 5" }),
       h("circle", { cx: W / 2, cy: H / 2, r: nodes.filter((n) => n.kind === "component").length > 12 ? 150 : 125, fill: "none", stroke: "rgba(201,138,0,.18)", strokeDasharray: "3 5" }),
@@ -5617,7 +5652,7 @@ function MapPopover({ node, byId, changes, onDetails, onClose, onOpenChange, onR
   const unread = changes.filter((c) => !c.seen && c.status !== "skipped");
   return h(
     "div",
-    { className: "absolute rounded-lg border text-xs flex flex-col gap-2 p-3", style: { right: "1rem", top: "1rem", width: "26rem", maxHeight: "calc(100% - 2rem)", overflow: "auto", background: "var(--ui-bg-elevated, #1e1e1e)", borderColor: "var(--ui-accent)", boxShadow: "0 8px 30px rgba(0,0,0,.45)" }, onClick: (e) => e.stopPropagation() },
+    { className: "absolute rounded-lg border text-xs flex flex-col gap-2 p-3", style: { right: "1rem", top: "1rem", width: "26rem", maxHeight: "calc(100% - 2rem)", overflow: "auto", background: "var(--ui-bg-elevated, #1e1e1e)", borderColor: "var(--ui-accent)", boxShadow: "0 8px 30px rgba(0,0,0,.45)" }, role: "presentation", onClick: (e) => e.stopPropagation() },
     h(
       "div",
       { className: "flex items-start gap-2" },
