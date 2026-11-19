@@ -151,7 +151,7 @@ Required output: the test's name, its failing output before the change, `CHECK p
      (or `SELF_PARSED` / `ZERO_ARGS`), registration in `COMMANDS`. Every example must parse and every verb must
      refuse an unknown flag with exit 2; `tests/contract/describe.json` pins the list.
    - **A route.** A nested `@router.get/post` inside `mount()` in `dashboard/cockpit/routes.py`, also listed in
-     `parity/contract.json`. An act goes through the same human gate as its verb.
+     `dashboard/routes.contract.json`. An act goes through the same human gate as its verb.
    - **A plugin API function.** In `kernel/cockpitlib/api.py`, additive only, with `tests/contract/cockpit-api.json`
      updated in the same commit. A changed signature is not additive: stop and propose.
    - **A page change.** Under `desktop/src`; then rebuild (see "Regenerate").
@@ -233,7 +233,7 @@ Required output: the address step 5 returned, the head commit it shows, the chec
 | the vault, logins, secrets | `kernel/cockpitlib/vault.py`, `kernel/cockpitlib/vaultbook.py`, `kernel/cockpitlib/scrub.py` | `tests/test_vault.py`, `tests/test_vaultbook.py`, `tests/test_logins_and_lends.py` |
 | slots and worktrees | `kernel/cockpitlib/slots.py`, `kernel/cockpitlib/worktree.py` | `tests/test_slot_runtime.py`, `tests/test_worktree_checkouts.py` |
 | the plugin API | `kernel/cockpitlib/api.py`, `tests/contract/cockpit-api.json` | `tests/test_plugin_api.py`, `tests/test_a_plugin_built_for_an_older_api_still_loads.py` |
-| an HTTP route | `dashboard/cockpit/routes.py`, `parity/contract.json` | `tests/test_routes.py`, `tests/test_views.py` |
+| an HTTP route | `dashboard/cockpit/routes.py`, `dashboard/routes.contract.json` | `tests/test_routes.py`, `tests/test_views.py` |
 | the Desktop page | `desktop/src`, the committed `desktop/plugin.js` | `desktop/test/rules.mjs`, `tests/test_bundle.py` |
 | updating an installation | `kernel/cockpitlib/selfupdate.py` | `tests/test_selfupdate.py`, `tests/test_an_installation_can_be_rolled_back.py` |
 | records on disk | `kernel/cockpitlib/store.py`, `kernel/cockpitlib/paths.py`, `scripts/replay` | `tests/test_a_replay_proves_two_kernels_read_the_same_records.py`, `tests/test_a_ticket_key_never_names_a_path.py` |

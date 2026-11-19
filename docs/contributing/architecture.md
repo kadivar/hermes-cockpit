@@ -14,13 +14,12 @@ Where things are, and the exact steps for the four changes people make most. For
 | `hooks/` | The shell hooks Hermes runs: `egress.py` (the fail-closed check before a lane's tool call), `cursor.py` (the editor fence), `resume-context.sh`. |
 | `hermes_side/` | Small helpers that run inside Hermes's own interpreter (board writes, usage readers, the vault store, the hook probe). They import Hermes's modules and never `cockpitlib`. |
 | `cron/` | One script per scheduled job; each runs `cockpit <verb>` through `cron/run`. |
-| `dashboard/` | The HTTP routes (`dashboard/cockpit/routes.py`, `api.py`, `vault_routes.py`) and the web dashboard's tab. |
+| `dashboard/` | The HTTP routes (`dashboard/cockpit/routes.py`, `api.py`, `vault_routes.py`), the list of them a test calls one by one (`routes.contract.json`), and the web dashboard's tab. |
 | `desktop/` | The Desktop pages: sources in `desktop/src`, bundled into the committed `desktop/plugin.js`; JS tests in `desktop/test`. |
 | `souls/` | The kernel's role prompt for each kind of seat, and the rules common to all. |
 | `prompts/` | Named prompts a soul includes (`{{prompt:name}}`); a pack may replace one. |
 | `skills/` | Cockpit's own skills, which every seat reaches as `cockpit:<name>`. |
 | `packs/` | Two fixture packs for the tests. They are not examples to copy. |
-| `parity/` | The contract the Desktop page is held to: the routes it calls and its stylesheet. |
 | `scripts/` | `check` (everything CI runs, as one command), `test` (the suite), `gen` (the generated references and schemas), `gen-pointers` (the entry files other coding assistants read), `replay` (two kernels on the same records). |
 | `starter/` | The starter pack: the skills, the soul and the scripts `cockpit init` copies into a new pack. |
 | `AGENTS.md`, `.agents/` | The guide a coding assistant reads and the contribute skill; the other entry files are generated pointers to them. |
@@ -91,7 +90,7 @@ House rules that explain the shape of the code:
    Start it with `pack = _guard()`, check a ticket key with `_ticket(pack, ...)`, and wrap an act in `_act(...)`.
 2. A human-only act calls `human_gate` there too: the route has no authentication of its own
    ([security.md](../security.md#trust-boundaries)).
-3. List the route in `parity/contract.json`. `tests/test_routes.py` calls every listed route.
+3. List the route in `dashboard/routes.contract.json`. `tests/test_routes.py` calls every listed route.
 4. A `GET` should read. If it must run pack code or write a file, say so in `docs/security.md`.
 
 ## Adding a Desktop view
