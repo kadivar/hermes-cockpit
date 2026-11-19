@@ -53,7 +53,8 @@ appends a section to `evidences/videos/README.md` (scenario, test record, what w
 `--record-id` and `--on-screen` are recommended, not required: a clip without them says `(not given)` on those lines.
 
 The file is `qa/<ticket>/<run>/evidences/videos/<scenario>-<slug>-repro.mp4` in a run folder of the card's own ticket; a
-taken name becomes `-take2`, `-take3`, never overwritten.
+taken name becomes `-take2`, `-take3`, never overwritten. `evidences` and `test-results.md` are the kernel's names for a
+run's evidence folder and results file; a pack may name its own (`testflow.evidence_dir`, `testflow.results_file`).
 
 Who may record:
 

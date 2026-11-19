@@ -206,76 +206,151 @@ def load(path: str) -> dict:
     return data
 
 
-def _load(path: str) -> dict:
+def _read_raw(path: str) -> dict:
+    """pack.yaml as written: a mapping, or the error that says it is not one."""
     if not _isfile(path):
         raise PackError(f"missing pack {path}")
     raw = yaml.safe_load(_open(path, encoding="utf-8"))
     if not isinstance(raw, dict):
         raise PackError("pack.yaml must be a mapping")
-    if "worker_branch_prefixes" in raw:
-        raise PackError("unknown key worker_branch_prefixes: it was removed; a ticket's code lives only in its worktree, on branch_prefix/<ticket>")
-    unknown = [key for key in raw if key not in KNOWN]
-    if unknown:
-        raise PackError(f"unknown key {unknown[0]}")
+    return raw
+
+
+REMOVED_KEY = "unknown key worker_branch_prefixes: it was removed; a ticket's code lives only in its worktree, on branch_prefix/<ticket>"
+
+
+def _begin(raw, path: str) -> dict:
+    """The pack a load works on: what the file says, with where it is."""
     data = dict(raw)
     data["_path"] = path
     data["_dir"] = os.path.dirname(path)
-    _resolve_spellings(data)
-    _require(data)
-    _ticket_pattern(data)
-    _protected_branches(data)
+    return data
+
+
+def _load(path: str) -> dict:
+    raw = _read_raw(path)
+    if "worker_branch_prefixes" in raw:
+        raise PackError(REMOVED_KEY)
+    unknown = [key for key in raw if key not in KNOWN]
+    if unknown:
+        raise PackError(f"unknown key {unknown[0]}")
+    data = _begin(raw, path)
+    for _name, step in STEPS:
+        step(data)
+    return data
+
+
+def problems(path: str) -> list:
+    """Every problem of the pack at that path, in the order a load meets them: each check of a load is run by itself,
+    so one wrong key does not hide the next. The first line is the error a load raises. A check that reads what an
+    earlier, failed check would have settled is not run and says which one it waits for; nothing is loaded or kept."""
+    path = os.path.realpath(path)
+    try:
+        raw = _read_raw(path)
+    except PackError as exc:
+        return [str(exc)]
+    found = [REMOVED_KEY] if "worker_branch_prefixes" in raw else []
+    found += [f"unknown key {key}" for key in raw if key not in KNOWN and key != "worker_branch_prefixes"]
+    data = _begin({key: value for key, value in raw.items() if key in KNOWN}, path)
+    failed = []
+    for name, step in STEPS:
+        waits = [need for need in NEEDS.get(name, ("required",)) if need in failed]
+        if waits:
+            found.append(f"{name}: not checked: depends on {waits[0]}")
+            failed.append(name)
+            continue
+        try:
+            step(data)
+        except PackError as exc:
+            found.append(str(exc))
+            failed.append(name)
+        except (TypeError, KeyError, AttributeError, ValueError, IndexError) as exc:
+            if not failed:
+                raise
+            # a check that met what an earlier failed check left unsettled, with no dependency written for it
+            found.append(f"{name}: not checked: depends on {failed[-1]} ({type(exc).__name__})")
+            failed.append(name)
+    return found
+
+
+def _skills_dir(data) -> None:
     data["skills_dir"] = _skills(data)
-    _grooming(data)
-    _bump_sequence(data)
-    _advisories(data)
-    _hours(data)
-    _runtime(data)
-    _records_dir(data)
-    _mcp_servers(data)
-    _seat_config(data)
-    _extra_plugins(data)
-    _board_workdir(data)
-    _testflow(data)
-    _lanes(data)
-    _asks(data)
-    _slots(data)
-    _providers(data)
-    _ide(data)
-    _desktop(data)
+
+
+def _standup_enabled(data) -> None:
     if not isinstance(data.get("standup_enabled", True), bool):
         raise PackError("standup_enabled is true or false")
-    _standup(data)
+
+
+def _board_done_days(data) -> None:
     if data.get("board_done_days") is not None and (not isinstance(data["board_done_days"], int) or isinstance(data["board_done_days"], bool)
                                                     or not 0 <= data["board_done_days"] <= 30):
         raise PackError("board_done_days is a whole number of days from 0 to 30")
-    _worktree_gc(data)
-    _seats(data)
-    _plugin_blocks(data)
-    _tracker(data)
-    _demo_login_origins(data)
-    _forge(data)
-    _outbox_policy(data)
-    _watchers(data)
-    _perf_export(data)
+
+
+def _awake(data) -> None:
     if data.get("awake") is not None:
         if not isinstance(data["awake"], dict) or set(data["awake"]) != {"command"}:
             raise PackError("awake takes command")
         _argv(data["awake"]["command"], "awake.command")
-    _environments(data)
-    _prompts(data)
-    _advisor(data)
-    _companions(data)
-    _policy(data)
+
+
+def _accounts(data) -> None:
     from .accounts import manifest
-    from .helpers import check as check_helpers
-    from .registry import card_kinds, check_kickoff, kickoff_modes, plugin_pages
     manifest(data)
-    check_helpers(data)
+
+
+def _helpers(data) -> None:
+    from .helpers import check
+    check(data)
+
+
+def _card_kinds(data) -> None:
+    from .registry import card_kinds
     card_kinds(data)
+
+
+def _kickoff(data) -> None:
+    from .registry import check_kickoff
     check_kickoff(data)
+
+
+def _kickoff_modes(data) -> None:
+    from .registry import kickoff_modes
     kickoff_modes(data)
+
+
+def _plugin_pages(data) -> None:
+    from .registry import plugin_pages
     plugin_pages(data)
-    return data
+
+
+def _steps() -> tuple:
+    """The checks of a load, in the order a load runs them: (name, check). A check raises PackError and may settle a
+    value in the pack it is given, which later checks read."""
+    return (
+        ("spellings", _resolve_spellings), ("required", _require), ("ticket_pattern", _ticket_pattern),
+        ("protected_branches", _protected_branches), ("skills_dir", _skills_dir), ("grooming", _grooming),
+        ("bump_sequence", _bump_sequence), ("advisories", _advisories), ("hours", _hours), ("runtime", _runtime),
+        ("records_dir", _records_dir), ("mcp_servers", _mcp_servers), ("seat_config", _seat_config), ("extra_plugins", _extra_plugins),
+        ("board_workdir", _board_workdir), ("testflow", _testflow), ("lanes", _lanes), ("asks", _asks), ("slots", _slots),
+        ("providers", _providers), ("ide", _ide), ("desktop", _desktop), ("standup_enabled", _standup_enabled), ("standup", _standup),
+        ("board_done_days", _board_done_days), ("worktree_gc", _worktree_gc), ("seats", _seats), ("plugins", _plugin_blocks),
+        ("tracker", _tracker), ("demo_login_origins", _demo_login_origins), ("forge", _forge), ("outbox", _outbox_policy),
+        ("watchers", _watchers), ("perf_export", _perf_export), ("awake", _awake), ("environments", _environments), ("prompts", _prompts),
+        ("advisor", _advisor), ("companions", _companions), ("policy", _policy), ("accounts", _accounts), ("helpers", _helpers),
+        ("card_kinds", _card_kinds), ("kickoff", _kickoff), ("kickoff_modes", _kickoff_modes), ("plugin_pages", _plugin_pages),
+    )
+
+
+# What a check reads that an earlier one settles, where it is more than the required keys: a failed check named here
+# leaves the one that waits for it unrun. Every check but the first two waits for the required keys.
+NEEDS = {
+    "spellings": (), "required": (),
+    "accounts": ("required", "companions"), "helpers": ("required", "companions"),
+    "card_kinds": ("required", "companions", "plugins"), "kickoff": ("required", "companions", "plugins"),
+    "kickoff_modes": ("required", "companions", "plugins"), "plugin_pages": ("required", "plugins"),
+}
 
 
 # A value with two spellings: (the older top-level key, the block, the block's key). Both are accepted for good.
@@ -1820,3 +1895,6 @@ def _worktree_gc(data) -> None:
     days = given.get("days")
     if days is not None and (not isinstance(days, int) or isinstance(days, bool) or not 1 <= days <= 365):
         raise PackError("worktree_gc.days is a whole number of days from 1 to 365")
+
+
+STEPS = _steps()   # after every check is defined

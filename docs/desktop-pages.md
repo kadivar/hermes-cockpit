@@ -40,7 +40,8 @@ vault when this machine can open it, else the seat store that holds the login.
 ## QA
 
 The QA page reads `qa/<ticket>/test_run_NNN/test-results.md` (a Summary table with a verdict column) and the
-`evidences/` folder.
+`evidences/` folder. The run folder, the results file, the evidence folder and the plan file are named by the pack's
+`testflow.run_dir`, `testflow.results_file`, `testflow.evidence_dir` and `testflow.plan_file`; those are their defaults.
 
 ## Platform
 

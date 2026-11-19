@@ -65,11 +65,21 @@ def _pinned(pack_file, tmp_path, monkeypatch, capsys) -> str:
     monkeypatch.setenv("COCKPIT_PACK", str(folder / "pack.yaml"))
     capsys.readouterr()
     assert main(["pack", "pin"]) == 0
-    for document in yaml.safe_load_all(capsys.readouterr().out):
-        data = yaml.safe_load((folder / "pack.yaml").read_text(encoding="utf-8"))
-        for key, value in document.items():
-            data[key] = {**data[key], **value} if isinstance(value, dict) and isinstance(data.get(key), dict) else value
-        (folder / "pack.yaml").write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    text = capsys.readouterr().out
+    files = [line[2:].split(":")[0] for line in text.splitlines() if line.startswith("# ") and line.endswith("the keys printed under it")]
+    documents = list(yaml.safe_load_all(text))
+    assert "pack.yaml" in files and len(files) == len(documents)
+
+    def merge(into, more):
+        for key, value in more.items():
+            if isinstance(value, dict) and isinstance(into.get(key), dict):
+                merge(into[key], value)
+            else:
+                into[key] = value
+    for name, document in zip(files, documents):   # each document goes into the file its first line names
+        data = yaml.safe_load((folder / name).read_text(encoding="utf-8"))
+        merge(data, document)
+        (folder / name).write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
     return str(folder / "pack.yaml")
 
 

@@ -11,7 +11,7 @@ from .setup import gateway_down, gateway_status, gateway_up, setup as do_setup
 
 
 EXAMPLES = {
-    "pack": ("cockpit pack check | cockpit pack effective [--json] [--sources] | cockpit pack explain forge.bump_batch [--json] | "
+    "pack": ("cockpit pack check [--all] | cockpit pack effective [--json] [--sources] | cockpit pack explain forge.bump_batch [--json] | "
              "cockpit pack pin [--all] [--json]"),
     "describe": "cockpit describe --json",
     "init": "cockpit init --no-production | cockpit init ~/work/shop --production-host 'app\\.example\\.test' --write",
@@ -162,8 +162,8 @@ def _pack():
 
 
 def cmd_pack(argv) -> int:
-    """cockpit pack check | effective [--json] [--sources] | explain <key> [--json] | pin [--all] [--json]: the bound
-    pack, checked; every setting with the value in force (and where it came from); one key with its meaning; the lines
+    """cockpit pack check [--all] | effective [--json] [--sources] | explain <key> [--json] | pin [--all] [--json]: the
+    bound pack, checked (with --all: every problem it has, not only the first); every setting with the value in force (and where it came from); one key with its meaning; the lines
     that write out each value the pack takes from a default that will change (with --all, from any default)."""
     if not argv:
         _header("missing argument", "cockpit pack check")
@@ -182,7 +182,7 @@ def cmd_pack(argv) -> int:
         if text:
             print(text)
         return 0
-    if "--all" in flags:
+    if "--all" in flags and words[:1] != ["check"]:
         _header("unknown option --all", "cockpit pack pin [--all] [--json]")
         return 2
     if words[:1] == ["effective"]:
@@ -201,14 +201,22 @@ def cmd_pack(argv) -> int:
         from .packeffective import explain, render_explain
         print(render_explain(explain(_pack(), words[1]), as_json="--json" in flags))
         return 0
-    if flags:   # check takes no option, as before these two verbs brought theirs
-        _header("unknown option " + flags[0], "cockpit pack check")
+    every = flags == ["--all"]
+    if flags and not every:   # check takes --all and no other option
+        _header("unknown option " + [flag for flag in flags if flag != "--all"][0], "cockpit pack check")
         return 2
-    if argv[0] != "check":
+    if words[:1] != ["check"]:
         _header("invalid value", "cockpit pack check")
         return 2
-    if _fits(argv, 1, 1, "cockpit pack check"):
+    if _fits(words, 1, 1, "cockpit pack check"):
         return 2
+    if every:   # every problem of the pack, not only the first a load stops at
+        from .pack import problems
+        found = problems(pack_path())
+        for line in found:
+            print(f"cockpit: {line}", file=sys.stderr)
+        if found:
+            return 2
     data = _pack()
     if os.environ.get("COCKPIT_ROOT") or os.environ.get("COCKPIT_WORKSPACE"):
         from .paths import root

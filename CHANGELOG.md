@@ -53,6 +53,8 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
   `rereview`, `bumps_start`), each defaulting to the words the page always printed.
 - **The Live page lists a pack's own seats in order.** The job stream sends the seats in force by kind and number, so
   a fourth worker or a second reviewer is listed beside its kind and no longer after everything else.
+- **`cockpit pack check --all`** reports every problem of a pack, where a load stops at the first; a check that waits
+  for a failed one says which. The plain `pack check` prints what it always did.
 - **A bug report is a pull request** that adds one failing test under `tests/reports/`; there is no issue tracker.
   `CONTRIBUTING.md` and `CLA.md` say how a change is proposed and under what agreement.
 - **A contribute skill** and `AGENTS.md` for a coding assistant: every wish is placed on a ladder (a pack recipe, a
