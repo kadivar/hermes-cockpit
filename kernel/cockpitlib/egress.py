@@ -32,8 +32,8 @@ _AFTER_FORGE_CLI = (
     r"\bcockpit\s+publish\b",
     r"\bcockpit\s+apply\b",
     r"\bcockpit\s+setup\b",
-    # An update replaces the code every seat runs: the human applies it and takes it back.
-    r"\bcockpit\s+update\s+(apply|rollback)\b",
+    # An update replaces the code every seat runs, and a move says where it comes from: the human's acts.
+    r"\bcockpit\s+update\s+(apply|rollback|rehome)\b",
 )
 
 
@@ -949,7 +949,8 @@ def protected(real: str) -> bool:
 
 def _secret_read(text: str) -> str:
     """A tool may not read the slot login, a vault, Hermes's credentials, or the board database."""
-    raw = str(text or "").strip()
+    # a shell drops a NUL byte from its input, so the path it would open is the token without one (and no path holds one)
+    raw = str(text or "").replace("\x00", "").strip()
     if not raw:
         return ""
     for token in re.split(r"[\s=<>]+", raw):

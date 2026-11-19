@@ -721,6 +721,16 @@ test('header: a "Chat" next to + Kick off opens your own coding tool (ticket "ow
   const modal = render(createElement(TerminalModal, { ticket: 'own', onClose() {} }))
   assert.ok(modal.includes('coding tool · yours') && !modal.includes('own · coding tool'))
 })
+test('chat: the terminal widget is part of the bundle, so the frame\'s page loads nothing from the network', () => {
+  const modal = render(createElement(TerminalModal, { ticket: 'TASK-700', onClose() {} }))
+  const frame = modal.match(/<iframe[^>]*\ssrc="([^"]*)"/)
+  assert.ok(frame, 'the frame is given its page as an address of its own')
+  const page = decodeURIComponent(decode(frame[1]).replace(/^data:text\/html;charset=utf-8,/, ''))
+  assert.ok(page.length > 250000 && page.includes('e.Terminal=') && page.includes('FitAddon') && page.includes('.xterm-viewport'), 'the widget, its fit addon and its styles are inline')
+  assert.deepEqual(page.match(/<(script|link|img|iframe)[^>]*\s(src|href)=/g), null, 'no element of the page names an address')
+  assert.ok(!/cdn\.|jsdelivr|unpkg|sourceMappingURL/.test(page), 'no content network and no source map is asked for')
+  assert.equal((page.match(/<\/script>/g) || []).length, 3, 'three scripts, each closed once: the widget, the addon, the wiring')
+})
 test('tickets and PR rows: a "Rework" opens the form that sends what is missing to the worker (tester and reviewer behind)', () => {
   const html = render(createElement(ReworkForm, { ticket: 'TASK-700', repos: ['repo-api', 'repo-lab'], onDone() {} }))
   assert.ok(html.includes('Rework TASK-700: what is missing') && html.includes('For a change of plan use Reopen instead'))

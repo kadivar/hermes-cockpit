@@ -131,3 +131,9 @@ npm test
 php artisan test --filter=ExportTest
 pytest -q tests/test_export.py
 curl https://example.test/health
+cockpit update check
+cockpit update apply --no-restart
+cockpit update rollback --to abc1234
+cockpit update rehome https://example.test/team/cockpit.git --branch main
+cockpit update rehome https://example.test/team/cockpit.git --dry-run
+cockpit update rehome --undo

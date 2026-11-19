@@ -14,4 +14,3 @@ requires_hermes: ">=0.22.2"
 platforms:
   - linux
   - macos
-  - windows

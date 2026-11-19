@@ -12,7 +12,7 @@ Every `cockpit` command. A wrong argument prints the reason, the usage and an ex
 | [`describe`](#describe) | `cockpit describe --json` |
 | [`demo`](#demo) | `cockpit demo gate [--yes] [--keep]` |
 | [`setup`](#setup) | `cockpit setup` |
-| [`update`](#update) | `cockpit update check \| cockpit update apply [--to <commit>] [--no-restart] \| cockpit update rollback [--to <commit>] [--no-restart]` |
+| [`update`](#update) | `cockpit update check \| cockpit update apply [--to <commit>] [--no-restart] \| cockpit update rollback [--to <commit>] [--no-restart] \| cockpit update rehome https://example.test/team/cockpit.git [--branch main] [--dry-run] \| cockpit update rehome --undo` |
 | [`apply`](#apply) | `cockpit apply` |
 | [`doctor`](#doctor) | `cockpit doctor [--strict] [--json] [--online]` |
 | [`up`](#up) | `cockpit up` |
@@ -122,7 +122,7 @@ Options: `--rerender`, `--seat`.
 
 ## update
 
-cockpit update check | status | apply [--to <commit>] [--no-restart] | rollback [--to <commit>] [--no-restart]: the plugin against its own repository.
+cockpit update check | status | apply [--to <commit>] [--no-restart] | rollback [--to <commit>] [--no-restart] | rehome <url> [--branch <name>] [--dry-run] | rehome --undo: the plugin against its own repository.
 
 Example:
 
@@ -130,9 +130,11 @@ Example:
 cockpit update check
 cockpit update apply [--to <commit>] [--no-restart]
 cockpit update rollback [--to <commit>] [--no-restart]
+cockpit update rehome https://example.test/team/cockpit.git [--branch main] [--dry-run]
+cockpit update rehome --undo
 ```
 
-Options: `--no-restart`, `--to`.
+Options: `--branch`, `--dry-run`, `--no-restart`, `--to`, `--undo`.
 
 ## apply
 

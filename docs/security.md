@@ -35,7 +35,7 @@ stored secret still wait for the human ([operations/unattended-publishing.md](op
   method, fields or a mutation), and HTTP writes to the code host or the tracker host;
 - reads and writes of the vault files, seat `.env` and `auth.json` files, the board database and slot login files, and
   reads of the OS keychain;
-- writes to Hermes's scheduled jobs, and cockpit's own human commands (publish, setup, update apply and rollback);
+- writes to Hermes's scheduled jobs, and cockpit's own human commands (publish, setup, update apply, rollback and rehome);
 - the pack's `production_hosts`, and destructive HTTP methods against the origins the pack marks.
 
 Each seat's Hermes config also carries an approvals deny list (`git push*`, `cockpit publish*`) that survives Hermes's
@@ -114,6 +114,14 @@ the lanes behaving.
 commit, runs **that commit's own** `pack check` against the live pack, compares the effective settings, and refuses the
 update when either fails. No flag skips it. See [operations/update.md](operations/update.md).
 
+**What an update trusts.** By default, one thing: the remote the checkout follows. Whoever can push to that branch, or
+answer for that address, decides what the next update is; the pre-flight checks that the code loads your pack, not who
+wrote it. An installation can add a second thing, a signature: with signers named (a tracked `UPDATE-SIGNERS` file in the
+installed tree, or `COCKPIT_UPDATE_SIGNERS`), an update is only ever a tag one of those signers signed, verified before
+the checkout moves, and the signers are read from the installed tree, never from the incoming one. It is opt-in; see
+[operations/update.md](operations/update.md#requiring-a-signed-tag). Dependencies are installed from a hashed lock file
+when the tree carries one.
+
 `hermes plugins update` and a manual `git pull` in the plugin folder **bypass** that pre-flight. So does anything else
 that moves the checkout. Use `cockpit update apply`.
 
@@ -127,7 +135,8 @@ nothing else:
 | The code host, through its command line (`gh api`) | the watchers read; a publish writes | the human's own login (held by that tool); repository, pull-request and review data | `forge.py`, `gh.py`, `publish.py` |
 | The git remotes of your repos (`git fetch`, `git push`) | worktrees and watchers fetch; a publish pushes | commits, with your git credentials | `gitpush.py`, `worktree.py` |
 | The plugin's own git remote (`git fetch origin`) | the hourly update check, `cockpit update` | nothing but the fetch | `selfupdate.py` |
-| The Python package index (`pip install -e .`) | `cockpit update apply`, only when `pyproject.toml` changed and the plugin has a `.venv` | the names of the plugin's dependencies | `selfupdate.py` |
+| A repository you name (`git ls-remote`, `git fetch`) | `cockpit update rehome <url>`, once, by your own hand | nothing but the fetch | `rehome.py` |
+| The Python package index (`pip install`) | `cockpit update apply`, only when `pyproject.toml` or `requirements.lock` changed and the plugin has a `.venv`. A tree with `requirements.lock` is installed from it with `--require-hashes` (every file is checked against its recorded hash), then the plugin itself with `--no-deps` | the names of the plugin's dependencies | `selfupdate.py` |
 | The tracker's URL (`tracker.url`) | tracker kind `jira`: the tracker watch reads; a publish writes | the email and API token from the two environment names in `tracker.auth_env`, as Basic auth; issue keys, comment and ticket bodies, attachments | `trackers/jira.py` |
 | Hermes's hosted connector | tracker kind `connector` (the default) | the same tracker calls, through Hermes; cockpit holds no credential | `connector.py`, `trackers/jira.py` |
 | The pack's tracker command | tracker kind `command` | the intent as JSON on standard input; for a read named in `tracker.reads`, the ticket key | `trackers/command.py` |
@@ -142,8 +151,13 @@ nothing else:
 
 Every advisory request carries the user agent `cockpit-advisories/1 (stack watch; read-only)`.
 
-The Desktop pages add two of their own, loaded by the page and not by the kernel: the terminal widget of the Chat pane
-from `cdn.jsdelivr.net`, and the diagram module from the URL in `desktop.mermaid_url` (none unless the pack names one).
+The Desktop pages add one of their own, loaded by the page and not by the kernel: the diagram module from the URL in
+`desktop.mermaid_url` (none unless the pack names one). That module is **pack-trusted code**: the pack chooses the
+address, the page imports whatever it serves with no integrity check, and it runs in a sandboxed frame that holds the
+diagram's source and nothing else of the page. Name an address you control or trust as you trust the pack itself.
+
+The terminal widget of the Chat pane is not fetched: it is part of the committed bundle, written into the terminal
+frame's own page ([THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md) names it and its licence).
 
 Everything else that leaves the machine is the lanes' own traffic (their model provider, the staging origins they
 browse), which Hermes makes, within the egress rules.
@@ -171,7 +185,8 @@ A change to cockpit never weakens these, and a contribution that does is refused
 3. **The hook fails closed.** A tool call it cannot read is blocked, and a bound pack that does not load refuses every
    tool that can reach the network or change anything, until `cockpit pack check` passes.
 4. **Hold, drop, publish and update are human acts.** A hold is the gatekeeper's or the human's; confirming, dropping,
-   returning, acknowledging, publishing, and applying or rolling back an update are the human's alone.
+   returning, acknowledging, publishing, applying or rolling back an update, and moving the installation to another
+   repository are the human's alone.
 5. **A stored secret never reaches argv, a log or a tool result.**
 6. **A doctor security check is never downgraded.** No flag, environment variable or pack key turns one into a warning.
    Each is an error, and the list of them is pinned in `tests/contract/doctor-security.json`: a check leaves it only by

@@ -21,6 +21,17 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
   that would otherwise read the source.
 - **`cockpit update apply --to <commit>`** stops an update at a named commit, and **`cockpit update rollback`** moves
   the installation back, never below a release's floor.
+- **`cockpit update rehome <url>`** moves an installation to another repository that holds the installed tree, without
+  changing a working file; `--dry-run` compares and reports, and `--undo` takes the move back.
+- **Release automation**, as files that take effect in a public repository: weekly dependency updates, static
+  analysis, the OpenSSF Scorecard, and a release from a signed tag with SBOMs and build provenance.
+- **The Chat pane's terminal widget is part of the bundle.** It was fetched from a content network each time the pane
+  opened; now the page loads nothing at run time. `THIRD-PARTY-NOTICES.md` names what the bundle carries.
+- **Hashed lock files** (`requirements.lock`, `requirements-test.lock`, written by `scripts/lock`): CI, a release and
+  the self-update install from them, every file checked against its recorded hash. `jsonschema` and `httpx` moved to
+  the `test` extra: no run-time code imports them.
+- **Updates can require a signed tag** (opt-in): with signers named in a tracked `UPDATE-SIGNERS` file or in
+  `COCKPIT_UPDATE_SIGNERS`, only a tag one of them signed is offered and applied. Without them nothing changes.
 - **An update pre-flight.** The incoming commit is run against the live pack before the checkout moves, and an update
   that would change a setting's value without declaring it is refused.
 - **`scripts/replay`** proves that a new kernel reads an installation's real records exactly as the running one does.
@@ -87,6 +98,9 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
 - **Text from outside is quoted as data** on cards and in prompts, and cockpit reads no option out of a quote.
 - The kernel's push deny reads git's own arguments, so an option between `git` and the verb does not carry a push past
   it.
+- A pack file that is not YAML, or a value whose shape no check expected, is refused as a pack error that names the
+  file or the check; it raised a raw error before.
+- A command holding a NUL byte is checked by the fence like any other; it raised an error out of the check before.
 - A changed file named like an option reaches a pack's verify command as a path.
 - A link's target in rendered markdown is never scanned again, so it cannot grow a second link or an attribute.
 - The Desktop hands an address from a record to the system only when it is a web address.

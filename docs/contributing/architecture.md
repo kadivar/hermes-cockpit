@@ -47,7 +47,7 @@ Each module's first docstring line says what it is. Grouped:
 | **Housekeeping and watchers** | `housekeeping`, `ops`, `health`, `recordwrite`, `statecommit`, `notify`, `standupnote`, `window`, `advisories/` | The minute pass; what the crons run; watcher health; committing records; notifications; the standup note; the advisory watch. |
 | **What the pages read** | `acts`, `boardview`, `lanefeed`, `lanetranscripts`, `activity`, `inbox`, `ownrows`, `mapbuild`, `render`, `chat`, `livecli`, `skilllog` | What the page buttons change; the board, Live, activity and Inbox as the pages read them; markdown to safe HTML; the chat terminal. |
 | **Usage and budget** | `usage`, `quota`, `pace`, `plan` | Token totals; provider quotas the budget gate respects; plan pace; the plan file. One more module here, named after the coding tool it reads, asks a subscription's own usage windows. |
-| **Itself** | `cli`, `api`, `describe`, `selfupdate`, `afterupdate`, `errors`, `paths`, `store`, `timeutil` | The command line; the functions a plugin may call; the kernel as data; the self-update; errors, paths, atomic records. |
+| **Itself** | `cli`, `api`, `describe`, `selfupdate`, `rehome`, `afterupdate`, `errors`, `paths`, `store`, `timeutil` | The command line; the functions a plugin may call; the kernel as data; the self-update and the move to another repository; errors, paths, atomic records. |
 
 House rules that explain the shape of the code:
 
@@ -113,12 +113,48 @@ House rules that explain the shape of the code:
   `scripts/check --quick` runs the steps before the suite. [AGENTS.md](../../AGENTS.md) and
   [CONTRIBUTING.md](../../CONTRIBUTING.md) say how a change is proposed.
 
+Two parsers read text someone else wrote, and a seeded generator holds them to it
+(`tests/test_hostile_input_never_crashes_the_shell_reader_or_the_pack_loader.py`): the fence's shell reader never raises,
+ends within a bound and never allows a line a kernel deny matches; the pack loader answers a damaged pack with a pack or
+a `PackError`. A failure names its seed and case. `FUZZ_CASES` and `FUZZ_SEED` in the environment run a longer hunt.
+
 ## Generated files
 
 `scripts/gen` writes `docs/reference/*.md` and `kernel/schema/*.schema.json` from the code, and `scripts/gen --check`
 fails when a committed one is stale. Never edit them by hand: change the table they come from. `scripts/gen-pointers`
 does the same for the entry files that point a coding assistant at `AGENTS.md`. The `generated` step of `scripts/check`
 runs both checks.
+
+## The version
+
+`plugin.yaml` states the version (it is what Hermes reads). `pyproject.toml`, `kernel/cockpitlib/__init__.py` and
+`dashboard/manifest.json` must state it literally for their own tools, and a structure test holds them equal
+(`scripts/bump --check`). `scripts/bump 1.2.3` writes all of them and moves the changelog's Unreleased entries under a
+heading for that version with today's date. Nothing else states a version.
+
+## Dependencies
+
+`pyproject.toml` declares what the code imports at run time (`dependencies`) and what only the tests need (the `test`
+extra); a structure test reads the imports and holds the two lists to them. `scripts/lock` resolves both for every
+supported Python and system and writes `requirements.lock` and `requirements-test.lock` with the hash of every release
+file; `scripts/lock --check` reads them offline. After a change to a dependency, run `scripts/lock` and commit both
+files. CI, the release and the self-update install from the lock:
+`pip install --require-hashes -r requirements-test.lock && pip install --no-deps -e .`
+
+## A release
+
+A release is a signed tag `v<version>` pushed to the repository; `.github/workflows/release.yml` does the rest. It
+verifies the tag's signature against the signers held in the repository variable `RELEASE_SIGNERS` (ssh allowed
+signers) or `RELEASE_GPG_KEYS`, runs `scripts/check`, writes the Python and npm dependency sets as CycloneDX SBOMs, and
+publishes a release whose notes are the changelog's section for that version (`scripts/bump --notes <version>`), with
+the source archive, the SBOMs and a signed build provenance for each file. Only its last job can write, and that job
+runs no code of the repository.
+
+The other workflows: `ci.yml` (the one command, on every push and pull request), `respond.yml` (the comment on a pull
+request), `codeql.yml` (static analysis) and `scorecard.yml` (the OpenSSF Scorecard). Every action is pinned to a commit
+with its version beside it, every workflow states its permissions, and a structure test holds both
+(`tests/test_every_workflow_is_pinned_and_holds_the_least_it_needs.py`): a new workflow is listed there with the jobs
+that may write.
 
 ## Adding a doctor check
 

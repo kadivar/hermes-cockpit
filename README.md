@@ -32,6 +32,8 @@ does. For the licence, see [LICENSE](LICENSE).
 
 - **Hermes** 0.22.2 or newer. Cockpit was checked against Hermes 0.22 and 0.23; `cockpit doctor` accepts a newer minor
   only when a live probe of its hooks passes, and refuses an older one.
+- **Linux or macOS.** Windows is not supported: the chat terminal needs a pseudo-terminal and the scheduled jobs are
+  shell scripts.
 - **Python** 3.11 or newer, with PyYAML (the plugin's own virtual environment provides it, see below).
 - **git**, and the code host's command line (`gh`), signed in as you.
 - **A tracker**: Jira through Hermes's connector or its REST API, or any tracker through a command of your own.

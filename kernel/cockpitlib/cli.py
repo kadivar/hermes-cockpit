@@ -16,7 +16,8 @@ EXAMPLES = {
     "demo": "cockpit demo gate [--yes] [--keep]",
     "init": "cockpit init --no-production | cockpit init ~/work/shop --production-host 'app\\.example\\.test' --write",
     "setup": "cockpit setup",
-    "update": "cockpit update check | cockpit update apply [--to <commit>] [--no-restart] | cockpit update rollback [--to <commit>] [--no-restart]",
+    "update": ("cockpit update check | cockpit update apply [--to <commit>] [--no-restart] | cockpit update rollback [--to <commit>] [--no-restart]"
+               " | cockpit update rehome https://example.test/team/cockpit.git [--branch main] [--dry-run] | cockpit update rehome --undo"),
     "apply": "cockpit apply",
     "doctor": "cockpit doctor [--strict] [--json] [--online]",
     "up": "cockpit up",
@@ -67,7 +68,7 @@ FLAGS = {
     "vault": {"--key", "--fix", "--lane", "--force"},
     "ticket": {"--force"},
     "setup": {"--rerender", "--seat"},
-    "update": {"--no-restart", "--to"},
+    "update": {"--no-restart", "--to", "--branch", "--dry-run", "--undo"},
     "describe": {"--json"},
     "demo": {"--yes", "--keep"},
     "doctor": {"--strict", "--json", "--online"},
@@ -327,25 +328,44 @@ def cmd_demo(argv) -> int:
 
 
 def cmd_update(argv) -> int:
-    """cockpit update check | status | apply [--to <commit>] [--no-restart] | rollback [--to <commit>] [--no-restart]: the
-    plugin against its own repository."""
+    """cockpit update check | status | apply [--to <commit>] [--no-restart] | rollback [--to <commit>] [--no-restart] |
+    rehome <url> [--branch <name>] [--dry-run] | rehome --undo: the plugin against its own repository."""
     from .selfupdate import apply, check, rollback, status
-    words, to, index = [], None, 0
+    words, valued, index = [], {}, 0
     while index < len(argv):
-        if argv[index] == "--to":
-            if to is not None or index + 1 >= len(argv) or not argv[index + 1].strip():
+        if argv[index] in ("--to", "--branch"):
+            if argv[index] in valued or index + 1 >= len(argv) or not argv[index + 1].strip():
                 _header("missing argument", EXAMPLES["update"])
                 return 2
-            to = argv[index + 1]
+            valued[argv[index]] = argv[index + 1]
             index += 2
             continue
         if not argv[index].startswith("--"):
             words.append(argv[index])
         index += 1
+    to = valued.get("--to")
     verb = words[0] if words else "status"
-    if verb not in ("check", "status", "apply", "rollback") or len(words) > 1 or (to is not None and verb not in ("apply", "rollback")):
+    moving = verb == "rehome"
+    undo = moving and "--undo" in argv
+    takes = {"apply": {"--to", "--no-restart"}, "rollback": {"--to", "--no-restart"},
+             "rehome": {"--undo"} if undo else {"--branch", "--dry-run"}}.get(verb, set())
+    if (verb not in ("check", "status", "apply", "rollback", "rehome") or len(words) != (2 if moving and not undo else 1 if words else 0)
+            or [flag for flag in argv if flag in FLAGS["update"] and flag not in takes and (moving or flag != "--no-restart")]):
         _header("invalid value", EXAMPLES["update"])
         return 2
+    if moving:
+        import sys
+        from .outbox import human_gate
+        from . import rehome
+        human_gate("updates")   # which repository the code comes from is the human's to say
+        done = rehome.undo() if undo else rehome.rehome(words[1], branch=valued.get("--branch") or "", dry_run="--dry-run" in argv)
+        print(json.dumps(done, indent=2))
+        line = (done.get("next") or {}).get("line") or ""
+        if line:
+            print(f"# after the move, run:\n{line}", file=sys.stderr)
+        if done.get("undo"):
+            print(f"# to take the move back, for as long as no update was applied since:\n{done['undo']}", file=sys.stderr)
+        return 0
     if verb in ("apply", "rollback"):
         import sys
         from .outbox import human_gate

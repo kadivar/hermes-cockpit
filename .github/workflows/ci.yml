@@ -38,7 +38,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - if: runner.os == 'macOS'
         run: brew install ffmpeg
-      - run: pip install -e '.[test]'
+      # the locked versions, every file checked against its recorded hash; then the plugin itself, resolving nothing
+      - run: pip install --require-hashes -r requirements-test.lock && pip install --no-deps -e .
       # everything else is the one command a contributor runs: the Desktop's packages, the generated files, the token
       # scan, the structural tests, the suite, the pages and the bundle, cheapest first
       - run: scripts/check --json
