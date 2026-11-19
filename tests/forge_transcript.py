@@ -10,7 +10,8 @@ It proves a change to the forge seam kept every call: record before, record afte
     .venv/bin/python tests/forge_transcript.py compare /some/folder/before /some/folder/after
 
 Each test writes `<node id>.calls.jsonl` (one line per call the stand-in received: its argv and the body file's content)
-and `<node id>.records.json` (the watch folder, the platform folder and each ticket's pr/ and ci/ records, as text).
+and `<node id>.records.json` (the watch folder, the platform folder and each ticket's pr/ and ci/ records, as text;
+never the store's own lock and temp files, which name a process).
 The files are raw; `compare` reads them through `canonical`, which names what differs between two runs of the same
 code (the test's temp folder, commit ids, the moment of the run) so that only a real difference is left. `--calls`
 compares the calls alone, `--records` the records alone. Exit 0: identical. Exit 1: the first differences are printed.
@@ -119,7 +120,17 @@ def watch_commands(setattr_) -> None:
     setattr_(subprocess, "run", run)
 
 
+def scratch(name: str) -> bool:
+    """Whether a file is the store's own (a lock, a temp file) and no record: store.scratch, the one rule for that. A
+    lock holds the id of the process that took it, so two runs of the same code never write the same one."""
+    from cockpitlib.store import scratch as stores_own
+
+    return stores_own(name)
+
+
 def _kept(relative: str) -> bool:
+    if scratch(relative):
+        return False
     parts = relative.split(os.sep)
     for index, part in enumerate(parts[:-1]):
         if part in RECORDED and index <= 1:
@@ -338,6 +349,8 @@ def load(folder: str) -> dict:
         if os.path.isfile(path):
             data = json.load(open(path, encoding="utf-8"))
             meta, kept = data.get("meta") or {}, data.get("records") or {}
+            # a run recorded before the recorder left them out still compares
+            kept = {name: text for name, text in kept.items() if not scratch(name)}
         canon = Canon(meta)
         path = os.path.join(folder, stem + ".calls.jsonl")
         lines = [line for line in open(path, encoding="utf-8") if line.strip()] if os.path.isfile(path) else []
