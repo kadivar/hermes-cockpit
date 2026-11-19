@@ -678,18 +678,25 @@ def test_loader_serves_screen_without_preset_path(env):
     from fastapi import FastAPI
     plugin = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     saved = list(sys.path)
+    # the dashboard modules the other tests hold are set aside and put back: a test that later patched one by name
+    # would otherwise patch a second copy, and the routes it calls would not see the patch
+    held = {name: module for name, module in sys.modules.items() if name == "dashboard" or name.startswith("dashboard.")}
     sys.path[:] = [entry for entry in sys.path if os.path.realpath(entry) != os.path.realpath(plugin)]
-    for name in list(sys.modules):
-        if name == "dashboard" or name.startswith("dashboard."):
+    for name in held:
+        del sys.modules[name]
+    try:
+        path = os.path.join(plugin, "dashboard", "plugin_api.py")
+        spec = importlib.util.spec_from_file_location("hermes_dashboard_plugin_cockpit_test", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        app = FastAPI()
+        app.include_router(module.router, prefix="/api/plugins/cockpit")
+        assert TestClient(app).get("/api/plugins/cockpit/screen").status_code == 200
+    finally:
+        sys.path[:] = saved
+        for name in [name for name in sys.modules if name == "dashboard" or name.startswith("dashboard.")]:
             del sys.modules[name]
-    path = os.path.join(plugin, "dashboard", "plugin_api.py")
-    spec = importlib.util.spec_from_file_location("hermes_dashboard_plugin_cockpit_test", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    app = FastAPI()
-    app.include_router(module.router, prefix="/api/plugins/cockpit")
-    assert TestClient(app).get("/api/plugins/cockpit/screen").status_code == 200
-    sys.path[:] = saved
+        sys.modules.update(held)
 
 
 
