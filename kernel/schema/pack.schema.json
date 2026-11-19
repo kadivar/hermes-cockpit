@@ -305,6 +305,13 @@
       "description": "What the Desktop pages do on this machine.",
       "type": "object",
       "properties": {
+        "diff_held_suffix": {
+          "description": "The end of a branch name the diff pane takes off to find the remote branch, for a repo that names no branch_suffix_when_held; empty for none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "done_recent_hours": {
           "description": "How long the Board's Done keeps a ticket in view, in hours.",
           "type": [
@@ -313,6 +320,47 @@
           ],
           "minimum": 1,
           "maximum": 720
+        },
+        "hints": {
+          "description": "Help texts of the pages that name a team's way of working, each replaceable by the pack's own words.",
+          "type": "object",
+          "properties": {
+            "bumps": {
+              "description": "What the kickoff form says a bumps kickoff does.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "bumps_start": {
+              "description": "What the Inbox says under a repo's open bump pull requests before a batch is started.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "bumps_tab": {
+              "description": "The label of the kickoff form's tab for dependency bumps.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "rereview": {
+              "description": "What the Inbox says a re-review does, after \"Re-review does\".",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "review": {
+              "description": "What the kickoff form says a PR review does.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
         },
         "live_jobs": {
           "description": "How many of the newest jobs Live's \"all\" stream merges.",
@@ -396,7 +444,7 @@
       }
     },
     "finding_labels": {
-      "description": "The tags that mark a review comment as a finding (`B:`, `Q:`), which is how a comment asks for work.",
+      "description": "The tags that mark a review comment as a finding (`B:`, `Q:`), which is how a comment asks for work; an empty list, like a value that is no list, means the kernel's own tags.",
       "type": [
         "array",
         "null"
@@ -1367,6 +1415,102 @@
       },
       "additionalProperties": false
     },
+    "standup": {
+      "description": "How the standup note reads: its headings, the order of its sections and its chat-formatted file.",
+      "type": "object",
+      "properties": {
+        "chat_file": {
+          "description": "The file beside standup.md the chat-formatted note is written to and sent from.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "order": {
+          "description": "The note's sections in the order they are printed; one left out is not printed.",
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "sections": {
+          "description": "The note's headings by section; a section left out keeps the kernel's heading.",
+          "type": "object",
+          "properties": {
+            "also": {
+              "description": "The standup note's heading for tickets with other acts only; empty hides the section.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "bumps": {
+              "description": "The standup note's heading for dependency bump batches; empty hides the section.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "closed": {
+              "description": "The standup note's heading for tickets closed; empty hides the section.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "created": {
+              "description": "The standup note's heading for tracker tickets created; empty hides the section.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "developments": {
+              "description": "The standup note's heading for our own tickets with a push or a pull request; empty hides the section.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "merged": {
+              "description": "The standup note's heading for the merged half of the developments; empty hides the section.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "opened": {
+              "description": "The standup note's heading for the opened half of the developments; empty hides the section.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "reviews": {
+              "description": "The standup note's heading for pull requests reviewed; empty hides the section.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "testings": {
+              "description": "The standup note's heading for tickets tested for a colleague; empty hides the section.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "waiting": {
+              "description": "The standup note's heading for what waits on a colleague; empty hides the section.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      }
+    },
     "standup_enabled": {
       "description": "The daily standup note, its cron and its Inbox row: on unless the pack says false.",
       "type": "boolean"
@@ -1428,10 +1572,58 @@
             "failed"
           ]
         },
+        "banners": {
+          "description": "The line a test report gives its verdict in, per outcome; a report is written and read back by them.",
+          "type": "object",
+          "properties": {
+            "in_progress": {
+              "description": "The line of a report whose run is not finished, which is held to no row.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "not_ok": {
+              "description": "The verdict line of a run with a failed row.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "ok": {
+              "description": "The verdict line of a run whose every row passed.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "evidence_dir": {
+          "description": "The folder of a test run its screenshots and videos are kept in.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "never_write": {
           "description": "Patterns of \"METHOD URL\" a tester's browser may never send, beside the kernel's own.",
           "type": [
             "array",
+            "null"
+          ]
+        },
+        "plan_file": {
+          "description": "The file of a ticket's test folder its test plan is written in.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "results_file": {
+          "description": "The file of a test run its results table is written in.",
+          "type": [
+            "string",
             "null"
           ]
         },
@@ -1458,6 +1650,13 @@
           "type": "string",
           "enum": [
             "kickoff"
+          ]
+        },
+        "title": {
+          "description": "The heading a test report starts with, by which a tracker comment is known as one.",
+          "type": [
+            "string",
+            "null"
           ]
         }
       }

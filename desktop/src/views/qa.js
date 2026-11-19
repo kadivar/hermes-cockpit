@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useQuery, CTX, h, sub, mono, stroke, btn, ago, openFile, trow, SplitList, detailHead } from '../lib/sdk.js'
 import { RichMd } from '../lib/markdown.js'
+import { runNames, evidenceRel } from '../lib/packwords.js'
 
 // ---------- QA evidence (qa/<ticket>/test_run_NNN: results table + screenshots/videos/pdf preview) ----------
 const fmtSize = (n) => n > 1e6 ? (n / 1e6).toFixed(1) + ' MB' : n > 1e3 ? Math.round(n / 1e3) + ' KB' : n + ' B'
@@ -29,10 +30,11 @@ function Viewer({ file, onClose }) {
       h('span', { className: 'ml-auto flex gap-1' }, btn('Reveal', () => CTX.os.revealPath(file.path)), btn('Open', () => openFile(file.path)), btn('✕', onClose))),
     body)
 }
-function Run({ run, ticket, onView, selected }) {
+function Run({ run, ticket, onView, selected, names }) {
   const [open, setOpen] = useState(true)
+  const named = runNames(names)
   const r = run.results; const byRel = Object.fromEntries(run.files.map((f) => [f.rel, f]))
-  const resolve = (rel) => { const k = rel.replace(/^\.?\/?evidences\//, '')
+  const resolve = (rel) => { const k = evidenceRel(rel, named.evidence)
     if (byRel[k]) return byRel[k]
     const pre = k.replace(/\*.*$/, ''); const hit = run.files.find((f) => f.rel.startsWith(pre) || f.rel.split('/').pop().startsWith(pre))
     return hit || { path: run.dir + '/' + rel.replace(/^\.?\//, ''), rel: k, kind: 'other', size: 0 } }
@@ -40,11 +42,11 @@ function Run({ run, ticket, onView, selected }) {
   const media = run.files.filter((f) => f.kind === 'image' || f.kind === 'video' || f.kind === 'pdf')
   return h('div', { className: 'rounded border', style: { borderColor: stroke } },
     h('div', { className: 'flex items-center gap-2 px-2 py-1 text-xs cursor-pointer', onClick: () => setOpen(!open), style: { background: 'rgba(127,127,127,.08)' } },
-      h('span', null, open ? '▾' : '▸'), h('span', { className: 'font-medium' }, run.name.replace('test_run_', 'Test Run ')),
-      r ? h('span', { style: sub, title: r.date_detail || '' }, r.date || '') : h('span', { style: sub }, 'no test-results.md'),
+      h('span', null, open ? '▾' : '▸'), h('span', { className: 'font-medium' }, run.name.replace('test_run_', named.title + ' ')),
+      r ? h('span', { style: sub, title: r.date_detail || '' }, r.date || '') : h('span', { style: sub }, 'no ' + named.results),
       counts ? h(Counts, { c: counts, total: r.rows.length }) : null,
       h('span', { className: 'ml-auto', style: sub }, `${run.files.length} files · ${media.length} media`),
-      btn('Reveal', () => CTX.os.revealPath(run.dir)), btn('Open', () => openFile(run.dir + '/test-results.md'))),
+      btn('Reveal', () => CTX.os.revealPath(run.dir)), btn('Open', () => openFile(run.dir + '/' + named.results))),
     open ? h('div', { className: 'flex flex-col gap-2 p-2' },
       r && (r.meta.Environment || r.meta['Under test']) ? h('div', { className: 'text-xs flex flex-col gap-0.5' },
         r.meta['Under test'] ? h('div', null, h('span', { style: sub }, 'under test: '), r.meta['Under test']) : null,
@@ -70,9 +72,9 @@ function Evidence({ ticket }) {
   if (!d.dir) return h('div', { className: 'p-2 text-xs', style: sub }, `No qa/${ticket} folder yet: the tester lane has not run a plan for this ticket.`)
   return h('div', { className: 'flex flex-col gap-2' },
     h('div', { className: 'text-xs flex items-center gap-2' }, h('span', { style: sub }, d.dir), btn('Reveal', () => CTX.os.revealPath(d.dir)),
-      d.scenarios ? h('details', { className: 'ml-auto' }, h('summary', { className: 'cursor-pointer', style: sub }, 'test plan (test-scenarios.md)'), h(RichMd, { className: 'rounded border px-3 py-1 mt-1', style: { borderColor: stroke }, html: d.scenarios })) : null),
+      d.scenarios ? h('details', { className: 'ml-auto' }, h('summary', { className: 'cursor-pointer', style: sub }, `test plan (${runNames(d.names).plan})`), h(RichMd, { className: 'rounded border px-3 py-1 mt-1', style: { borderColor: stroke }, html: d.scenarios })) : null),
     file ? h(Viewer, { file, onClose: () => setFile(null) }) : null,
-    ...d.runs.map((run) => h(Run, { key: run.name, run, ticket, onView: setFile, selected: file })),
+    ...d.runs.map((run) => h(Run, { key: run.name, run, ticket, onView: setFile, selected: file, names: d.names })),
     !d.runs.length ? h('div', { className: 'text-xs', style: sub }, 'No test runs yet.') : null,
     d.review.length ? h('div', { className: 'text-xs flex flex-wrap gap-1 items-center' }, h('span', { style: sub }, 'review files:'), ...d.review.map((f) => h('button', { key: f.rel, type: 'button', onClick: () => setFile(f), className: 'rounded border px-1 text-[0.6875rem]', style: { borderColor: stroke } }, f.rel))) : null)
 }

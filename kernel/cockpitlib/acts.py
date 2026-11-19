@@ -435,6 +435,12 @@ def fail_login(pack, card: str, reason: str) -> dict:
     return {"ok": True, "blocked": True, "reason": reason, "card": card}
 
 
+def _results_path(ticket: str) -> str:
+    """The ticket's own results file, by the bound pack's name for it."""
+    from .testflow import bound, results_file
+    return qa_of(ticket, results_file(bound()))
+
+
 def missing_plan_rows(ticket: str) -> list:
     """Plan rows that never appear in the run. No plan means nothing is missing."""
     folder = qa_of(ticket)
@@ -451,7 +457,7 @@ def missing_plan_rows(ticket: str) -> list:
                 continue
             seen.add(text)
             lines.append(text)
-    results_path = qa_of(ticket, "test-results.md")
+    results_path = _results_path(ticket)
     results = open(results_path, encoding="utf-8").read() if os.path.isfile(results_path) else ""
     missing = []
     for index, line in enumerate(lines, 1):
@@ -463,7 +469,7 @@ def missing_plan_rows(ticket: str) -> list:
 
 def _reset_named_rows(ticket: str, rows) -> list:
     """Put only the named rows back to Not run. Every other row stays as it was."""
-    path = qa_of(ticket, "test-results.md")
+    path = _results_path(ticket)
     if not os.path.isfile(path):
         return []
     wanted = {str(row) for row in rows}
@@ -512,7 +518,7 @@ def _fail_rows(text: str) -> list:
 
 def _require_fail_recordings(ticket: str) -> None:
     """Each failed row has exactly one recording."""
-    path = qa_of(ticket, "test-results.md")
+    path = _results_path(ticket)
     text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
     folder = qa_of(ticket, "recordings")
     names = os.listdir(folder) if os.path.isdir(folder) else []
@@ -555,7 +561,7 @@ def _require_test_table(ticket: str) -> None:
     missing = missing_plan_rows(ticket)
     if missing:
         raise CockpitError("missing plan row " + ",".join(missing))
-    path = qa_of(ticket, "test-results.md")
+    path = _results_path(ticket)
     text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
     from .testflow import results_still_open
     bare = [line for line in text.splitlines() if ("✅" in line or "❌" in line) and ".png" not in line]
@@ -689,7 +695,8 @@ def attach_evidence(pack, ticket: str) -> list:
     from .localrefs import find_local_refs
     origin = _public_origin(pack)
     links = []
-    shots = qa_of(ticket, "evidences")
+    from .testflow import evidence_dir
+    shots = qa_of(ticket, evidence_dir(pack))
     if os.path.isdir(shots):
         for name in sorted(os.listdir(shots)):
             if not name.endswith(".png"):
@@ -836,7 +843,7 @@ def run_listed(ticket: str, request: str, pack=None) -> str:
 def open_test_rows(ticket: str) -> None:
     """Review waits while a posted run still has an open, blocked, or human row."""
     folder = qa_of(ticket)
-    path = os.path.join(folder, "test-results.md")
+    path = _results_path(ticket)
     text = open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
     from .testflow import results_still_open
     if results_still_open(text):
@@ -2727,7 +2734,8 @@ def standup_send(pack, text) -> dict:
     body = (text or "").strip()
     folder = platform_dir()
     markdown = os.path.join(folder, "standup.md")
-    slack = os.path.join(folder, "standup.slack")
+    from .standupnote import chat_file
+    slack = os.path.join(folder, chat_file(pack))
     drafted = open(markdown, encoding="utf-8").read().strip() if os.path.isfile(markdown) else ""
     channel = open(slack, encoding="utf-8").read().strip() if drafted and os.path.isfile(slack) else ""
     if channel and (not body or body == drafted):

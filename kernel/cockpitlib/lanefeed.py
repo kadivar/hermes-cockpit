@@ -326,8 +326,9 @@ def job_stream(pack, ticket: str = "", since: str = "") -> dict:
     entries = per_lane(entries)
     running = any(item.get("status") == "running" and item.get("ticket") in tickets for item in cards)
     lanes = sorted({item.get("assignee") for item in shown if item.get("assignee")}) + [source["label"] for source in sources]
+    from .lanes import live_order
     return {"ticket": ticket, "since": since, "entries": entries, "last": entries[-1]["ts"] if entries else since,
-            "running": running, "lanes": lanes, "per_lane": PER_LANE}
+            "running": running, "lanes": lanes, "per_lane": PER_LANE, "lane_order": live_order(pack)}
 
 
 def lane_tail(pack, path: str, offset: int = -1) -> dict:

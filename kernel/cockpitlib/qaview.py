@@ -179,7 +179,9 @@ def _counts(result) -> dict:
 def index(pack=None) -> dict:
     """Every ticket with a run, newest run date first."""
     from .paths import qa
+    from .testflow import results_file
     pack = pack if pack is not None else _bound_pack()   # once for every ticket, not per folder
+    results_name = results_file(pack)
     root = qa()
     tickets = []
     for name in sorted(os.listdir(root)) if os.path.isdir(root) else []:
@@ -189,7 +191,7 @@ def index(pack=None) -> dict:
         runs = _runs_of(folder, pack)
         if not runs:
             continue
-        results = os.path.join(folder, runs[-1], "test-results.md")
+        results = os.path.join(folder, runs[-1], results_name)
         last = parse_results(results) if os.path.isfile(results) else {"rows": [], "meta": {}, "date": "", "date_detail": ""}
         tickets.append({
             "ticket": name,
@@ -211,11 +213,13 @@ def ticket(key: str, pack=None) -> dict:
     if folder is None:
         return {"ticket": key, "dir": None, "runs": [], "review": [], "scenarios": None}
     pack = pack if pack is not None else _bound_pack()
+    from .testflow import evidence_dir, plan_file, results_file, title
+    names = {"title": title(pack), "results": results_file(pack), "evidence": evidence_dir(pack), "plan": plan_file(pack)}
     runs = []
     for name in _runs_of(folder, pack):
         run_dir = os.path.join(folder, name)
-        results = os.path.join(run_dir, "test-results.md")
-        evidence = os.path.join(run_dir, "evidences")
+        results = os.path.join(run_dir, names["results"])
+        evidence = os.path.join(run_dir, names["evidence"])
         readme = os.path.join(evidence, "videos", "README.md")
         runs.append({
             "name": name,
@@ -225,7 +229,7 @@ def ticket(key: str, pack=None) -> dict:
             "readme": _markdown(read_text(readme)) if os.path.isfile(readme) else None,
         })
     runs.reverse()
-    scenarios = os.path.join(folder, "test-scenarios.md")
+    scenarios = os.path.join(folder, names["plan"])
     review = os.path.join(folder, "review")
     return {
         "ticket": key,
@@ -233,6 +237,7 @@ def ticket(key: str, pack=None) -> dict:
         "runs": runs,
         "review": list_files(review) if os.path.isdir(review) else [],
         "scenarios": _markdown(read_text(scenarios)) if os.path.isfile(scenarios) else None,
+        "names": names,
     }
 
 

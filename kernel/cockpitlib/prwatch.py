@@ -27,7 +27,55 @@ PRAISE = ("lgtm", "looks good", "nice", "thanks", "thank you")
 DEFAULT_TAGS = ("B", "CS", "Q", "PP", "NTH")
 SUGGESTION = re.compile(r"```suggestion\b")
 ACK = re.compile(r"^\s*(`?@[\w-]+`?[,:]?\s*)?(thanks|thank you|thx|got it|acknowledged|noted|lgtm|resolved|sounds good|makes sense)\b|learnings added|<summary>.{0,10}learnings", re.I | re.S)
-_LEGACY_IDS = (("rc", "inline:"), ("ic", "issue:"), ("rv", "review:"))
+# How an earlier pipeline wrote a comment id in a watch record, by its prefix: the default of migrate.yaml's
+# records.watch_id_prefixes. Installations hold records written that way.
+LEGACY_IDS = {"rc": "inline:", "ic": "issue:", "rv": "review:"}
+ID_KINDS = ("inline:", "issue:", "review:")
+_LEGACY_IDS = tuple(LEGACY_IDS.items())
+_PREFIXES = {}   # migrate.yaml path -> (its stamp, the mapping read from it)
+
+
+class SpecUnreadable(CockpitError):
+    """migrate.yaml is there and its watch id prefixes cannot be read: no pass may run as if there were none."""
+
+
+def watch_id_prefixes(pack) -> tuple:
+    """((prefix, this watch's prefix), …) for the comment ids an earlier pipeline wrote: migrate.yaml's
+    records.watch_id_prefixes, else the kernel's own three. Read once per change of the file. A file that is there and
+    cannot be read, or whose mapping is not one, raises: read as "no mapping", every comment such a record knows
+    would be announced again as new."""
+    folder = (pack or {}).get("_dir")
+    if not folder:
+        return _LEGACY_IDS
+    path = os.path.join(folder, "migrate.yaml")
+    try:
+        seen = os.stat(path)
+    except FileNotFoundError:
+        return _LEGACY_IDS
+    except OSError as exc:
+        raise SpecUnreadable(f"{path} cannot be read ({exc}), so the watch id prefixes it may give are unknown") from exc
+    stamp = (seen.st_mtime_ns, seen.st_size, seen.st_ino)
+    kept = _PREFIXES.get(path)
+    if kept is not None and kept[0] == stamp:
+        return kept[1]
+    import yaml
+    try:
+        with open(path, encoding="utf-8") as handle:
+            raw = yaml.safe_load(handle) or {}
+    except (OSError, yaml.YAMLError, UnicodeDecodeError) as exc:
+        raise SpecUnreadable(f"{path} cannot be read ({str(exc).splitlines()[0]}), so the watch id prefixes it may give are unknown") from exc
+    records = raw.get("records") if isinstance(raw, dict) else None
+    given = records.get("watch_id_prefixes") if isinstance(records, dict) else None
+    if not isinstance(raw, dict) or (records is not None and not isinstance(records, dict)):
+        raise SpecUnreadable(f"{path} is not a mapping with a records block, so the watch id prefixes it may give are unknown")
+    if given is None:
+        found = _LEGACY_IDS
+    elif not isinstance(given, dict) or not all(isinstance(old, str) and old.isalpha() and ours in ID_KINDS for old, ours in given.items()):
+        raise SpecUnreadable(f"{path} records.watch_id_prefixes maps a prefix of letters to one of {', '.join(ID_KINDS)}")
+    else:
+        found = tuple(given.items())
+    _PREFIXES[path] = (stamp, found)
+    return found
 
 
 def _tag_pattern(pack) -> "re.Pattern":
@@ -36,21 +84,42 @@ def _tag_pattern(pack) -> "re.Pattern":
     return re.compile(r"(?m)^[ \t]*(?:[-*>][ \t]*)?(?:\*\*)?[ \t]*(?:" + "|".join(re.escape(tag) for tag in tags) + r")[ \t]*(?:\*\*)?[ \t]*:")
 
 
-def legacy_id(value: str) -> str:
-    """A comment id as an earlier pipeline wrote it (rc<n>, ic<n>, rv<n>) in this watch's form; others unchanged."""
+TAG_MAX = 16   # a tag is a few letters before a colon; a longer one is a sentence that slipped in
+
+
+def finding_labels_problem(pack) -> str:
+    """What is wrong with the pack's finding_labels, as the words after the key's name, or "": it is a list of short texts. An empty list, like no key,
+    means the kernel's own tags. A value of another shape still loads, as it always did, and is read as it always was
+    (no list: the kernel's own tags; an item that is no text: its text), so this says what the pack probably meant."""
+    labels = (pack or {}).get("finding_labels")
+    if labels is None or labels == []:
+        return ""
+    if not isinstance(labels, list):
+        return (f"is {type(labels).__name__} {str(labels)[:40]!r}, not a list, so the kernel's own tags "
+                f"({', '.join(DEFAULT_TAGS)}) are used")
+    odd = [label for label in labels if not isinstance(label, str) or not label.strip() or label != label.strip() or len(label) > TAG_MAX]
+    if odd:
+        return (f"has an item that is not a tag: {str(odd[0])[:40]!r} (a tag is a text of 1 to {TAG_MAX} characters with no space "
+                f"around it, written before a colon); it is matched as written")
+    return ""
+
+
+def legacy_id(value: str, prefixes=None) -> str:
+    """A comment id as an earlier pipeline wrote it (rc<n>, ic<n>, rv<n>) in this watch's form; others unchanged. The
+    prefixes are the pack's (watch_id_prefixes), else the kernel's own."""
     text = str(value or "")
-    for prefix, ours in _LEGACY_IDS:
+    for prefix, ours in _LEGACY_IDS if prefixes is None else prefixes:
         if text.startswith(prefix) and text[len(prefix):].isdigit():
             return ours + text[len(prefix):]
     return text
 
 
-def known_ids(previous: dict) -> set:
+def known_ids(previous: dict, prefixes=None) -> set:
     """Every comment id the record already knows: its ids and the baseline an earlier pipeline kept, in this watch's form."""
     found = set()
     for key in ("ids", "baseline"):
         for value in previous.get(key) or []:
-            found.add(legacy_id(value))
+            found.add(legacy_id(value, prefixes))
     return found
 
 
@@ -363,7 +432,7 @@ def opened_here(ticket: str, repo: str, number) -> bool:
     return False
 
 
-def first_baseline(previous: dict, ids: list, opened: bool, created: float, now: float) -> set:
+def first_baseline(previous: dict, ids: list, opened: bool, created: float, now: float, prefixes=None) -> set:
     """The comment ids that are not news on this read.
 
     At first sight of a PR someone else opened, or the human opened by hand, what is on it is what the pipeline worked
@@ -375,13 +444,14 @@ def first_baseline(previous: dict, ids: list, opened: bool, created: float, now:
         return set() if opened else set(ids)
     if opened and not previous.get("first_sight") and not (previous.get("new") or []) and created and now - created < HEAL_SECONDS:
         return set()
-    return known_ids(previous)
+    return known_ids(previous, prefixes)
 
 
 def read(pack, forge, ticket: str, repo: str, number, now: float) -> dict:
     """Read one PR and merge it into its record."""
     from .forges import seam
     forge = seam(forge)
+    prefixes = watch_id_prefixes(pack)
     path = record_path(ticket, repo, number)
     previous = _read(path)
     pull = forge.pr(repo, number)
@@ -395,7 +465,7 @@ def read(pack, forge, ticket: str, repo: str, number, now: float) -> dict:
     record["state"] = "merged" if record["merged"] else str(pull.get("state") or "open").lower()
     record["role"] = previous.get("role") or ("author" if record["author"] in ("", me) else "reviewer")
     ids = [comment["id"] for comment in comments]
-    baseline = first_baseline(previous, ids, opened_here(ticket, repo, number), _epoch(pull.get("created_at")), now)
+    baseline = first_baseline(previous, ids, opened_here(ticket, repo, number), _epoch(pull.get("created_at")), now, prefixes)
     record["first_sight"] = previous.get("first_sight") or iso()
     threads = forge.threads(repo, number)
     closed = thread_marks(threads, bool(((pack or {}).get("forge") or {}).get("skip_outdated")))
@@ -407,7 +477,7 @@ def read(pack, forge, ticket: str, repo: str, number, now: float) -> dict:
     for comment in [*(previous.get("new") or []), *news]:
         if not isinstance(comment, dict):
             continue
-        cid = legacy_id(comment.get("id"))
+        cid = legacy_id(comment.get("id"), prefixes)
         if cid in seen_ids:
             continue
         seen_ids.add(cid)
@@ -638,6 +708,7 @@ def watch(pack, now=None) -> dict:
     """One pass over every watched PR. {rows, cards, done, errors}."""
     from .notify import notify
     from .publish import forge_for
+    watch_id_prefixes(pack)   # a migrate.yaml that cannot be read stops the pass here, before any record is read by a wrong mapping
     forge = forge_for(pack)
     moment = time.time() if now is None else now
     stale = float(((pack or {}).get("hours") or {}).get("pr_stale_hours") or STALE_HOURS) * 3600

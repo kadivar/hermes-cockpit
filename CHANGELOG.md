@@ -54,6 +54,24 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
   unset tracker credential variable, a repo folder that is not there, and a Python without PyYAML.
 - **`scripts/check`** runs everything CI runs as one command, cheapest first, and ends with `CHECK pass` or
   `CHECK fail` and the failed steps. CI runs exactly that.
+- **`cockpit pack pin`** prints the lines a pack adds so that a default which is going to change no longer decides
+  anything for it (`--all`: any default). It never writes. The defaults listed for change are in
+  `kernel/cockpitlib/pending_defaults.json`, and `cockpit pack effective --sources` marks the values that come from
+  one. See `docs/operations/pinning.md`.
+- **A pack words its test reports and names its run files**: `testflow.title`, `testflow.banners` (`ok`, `not_ok`,
+  `in_progress`), `testflow.evidence_dir`, `testflow.plan_file` and `testflow.results_file`. Each defaults to what the
+  kernel wrote and read before, and a report is read back by the same words it is written with.
+- **A pack words its standup note**: `standup.sections` (a heading per section; an empty one hides it),
+  `standup.order` and `standup.chat_file`. A pack without the block gets the note it always got, byte for byte.
+- **The comment ids of an earlier pipeline's watch records are read by the pack's mapping**: `migrate.yaml`
+  `records.watch_id_prefixes`, by default the three prefixes the kernel always read. A `migrate.yaml` that cannot be
+  read stops the PR watch's pass with a health line instead of announcing old comments as new.
+- **The pages' help texts that name a team's skills are the pack's**: `desktop.hints` (`review`, `bumps`, `bumps_tab`,
+  `rereview`, `bumps_start`), each defaulting to the words the page always printed.
+- **The Live page lists a pack's own seats in order.** The job stream sends the seats in force by kind and number, so
+  a fourth worker or a second reviewer is listed beside its kind and no longer after everything else.
+- **`cockpit pack check --all`** reports every problem of a pack, where a load stops at the first; a check that waits
+  for a failed one says which. The plain `pack check` prints what it always did.
 - **A bug report is a pull request** that adds one failing test under `tests/reports/`; there is no issue tracker.
   `CONTRIBUTING.md` and `CLA.md` say how a change is proposed and under what agreement.
 - **A contribute skill** and `AGENTS.md` for a coding assistant: every wish is placed on a ladder (a pack recipe, a
@@ -75,6 +93,13 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
   regression file is split by area.
 
 ### Fixed
+
+- **The standup note knows a pack's own bump batch.** A batch ticket was recognised only by the prefix `BUMPS-`, so a
+  pack on any other `forge.bump_batch` template, the kernel's default `{project}-BUMPS` included, had its batch listed
+  as ordinary work. The note now asks the same matcher the outbox does, and still reads the old prefix.
+- **The diff pane finds the remote branch of a repo with its own held-branch suffix.** Only `-wt` came off a branch
+  name; now the repo's `branch_suffix_when_held` does. A repo that names none still loses `-wt`, which is the default
+  of the new `desktop.diff_held_suffix`.
 
 - A running card whose worker is gone is handed back, so it and the cards behind it move again.
 - A pull request is not offered for publishing while the push of its own branch is still to go out.

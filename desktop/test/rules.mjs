@@ -58,6 +58,7 @@ const entry = [
   `export { calls } from ${JSON.stringify(path.join(here, 'sdk-stub.js'))}`,
   `export { post, CSS, openWeb, isWeb } from ${JSON.stringify(src('lib/sdk.js'))}`,
   `export { escapeHtml } from ${JSON.stringify(src('lib/markdown.js'))}`,
+  `export * as words from ${JSON.stringify(src('lib/packwords.js'))}`,
 ].join('\n')
 const outfile = path.join(outDir, 'rules.test.mjs')
 await build({
@@ -1589,6 +1590,72 @@ test('diff: the commits a rebase brings are read from commits_base, and from com
   }
   assert.ok(!pane({}).includes('through the rebase'))
   assert.ok(!pane({ commits_base: [], commits_rc: [] }).includes('through the rebase'))
+})
+
+// ---------- what a pack words its own way ----------
+test('qa: a run is named by the words the route sends, and by the kernel\'s own where it sends none', () => {
+  const { runNames, evidenceRel, RUN_NAMES } = mod.words
+  assert.deepEqual(RUN_NAMES, { title: 'Test Run', results: 'test-results.md', evidence: 'evidences', plan: 'test-scenarios.md' })
+  for (const none of [undefined, null, {}, { title: '', results: 7, other: 'x' }]) assert.deepEqual(runNames(none), RUN_NAMES)
+  assert.deepEqual(runNames({ title: 'Check', results: 'results.md', evidence: 'proof', plan: 'plan.md', other: 'x' }),
+    { title: 'Check', results: 'results.md', evidence: 'proof', plan: 'plan.md' })
+  assert.deepEqual(runNames({ evidence: 'proof' }), { ...RUN_NAMES, evidence: 'proof' })
+  // a row's link loses the evidence folder, written the three ways a results file writes it; any other link stays whole
+  for (const rel of ['evidences/1-a.png', './evidences/1-a.png', '/evidences/1-a.png']) assert.equal(evidenceRel(rel, 'evidences'), '1-a.png')
+  assert.equal(evidenceRel('./other/1-a.png', 'evidences'), './other/1-a.png')
+  assert.equal(evidenceRel('evidences/1-a.png', 'proof'), 'evidences/1-a.png')
+  assert.equal(evidenceRel('pr.of/videos/s1.mp4', 'pr.of'), 'videos/s1.mp4')
+  assert.equal(evidenceRel('prXof/s1.mp4', 'pr.of'), 'prXof/s1.mp4')   // the folder's name is read as a name, not as a pattern
+})
+
+const plain = (html) => html.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&')
+test('hints: a help text is the pack\'s where the route sends one, and the page\'s own where it sends none or an empty one', () => {
+  const { hintsOf, HINTS } = mod.words
+  assert.deepEqual(Object.keys(HINTS), ['bumps_tab', 'review', 'bumps', 'rereview', 'bumps_start'])
+  for (const none of [undefined, null, {}, { review: '', bumps: 7, other: 'x' }]) assert.deepEqual(hintsOf(none), HINTS)
+  assert.deepEqual(hintsOf({ review: 'Mine.' }), { ...HINTS, review: 'Mine.' })
+})
+test('kickoff: the form prints the words it always printed for a kernel that sends no hints, and the pack\'s for one that does', () => {
+  const { HINTS } = mod.words
+  const form = (hints, mode) => { setFx({ repos: { ...BASE.repos, ...(hints ? { hints } : {}) } }); return plain(render(createElement(KickoffForm, { onDone() {}, initialMode: mode }))) }
+  const said = (html, text) => html.includes(text)
+  assert.ok(said(form(null, 'review'), HINTS.review) && said(form(null, 'review'), HINTS.bumps_tab), 'the page\'s own words')
+  assert.ok(said(form(null, 'bumps'), HINTS.bumps))
+  const own = { review: 'The reviewer reviews each pull request.', bumps: 'Tick the repos.', bumps_tab: 'Bumps → reviewer' }
+  const html = form(own, 'review')
+  assert.ok(html.includes('The reviewer reviews each pull request.') && !said(html, HINTS.review) && !html.includes('organize-bumps'), html.slice(0, 300))
+  assert.ok(form(own, 'bumps').includes('Tick the repos.') && !said(form(own, 'bumps'), HINTS.bumps))
+})
+test('inbox: the re-review and bumps panels print the pack\'s words for what their button starts', () => {
+  const { HINTS } = mod.words
+  const said = (html, text) => html.includes(text)
+  const pr = revPr({})
+  const panels = () => [plain(render(createElement(ReReviewPanel, { ticket: 'TASK-900', pr, onDone() {} }))),
+    plain(render(createElement(BumpsPanel, { repo: 'repo-api', prs: [{ number: 482, title: 'Bump axios', head: 'dependabot/x', url: 'u' }], onDone() {} })))]
+  setFx({})
+  let [review, bumps] = panels()
+  assert.ok(said(review, HINTS.rereview), review.slice(0, 300)); assert.ok(said(bumps, HINTS.bumps_start), bumps.slice(0, 300))
+  setFx({ repos: { ...BASE.repos, hints: { rereview: 'the reviewer looks again', bumps_start: 'Pick the batch and Start.' } } });
+  [review, bumps] = panels()
+  assert.ok(review.includes('the reviewer looks again') && !said(review, HINTS.rereview))
+  assert.ok(bumps.includes('Pick the batch and Start.') && !said(bumps, HINTS.bumps_start))
+})
+test('live: the lanes are listed in the order of the pack\'s seats; the list the page once had comes out the same', () => {
+  const { laneOrder, sortLanes, LANES_BEFORE } = mod.words
+  const once = ['intake', 'worker-1', 'worker-2', 'worker-3', 'tester-1', 'tester-2', 'tester-3', 'reviewer', 'gatekeeper', 'analyst', 'advisor']
+  assert.deepEqual(laneOrder(once), LANES_BEFORE)                       // the kernel's seats plus the three names that are no seat
+  for (const none of [undefined, null, [], 'x']) assert.deepEqual(laneOrder(none), LANES_BEFORE)   // an older kernel sends no order
+  const shuffled = [...LANES_BEFORE, 'zeta', 'alpha'].reverse()
+  assert.deepEqual(sortLanes(shuffled, once), [...LANES_BEFORE, 'alpha', 'zeta'])
+  assert.deepEqual(sortLanes(shuffled, null), [...LANES_BEFORE, 'alpha', 'zeta'])
+  // more seats than the page once knew: each beside its kind, where they used to fall to the end
+  const big = ['intake', 'intake-2', 'worker-1', 'worker-2', 'worker-3', 'worker-4', 'tester-1', 'tester-2', 'tester-3', 'tester-4', 'reviewer', 'reviewer-2', 'gatekeeper', 'analyst', 'analyst-2', 'advisor']
+  assert.deepEqual(laneOrder(big), ['intake', 'intake-2', 'orchestrator', 'worker-1', 'worker-2', 'worker-3', 'worker-4', 'tester-1', 'tester-2', 'tester-3', 'tester-4', 'reviewer', 'reviewer-2', 'gatekeeper', 'analyst', 'analyst-2', 'claude', 'advisor', 'default'])
+  assert.deepEqual(sortLanes(['worker-4', 'default', 'tester-1', 'intake-2', 'worker-1', 'other'], big), ['intake-2', 'worker-1', 'worker-4', 'tester-1', 'default', 'other'])
+  assert.deepEqual(sortLanes(['worker-4', 'tester-1'], null), ['tester-1', 'worker-4'])   // what the fixed list did with a fourth worker
+  // a pack with no advisor seat, and one with no analyst: the names that are no seat still have a place
+  assert.deepEqual(laneOrder(['intake', 'reviewer', 'gatekeeper', 'analyst']), ['intake', 'orchestrator', 'reviewer', 'gatekeeper', 'analyst', 'claude', 'default'])
+  assert.deepEqual(laneOrder(['reviewer', 'gatekeeper', 'advisor']), ['orchestrator', 'reviewer', 'gatekeeper', 'claude', 'advisor', 'default'])
 })
 
 // ---------- report ----------

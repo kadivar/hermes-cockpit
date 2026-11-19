@@ -126,6 +126,9 @@ with every recorded keyword, a block with a message is still honoured, and a she
 
 ## Reading the pack as it is in force
 
+`cockpit pack check --all` reports every problem of the pack, one a line, where `cockpit pack check` (like every load)
+stops at the first; a check that reads what a failed one would have settled is not run and says which it waits for.
+
 `cockpit pack effective [--json] [--sources]` prints every setting of the bound pack with the value in force (with
 `--sources`, whether the pack set it, a default filled it in, or a Settings save overlaid it); the same pack prints the
 same text on any machine, so two kernel versions can be compared. `cockpit pack explain <key> [--json]` gives one key's

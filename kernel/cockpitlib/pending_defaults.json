@@ -1,0 +1,114 @@
+{
+ "pending": [
+  {
+   "key": "desktop.diff_held_suffix",
+   "planned": "",
+   "reason": "the suffix is one team's; a repo names its own as branch_suffix_when_held"
+  },
+  {
+   "key": "desktop.hints.bumps",
+   "planned": "Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you which; every write it then prepares comes back here for you to publish. The weekday scan offers the candidates in the Inbox by itself.",
+   "reason": "the text describes one pack's bump routine"
+  },
+  {
+   "key": "desktop.hints.bumps_start",
+   "planned": "Nothing has started. Pick the batch and Start: a reviewer card works through it, and every write comes back here for you to publish. Dismiss what a colleague takes.",
+   "reason": "the text names one pack's skill and its steps"
+  },
+  {
+   "key": "desktop.hints.bumps_tab",
+   "planned": "Bumps → reviewer",
+   "reason": "the label names one pack's skill"
+  },
+  {
+   "key": "desktop.hints.rereview",
+   "planned": "the reviewer lane checks whether each of your threads was answered, reviews only the diff since your last review, and writes one review intent for your publish",
+   "reason": "the text names one pack's review skills"
+  },
+  {
+   "key": "desktop.hints.review",
+   "planned": "The reviewer checks each PR head out in a worktree, reviews it against the real code, leaves the findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing reaches the forge before that.",
+   "reason": "the text names one pack's review skill and its steps"
+  },
+  {
+   "key": "finding_labels",
+   "planned": [],
+   "reason": "review tags are one team's convention; without any, only a suggestion block asks for work"
+  },
+  {
+   "key": "forge.rereview_job",
+   "planned": "Refresh the checkout to the PR head (`cockpit worktree add {ticket} {repo} --from {head_ref}`).\n1. For each of YOUR threads: is the patch or the reply sufficient? Say so per thread, with a one-clause reason where it is not.\n2. Review ONLY what changed since your review: `git diff {since}..{head}`. New findings only for new code; never re-judge what you already accepted.\n3. Post the table and the new findings as a comment on this card, then write ONE pr-review-submit intent (`cockpit outbox new {ticket} pr-review-submit --repo {repo} --number {number} --sha {head_sha} --event ... --body-file ... --threads-file ...`, with `--review-id <your pending review id>` to append to a pending review).\n",
+   "reason": "today's text names review skills and sub-commands only one pack has"
+  },
+  {
+   "key": "migrate.yaml:records.watch_id_prefixes",
+   "planned": {},
+   "reason": "the three prefixes are one earlier pipeline's"
+  },
+  {
+   "key": "standup.chat_file",
+   "planned": "standup.chat",
+   "reason": "the file is named after one chat product"
+  },
+  {
+   "key": "standup.sections.created",
+   "planned": "Created:",
+   "reason": "the heading is one team's word"
+  },
+  {
+   "key": "standup.sections.developments",
+   "planned": "Developed:",
+   "reason": "the heading is one team's word"
+  },
+  {
+   "key": "standup.sections.opened",
+   "planned": "Opened:",
+   "reason": "the heading is one team's word"
+  },
+  {
+   "key": "standup.sections.reviews",
+   "planned": "Reviewed:",
+   "reason": "the heading is one team's word"
+  },
+  {
+   "key": "standup.sections.testings",
+   "planned": "Tested:",
+   "reason": "the heading is one team's word"
+  },
+  {
+   "key": "standup.sections.waiting",
+   "planned": "Waiting on others:",
+   "reason": "the heading is one team's word"
+  },
+  {
+   "key": "testflow.banners.not_ok",
+   "planned": "Failed",
+   "reason": "the verdict words are one team's"
+  },
+  {
+   "key": "testflow.banners.ok",
+   "planned": "Passed",
+   "reason": "the verdict words are one team's"
+  },
+  {
+   "key": "testflow.evidence_dir",
+   "planned": "evidence",
+   "reason": "the folder name is one team's"
+  },
+  {
+   "key": "testflow.plan_file",
+   "planned": "test-plan.md",
+   "reason": "the file name is one team's"
+  },
+  {
+   "key": "testflow.review_mark",
+   "planned": "ready for review",
+   "reason": "the words are one team's phrasing"
+  },
+  {
+   "key": "testflow.title",
+   "planned": "Test run",
+   "reason": "the capitalised heading is one team's"
+  }
+ ]
+}

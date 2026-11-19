@@ -16,7 +16,7 @@ KNOWN = {
     "seats", "budget", "shared_chrome_hours", "skills_dir", "providers", "roles",
     "slot_provider", "finding_labels", "agent",
     "refused", "allowed", "stores", "privileged", "logins", "notify", "working_days", "scratch",
-    "hours", "standup_hour", "standup_enabled", "grooming", "bump_sequence", "advisories", "runtime", "slot_browser", "dev_servers", "records_dir",
+    "hours", "standup_hour", "standup_enabled", "standup", "grooming", "bump_sequence", "advisories", "runtime", "slot_browser", "dev_servers", "records_dir",
     "seat_config",
     "extra_plugins", "board_workdir", "testflow", "mcp_servers", "slots", "plugins", "kickoff", "helpers",
     "tracker", "forge", "outbox", "watchers", "perf", "export", "environments", "capacity", "prompts", "advisor", "awake",
@@ -25,6 +25,31 @@ KNOWN = {
 # Fixes to the Hermes Desktop a pack may opt into by name (desktop.overrides); what each one writes lives in the
 # desktop half (desktop/src/lib/overrides.js), so a pack chooses among them and cannot write anything else.
 DESKTOP_OVERRIDES = ("opaque-window",)
+DESKTOP_KEYS = ("overrides", "mermaid_url", "live_jobs", "done_recent_hours", "diff_held_suffix", "hints")
+# Help text of the Desktop pages that names a team's way of working (its review skill, its bump routine): the default
+# of each desktop.hints key. The page prints what the route sends, so a pack with other skills says so in its own words.
+DESKTOP_HINTS = {
+    "bumps_tab": "Bumps → reviewer (organize-bumps on a repo)",
+    "review": ("The reviewer checks each PR head out in a worktree, runs your pr-review skill (review → judge → moderate) against the real "
+               "code, leaves the findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing "
+               "reaches the forge before that."),
+    "bumps": ("Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you which (the skill's batch "
+              "confirmation); then per PR: tracker ticket, retarget onto the base branch, rebase, the push (dependency-bot branches only), "
+              "and the approval once CI is green — every write comes back here for you to publish. The weekday scan offers the candidates "
+              "in the Inbox by itself."),
+    "rereview": ("the reviewer lane runs your pr-review skill's open verify on your threads (sufficient / insufficient / deferred), reviews "
+                 "only the diff since your last review with local-review and finding-moderation, and writes one review intent for your "
+                 "publish"),
+    "bumps_start": ("Nothing has started. Pick the batch and Start: a reviewer card runs the organize-bumps skill (tracker ticket, retarget "
+                    "onto the base branch, rebase, the push, the approval once CI is green), every write comes back here for you to "
+                    "publish. Dismiss what a colleague takes."),
+}
+
+
+def desktop_hints(pack) -> dict:
+    """{id: text}: the Desktop's help texts in force, the pack's desktop.hints over the kernel's own."""
+    raw = ((pack or {}).get("desktop") or {}).get("hints") or {}
+    return {name: str(raw.get(name) or text) for name, text in DESKTOP_HINTS.items()}
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 # cockpit's own skills (skills/<name>). Hermes names a plugin's skill <plugin>:<name>, so a pack lists them as cockpit:<name>.
 BUNDLED = ("outbox", "cockpit-ops", "cockpit-migrate", "platform-map")
@@ -204,75 +229,151 @@ def _refusal(exc: Exception) -> Exception:
                      "`cockpit pack explain <key>` shows the shape a key takes")
 
 
-def _load(path: str) -> dict:
+def _read_raw(path: str) -> dict:
+    """pack.yaml as written: a mapping, or the error that says it is not one."""
     if not _isfile(path):
         raise PackError(f"missing pack {path}")
     raw = yaml.safe_load(_open(path, encoding="utf-8"))
     if not isinstance(raw, dict):
         raise PackError("pack.yaml must be a mapping")
-    if "worker_branch_prefixes" in raw:
-        raise PackError("unknown key worker_branch_prefixes: it was removed; a ticket's code lives only in its worktree, on branch_prefix/<ticket>")
-    unknown = [key for key in raw if key not in KNOWN]
-    if unknown:
-        raise PackError(f"unknown key {unknown[0]}")
+    return raw
+
+
+REMOVED_KEY = "unknown key worker_branch_prefixes: it was removed; a ticket's code lives only in its worktree, on branch_prefix/<ticket>"
+
+
+def _begin(raw, path: str) -> dict:
+    """The pack a load works on: what the file says, with where it is."""
     data = dict(raw)
     data["_path"] = path
     data["_dir"] = os.path.dirname(path)
-    _resolve_spellings(data)
-    _require(data)
-    _ticket_pattern(data)
-    _protected_branches(data)
+    return data
+
+
+def _load(path: str) -> dict:
+    raw = _read_raw(path)
+    if "worker_branch_prefixes" in raw:
+        raise PackError(REMOVED_KEY)
+    unknown = [key for key in raw if key not in KNOWN]
+    if unknown:
+        raise PackError(f"unknown key {unknown[0]}")
+    data = _begin(raw, path)
+    for _name, step in STEPS:
+        step(data)
+    return data
+
+
+def problems(path: str) -> list:
+    """Every problem of the pack at that path, in the order a load meets them: each check of a load is run by itself,
+    so one wrong key does not hide the next. The first line is the error a load raises. A check that reads what an
+    earlier, failed check would have settled is not run and says which one it waits for; nothing is loaded or kept."""
+    path = os.path.realpath(path)
+    try:
+        raw = _read_raw(path)
+    except PackError as exc:
+        return [str(exc)]
+    found = [REMOVED_KEY] if "worker_branch_prefixes" in raw else []
+    found += [f"unknown key {key}" for key in raw if key not in KNOWN and key != "worker_branch_prefixes"]
+    data = _begin({key: value for key, value in raw.items() if key in KNOWN}, path)
+    failed = []
+    for name, step in STEPS:
+        waits = [need for need in NEEDS.get(name, ("required",)) if need in failed]
+        if waits:
+            found.append(f"{name}: not checked: depends on {waits[0]}")
+            failed.append(name)
+            continue
+        try:
+            step(data)
+        except PackError as exc:
+            found.append(str(exc))
+            failed.append(name)
+        except (TypeError, KeyError, AttributeError, ValueError, IndexError) as exc:
+            if not failed:
+                raise
+            # a check that met what an earlier failed check left unsettled, with no dependency written for it
+            found.append(f"{name}: not checked: depends on {failed[-1]} ({type(exc).__name__})")
+            failed.append(name)
+    return found
+
+
+def _skills_dir(data) -> None:
     data["skills_dir"] = _skills(data)
-    _grooming(data)
-    _bump_sequence(data)
-    _advisories(data)
-    _hours(data)
-    _runtime(data)
-    _records_dir(data)
-    _mcp_servers(data)
-    _seat_config(data)
-    _extra_plugins(data)
-    _board_workdir(data)
-    _testflow(data)
-    _lanes(data)
-    _asks(data)
-    _slots(data)
-    _providers(data)
-    _ide(data)
-    _desktop(data)
+
+
+def _standup_enabled(data) -> None:
     if not isinstance(data.get("standup_enabled", True), bool):
         raise PackError("standup_enabled is true or false")
+
+
+def _board_done_days(data) -> None:
     if data.get("board_done_days") is not None and (not isinstance(data["board_done_days"], int) or isinstance(data["board_done_days"], bool)
                                                     or not 0 <= data["board_done_days"] <= 30):
         raise PackError("board_done_days is a whole number of days from 0 to 30")
-    _worktree_gc(data)
-    _seats(data)
-    _plugin_blocks(data)
-    _tracker(data)
-    _demo_login_origins(data)
-    _forge(data)
-    _outbox_policy(data)
-    _watchers(data)
-    _perf_export(data)
+
+
+def _awake(data) -> None:
     if data.get("awake") is not None:
         if not isinstance(data["awake"], dict) or set(data["awake"]) != {"command"}:
             raise PackError("awake takes command")
         _argv(data["awake"]["command"], "awake.command")
-    _environments(data)
-    _prompts(data)
-    _advisor(data)
-    _companions(data)
-    _policy(data)
+
+
+def _accounts(data) -> None:
     from .accounts import manifest
-    from .helpers import check as check_helpers
-    from .registry import card_kinds, check_kickoff, kickoff_modes, plugin_pages
     manifest(data)
-    check_helpers(data)
+
+
+def _helpers(data) -> None:
+    from .helpers import check
+    check(data)
+
+
+def _card_kinds(data) -> None:
+    from .registry import card_kinds
     card_kinds(data)
+
+
+def _kickoff(data) -> None:
+    from .registry import check_kickoff
     check_kickoff(data)
+
+
+def _kickoff_modes(data) -> None:
+    from .registry import kickoff_modes
     kickoff_modes(data)
+
+
+def _plugin_pages(data) -> None:
+    from .registry import plugin_pages
     plugin_pages(data)
-    return data
+
+
+def _steps() -> tuple:
+    """The checks of a load, in the order a load runs them: (name, check). A check raises PackError and may settle a
+    value in the pack it is given, which later checks read."""
+    return (
+        ("spellings", _resolve_spellings), ("required", _require), ("ticket_pattern", _ticket_pattern),
+        ("protected_branches", _protected_branches), ("skills_dir", _skills_dir), ("grooming", _grooming),
+        ("bump_sequence", _bump_sequence), ("advisories", _advisories), ("hours", _hours), ("runtime", _runtime),
+        ("records_dir", _records_dir), ("mcp_servers", _mcp_servers), ("seat_config", _seat_config), ("extra_plugins", _extra_plugins),
+        ("board_workdir", _board_workdir), ("testflow", _testflow), ("lanes", _lanes), ("asks", _asks), ("slots", _slots),
+        ("providers", _providers), ("ide", _ide), ("desktop", _desktop), ("standup_enabled", _standup_enabled), ("standup", _standup),
+        ("board_done_days", _board_done_days), ("worktree_gc", _worktree_gc), ("seats", _seats), ("plugins", _plugin_blocks),
+        ("tracker", _tracker), ("demo_login_origins", _demo_login_origins), ("forge", _forge), ("outbox", _outbox_policy),
+        ("watchers", _watchers), ("perf_export", _perf_export), ("awake", _awake), ("environments", _environments), ("prompts", _prompts),
+        ("advisor", _advisor), ("companions", _companions), ("policy", _policy), ("accounts", _accounts), ("helpers", _helpers),
+        ("card_kinds", _card_kinds), ("kickoff", _kickoff), ("kickoff_modes", _kickoff_modes), ("plugin_pages", _plugin_pages),
+    )
+
+
+# What a check reads that an earlier one settles, where it is more than the required keys: a failed check named here
+# leaves the one that waits for it unrun. Every check but the first two waits for the required keys.
+NEEDS = {
+    "spellings": (), "required": (),
+    "accounts": ("required", "companions"), "helpers": ("required", "companions"),
+    "card_kinds": ("required", "companions", "plugins"), "kickoff": ("required", "companions", "plugins"),
+    "kickoff_modes": ("required", "companions", "plugins"), "plugin_pages": ("required", "plugins"),
+}
 
 
 # A value with two spellings: (the older top-level key, the block, the block's key). Both are accepted for good.
@@ -771,14 +872,50 @@ def _patterns_list(value, label) -> None:
             raise PackError(f"{label}: {exc}") from exc
 
 
+TESTFLOW_KEYS = {"never_write", "run_dir", "review_mark", "send_back", "test_run_posts", "attach", "title", "banners", "evidence_dir",
+                 "plan_file", "results_file"}
+BANNER_KEYS = ("ok", "not_ok", "in_progress")
+FILE_NAME = re.compile(r"[\w-][\w.-]*")   # one name inside a folder: no separator, no leading dot
+
+
+def _testflow_words(raw) -> None:
+    """testflow.title and testflow.banners {ok, not_ok, in_progress}: what a test report is called and the line it gives
+    its verdict in. Each is one line of text; the banners differ, since a report is read back by them."""
+    line = (lambda value: isinstance(value, str) and bool(value.strip()) and "\n" not in value and value == value.strip())
+    if "title" in raw and raw["title"] is not None and not line(raw["title"]):
+        raise PackError("testflow.title is the heading of a test report: one line of text")
+    banners = raw.get("banners")
+    if banners is None:
+        return
+    if not isinstance(banners, dict) or set(banners) - set(BANNER_KEYS):
+        raise PackError("testflow.banners takes ok, not_ok and in_progress")
+    given = [banners[key] for key in BANNER_KEYS if banners.get(key) is not None]
+    if not all(line(value) for value in given):
+        raise PackError("testflow.banners: each of ok, not_ok and in_progress is one line of text")
+    from .testflow import banners as in_force
+    words = list(in_force({"testflow": {"banners": banners}}).values())
+    if len(set(words)) != len(words):
+        raise PackError(f"testflow.banners: the three lines must differ ({', '.join(words)}): a report is read back by them")
+
+
 def _testflow(data) -> None:
     """testflow: {never_write: [patterns], run_dir, review_mark}. A pattern is matched against "METHOD URL"; review_mark is the
-    words a tester's block uses to ask for the review of its run (default "ready for your review")."""
+    words a tester's block uses to ask for the review of its run (default "ready for your review"). title, banners,
+    evidence_dir, plan_file and results_file name a test report and a run's files (defaults: the kernel's own)."""
     raw = data.get("testflow")
     if raw is None:
         return
-    if not isinstance(raw, dict) or set(raw) - {"never_write", "run_dir", "review_mark", "send_back", "test_run_posts", "attach"}:
-        raise PackError("testflow takes never_write, run_dir and review_mark (and, optionally, send_back, test_run_posts and attach)")
+    if not isinstance(raw, dict) or set(raw) - TESTFLOW_KEYS:
+        raise PackError("testflow takes never_write, run_dir and review_mark (and, optionally, send_back, test_run_posts, attach, title, "
+                        "banners, evidence_dir, plan_file and results_file)")
+    _testflow_words(raw)
+    for key in ("evidence_dir", "plan_file", "results_file"):
+        if raw.get(key) is not None and (not isinstance(raw[key], str) or not FILE_NAME.fullmatch(raw[key])):
+            raise PackError(f"testflow.{key} is one file or folder name inside a run's folder (letters, digits, dot, dash, underscore)")
+    from .testflow import evidence_dir, plan_file, results_file
+    names = [reader({"testflow": raw}) for reader in (evidence_dir, plan_file, results_file)]
+    if len(set(names)) != len(names):
+        raise PackError(f"testflow.evidence_dir, plan_file and results_file must be three names ({', '.join(names)})")
     if raw.get("attach") not in (None, "failed"):
         raise PackError("testflow.attach is failed (a Test Run results post attaches the failed rows' screenshots and videos, those only)")
     if raw.get("test_run_posts") not in (None, "kickoff"):
@@ -1020,8 +1157,18 @@ def _desktop(data) -> None:
     the diagram frame loads mermaid from (none: a diagram shows its source). desktop.live_jobs: how many of the newest jobs Live's
     "all" stream merges (none: every ticket)."""
     raw = data.get("desktop") or {}
-    if not isinstance(raw, dict) or [key for key in raw if key not in ("overrides", "mermaid_url", "live_jobs", "done_recent_hours")]:
-        raise PackError("desktop takes overrides (and mermaid_url, live_jobs, done_recent_hours)")
+    if not isinstance(raw, dict) or [key for key in raw if key not in DESKTOP_KEYS]:
+        raise PackError("desktop takes overrides (and mermaid_url, live_jobs, done_recent_hours, diff_held_suffix, hints)")
+    hints = raw.get("hints")
+    if hints is not None:
+        if not isinstance(hints, dict) or set(hints) - set(DESKTOP_HINTS):
+            raise PackError(f"desktop.hints takes {', '.join(DESKTOP_HINTS)}, each a help text of the pages")
+        for name, text in hints.items():
+            if text is not None and (not isinstance(text, str) or "\n" in text or len(text) > 600):
+                raise PackError(f"desktop.hints.{name} is one line of text of at most 600 characters")
+    suffix = raw.get("diff_held_suffix")
+    if suffix is not None and (not isinstance(suffix, str) or not re.fullmatch(r"[\w.-]*", suffix)):
+        raise PackError("desktop.diff_held_suffix is the end of a branch name (letters, digits, dot, dash, underscore), or empty for none")
     recent = raw.get("done_recent_hours")
     if recent is not None and (not isinstance(recent, int) or isinstance(recent, bool) or not 1 <= recent <= 24 * 30):
         raise PackError("desktop.done_recent_hours is a whole number of hours from 1 to 720 (the Board's Done keeps a ticket in view this long)")
@@ -1037,7 +1184,34 @@ def _desktop(data) -> None:
     unknown = [name for name in names if name not in DESKTOP_OVERRIDES]
     if unknown:
         raise PackError(f"desktop.overrides: no override {unknown[0]} (known: {', '.join(DESKTOP_OVERRIDES)})")
-    data["desktop"] = {"overrides": list(dict.fromkeys(names)), **({"mermaid_url": url} if url else {}), **({"live_jobs": jobs} if jobs else {}), **({"done_recent_hours": recent} if recent else {})}
+    data["desktop"] = {"overrides": list(dict.fromkeys(names)), **({"mermaid_url": url} if url else {}), **({"live_jobs": jobs} if jobs else {}), **({"done_recent_hours": recent} if recent else {}),
+                       **({"diff_held_suffix": suffix} if suffix is not None else {}), **({"hints": dict(hints)} if hints else {})}
+
+
+def _standup(data) -> None:
+    """standup: {sections: {<id>: <heading>}, order: [<id>, …], chat_file}: the standup note's headings (an empty one
+    hides its section), the order of its sections, and the file its chat-formatted twin is written to. Beside
+    standup_enabled and hours.standup, which say whether and when the note is drafted."""
+    raw = data.get("standup")
+    if raw is None:
+        return
+    from .standupnote import LABELS, ORDER
+    if not isinstance(raw, dict) or set(raw) - {"sections", "order", "chat_file"}:
+        raise PackError("standup takes sections, order and chat_file")
+    sections = raw.get("sections")
+    if sections is not None:
+        if not isinstance(sections, dict) or set(sections) - set(LABELS):
+            raise PackError(f"standup.sections names sections of the note ({', '.join(LABELS)}), each with its heading")
+        for name, text in sections.items():
+            if text is not None and (not isinstance(text, str) or "\n" in text):
+                raise PackError(f"standup.sections.{name} is a heading: one line of text, or empty to hide the section")
+    order = raw.get("order")
+    if order is not None and (not isinstance(order, list) or set(order) - set(ORDER) or len(set(order)) != len(order)
+                              or not all(isinstance(name, str) for name in order)):
+        raise PackError(f"standup.order lists sections of the note, each once ({', '.join(ORDER)})")
+    name = raw.get("chat_file")
+    if name is not None and (not isinstance(name, str) or not FILE_NAME.fullmatch(name) or name in ("standup.md", "standup.json")):
+        raise PackError("standup.chat_file is one file name beside standup.md (letters, digits, dot, dash, underscore)")
 
 
 def _seats(data) -> None:
@@ -1775,3 +1949,6 @@ def _worktree_gc(data) -> None:
     days = given.get("days")
     if days is not None and (not isinstance(days, int) or isinstance(days, bool) or not 1 <= days <= 365):
         raise PackError("worktree_gc.days is a whole number of days from 1 to 365")
+
+
+STEPS = _steps()   # after every check is defined

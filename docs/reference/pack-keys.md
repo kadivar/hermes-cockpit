@@ -24,7 +24,7 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 | `shared_chrome_hours` | int | security | `0` (also when empty) | How many hours a loan of the human's browser lasts; the Settings page overlays it. | `4` |
 | `skills_dir` | list | required |  | The folders the pack's skills are found in, each absolute or {pack}/<folder> for one inside the pack (a fixture pack may name @<folder>). | `["/srv/example/skills"]` |
 | `slot_provider` | str |  | `"pack"`; `"none"` when `seats.slots` is `0` | What runs a slot's stack: none, pack (the pack's slots block) or a provider's name. | `none` |
-| `finding_labels` | list |  | `["B", "CS", "Q", "PP", "NTH"]` (for anything but a list with items) | The tags that mark a review comment as a finding (`B:`, `Q:`), which is how a comment asks for work. | `["B", "Q"]` |
+| `finding_labels` | list |  | `["B", "CS", "Q", "PP", "NTH"]` (for anything but a list with items) | The tags that mark a review comment as a finding (`B:`, `Q:`), which is how a comment asks for work; an empty list, like a value that is no list, means the kernel's own tags. | `["B", "Q"]` |
 | `working_days` | list |  | `[]` (also when the key has no value) | The days of the week work happens on, Monday 0 to Sunday 6: the crons and the standup window follow them. | `[0, 1, 2, 3, 4]` |
 | `scratch` | path | security | `""` (also when empty or 0) | A folder outside the workspace a lane may write throwaway files in. | `/tmp/example-scratch` |
 | `standup_hour` | time |  |  | The older spelling of hours.standup, read when hours names no standup time. | `11` |
@@ -174,6 +174,25 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 | `hours.pr_stale_hours` | number |  | `72` (also when empty or 0) | How long a watched PR may go without activity before it is called stale. | `48` |
 | `hours.retry_seconds` | number |  | `0` (also when empty or 0) | How long a cron job waits before its one retry. | `5` |
 
+### standup
+
+| Key | Type | Notes | Default | What it does | Example |
+|---|---|---|---|---|---|
+| `standup` | map |  |  | How the standup note reads: its headings, the order of its sections and its chat-formatted file. | `{"sections": {"also": ""}}` |
+| `standup.sections` | map |  |  | The note's headings by section; a section left out keeps the kernel's heading. | `{"testings": "Tested:"}` |
+| `standup.sections.testings` | str |  | `"Testings:"` (also when the key has no value) | The standup note's heading for tickets tested for a colleague; empty hides the section. | `Tested:` |
+| `standup.sections.developments` | str |  | `"Developments:"` (also when the key has no value) | The standup note's heading for our own tickets with a push or a pull request; empty hides the section. | `Built:` |
+| `standup.sections.opened` | str |  | `"Opened PRs:"` (also when the key has no value) | The standup note's heading for the opened half of the developments; empty hides the section. | `Opened:` |
+| `standup.sections.merged` | str |  | `"Merged:"` (also when the key has no value) | The standup note's heading for the merged half of the developments; empty hides the section. | `Landed:` |
+| `standup.sections.reviews` | str |  | `"PR reviews:"` (also when the key has no value) | The standup note's heading for pull requests reviewed; empty hides the section. | `Reviewed:` |
+| `standup.sections.bumps` | str |  | `"Dependency bumps:"` (also when the key has no value) | The standup note's heading for dependency bump batches; empty hides the section. | `Dependencies:` |
+| `standup.sections.created` | str |  | `"Tickets created:"` (also when the key has no value) | The standup note's heading for tracker tickets created; empty hides the section. | `Tickets opened:` |
+| `standup.sections.closed` | str |  | `"Closed:"` (also when the key has no value) | The standup note's heading for tickets closed; empty hides the section. | `Done:` |
+| `standup.sections.also` | str |  | `"Also:"` (also when the key has no value) | The standup note's heading for tickets with other acts only; empty hides the section. | `Other:` |
+| `standup.sections.waiting` | str |  | `"Waiting on colleagues:"` (also when the key has no value) | The standup note's heading for what waits on a colleague; empty hides the section. | `Waiting on others:` |
+| `standup.order` | list |  | `["testings", "developments", "reviews", "bumps", "created", "closed", "also", "waiting"]` (also when empty or 0) | The note's sections in the order they are printed; one left out is not printed. | `["developments", "reviews", "waiting"]` |
+| `standup.chat_file` | str |  | `"standup.slack"` (also when empty or 0) | The file beside standup.md the chat-formatted note is written to and sent from. | `standup.chat` |
+
 ### grooming
 
 | Key | Type | Notes | Default | What it does | Example |
@@ -246,6 +265,14 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 | `testflow.send_back` | int |  |  | The seconds a review request of an unfinished run waits before housekeeping sends it back. | `300` |
 | `testflow.test_run_posts` | str | one of `kickoff`; security |  | A Test Run report needs a Test kickoff and the human's go. | `kickoff` |
 | `testflow.attach` | str | one of `failed` |  | A Test Run results post attaches the failed rows' screenshots and videos only. | `failed` |
+| `testflow.title` | str |  | `"Test Run"` (also when empty or 0) | The heading a test report starts with, by which a tracker comment is known as one. | `Test report` |
+| `testflow.banners` | map |  |  | The line a test report gives its verdict in, per outcome; a report is written and read back by them. | `{"in_progress": "Running", "not_ok": "Failed", "ok": "Passed"}` |
+| `testflow.banners.ok` | str |  | `"Tested and Ok"` (also when empty or 0) | The verdict line of a run whose every row passed. | `Passed` |
+| `testflow.banners.not_ok` | str |  | `"Tested and Not Ok"` (also when empty or 0) | The verdict line of a run with a failed row. | `Failed` |
+| `testflow.banners.in_progress` | str |  | `"In progress"` (also when empty or 0) | The line of a report whose run is not finished, which is held to no row. | `Running` |
+| `testflow.evidence_dir` | str |  | `"evidences"` (also when empty or 0) | The folder of a test run its screenshots and videos are kept in. | `evidence` |
+| `testflow.plan_file` | str |  | `"test-scenarios.md"` (also when empty or 0) | The file of a ticket's test folder its test plan is written in. | `test-plan.md` |
+| `testflow.results_file` | str |  | `"test-results.md"` (also when empty or 0) | The file of a test run its results table is written in. | `results.md` |
 
 ### mcp_servers
 
@@ -474,6 +501,13 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 | `desktop.mermaid_url` | url |  |  | The https URL the diagram frame loads the mermaid module from; without it a diagram shows its source. | `https://cdn.example.test/mermaid.esm.min.mjs` |
 | `desktop.live_jobs` | int | 1 to … |  | How many of the newest jobs Live's "all" stream merges. | `20` |
 | `desktop.done_recent_hours` | int | 1 to 720 | `24` (also when empty or 0) | How long the Board's Done keeps a ticket in view, in hours. | `48` |
+| `desktop.hints` | map |  |  | Help texts of the pages that name a team's way of working, each replaceable by the pack's own words. | `{"review": "The reviewer reviews each pull request and writes one review intent for you to publish."}` |
+| `desktop.hints.bumps_tab` | str |  | `"Bumps → reviewer (organize-bumps on a repo)"` (also when empty or 0) | The label of the kickoff form's tab for dependency bumps. | `Bumps → reviewer` |
+| `desktop.hints.review` | str |  | `"The reviewer checks each PR head out in a worktree, runs your pr-review skill (review → judge → moderate) against the real code, leaves the findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing reaches the forge before that."` (also when empty or 0) | What the kickoff form says a PR review does. | `The reviewer reviews each pull request and writes one review intent for you to publish.` |
+| `desktop.hints.bumps` | str |  | `"Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you which (the skill's batch confirmation); then per PR: tracker ticket, retarget onto the base branch, rebase, the push (dependency-bot branches only), and the approval once CI is green — every write comes back here for you to publish. The weekday scan offers the candidates in the Inbox by itself."` (also when empty or 0) | What the kickoff form says a bumps kickoff does. | `Tick the repos; every write comes back here for you to publish.` |
+| `desktop.hints.rereview` | str |  | `"the reviewer lane runs your pr-review skill's open verify on your threads (sufficient / insufficient / deferred), reviews only the diff since your last review with local-review and finding-moderation, and writes one review intent for your publish"` (also when empty or 0) | What the Inbox says a re-review does, after "Re-review does". | `the reviewer reviews what changed since your review and writes one review intent` |
+| `desktop.hints.bumps_start` | str |  | `"Nothing has started. Pick the batch and Start: a reviewer card runs the organize-bumps skill (tracker ticket, retarget onto the base branch, rebase, the push, the approval once CI is green), every write comes back here for you to publish. Dismiss what a colleague takes."` (also when empty or 0) | What the Inbox says under a repo's open bump pull requests before a batch is started. | `Nothing has started. Pick the batch and Start.` |
+| `desktop.diff_held_suffix` | str |  | `"-wt"` (also when the key has no value) | The end of a branch name the diff pane takes off to find the remote branch, for a repo that names no branch_suffix_when_held; empty for none. | `-held` |
 
 ### asks
 
@@ -704,6 +738,7 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 | `records.map[].from` | path |  |  | The earlier place, relative to the workspace. | `old/qa` |
 | `records.map[].to` | path |  |  | The new place, relative to the workspace. | `hermes/qa` |
 | `records.map[].kind` | str | one of `dir`, `file`, `intents` | `"dir"` | What is moved. | `dir` |
+| `records.watch_id_prefixes` | map |  | `{"rc": "inline:", "ic": "issue:", "rv": "review:"}` (also when the key has no value) | How an earlier pipeline wrote a comment id in a watch record: its prefix, and which of inline:, issue: or review: it stands for; an empty map means no such record is left. | `{"rc": "inline:"}` |
 
 ### board
 

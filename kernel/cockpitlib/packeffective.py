@@ -13,6 +13,7 @@ from .errors import UsageError
 PACK_SOURCE, DEFAULT, DEFAULT_FALSY, SETTINGS = "pack", "default", "default-falsy", "settings"
 SOURCES = (PACK_SOURCE, DEFAULT, DEFAULT_FALSY, SETTINGS)
 HIDDEN = "<set>"
+PENDING_NOTE = "  (this default will change: cockpit pack pin)"
 # What the Settings page overlays (settings.load): each key of these blocks, and the browser-loan hours.
 OVERLAID = ("seats", "budget", "worktree_gc")
 
@@ -193,15 +194,22 @@ def _sourced(row) -> dict:
 
 
 def render(pack, sources: bool = False, as_json: bool = False) -> str:
-    """The dump as text, the same for the same pack: sorted keys, one key a line (or JSON, indented)."""
+    """The dump as text, the same for the same pack: sorted keys, one key a line (or JSON, indented). With the sources,
+    a line whose value comes from a default that is listed for change says so after its source; the JSON, which two
+    kernels are compared by, carries no such mark (`cockpit pack pin --json` lists those keys)."""
     found = effective(pack, sources)
     if as_json:
         return json.dumps(found, indent=2, sort_keys=True, ensure_ascii=False)
+    marked = set()
+    if sources:
+        from .packpin import awaited
+        marked = awaited(rows_of(pack))
     lines = []
     for key, row in found.items():
         value = json.dumps(row["value"] if sources else row, sort_keys=True, ensure_ascii=False)
         also = f"; also read as {', '.join(row['aliases'])}" if sources and row.get("aliases") else ""
-        lines.append(f"{key} = {value}" + (f"  [{row['source']}{also}]" if sources else ""))
+        soon = PENDING_NOTE if key in marked else ""
+        lines.append(f"{key} = {value}" + (f"  [{row['source']}{also}]{soon}" if sources else ""))
     return "\n".join(lines)
 
 

@@ -78,6 +78,7 @@ A warning is printed as `warning: …` and fails doctor only under `--strict`.
 | `tracker.auth-env-unset` |  | `tracker.auth_env: <name> is not set in this environment` | `export <subject> where cockpit and the seats start, or correct tracker.auth_env in <pack>/pack.yaml` |
 | `repos.path-missing` |  | `repo <name>: missing <path>` | `clone that repository there, or correct its path in <pack>/repos.yaml (a relative path starts at the workspace's parent)` |
 | `python.yaml-missing` |  | `<program> lacks PyYAML and the plugin has no .venv`<br>`python3 is not on PATH and the plugin has no .venv`<br>`<program> could not be asked for PyYAML and the plugin has no .venv` | `python3 -m venv .venv && .venv/bin/pip install -e . in <plugin>` |
+| `pack.finding-labels` |  | `finding_labels <labels_problem>` | `write finding_labels in <pack>/pack.yaml as a list of tags, e.g. finding_labels: [B, Q]` |
 
 ## Notes
 

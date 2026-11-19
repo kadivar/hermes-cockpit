@@ -79,20 +79,21 @@ def video_path(pack, out: str, ticket: str = "") -> dict:
     qa/<ticket>/<run>/evidences/videos/ of a run folder by the pack's pattern (or a legacy test_run_NNN). A taken name
     moves to the next -takeN; nothing is ever overwritten."""
     from .paths import qa, workspace
-    from .testflow import LEGACY_RUN_PREFIX, run_folders
+    from .testflow import LEGACY_RUN_PREFIX, evidence_dir, run_folders
+    kept = evidence_dir(pack)
     raw = str(out or "").strip()
     if not raw or "\0" in raw:
-        raise CockpitError("--out names the video: qa/<ticket>/<run>/evidences/videos/<scenario>-<slug>-repro.mp4")
+        raise CockpitError(f"--out names the video: qa/<ticket>/<run>/{kept}/videos/<scenario>-<slug>-repro.mp4")
     full = os.path.realpath(raw if os.path.isabs(raw) else os.path.join(workspace(), raw))
     if not os.path.isabs(raw) and not os.path.exists(os.path.dirname(full)):
         relative = os.path.realpath(os.path.join(os.getcwd(), raw))
         full = relative if os.path.exists(os.path.dirname(relative)) else full
     root = os.path.realpath(qa())
     if not full.startswith(root + os.sep):
-        raise CockpitError(f"--out must be under the records' qa/<ticket>/<run>/evidences/videos/ ({raw})")
+        raise CockpitError(f"--out must be under the records' qa/<ticket>/<run>/{kept}/videos/ ({raw})")
     parts = os.path.relpath(full, root).split(os.sep)
-    if len(parts) != 5 or parts[2:4] != ["evidences", "videos"]:
-        raise CockpitError(f"--out must be qa/<ticket>/<run>/evidences/videos/<file> ({raw})")
+    if len(parts) != 5 or parts[2:4] != [kept, "videos"]:
+        raise CockpitError(f"--out must be qa/<ticket>/<run>/{kept}/videos/<file> ({raw})")
     owner, run, name = parts[0], parts[1], parts[4]
     if ticket and owner != ticket:
         raise CockpitError(f"{owner} is not this card's ticket ({ticket})")
@@ -103,7 +104,7 @@ def video_path(pack, out: str, ticket: str = "") -> dict:
     match = VIDEO.match(name)
     if not match:
         raise CockpitError(f"the video is named <scenario>-<slug>-repro.mp4, e.g. s3-save-button-repro.mp4 ({name})")
-    folder = os.path.join(root, owner, run, "evidences", "videos")
+    folder = os.path.join(root, owner, run, kept, "videos")
     os.makedirs(folder, exist_ok=True)
     if os.path.islink(folder) or os.path.realpath(folder) != folder:
         raise CockpitError("the videos folder may not be a link")

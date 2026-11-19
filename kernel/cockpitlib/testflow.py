@@ -20,6 +20,58 @@ def row_state(cell: str) -> str:
 
 
 HUMAN = "👤"
+
+# What a test report is called, the line it gives its verdict in, and the names of a run's files: each the default of a
+# testflow key of the pack, so a pack with its own wording is written and read by it.
+TITLE = "Test Run"
+BANNER_OK, BANNER_NOT_OK, BANNER_IN_PROGRESS = "Tested and Ok", "Tested and Not Ok", "In progress"
+EVIDENCE_DIR = "evidences"
+PLAN_FILE = "test-scenarios.md"
+RESULTS_FILE = "test-results.md"
+
+
+def bound():
+    """The bound pack, for a reader that was handed none; None when no pack is bound or it does not load, which reads
+    as the kernel's own names."""
+    from .errors import CockpitError
+    try:
+        from .pack import load
+        from .paths import pack_path
+        return load(pack_path())
+    except (CockpitError, OSError):
+        return None
+
+
+def title(pack) -> str:
+    """The heading a test report starts with: the pack's testflow.title."""
+    return str(((pack or {}).get("testflow") or {}).get("title") or TITLE)
+
+
+def banners(pack) -> dict:
+    """{ok, not_ok, in_progress}: the verdict line of a test report per outcome, by the pack's testflow.banners."""
+    raw = ((pack or {}).get("testflow") or {}).get("banners") or {}
+    return {"ok": str(raw.get("ok") or BANNER_OK), "not_ok": str(raw.get("not_ok") or BANNER_NOT_OK),
+            "in_progress": str(raw.get("in_progress") or BANNER_IN_PROGRESS)}
+
+
+def evidence_dir(pack) -> str:
+    """The folder of a run its screenshots and videos are kept in: the pack's testflow.evidence_dir."""
+    return str(((pack or {}).get("testflow") or {}).get("evidence_dir") or EVIDENCE_DIR)
+
+
+def plan_file(pack) -> str:
+    """The file of a ticket its test plan is written in: the pack's testflow.plan_file."""
+    return str(((pack or {}).get("testflow") or {}).get("plan_file") or PLAN_FILE)
+
+
+def results_file(pack) -> str:
+    """The file of a run (or of a ticket) its results are written in: the pack's testflow.results_file."""
+    return str(((pack or {}).get("testflow") or {}).get("results_file") or RESULTS_FILE)
+
+
+def _heading(pack) -> "re.Pattern":
+    """A line that starts a test report: the title, as a heading or bare."""
+    return re.compile(r"^\s*(?:h[1-3]\.\s*|#{1,3}\s*)?" + re.escape(title(pack)) + r"(?!\w)", re.M)
 COVERED = re.compile(r"covered by row\b", re.I)
 COVERED_ROW = re.compile(r"covered by row\s*#?(\d+)", re.I)
 PROOF = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".mcp.json")   # a screenshot, or the call an API-only row kept
@@ -52,11 +104,12 @@ def results_still_open(text: str) -> bool:
     return False
 
 
-def unfinished(rows) -> list:
+def unfinished(rows, pack=None) -> list:
     """rows are dicts with keys n, result, evidence (and optionally scenario, note). A row is open without a verdict (a row
     another row covers is not); a verdict row needs a screenshot or the API call it kept, except a 👤 row, whose proof is the
-    human's."""
+    human's. The proof is a file in the run's evidence folder, by the pack's name for it."""
     open_rows = []
+    kept = evidence_dir(pack) + "/"
     states = {str(row.get("n")): row_state(row.get("result") or "") for row in rows}
     for row in rows:
         result = row.get("result") or ""
@@ -73,17 +126,19 @@ def unfinished(rows) -> list:
         if HUMAN in f"{row.get('scenario') or ''} {result}":
             continue
         evidence = row.get("evidence") or ""
-        if not any("evidences/" in part and part.lower().endswith(PROOF) for part in evidence.split()):
+        if not any(kept in part and part.lower().endswith(PROOF) for part in evidence.split()):
             open_rows.append(f"{row.get('n')}·screenshot")
     return open_rows
 
 
-def banner(rows) -> str:
-    if unfinished(rows):
-        return "In progress"
+def banner(rows, pack=None) -> str:
+    """The verdict line the rows call for, in the pack's words."""
+    said = banners(pack)
+    if unfinished(rows, pack):
+        return said["in_progress"]
     if any(row_state(row.get("result") or "") == "fail" for row in rows):
-        return "Tested and Not Ok"
-    return "Tested and Ok"
+        return said["not_ok"]
+    return said["ok"]
 
 
 DEFAULT_RUN_DIR = "run-{n}"
@@ -198,13 +253,13 @@ def plain_go(decision: str) -> bool:
     return (decision or "").strip() == "go"
 
 
-def complete(rows) -> str:
+def complete(rows, pack=None) -> str:
     """Complete is refused while a row is open or a pass/fail has no screenshot."""
     from .errors import CockpitError
-    left = unfinished(rows)
+    left = unfinished(rows, pack)
     if left:
         raise CockpitError("unfinished " + ", ".join(left))
-    return banner(rows)
+    return banner(rows, pack)
 
 
 def expected_read(text: str) -> str:
@@ -278,31 +333,33 @@ def require_restatement(decision: str, comment: str) -> str:
     return comment or text
 
 
-BANNERS = ("Tested and Not Ok", "Tested and Ok", "In progress")
+BANNERS = (BANNER_NOT_OK, BANNER_OK, BANNER_IN_PROGRESS)   # the kernel's own three, for a reader with no pack
 
 
 def results_text(pack, ticket: str) -> str:
     """The ticket's latest test results: the newest run folder's, else the ticket's own file."""
     folder = qa_of(ticket)
+    name = results_file(pack)
     for run in reversed(run_folders(pack, folder)):
-        path = os.path.join(folder, run, "test-results.md")
+        path = os.path.join(folder, run, name)
         if os.path.isfile(path):
             return open(path, encoding="utf-8").read()
-    path = os.path.join(folder, "test-results.md")
+    path = os.path.join(folder, name)
     return open(path, encoding="utf-8").read() if os.path.isfile(path) else ""
 
 
 MEDIA = tuple(ext for ext in PROOF if ext != ".mcp.json") + (".mp4", ".mov", ".webm")   # what the author looks at: a screenshot, a recording
 
 
-def results_post(payload: dict) -> bool:
+def results_post(payload: dict, pack=None) -> bool:
     """A Test Run results comment: a Test Run post (its probe title, the init it updates, or its heading) with a final
-    banner. An init says In progress and is not one."""
+    banner. An init says In progress and is not one. The title and the banners are the pack's."""
     from .outbox import _body_text
     body = _body_text(payload or {})
-    test_run = (payload or {}).get("probe_title") == "Test Run" or bool((payload or {}).get("comment_from")) \
-        or bool(re.search(r"^\s*(?:h[1-3]\.\s*|#{1,3}\s*)?Test Run\b", body, re.M))
-    return test_run and any(phrase in body for phrase in ("Tested and Ok", "Tested and Not Ok"))
+    said = banners(pack)
+    test_run = (payload or {}).get("probe_title") == title(pack) or bool((payload or {}).get("comment_from")) \
+        or bool(_heading(pack).search(body))
+    return test_run and any(phrase in body for phrase in (said["ok"], said["not_ok"]))
 
 
 def failed_media(pack, ticket: str, run: str = "") -> list:
@@ -319,11 +376,11 @@ def failed_media(pack, ticket: str, run: str = "") -> list:
             raise CockpitError(f"no test run {run} on {ticket} (runs: {', '.join(runs) or 'none'})")
         base = os.path.join(folder, run)
     else:
-        with_results = [name for name in runs if os.path.isfile(os.path.join(folder, name, "test-results.md"))]
+        with_results = [name for name in runs if os.path.isfile(os.path.join(folder, name, results_file(pack)))]
         base = os.path.join(folder, with_results[-1]) if with_results else folder
-    path = os.path.join(base, "test-results.md")
+    path = os.path.join(base, results_file(pack))
     if not os.path.isfile(path):
-        raise CockpitError(f"{ticket} has no test-results.md to read the failed rows from")
+        raise CockpitError(f"{ticket} has no {results_file(pack)} to read the failed rows from")
     shown = os.path.relpath(base, workspace())
     found = []
     for row in parse_results(path)["rows"]:
@@ -398,23 +455,27 @@ def post_problems(pack, intent) -> list:
         return []
     from .outbox import _body_text
     body = _body_text(intent.get("payload") or {})
+    words, named = banners(pack), title(pack)
+    finals = (words["ok"], words["not_ok"])
     if str(((pack or {}).get("testflow") or {}).get("test_run_posts") or "") == "kickoff":
         ticket = intent.get("ticket") or ""
-        if re.search(r"^\s*(?:h[1-3]\.\s*|#{1,3}\s*)?Test Run\b", body or "", re.M) or (intent.get("payload") or {}).get("probe_title") == "Test Run":
+        if _heading(pack).search(body or "") or (intent.get("payload") or {}).get("probe_title") == named:
             if not _test_cards(pack, ticket):
-                return [f"a Test Run comment belongs to a Test kickoff (a card '{ticket}: test'); {ticket} has none, so its test results stay on the card"]
-            if any(phrase in body for phrase in ("Tested and Ok", "Tested and Not Ok")) and not human_go_after_review(pack, ticket):
+                return [f"a {named} comment belongs to a Test kickoff (a card '{ticket}: test'); {ticket} has none, so its test results stay on the card"]
+            if any(phrase in body for phrase in finals) and not human_go_after_review(pack, ticket):
                 return ["the newest review has no \"go\" from the human yet (a results post leaves after the human accepted the run)"]
-    said = min(((body.find(phrase), phrase) for phrase in BANNERS if phrase in body), default=(-1, ""))[1]
-    final = any(phrase in body for phrase in ("Tested and Ok", "Tested and Not Ok"))
-    if not said or (said == "In progress" and not final):   # an init says In progress whatever the rows are: only a final banner is held to them
+    # the banner the post gives first; of two that start at the same place (one the other's first words), the longer
+    said = min(((body.find(phrase), -len(phrase), phrase) for phrase in (words["not_ok"], words["ok"], words["in_progress"]) if phrase in body),
+               default=(-1, 0, ""))[2]
+    final = any(phrase in body for phrase in finals)
+    if not said or (said == words["in_progress"] and not final):   # an init says In progress whatever the rows are: only a final banner is held to them
         return []
     text = results_text(pack, intent.get("ticket") or "")
     if not text:
         return ["the ticket has no test results to post"]
     if results_still_open(text):
         return ["a row is still open, blocked or waiting on the human"]
-    want = "Tested and Not Ok" if rows_failed(text) else "Tested and Ok"
+    want = words["not_ok"] if rows_failed(text) else words["ok"]
     if said != want:
         return [f"the post says {said!r} but the rows call for {want!r}"]
     return []
@@ -432,14 +493,12 @@ def run_not_ready(pack, ticket: str, question: str, card: str = "") -> list:
     if not ticket or mark not in (question or "").lower():
         return []
     from .qaview import parse_results
-    folder = qa_of(ticket)
-    runs = [os.path.join(folder, run, "test-results.md") for run in run_folders(pack, folder)]
-    runs = [path for path in runs if os.path.isfile(path)] or [path for path in (os.path.join(folder, "test-results.md"),) if os.path.isfile(path)]
-    rows = parse_results(runs[-1])["rows"] if runs else []   # the newest run's results, else the ticket's own file
+    newest = _newest_results(pack, ticket)
+    rows = parse_results(newest)["rows"] if newest else []   # the newest run's results, else the ticket's own file
     if not rows:
         return ["(no results table)"]
     left = unfinished([{"n": row["n"], "result": row.get("result") or "", "scenario": row.get("scenario") or "", "note": row.get("note") or "",
-                        "evidence": " ".join(link.get("rel") or "" for link in row.get("evidence") or [])} for row in rows])
+                        "evidence": " ".join(link.get("rel") or "" for link in row.get("evidence") or [])} for row in rows], pack)
     if run_card(pack, card):
         left += [f"{number}·video" for number, _why in failure_videos(pack, ticket)["missing"]]
     return left
@@ -453,10 +512,11 @@ NO_VIDEO_MARK = "no failure video"
 
 
 def _newest_results(pack, ticket: str) -> str:
-    """The test-results.md of the ticket's newest run that has one, else the ticket's own, else ""."""
+    """The results file of the ticket's newest run that has one, else the ticket's own, else ""."""
     folder = qa_of(ticket)
-    runs = [os.path.join(folder, run, "test-results.md") for run in run_folders(pack, folder)]
-    runs = [path for path in runs if os.path.isfile(path)] or [path for path in (os.path.join(folder, "test-results.md"),) if os.path.isfile(path)]
+    name = results_file(pack)
+    runs = [os.path.join(folder, run, name) for run in run_folders(pack, folder)]
+    runs = [path for path in runs if os.path.isfile(path)] or [path for path in (os.path.join(folder, name),) if os.path.isfile(path)]
     return runs[-1] if runs else ""
 
 
@@ -475,7 +535,7 @@ def run_card(pack, card: str) -> bool:
 
 def failure_videos(pack, ticket: str) -> dict:
     """{run, missing: [(row, why)], waived: [(row, reason)]} of the newest run's Fail rows. A row has its video when a
-    file in <run>/evidences/videos/ named for its scenario (<n>- or s<n>-, .mp4 or a legacy .mov) plays; a row whose
+    file in <run>/<testflow.evidence_dir>/videos/ named for its scenario (<n>- or s<n>-, .mp4 or a legacy .mov) plays; a row whose
     note says `video: not possible — <reason>` is waived (the human decides it)."""
     from .paths import workspace
     from .qaview import parse_results
@@ -486,7 +546,7 @@ def failure_videos(pack, ticket: str) -> dict:
         return out
     base = os.path.dirname(path)
     out["run"] = os.path.relpath(base, workspace())
-    folder = os.path.join(base, "evidences", "videos")
+    folder = os.path.join(base, evidence_dir(pack), "videos")
     names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
     for row in parse_results(path)["rows"]:
         if row_state(row.get("result") or "") != "fail":
@@ -520,7 +580,7 @@ def video_refusal(pack, card: str = "", lane: str = "") -> str:
         rows = "; ".join(f"row {number}: {why}" for number, why in state["missing"])
         first = state["missing"][0][0]
         return (f"this test kickoff's run card closes as done only when every Fail row of {state['run']} has a failure video that "
-                f"plays ({rows}). For each row: cockpit record start --session \"{session}\" --out {state['run']}/evidences/videos/"
+                f"plays ({rows}). For each row: cockpit record start --session \"{session}\" --out {state['run']}/{evidence_dir(pack)}/videos/"
                 f"s{first}-<slug>-repro.mp4 --record-id \"<a new test record>\" --on-screen \"<what is on screen now>\"; drive the "
                 f"failing steps until the wrong result is on screen; cockpit record stop --session \"{session}\"; link the video "
                 f"from the row. If cockpit record refuses (the loan expired, no browser target), write `video: not possible — "

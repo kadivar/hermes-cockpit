@@ -64,10 +64,14 @@ def watch_pr(pack=None, now=None):
     from .acts import acknowledge_closed
     from .pack import load
     from .paths import pack_path
-    from .prwatch import watch
+    from .prwatch import SpecUnreadable, watch
     if pack is None:
         pack = load(pack_path())
-    done = watch(pack, now=now)
+    try:
+        done = watch(pack, now=now)
+    except SpecUnreadable as exc:   # no pass ran: health says why, and the next pass runs once the file reads
+        _health_hold("pr-watch", f"pr-watch did not run: {exc}")
+        return f"pr-watch did not run: {exc}"
     done["acknowledged"] = acknowledge_closed(pack)
     _write(os.path.join(platform_dir(), "pr-watch.json"), done)
     if done["errors"]:
@@ -199,7 +203,8 @@ def standup_draft(pack, after_send: str = "refuse"):
     folder = platform_dir()
     os.makedirs(folder, exist_ok=True)
     write_text(os.path.join(folder, "standup.md"), built["markdown"])
-    write_text(os.path.join(folder, "standup.slack"), built["slack"])
+    from .standupnote import chat_file
+    write_text(os.path.join(folder, chat_file(pack)), built["slack"])
     import datetime as _datetime
     _write(os.path.join(folder, "standup.json"), {"day": _datetime.date.fromtimestamp(now).isoformat(), "since": built["since"], "until": built["until"],
                                                   "items": built["items"], "drafted_at": _datetime.datetime.fromtimestamp(now).astimezone().isoformat(timespec="minutes"),

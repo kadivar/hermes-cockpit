@@ -25,16 +25,20 @@ TRUTHY = "<truthy>"     # a case's test: the other key holds any value that coun
 class Ref:
     """A constant of a kernel module, named and not copied: "module:NAME", divided by `per` when the reader does."""
 
-    def __init__(self, target: str, per: int = 1):
-        self.target, self.per = target, per
+    def __init__(self, target: str, per: int = 1, item: str = ""):
+        self.target, self.per, self.item = target, per, item
 
     def __repr__(self) -> str:
+        if self.item:
+            return f"Ref({self.target!r}, item={self.item!r})"
         return f"Ref({self.target!r})" if self.per == 1 else f"Ref({self.target!r}, per={self.per})"
 
     def value(self):
         import importlib
         module, name = self.target.split(":")
         found = getattr(importlib.import_module(f"{__package__}.{module}"), name)
+        if self.item:
+            return found[self.item]   # one entry of a constant that is a mapping
         return found / self.per if self.per != 1 else found
 
 
@@ -129,7 +133,8 @@ _TOP = (
          required=True) for role in _SEATS),
     _k("slot_provider", "str", "What runs a slot's stack: none, pack (the pack's slots block) or a provider's name.", "none",
        default="pack", cases=(("seats.slots", 0, "none"),), when=ABSENT, site="pack._seats"),
-    _k("finding_labels", "list", "The tags that mark a review comment as a finding (`B:`, `Q:`), which is how a comment asks for work.",
+    _k("finding_labels", "list", "The tags that mark a review comment as a finding (`B:`, `Q:`), which is how a comment asks for work; "
+       "an empty list, like a value that is no list, means the kernel's own tags.",
        ["B", "Q"], default=Ref("prwatch:DEFAULT_TAGS"), when=NOT_LIST, site="prwatch._tag_pattern"),
     _k("agent", "map", "Where the coding tool starts and the arguments it gets.", {"home": "homes/example"}),
     _k("agent.home", "path", "The folder the coding tool starts in, absolute or inside the workspace.", "homes/example", default="", when=FALSY,
@@ -198,6 +203,33 @@ _TOP = (
     _k("standup_hour", "time", "The older spelling of hours.standup, read when hours names no standup time.", 11),
     _k("standup_enabled", "bool", "The daily standup note, its cron and its Inbox row: on unless the pack says false.", False,
        default=True, when=ABSENT, site="setup.standup_enabled"),
+    _k("standup", "map", "How the standup note reads: its headings, the order of its sections and its chat-formatted file.",
+       {"sections": {"also": ""}}),
+    _k("standup.sections", "map", "The note's headings by section; a section left out keeps the kernel's heading.", {"testings": "Tested:"}),
+    _k("standup.sections.testings", "str", "The standup note's heading for tickets tested for a colleague; empty hides the section.", 'Tested:',
+       default='Testings:', when=NONE),
+    _k("standup.sections.developments", "str", "The standup note's heading for our own tickets with a push or a pull request; empty hides the section.", 'Built:',
+       default='Developments:', when=NONE),
+    _k("standup.sections.opened", "str", "The standup note's heading for the opened half of the developments; empty hides the section.", 'Opened:',
+       default='Opened PRs:', when=NONE),
+    _k("standup.sections.merged", "str", "The standup note's heading for the merged half of the developments; empty hides the section.", 'Landed:',
+       default='Merged:', when=NONE),
+    _k("standup.sections.reviews", "str", "The standup note's heading for pull requests reviewed; empty hides the section.", 'Reviewed:',
+       default='PR reviews:', when=NONE),
+    _k("standup.sections.bumps", "str", "The standup note's heading for dependency bump batches; empty hides the section.", 'Dependencies:',
+       default='Dependency bumps:', when=NONE),
+    _k("standup.sections.created", "str", "The standup note's heading for tracker tickets created; empty hides the section.", 'Tickets opened:',
+       default='Tickets created:', when=NONE),
+    _k("standup.sections.closed", "str", "The standup note's heading for tickets closed; empty hides the section.", 'Done:',
+       default='Closed:', when=NONE),
+    _k("standup.sections.also", "str", "The standup note's heading for tickets with other acts only; empty hides the section.", 'Other:',
+       default='Also:', when=NONE),
+    _k("standup.sections.waiting", "str", "The standup note's heading for what waits on a colleague; empty hides the section.", 'Waiting on others:',
+       default='Waiting on colleagues:', when=NONE),
+    _k("standup.order", "list", "The note's sections in the order they are printed; one left out is not printed.",
+       ["developments", "reviews", "waiting"], default=Ref("standupnote:ORDER"), when=FALSY, site="standupnote.order"),
+    _k("standup.chat_file", "str", "The file beside standup.md the chat-formatted note is written to and sent from.", "standup.chat",
+       default=Ref("standupnote:CHAT_FILE"), when=FALSY, site="standupnote.chat_file"),
     _k("grooming", "list", "The acts a dependency bump needs before it leaves the bump flow: a name the human ticks, or a rule.",
        ["retarget", {"name": "push", "intent": "push-branch"}], default=[], when=FALSY, site="pack._grooming", security=True),
     _k("grooming[].name", "str", "The act's name.", "push"),
@@ -261,6 +293,22 @@ _TOP = (
     _k("testflow.test_run_posts", "str", "A Test Run report needs a Test kickoff and the human's go.", "kickoff", enum=("kickoff",),
        security=True),
     _k("testflow.attach", "str", "A Test Run results post attaches the failed rows' screenshots and videos only.", "failed", enum=("failed",)),
+    _k("testflow.title", "str", "The heading a test report starts with, by which a tracker comment is known as one.", "Test report",
+       default=Ref("testflow:TITLE"), when=FALSY, site="testflow.title"),
+    _k("testflow.banners", "map", "The line a test report gives its verdict in, per outcome; a report is written and read back by them.",
+       {"ok": "Passed", "not_ok": "Failed", "in_progress": "Running"}),
+    _k("testflow.banners.ok", "str", "The verdict line of a run whose every row passed.", "Passed", default=Ref("testflow:BANNER_OK"),
+       when=FALSY, site="testflow.banners"),
+    _k("testflow.banners.not_ok", "str", "The verdict line of a run with a failed row.", "Failed", default=Ref("testflow:BANNER_NOT_OK"),
+       when=FALSY, site="testflow.banners"),
+    _k("testflow.banners.in_progress", "str", "The line of a report whose run is not finished, which is held to no row.", "Running",
+       default=Ref("testflow:BANNER_IN_PROGRESS"), when=FALSY, site="testflow.banners"),
+    _k("testflow.evidence_dir", "str", "The folder of a test run its screenshots and videos are kept in.", "evidence",
+       default=Ref("testflow:EVIDENCE_DIR"), when=FALSY, site="testflow.evidence_dir"),
+    _k("testflow.plan_file", "str", "The file of a ticket's test folder its test plan is written in.", "test-plan.md",
+       default=Ref("testflow:PLAN_FILE"), when=FALSY, site="testflow.plan_file"),
+    _k("testflow.results_file", "str", "The file of a test run its results table is written in.", "results.md",
+       default=Ref("testflow:RESULTS_FILE"), when=FALSY, site="testflow.results_file"),
     _k("mcp_servers", "map", "The MCP servers seats may be given, by name."),
     _k("mcp_servers.*", "map", "One MCP server: a command or a url, never both."),
     _k("mcp_servers.*.command", "argv", "The command that starts the server.", ["example-mcp", "--stdio"]),
@@ -457,6 +505,22 @@ _TOP = (
     _k("desktop.live_jobs", "int", "How many of the newest jobs Live's \"all\" stream merges.", 20, min=1),
     _k("desktop.done_recent_hours", "int", "How long the Board's Done keeps a ticket in view, in hours.", 48, min=1, max=720, default=24,
        when=FALSY, site="boardview.board"),
+    _k("desktop.hints", "map", "Help texts of the pages that name a team's way of working, each replaceable by the pack's own words.",
+       {"review": "The reviewer reviews each pull request and writes one review intent for you to publish."}),
+    _k("desktop.hints.bumps_tab", "str", "The label of the kickoff form's tab for dependency bumps.", "Bumps → reviewer",
+       default=Ref("pack:DESKTOP_HINTS", item="bumps_tab"), when=FALSY),
+    _k("desktop.hints.review", "str", "What the kickoff form says a PR review does.",
+       "The reviewer reviews each pull request and writes one review intent for you to publish.",
+       default=Ref("pack:DESKTOP_HINTS", item="review"), when=FALSY),
+    _k("desktop.hints.bumps", "str", "What the kickoff form says a bumps kickoff does.",
+       "Tick the repos; every write comes back here for you to publish.", default=Ref("pack:DESKTOP_HINTS", item="bumps"), when=FALSY),
+    _k("desktop.hints.rereview", "str", "What the Inbox says a re-review does, after \"Re-review does\".",
+       "the reviewer reviews what changed since your review and writes one review intent",
+       default=Ref("pack:DESKTOP_HINTS", item="rereview"), when=FALSY),
+    _k("desktop.hints.bumps_start", "str", "What the Inbox says under a repo's open bump pull requests before a batch is started.",
+       "Nothing has started. Pick the batch and Start.", default=Ref("pack:DESKTOP_HINTS", item="bumps_start"), when=FALSY),
+    _k("desktop.diff_held_suffix", "str", "The end of a branch name the diff pane takes off to find the remote branch, for a repo that "
+       "names no branch_suffix_when_held; empty for none.", "-held", default=Ref("diffs:LEGACY_HELD_SUFFIX"), when=NONE),
     _k("board_done_days", "int", "How many days a finished ticket's done cards stay on the Board.", 5, min=0, max=30,
        default=Ref("boardview:DONE_DAYS"), when=NONE, site="boardview.done_days"),
     _k("asks", "map", "The pack's own approvals in the Inbox, by name."),
@@ -631,6 +695,9 @@ _MIGRATE = _in(
     _k("records.map[].to", "path", "The new place, relative to the workspace.", "hermes/qa"),
     _k("records.map[].kind", "str", "What is moved.", "dir", enum=("dir", "file", "intents"), default="dir", when=ABSENT,
        site="migration.load_spec"),
+    _k("records.watch_id_prefixes", "map", "How an earlier pipeline wrote a comment id in a watch record: its prefix, and which of "
+       "inline:, issue: or review: it stands for; an empty map means no such record is left.", {"rc": "inline:"},
+       default=Ref("prwatch:LEGACY_IDS"), when=NONE, open=True),
     _k("board", "map", "How the earlier board's cards are read.", {}),
     _k("board.flows", "list", "The flow a card title means, each {pattern, flow}.", [{"pattern": "^Review", "flow": "review"}]),
     _k("board.flows[].pattern", "regex", "The title pattern.", "^Review"),

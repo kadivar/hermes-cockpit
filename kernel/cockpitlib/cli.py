@@ -12,7 +12,8 @@ from .paths import qa_of
 
 
 EXAMPLES = {
-    "pack": "cockpit pack check | cockpit pack effective [--json] [--sources] | cockpit pack explain forge.bump_batch [--json]",
+    "pack": ("cockpit pack check [--all] | cockpit pack effective [--json] [--sources] | cockpit pack explain forge.bump_batch [--json] | "
+             "cockpit pack pin [--all] [--json]"),
     "describe": "cockpit describe --json",
     "demo": "cockpit demo gate [--yes] [--keep]",
     "init": "cockpit init --no-production | cockpit init ~/work/shop --production-host 'app\\.example\\.test' --write",
@@ -62,7 +63,7 @@ EXAMPLES = {
                "[--max-seconds 180] [--url-contains /editor] | record stop --session tester-1-TASK-100 | record status"),
 }
 FLAGS = {
-    "pack": {"--json", "--sources"},
+    "pack": {"--json", "--sources", "--all"},
     "publish": {"--dry-run", "--approve", "--id", "--all"},
     "advisories": {"--note"},
     "export": {"--keep"},
@@ -165,13 +166,29 @@ def _pack():
 
 
 def cmd_pack(argv) -> int:
-    """cockpit pack check | effective [--json] [--sources] | explain <key> [--json]: the bound pack, checked; every
-    setting with the value in force (and where it came from); one key with its meaning."""
+    """cockpit pack check [--all] | effective [--json] [--sources] | explain <key> [--json] | pin [--all] [--json]: the
+    bound pack, checked (with --all: every problem it has, not only the first); every setting with the value in force (and where it came from); one key with its meaning; the lines
+    that write out each value the pack takes from a default that will change (with --all, from any default)."""
     if not argv:
         _header("missing argument", "cockpit pack check")
         return 2
     flags = [word for word in argv if word.startswith("--")]
     words = [word for word in argv if not word.startswith("--")]
+    if words[:1] == ["pin"]:
+        usage = "cockpit pack pin [--all] [--json]"
+        if "--sources" in flags:
+            _header("unknown option --sources", usage)
+            return 2
+        if _fits(words, 1, 1, usage):
+            return 2
+        from .packpin import render as render_pin
+        text = render_pin(_pack(), every="--all" in flags, as_json="--json" in flags)
+        if text:
+            print(text)
+        return 0
+    if "--all" in flags and words[:1] != ["check"]:
+        _header("unknown option --all", "cockpit pack pin [--all] [--json]")
+        return 2
     if words[:1] == ["effective"]:
         if _fits(words, 1, 1, "cockpit pack effective [--json] [--sources]"):
             return 2
@@ -188,14 +205,22 @@ def cmd_pack(argv) -> int:
         from .packeffective import explain, render_explain
         print(render_explain(explain(_pack(), words[1]), as_json="--json" in flags))
         return 0
-    if flags:   # check takes no option, as before these two verbs brought theirs
-        _header("unknown option " + flags[0], "cockpit pack check")
+    every = flags == ["--all"]
+    if flags and not every:   # check takes --all and no other option
+        _header("unknown option " + [flag for flag in flags if flag != "--all"][0], "cockpit pack check")
         return 2
-    if argv[0] != "check":
+    if words[:1] != ["check"]:
         _header("invalid value", "cockpit pack check")
         return 2
-    if _fits(argv, 1, 1, "cockpit pack check"):
+    if _fits(words, 1, 1, "cockpit pack check"):
         return 2
+    if every:   # every problem of the pack, not only the first a load stops at
+        from .pack import problems
+        found = problems(pack_path())
+        for line in found:
+            print(f"cockpit: {line}", file=sys.stderr)
+        if found:
+            return 2
     data = _pack()
     if os.environ.get("COCKPIT_ROOT") or os.environ.get("COCKPIT_WORKSPACE"):
         from .paths import root

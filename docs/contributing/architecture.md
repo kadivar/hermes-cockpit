@@ -35,7 +35,7 @@ Each module's first docstring line says what it is. Grouped:
 
 | Area | Modules | What it holds |
 |---|---|---|
-| **The pack** | `pack`, `packkeys`, `packeffective`, `settings`, `environments`, `prompts`, `registry` | Loading and checking a pack; the key registry; the values in force; what the Settings page overlays; card kinds and kickoff modes. |
+| **The pack** | `pack`, `packkeys`, `packeffective`, `packpin`, `settings`, `environments`, `prompts`, `registry` | Loading and checking a pack; the key registry; the values in force; the lines that pin a default; what the Settings page overlays; card kinds and kickoff modes. |
 | **The outbox and the gate** | `intents`, `outbox`, `gate`, `sequence`, `publish`, `gitpush`, `patchapply`, `infranote`, `localrefs`, `refusals`, `intentview`, `diffs` | Intent types and statuses; creating, verifying, endorsing and holding; the gatekeeper's sweep; publishing with read-back; what a push would send. |
 | **The fence** | `egress`, `fence`, `scrub`, `quoted`, `browsercard`, `plangate` | The command and tool check; the editor guard; secret masking; marking outside text as data; which browser a card may drive. |
 | **Code host and tracker** | `forge`, `forges/`, `gh`, `tracker`, `trackers/`, `connector`, `prwatch`, `ciwatch`, `trackerwatch`, `owners` | The code host behind one protocol (`forges/`: GitHub through its command line, and a forge kept in files); the tracker behind one protocol (`trackers/`: Jira over REST or the connector, the pack's command, and tickets kept in files); the pull-request, CI and tracker watches. |
