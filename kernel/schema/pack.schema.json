@@ -305,6 +305,13 @@
       "description": "What the Desktop pages do on this machine.",
       "type": "object",
       "properties": {
+        "diff_held_suffix": {
+          "description": "The end of a branch name the diff pane takes off to find the remote branch, for a repo that names no branch_suffix_when_held; empty for none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "done_recent_hours": {
           "description": "How long the Board's Done keeps a ticket in view, in hours.",
           "type": [

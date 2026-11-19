@@ -488,6 +488,8 @@ _TOP = (
     _k("desktop.live_jobs", "int", "How many of the newest jobs Live's \"all\" stream merges.", 20, min=1),
     _k("desktop.done_recent_hours", "int", "How long the Board's Done keeps a ticket in view, in hours.", 48, min=1, max=720, default=24,
        when=FALSY, site="boardview.board"),
+    _k("desktop.diff_held_suffix", "str", "The end of a branch name the diff pane takes off to find the remote branch, for a repo that "
+       "names no branch_suffix_when_held; empty for none.", "-held", default=Ref("diffs:LEGACY_HELD_SUFFIX"), when=NONE),
     _k("board_done_days", "int", "How many days a finished ticket's done cards stay on the Board.", 5, min=0, max=30,
        default=Ref("boardview:DONE_DAYS"), when=NONE, site="boardview.done_days"),
     _k("asks", "map", "The pack's own approvals in the Inbox, by name."),

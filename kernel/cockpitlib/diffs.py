@@ -50,9 +50,32 @@ def last_fetch(repo_dir: str):
         return None
 
 
-def remote_branch_of(local_branch: str, publish_as: str = "") -> str:
-    name = publish_as or local_branch
-    return name[:-3] if name.endswith("-wt") and not publish_as else name
+LEGACY_HELD_SUFFIX = "-wt"   # what came off a branch name before a repo could name its own suffix
+
+
+def held_suffix(pack) -> str:
+    """The suffix that comes off a branch name of a repo that names no branch_suffix_when_held: the pack's
+    desktop.diff_held_suffix (empty for none), else the one the diff pane has always taken off."""
+    given = ((pack or {}).get("desktop") or {}).get("diff_held_suffix")
+    return LEGACY_HELD_SUFFIX if given is None else str(given)
+
+
+def remote_branch_of(local_branch: str, publish_as: str = "", pack=None, repo: str = "") -> str:
+    """The remote branch a checkout's branch is compared with: the name it publishes as when the intent gives one, else
+    the branch without the repo's held-branch suffix (gitpush.publish_name), else, for a repo that names no suffix,
+    without the pack's desktop.diff_held_suffix."""
+    if publish_as:
+        return publish_as
+    if pack is not None and repo:
+        from .gitpush import publish_name, repo_entry
+        try:
+            named = repo_entry(pack, repo).get("branch_suffix_when_held")
+        except CockpitError:   # a repo the pack does not list has no suffix of its own
+            named = ""
+        if named:
+            return publish_name(pack, repo, local_branch)
+    suffix = held_suffix(pack)
+    return local_branch[:-len(suffix)] if suffix and local_branch.endswith(suffix) else local_branch
 
 
 def _cut(out: dict) -> dict:
@@ -212,7 +235,7 @@ def intent_diff(pack, row: dict, rows: list, mode: str = "rc") -> dict:
             if not tip:
                 raise CockpitError("no rebase step for this intent")
             source = step1 if step1 else payload
-            out = origin_diff_payload(folder, tip, remote_branch_of(branch, payload.get("publish_as") or ""), base_ref, include_uncommitted=False)
+            out = origin_diff_payload(folder, tip, remote_branch_of(branch, payload.get("publish_as") or "", pack, repo), base_ref, include_uncommitted=False)
             out.update(ticket=ticket, repo=repo, intent=row.get("id"), mode="rebase")
             if SHA.match(str(source.get("base_before") or "")) and SHA.match(str(source.get("base_after") or "")):
                 remote_sha = source.get("remote_sha") if SHA.match(str(source.get("remote_sha") or "")) else ""
@@ -221,7 +244,7 @@ def intent_diff(pack, row: dict, rows: list, mode: str = "rc") -> dict:
                                  "range_diff": (_safe(lambda: git(folder, "range-diff", "--no-color", f"{source['base_before']}..{remote_sha}", f"{source['base_after']}..{tip}", timeout=60)[:20000]) if remote_sha else ""),
                                  "base_log": _safe(lambda: git(folder, "log", "--no-decorate", "--format=%h %s (%an)", f"{source['base_before']}..{source['base_after']}").strip())}
             return out
-        out = origin_diff_payload(folder, local, remote_branch_of(branch, payload.get("publish_as") or ""), base_ref, include_uncommitted=True)
+        out = origin_diff_payload(folder, local, remote_branch_of(branch, payload.get("publish_as") or "", pack, repo), base_ref, include_uncommitted=True)
         out.update(ticket=ticket, repo=repo, intent=row.get("id"))
         if payload.get("rebase_only") and SHA.match(str(payload.get("base_before") or "")) and SHA.match(str(payload.get("base_after") or "")):
             old_tip = payload.get("remote_sha") if SHA.match(str(payload.get("remote_sha") or "")) else ""
@@ -247,7 +270,7 @@ def checkout_diff(pack, ticket: str, repo: str, mode: str = "rc") -> dict:
         return _bare(folder, ticket, repo, f"the checkout at {folder} has no {_base_name(pack, repo)} to compare against yet")
     if mode == "origin":
         branch = git(folder, "rev-parse", "--abbrev-ref", "HEAD").strip()
-        out = origin_diff_payload(folder, "HEAD", remote_branch_of(branch), base_ref, include_uncommitted=True)
+        out = origin_diff_payload(folder, "HEAD", remote_branch_of(branch, "", pack, repo), base_ref, include_uncommitted=True)
     else:
         out = diff_payload(folder, base_ref, "HEAD", include_uncommitted=True)
     out.update(ticket=ticket, repo=repo)

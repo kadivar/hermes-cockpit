@@ -25,6 +25,7 @@ KNOWN = {
 # Fixes to the Hermes Desktop a pack may opt into by name (desktop.overrides); what each one writes lives in the
 # desktop half (desktop/src/lib/overrides.js), so a pack chooses among them and cannot write anything else.
 DESKTOP_OVERRIDES = ("opaque-window",)
+DESKTOP_KEYS = ("overrides", "mermaid_url", "live_jobs", "done_recent_hours", "diff_held_suffix")
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 # cockpit's own skills (skills/<name>). Hermes names a plugin's skill <plugin>:<name>, so a pack lists them as cockpit:<name>.
 BUNDLED = ("outbox", "cockpit-ops", "cockpit-migrate", "platform-map")
@@ -1034,8 +1035,11 @@ def _desktop(data) -> None:
     the diagram frame loads mermaid from (none: a diagram shows its source). desktop.live_jobs: how many of the newest jobs Live's
     "all" stream merges (none: every ticket)."""
     raw = data.get("desktop") or {}
-    if not isinstance(raw, dict) or [key for key in raw if key not in ("overrides", "mermaid_url", "live_jobs", "done_recent_hours")]:
-        raise PackError("desktop takes overrides (and mermaid_url, live_jobs, done_recent_hours)")
+    if not isinstance(raw, dict) or [key for key in raw if key not in DESKTOP_KEYS]:
+        raise PackError("desktop takes overrides (and mermaid_url, live_jobs, done_recent_hours, diff_held_suffix)")
+    suffix = raw.get("diff_held_suffix")
+    if suffix is not None and (not isinstance(suffix, str) or not re.fullmatch(r"[\w.-]*", suffix)):
+        raise PackError("desktop.diff_held_suffix is the end of a branch name (letters, digits, dot, dash, underscore), or empty for none")
     recent = raw.get("done_recent_hours")
     if recent is not None and (not isinstance(recent, int) or isinstance(recent, bool) or not 1 <= recent <= 24 * 30):
         raise PackError("desktop.done_recent_hours is a whole number of hours from 1 to 720 (the Board's Done keeps a ticket in view this long)")
@@ -1051,7 +1055,8 @@ def _desktop(data) -> None:
     unknown = [name for name in names if name not in DESKTOP_OVERRIDES]
     if unknown:
         raise PackError(f"desktop.overrides: no override {unknown[0]} (known: {', '.join(DESKTOP_OVERRIDES)})")
-    data["desktop"] = {"overrides": list(dict.fromkeys(names)), **({"mermaid_url": url} if url else {}), **({"live_jobs": jobs} if jobs else {}), **({"done_recent_hours": recent} if recent else {})}
+    data["desktop"] = {"overrides": list(dict.fromkeys(names)), **({"mermaid_url": url} if url else {}), **({"live_jobs": jobs} if jobs else {}), **({"done_recent_hours": recent} if recent else {}),
+                       **({"diff_held_suffix": suffix} if suffix is not None else {})}
 
 
 def _standup(data) -> None:

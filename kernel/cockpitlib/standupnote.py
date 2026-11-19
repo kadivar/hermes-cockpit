@@ -18,7 +18,16 @@ import re
 TICKET = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$")
 RELEASED = ("ready for release", "released", "archive", "archived", "done", "closed")
 MINE = ("intake", "dev", "worker")   # the flows that make a ticket ours; a test or review flow alone is a colleague's ticket
-BUMPS = "BUMPS-"
+BUMPS = "BUMPS-"   # the prefix the note has always read as a bump batch, whatever the pack's batch template
+
+
+def is_bumps(pack, ticket: str) -> bool:
+    """The ticket is a bump batch: one the pack's forge.bump_batch template names (the kernel's own matcher), or one
+    with the prefix this note has always read."""
+    if str(ticket or "").startswith(BUMPS):
+        return True
+    from .sequence import is_batch
+    return is_batch(pack, ticket)
 # The note's headings by section id, the order of its sections, and the file its chat-formatted twin is written to: each
 # the default of a key of the pack's standup block. `opened` and `merged` are the two halves of `developments`.
 LABELS = {"testings": "Testings:", "developments": "Developments:", "opened": "Opened PRs:", "merged": "Merged:", "reviews": "PR reviews:",
@@ -110,6 +119,7 @@ def collect(since: float, until: float, pack=None) -> dict:
     def add(ticket, kind, what, url="", at=0.0):
         out.setdefault(ticket, {}).setdefault(kind, []).append({"what": what, "url": url, "at": at})
     for ticket in tickets():
+        batch = is_bumps(pack, ticket)
         for intent in all_intents(ticket):
             status = str(intent.get("status", ""))
             if not status.startswith("published") and status != "acknowledged":
@@ -121,7 +131,7 @@ def collect(since: float, until: float, pack=None) -> dict:
             payload = intent.get("payload") or {}
             pr = _pr_of(intent)
             receipt = intent.get("receipt") or {}
-            if ticket.startswith(BUMPS):
+            if batch:
                 if kind in ("push-branch", "pr-edit", "pr-review-submit", "jira-create", "jira-transition"):
                     add(ticket, "bumps", f"{pr['repo']}#{pr['number']}" if pr["number"] else kind, pr["url"], at)
             elif kind in ("push-branch", "open-pr", "pr-patch-apply"):
@@ -149,14 +159,14 @@ def collect(since: float, until: float, pack=None) -> dict:
             at = _epoch(state.get("merged_at"))
             if state.get("merged") and since <= at < until:
                 name = f"{state.get('repo')}#{state.get('number')} merged"
-                if ticket.startswith(BUMPS):
+                if batch:
                     add(ticket, "bumps", name, state.get("url") or "", at)
                 else:
                     add(ticket, "merged", name + (" (our PR)" if state.get("role") == "author" else " (reviewed by us)"), state.get("url") or "", at)
         for path in _runs(pack, ticket, results_name):   # runs finished
             at = os.path.getmtime(path)
             if since <= at < until and not any(x["what"] == "test results posted on the tracker" for x in out.get(ticket, {}).get("tested", [])):
-                add(ticket, "bumps" if ticket.startswith(BUMPS) else "tested", f"{os.path.basename(os.path.dirname(path))} finished", "", at)
+                add(ticket, "bumps" if batch else "tested", f"{os.path.basename(os.path.dirname(path))} finished", "", at)
     return out
 
 
@@ -170,7 +180,7 @@ def open_work(pack) -> list:
     found = {}
     for card in board_cards(pack["board"], pack):
         ticket = card.get("ticket") or ""
-        if not ticket or ticket.startswith(BUMPS):
+        if not ticket or is_bumps(pack, ticket):
             continue
         row = found.setdefault(ticket, {"ticket": ticket, "flows": [], "prs": [], "last_card": ""})
         if card.get("flow") and card["flow"] not in row["flows"]:
@@ -179,7 +189,7 @@ def open_work(pack) -> list:
         if created > str(row["last_card"]):
             row["last_card"] = created
     for ticket in tickets():
-        if ticket.startswith(BUMPS):
+        if is_bumps(pack, ticket):
             continue
         prs = prs_of(ticket)
         if prs:

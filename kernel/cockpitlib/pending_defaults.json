@@ -1,6 +1,11 @@
 {
  "pending": [
   {
+   "key": "desktop.diff_held_suffix",
+   "planned": "",
+   "reason": "the suffix is one team's; a repo names its own as branch_suffix_when_held"
+  },
+  {
    "key": "finding_labels",
    "planned": [],
    "reason": "review tags are one team's convention; without any, only a suggestion block asks for work"

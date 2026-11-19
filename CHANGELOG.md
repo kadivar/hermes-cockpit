@@ -71,6 +71,13 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
 
 ### Fixed
 
+- **The standup note knows a pack's own bump batch.** A batch ticket was recognised only by the prefix `BUMPS-`, so a
+  pack on any other `forge.bump_batch` template, the kernel's default `{project}-BUMPS` included, had its batch listed
+  as ordinary work. The note now asks the same matcher the outbox does, and still reads the old prefix.
+- **The diff pane finds the remote branch of a repo with its own held-branch suffix.** Only `-wt` came off a branch
+  name; now the repo's `branch_suffix_when_held` does. A repo that names none still loses `-wt`, which is the default
+  of the new `desktop.diff_held_suffix`.
+
 - A running card whose worker is gone is handed back, so it and the cards behind it move again.
 - A pull request is not offered for publishing while the push of its own branch is still to go out.
 - A pull request whose base branch left the remote goes back for its rebase by itself.

@@ -495,6 +495,7 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 | `desktop.mermaid_url` | url |  |  | The https URL the diagram frame loads the mermaid module from; without it a diagram shows its source. | `https://cdn.example.test/mermaid.esm.min.mjs` |
 | `desktop.live_jobs` | int | 1 to … |  | How many of the newest jobs Live's "all" stream merges. | `20` |
 | `desktop.done_recent_hours` | int | 1 to 720 | `24` (also when empty or 0) | How long the Board's Done keeps a ticket in view, in hours. | `48` |
+| `desktop.diff_held_suffix` | str |  | `"-wt"` (also when the key has no value) | The end of a branch name the diff pane takes off to find the remote branch, for a repo that names no branch_suffix_when_held; empty for none. | `-held` |
 
 ### asks
 

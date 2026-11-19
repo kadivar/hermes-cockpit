@@ -1,5 +1,6 @@
 {
  "effective_changes": [
+  "desktop.diff_held_suffix",
   "migrate.yaml:records.watch_id_prefixes",
   "standup",
   "testflow.banners",
