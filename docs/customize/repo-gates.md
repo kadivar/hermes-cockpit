@@ -3,7 +3,7 @@
 ## Goal
 
 One command runs each repo's own tests, in the ticket's checkout, and picks the failing tests out of the log. Lanes run
-it before they hand work over, and doctor fails when no repo has a gate.
+it before they hand work over, and doctor warns when no repo has a gate.
 
 ## The pack lines
 

@@ -44,7 +44,7 @@ The command runs as the human, so it may do what a lane may not. Read the lane's
 
 ## A copy-paste example
 
-`bin/deploy` in the pack folder (make it executable; also in `starter/bin/`):
+`bin/deploy` in the pack folder (make it executable):
 
 ```sh
 #!/bin/sh

@@ -286,6 +286,10 @@ def intents_md() -> str:
     out.append(_table(["Type", "Required", "Optional", "At least one of", "Example payload"], rows))
     out.append("Never published by cockpit (the human acts and acknowledges): " + ", ".join(f"`{name}`" for name in intents.MANUAL_TYPES)
                + ". Pushes (a verify command runs on their range): " + ", ".join(f"`{name}`" for name in intents.PUSHES) + ".\n")
+    if intents.ALIASES:
+        out.append("A type is also accepted under another name, wherever a type is named (the command line, `skills.yaml`, "
+                   "`outbox.auto`): " + ", ".join(f"`{other}` for `{kind}`" for other, kind in intents.ALIASES.items())
+                   + ". The intent is stored, and shown, under the name in the table.\n")
     out.append("## Payload fields\n")
     shapes = {"text": "a text", "int": "a whole number", "list": "a list (comma-separated on the command line)",
               "files": "files (the option may repeat)", "file": "a file, copied beside the intent", "bool": "a switch",

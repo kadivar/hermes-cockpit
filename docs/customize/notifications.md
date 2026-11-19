@@ -38,7 +38,7 @@ Implemented in `kernel/cockpitlib/notify.py`.
 
 ## A copy-paste example
 
-`bin/notify` in the pack folder (make it executable; also in `starter/bin/`). It appends to a file, so you can see the
+`bin/notify` in the pack folder (make it executable; the starter pack has another example of this contract, `starter/bin/notify`). It appends to a file, so you can see the
 contract before you wire a real channel:
 
 ```sh

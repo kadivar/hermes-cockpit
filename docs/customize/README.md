@@ -19,8 +19,9 @@ Three things hold for every recipe:
   [reference/pack-keys.md](../reference/pack-keys.md), and the schemas under `kernel/schema/` give an editor completion.
 - **An absent key is exactly the behaviour before the key existed.** Add only what you need.
 
-A starter pack with each of these scripts is being added under `starter/` (a forward reference: where a recipe says
-"also in `starter/bin/`", the file arrives with it).
+The [starter pack](../../starter/README.md) under `starter/` holds generic skills, a common soul and one working
+script for five of these contracts (`bin/notify`, `bin/tracker`, `bin/verify`, `bin/helper`, `bin/slot`).
+`cockpit init` copies it into a new pack; the recipes of those five say so.
 
 ## Commands the pack provides
 

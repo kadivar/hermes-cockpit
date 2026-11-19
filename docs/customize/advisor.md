@@ -56,7 +56,7 @@ Implemented in `kernel/cockpitlib/advise.py`.
 ## A copy-paste example
 
 A stand-in advisor, to see the contract before you give the seat a model. `bin/advise` in the pack folder (make it
-executable; also in `starter/bin/`):
+executable):
 
 ```sh
 #!/bin/sh

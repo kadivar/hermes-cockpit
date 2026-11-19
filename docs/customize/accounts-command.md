@@ -53,7 +53,7 @@ Implemented in `kernel/cockpitlib/accounts.py` (`_run_command`).
 
 ## A copy-paste example
 
-`bin/accounts` beside the manifest (make it executable; also in `starter/bin/`). It only invents a password; a real one
+`bin/accounts` beside the manifest (make it executable). It only invents a password; a real one
 calls your staging environment's own account API, with a credential from its own environment:
 
 ```python

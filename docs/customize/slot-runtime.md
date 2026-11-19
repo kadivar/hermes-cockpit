@@ -53,7 +53,7 @@ Implemented in `kernel/cockpitlib/slots.py` (`CommandProvider`); the block is ch
 
 ## A copy-paste example
 
-`bin/slot` in the pack folder (make it executable; also in `starter/bin/`). It serves one folder per slot with Python's
+`bin/slot` in the pack folder (make it executable; the starter pack has another example of this contract, `starter/bin/slot`). It serves one folder per slot with Python's
 built-in web server:
 
 ```sh

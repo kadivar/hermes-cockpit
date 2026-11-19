@@ -50,7 +50,8 @@ repos:
       - ["{pack}/bin/no-tabs", "{files}"]
 ```
 
-`bin/no-tabs` in the pack folder (make it executable; also in `starter/bin/`):
+`bin/no-tabs` in the pack folder (make it executable; the starter pack has another example of this contract,
+`starter/bin/verify`):
 
 ```sh
 #!/bin/sh

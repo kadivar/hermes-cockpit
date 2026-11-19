@@ -2,10 +2,6 @@
 
 Day 0, from nothing to a first ticket. Budget about 30 minutes, most of it answering questions about your own project.
 
-> **Forward reference.** Steps 3 and 5 describe `cockpit init` and doctor's warning tier, which are being added. Until
-> they are in your copy, write the pack by hand or from an earlier pipeline ([operations/migrating.md](operations/migrating.md)),
-> and read every doctor line as a failure.
-
 Before you start you need what the [README](../README.md#requirements) lists: Hermes, Python 3.11+, git, the code host's
 command line signed in as you, a tracker, GPG with a public key, and ffmpeg.
 
@@ -35,17 +31,44 @@ open the **Cockpit** tab.
 
 ## 3. Write the pack (10 minutes)
 
-From your workspace folder (the one that holds, or sits beside, your repositories):
+From your workspace folder (the one that holds, or sits beside, your repositories), look first:
 
 ```sh
-~/.hermes/plugins/cockpit/bin/cockpit init
+~/.hermes/plugins/cockpit/bin/cockpit init --no-production
 ```
 
-It detects your repos, base branch and code-host organisation, asks at most five things (production hosts, the tracker,
-the test commands it suggests, the coding tool, the staging origin), writes the pack and binds the workspace in
-`~/.hermes/cockpit.yaml`. It overwrites nothing.
+`init` asks nothing. It prints what it detected (the workspace, each repo with its base branch and the test commands
+its files suggest, the provider and model of your Hermes home, a coding tool on your `PATH`), then the files it would
+write and the command that writes them. Without `--write` it writes nothing. A folder that is itself a git repository
+is taken as a repo of the workspace, and the workspace becomes its sibling `<folder>-workspace`.
 
-Expected: it names the files it wrote, and this passes:
+It never guesses what production is, so that answer is always yours: `--no-production` when the project has none, or
+one `--production-host REGEX` per production hostname (`--production-host 'app\.example\.test'`). The other answers
+are options too:
+
+| Option | What it answers |
+|---|---|
+| `--staging-origin URL` | the origin the lanes test on; `staging.yaml` is written only with it |
+| `--tracker-url URL`, `--project KEY` | the tracker's base URL and project key (`tracker.url`, `tracker.project`) |
+| `--tracker command` or `--tracker jira` | `command` (the choice when the starter is copied) wires the starter's `bin/tracker`, a tracker kept in a file, so the pipeline works before a real one is connected; `jira` leaves the tracker to Hermes's connector |
+| `--accept-gates` | the suggested test commands are written as each repo's `gates` |
+| `--slots N` | `seats.slots`, 0 to 8 (default 1) |
+| `--pack DIR`, `--no-starter`, `--no-bind`, `--rebind` | another place for the pack; no starter files; no binding; replace a binding to another workspace (a copy of it is kept) |
+
+Then write it:
+
+```sh
+~/.hermes/plugins/cockpit/bin/cockpit init --no-production --staging-origin https://staging.example.test --write
+```
+
+It writes `<workspace>/cockpit-pack/`: `pack.yaml`, `repos.yaml`, `skills.yaml`, `egress.yaml`, `staging.yaml` when you
+named an origin, and the `skills/`, `souls/` and `bin/` of the [starter pack](../starter/README.md). Every key is
+written under its one-sentence meaning. The pack is built beside its place, loaded and checked there, and moved in;
+only then is the workspace bound in `~/.hermes/cockpit.yaml`. It never replaces a file: a `cockpit-pack/` that is there
+and not empty is refused, and so is a Hermes home that names no provider. Writing is a human's act: a lane's call is
+refused.
+
+Expected: `wrote:` with the files, then `next: cockpit setup, then cockpit doctor`, and this passes:
 
 ```sh
 ~/.hermes/plugins/cockpit/bin/cockpit pack check
@@ -53,7 +76,8 @@ Expected: it names the files it wrote, and this passes:
 ```
 
 A refusal names the key and the shape it takes. `cockpit pack explain <key>` prints one key's meaning and the value in
-force; [reference/pack-keys.md](reference/pack-keys.md) lists them all.
+force; [reference/pack-keys.md](reference/pack-keys.md) lists them all. A workspace that already ran an earlier
+pipeline starts from [operations/migrating.md](operations/migrating.md) instead.
 
 ## 4. Create the seats (5 minutes)
 
@@ -66,7 +90,7 @@ home's allowlist, and links the program as `~/.hermes/bin/cockpit`. It is safe t
 seat change.
 
 Expected: a line about the vault (`vault init pending` when this machine has no GPG public key to seal with), then
-`setup ok`. Setup ends with doctor's checks: a problem is printed and setup exits 1.
+`setup ok`. Setup ends with doctor's checks: an error is printed and setup exits 1; a warning is printed and setup goes on.
 
 ## 5. Read doctor (5 minutes)
 
@@ -74,15 +98,22 @@ Expected: a line about the vault (`vault init pending` when this machine has no 
 cockpit doctor
 ```
 
-Expected: `doctor: OK`. Otherwise one line per problem; [reference/doctor.md](reference/doctor.md) says what resolves
-each. The ones a new pack usually meets:
+Expected: `doctor: OK`, with the count of warnings when there are some. Doctor sorts what it finds into three tiers:
 
-| Line | Do this |
-|---|---|
-| `egress production_hosts is empty` | List your production host patterns in `egress.yaml`. |
-| `staging origins empty` | Name the origins the lanes may open in `staging.yaml`. |
-| `no repo gates` | Give a repo its test commands under `gates` in `repos.yaml`. |
-| `vault key not sealed` | `cockpit vault init --key <fingerprint>` ([operations/vault.md](operations/vault.md)). |
+- an **error** is printed first, and fails doctor (exit 1) and setup;
+- a **warning** is printed as `warning: …` and does not fail it (`cockpit doctor --strict` makes a warning fail too);
+- a **note** is printed as `note: …` after the verdict and never changes it.
+
+Under each error and warning is a `fix:` line that says what resolves it. `cockpit doctor --json` prints the same as
+data, and `--online` adds the checks that need the network (whether the code host's command line is signed in).
+[reference/doctor.md](reference/doctor.md) lists every check with its tier. The ones a new pack usually meets:
+
+| Line | Tier | Do this |
+|---|---|---|
+| `egress production_hosts is empty` | error | A pack written by hand: list your production host patterns in `egress.yaml`, or say `no_production_hosts: true`. |
+| `staging.yaml missing`, `staging origins empty` | warning | Name the origins the lanes may open in `staging.yaml`. |
+| `no repo gates` | warning | Give a repo its test commands under `gates` in `repos.yaml`. |
+| `vault key not sealed` | warning while nothing is stored, error once a key or a login is | `cockpit vault init --key <fingerprint>` ([operations/vault.md](operations/vault.md)). |
 
 ## 6. Start a ticket (5 minutes)
 

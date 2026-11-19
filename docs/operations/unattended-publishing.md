@@ -7,7 +7,7 @@ without the click:
 outbox:
   auto:
     - scope: release
-      types: [push-branch, open-pr, pr-edit, pr-comment, jira-transition]
+      types: [push-branch, open-pr, pr-edit, pr-comment, tracker-transition]
 ```
 
 A card started with `policy="release"` (a plugin's `cockpitlib.api.start_card`) records the scope, and so do the rework,

@@ -58,15 +58,17 @@ Enable **cockpit** in Hermes (`plugins.enabled`; in the Desktop: Capabilities â†
 
 ## Quickstart
 
-<!-- forward reference: `cockpit init` is being added; until it lands, see docs/operations/migrating.md -->
-
 From your workspace folder (the one that holds, or sits beside, your repositories):
 
 ```sh
-cockpit init      # asks a few questions, writes the pack, binds the workspace
+cockpit init --no-production           # prints what it found and the files it would write; writes nothing
+cockpit init --no-production --write   # writes cockpit-pack/ from the starter pack, then binds the workspace
 cockpit setup     # creates the seats, the board, the scheduled jobs and the gateway
-cockpit doctor    # prints "doctor: OK", or one line per problem (docs/reference/doctor.md resolves each)
+cockpit doctor    # "doctor: OK", or each error and warning with the line that resolves it
 ```
+
+`init` asks nothing and never guesses what production is: a project that has one names each host with
+`--production-host 'app\.example\.test'` in place of `--no-production`.
 
 [docs/quickstart.md](docs/quickstart.md) walks through each step with what you should see.
 
@@ -94,7 +96,8 @@ per extension point: [repo gates](docs/customize/repo-gates.md), [verify command
 [slot runtime](docs/customize/slot-runtime.md), [helpers](docs/customize/helpers.md),
 [notifications](docs/customize/notifications.md), [egress rules](docs/customize/egress-rules.md),
 [seats and souls](docs/customize/seats-and-souls.md), [a tracker by command](docs/customize/tracker-command.md), and more.
-Every pack key is in [docs/reference/pack-keys.md](docs/reference/pack-keys.md).
+Every pack key is in [docs/reference/pack-keys.md](docs/reference/pack-keys.md). A first pack starts from the
+[starter pack](starter/README.md): generic skills, a common soul and one working script per command contract.
 
 ## Contributing
 
@@ -110,7 +113,7 @@ A vulnerability goes through [SECURITY.md](SECURITY.md), never a public pull req
 | [docs/quickstart.md](docs/quickstart.md) | day 0, step by step |
 | [docs/security.md](docs/security.md) | trust boundaries, invariants, outbound destinations |
 | [docs/customize/](docs/customize/README.md) | one recipe per extension point |
-| [docs/operations/](docs/operations/) | [setup and doctor](docs/operations/setup-and-doctor.md), [vault](docs/operations/vault.md), [publishing without a click](docs/operations/unattended-publishing.md), [browser and recording](docs/operations/browser-and-recording.md), [updating](docs/operations/update.md), [worktrees](docs/operations/worktrees.md), [migrating](docs/operations/migrating.md), [replay](docs/operations/replay.md) |
+| [docs/operations/](docs/operations/) | [setup and doctor](docs/operations/setup-and-doctor.md) (with `cockpit pack effective`, `pack explain` and `describe`), [vault](docs/operations/vault.md), [publishing without a click](docs/operations/unattended-publishing.md), [browser and recording](docs/operations/browser-and-recording.md), [updating](docs/operations/update.md) (`cockpit update apply` and `rollback`), [worktrees](docs/operations/worktrees.md), [migrating](docs/operations/migrating.md), [replay](docs/operations/replay.md) |
 | [docs/desktop-pages.md](docs/desktop-pages.md) | what each page shows and reads |
 | [docs/plugins.md](docs/plugins.md) | another Hermes plugin beside cockpit |
 | [docs/reference/](docs/reference/) | generated: [pack keys](docs/reference/pack-keys.md), [commands](docs/reference/cli.md), [intents](docs/reference/intents.md), [events](docs/reference/events.md), [doctor](docs/reference/doctor.md), [plugin API](docs/reference/plugin-api.md) |

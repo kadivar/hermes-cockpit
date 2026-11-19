@@ -16,22 +16,26 @@ cockpit migrate draft        # writes cockpit-pack/ in the workspace
 directory of the workspace that is a git repository, and the router file when `AGENTS.md` or another assistant
 instruction file is present.
 
-`draft` writes `pack.yaml`, `repos.yaml`, `skills.yaml`, `egress.yaml` and `staging.yaml` under `cockpit-pack/`. It sets
-`agent.home` to the workspace, `agent.add_dirs` to the parent that holds sibling repositories, and `skills.router` when
-it found a router file. When `.cursor/mcp.json` exists it adds `--approve-mcps` to `agent.args`, because a headless
-coding tool leaves MCP servers unapproved until that flag is set.
+`draft` writes `pack.yaml`, `repos.yaml`, `skills.yaml` and `egress.yaml` under `cockpit-pack/`, through the writer
+[`cockpit init`](../quickstart.md#3-write-the-pack-10-minutes) uses. It sets `agent.home` to the workspace,
+`agent.add_dirs` to the parent that holds sibling repositories, `skills_dir` to the skill folders it found, and
+`skills.router` when it found a router file. When `.cursor/mcp.json` exists it adds `--approve-mcps` to `agent.args`,
+because a headless coding tool leaves MCP servers unapproved until that flag is set. The provider and model come from
+the Hermes home.
 
-Two cautions, from the code as it is today:
+What it shares with `init`:
 
-- `draft` writes over files of the same name already in `cockpit-pack/`.
-- when what it found reads like a secret, it stops with `secret in draft` and removes the `cockpit-pack/` folder.
+- it never replaces a file: a `cockpit-pack/` that is there and not empty is refused, and so is a Hermes home that names
+  no provider;
+- when what it found reads like a secret, it stops with `secret in draft` before its first write.
 
-So draft into a workspace that has no `cockpit-pack/` you care about. (`cockpit init` is being added to replace this
-path; see [quickstart.md](../quickstart.md).)
+What differs: `draft` copies no starter files, does not check that the pack loads, and writes no binding (the
+migration below does). A new workspace with no earlier pipeline starts from `cockpit init` instead.
 
-The draft is a starting point. Fill `staging.yaml` origins, `egress.yaml` production hosts and terminal denies, and
-`repos.yaml` gates, name your providers, then run setup and doctor
-([setup-and-doctor.md](setup-and-doctor.md)).
+The draft is a starting point, and doctor reports an error until production is answered. Fill `egress.yaml`
+(`production_hosts`, or `no_production_hosts: true`) and its terminal denies, write `staging.yaml` with its origins, give
+`repos.yaml` its gates, correct `forge.org`, `tracker.url` and `tracker.project` in `pack.yaml`, then run setup and
+doctor ([setup-and-doctor.md](setup-and-doctor.md)).
 
 ## Moving off an earlier pipeline
 
