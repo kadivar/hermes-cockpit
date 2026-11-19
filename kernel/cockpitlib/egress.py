@@ -41,6 +41,8 @@ KERNEL_DENY = (
     r"\bcockpit\s+publish\b",
     r"\bcockpit\s+apply\b",
     r"\bcockpit\s+setup\b",
+    # An update replaces the code every seat runs: the human applies it and takes it back.
+    r"\bcockpit\s+update\s+(apply|rollback)\b",
 )
 WIDE = {"/", "~", "~/", "$HOME", "${HOME}", "$HOME/", "${HOME}/", "/home", "/Users", "/Volumes"}
 SEARCHERS = {"find", "rg", "fd", "grep", "du", "tree"}

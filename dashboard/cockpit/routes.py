@@ -1410,7 +1410,9 @@ def mount(router):
     def update_apply(body: dict = None):
         """Fast-forward the plugin to its repository, refresh what changed, restart the gateway (detached)."""
         _guard()
+        from cockpitlib.outbox import human_gate
         from cockpitlib.selfupdate import apply
+        _act(lambda: human_gate("updates"))   # a human act, like hold and drop: a lane's call is refused
         return _act(lambda: apply(restart=(body or {}).get("restart", True) is not False))
 
     @router.post("/settings")

@@ -179,6 +179,8 @@ def cmd_update(argv) -> int:
         return 2
     if verb == "apply":
         import sys
+        from .outbox import human_gate
+        human_gate("updates")   # the code every seat runs is replaced: a lane reads the state and leaves the act
         done = apply(restart="--no-restart" not in argv)
         print(json.dumps(done, indent=2))
         line = (done.get("next") or {}).get("line") or ""
