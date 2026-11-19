@@ -1,4 +1,4 @@
-"""Load a pack. Skill directories are absolute. The shipped fixture may use @anchors."""
+"""Load a pack. Skill directories are absolute or {pack}/<folder>. The shipped fixture may use @anchors."""
 import copy
 import os
 import re
@@ -31,6 +31,7 @@ BUNDLED = ("outbox", "cockpit-ops", "cockpit-migrate", "platform-map")
 NAMESPACE = "cockpit:"
 DEFAULT_TICKET = r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$"
 LOOSE_SAMPLES = ("task-1", "TASK", "1-2", "not a ticket")
+PACK_ANCHOR = "{pack}/"   # skills_dir: a folder of the pack's own, written relative to it
 
 
 def policy(pack) -> dict:
@@ -845,6 +846,12 @@ def _skills(data) -> list:
             if re.fullmatch(r"[A-Za-z0-9_-]+", name) is None:
                 raise PackError(f"skills_dir {item}: must be absolute")
             path = os.path.realpath(os.path.join(data["_dir"], name))
+        elif item.startswith(PACK_ANCHOR):
+            # a folder of the pack itself, so a pack names its own skills without this machine's path
+            inner = item[len(PACK_ANCHOR):]
+            path = os.path.realpath(os.path.join(data["_dir"], inner))
+            if not inner or os.path.isabs(inner) or ".." in inner.split("/") or not (path + os.sep).startswith(os.path.realpath(data["_dir"]) + os.sep):
+                raise PackError(f"skills_dir {item}: {PACK_ANCHOR}<folder> names a folder inside the pack")
         else:
             if (not os.path.isabs(item)) or (".." in item.split(os.sep)):
                 raise PackError(f"skills_dir {item}: must be absolute")

@@ -31,11 +31,10 @@ def discover(workspace: str, skill_dirs=None) -> dict:
                 skills_root = os.path.dirname(dirpath)
                 if skills_root not in dirs:
                     dirs.append(os.path.realpath(skills_root))
-    repos = []
-    for name in sorted(os.listdir(workspace)):
-        path = os.path.join(workspace, name)
-        if os.path.isdir(os.path.join(path, ".git")):
-            repos.append({"name": name, "path": name, "base": "main", "gates": []})
+    from .scaffold import find_repos
+    # each repo's path starts where the kernel resolves it (the workspace's parent), with its own base branch
+    repos = [{"name": repo["name"], "path": repo["path"], "base": repo["base"], "gates": [], "suggested": repo["suggested"]}
+             for repo in find_repos(workspace)]
     router = ""
     for name in ("AGENTS.md", "CLAUDE.md"):
         if os.path.isfile(os.path.join(workspace, name)):
@@ -61,57 +60,27 @@ def discover(workspace: str, skill_dirs=None) -> dict:
 
 
 def draft(discovery, dest: str) -> list:
-    """Write a pack under dest. A planted secret aborts and removes the files this call wrote."""
-    os.makedirs(dest, exist_ok=True)
-    written = []
-    blob = yaml.safe_dump(discovery)
-    hit = secrets_scan(blob)
-    if hit:
-        shutil.rmtree(dest, ignore_errors=True)
+    """Write a pack under dest from a discovery, through the writer `cockpit init` uses: no file is replaced, a secret stops the
+    call before its first write, the provider and model come from the Hermes home, and a worker and a tester seat exist.
+    It is a draft: the human completes it before it loads (production is left unanswered, so doctor stays red until it
+    is), and the migration writes the binding."""
+    from . import scaffold
+    from .paths import workspace
+    if secrets_scan(yaml.safe_dump(discovery)):
         raise CockpitError("secret in draft")
-    pack = {
-        "name": discovery.get("name") or "workspace",
-        "board": discovery.get("name") or "workspace",
-        "github_org": str(discovery.get("github_org") or "example"),
-        "jira_url": str(discovery.get("jira_url") or "https://jira.example.test"),
-        "jira_project": str(discovery.get("jira_project") or "PROJECT"),
-        "skills_dir": discovery["skills_dir"],
-        "seats": {"slots": 0, "intake": 1, "reviewer": 1, "analyst": 1},
-        "slot_provider": "none",
-        "providers": {
-            "judgment": {"hermes_provider": "", "model": ""},
-            "worker": {"hermes_provider": "", "model": ""},
-            "advisor": {"hermes_provider": "", "model": ""},
-            "coding": {"command": ["true"], "display_name": "Chat"},
-        },
-        "roles": {
-            "intake": "judgment", "worker": "worker", "tester": "worker",
-            "reviewer": "judgment", "analyst": "worker", "gatekeeper": "judgment", "advisor": "advisor",
-        },
-        "agent": discovery.get("agent") or {"home": "", "add_dirs": [], "args": []},
-    }
+    found = scaffold.detect(workspace(), pack_dir=dest, starter=False, as_is=True)
     supplied = discovery.get("skills") if isinstance(discovery.get("skills"), dict) else {}
-    kickoff = supplied.get("kickoff") if isinstance(supplied.get("kickoff"), dict) else {}
-    intent = supplied.get("intent") if isinstance(supplied.get("intent"), dict) else {}
-    skills = {"kickoff": kickoff, "intent": intent}
-    if discovery.get("router"):
-        skills["router"] = discovery["router"]
-    files = {
-        "pack.yaml": yaml.safe_dump(pack, sort_keys=False),
-        "repos.yaml": yaml.safe_dump({"repos": discovery.get("repos") or []}),
-        "skills.yaml": yaml.safe_dump(skills, sort_keys=False),
-        "egress.yaml": yaml.safe_dump({"terminal_deny": [], "production_hosts": [], "sacred": [], "infra_paths": [], "destructive_http": []}),
-        "staging.yaml": yaml.safe_dump({"origins": {"app": ""}}),
-    }
-    for name, text in files.items():
-        if secrets_scan(text):
-            for done in written:
-                os.remove(done)
-            raise CockpitError("secret in draft")
-        path = os.path.join(dest, name)
-        open(path, "w", encoding="utf-8").write(text)
-        written.append(path)
-    return written
+    found.update({
+        "name": discovery.get("name") or found["name"], "repos": [dict(repo) for repo in discovery.get("repos") or []],
+        "org": str(discovery.get("github_org") or "example"), "tracker_url": str(discovery.get("jira_url") or "https://jira.example.test"),
+        "project": str(discovery.get("jira_project") or "PROJECT"), "tracker": "jira",
+        "skills_dir": list(discovery.get("skills_dir") or []) or found["skills_dir"],
+        "agent": discovery.get("agent") or {"home": "", "add_dirs": [], "args": []},
+        "kickoff": supplied.get("kickoff") if isinstance(supplied.get("kickoff"), dict) else {},
+        "intent": supplied.get("intent") if isinstance(supplied.get("intent"), dict) else {},
+        "router": discovery.get("router") or (supplied.get("router") if isinstance(supplied.get("router"), str) else ""),
+    })
+    return scaffold.write(scaffold.plan(found, bind=False), check=False)["written"]
 
 
 def journal(workspace: str) -> str:

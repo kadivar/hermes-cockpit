@@ -13,6 +13,7 @@ from .setup import gateway_down, gateway_status, gateway_up, setup as do_setup
 EXAMPLES = {
     "pack": "cockpit pack check | cockpit pack effective [--json] [--sources] | cockpit pack explain forge.bump_batch [--json]",
     "describe": "cockpit describe --json",
+    "init": "cockpit init --no-production | cockpit init ~/work/shop --production-host 'app\\.example\\.test' --write",
     "setup": "cockpit setup",
     "update": "cockpit update check | cockpit update apply [--to <commit>] [--no-restart] | cockpit update rollback [--to <commit>] [--no-restart]",
     "apply": "cockpit apply",
@@ -68,6 +69,8 @@ FLAGS = {
     "update": {"--no-restart", "--to"},
     "describe": {"--json"},
     "doctor": {"--strict", "--json", "--online"},
+    "init": {"--write", "--yes", "--json", "--pack", "--slots", "--production-host", "--no-production", "--tracker", "--accept-gates",
+             "--no-starter", "--no-bind", "--rebind", "--staging-origin", "--tracker-url", "--project"},
     "slot": {"--json"},
     "live": {"--lane", "--minutes", "--no-tools", "--once", "--json"},
     "board": {"--status", "--lane", "--all", "--watch", "--json"},
@@ -110,7 +113,7 @@ def _unknown_flag(name, argv) -> str:
 
 
 def _print_help() -> None:
-    print("cockpit <pack|describe|setup|update|apply|doctor|outbox|publish|plan|migrate|slot|live|board|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper|reply|ci|test|flow|pace|record>")
+    print("cockpit <init|pack|describe|setup|update|apply|doctor|outbox|publish|plan|migrate|slot|live|board|advise|up|down|status|ticket|watch-pr|watch-ci|watch-base|bumps|standup|vault|session|worktree|ide|map|gate|workspace-watch|export|resume-context|digest|perf|helper|reply|ci|test|flow|pace|record>")
     print("A wrong argument prints the reason, the usage, and an example, and does not run. This help is the longer explanation.")
     for example in EXAMPLES.values():
         print(f"  {example}")
@@ -194,6 +197,107 @@ def cmd_pack(argv) -> int:
         from .paths import root
         check_repos(data, root())
     print(f"pack ok {data['name']}")
+    return 0
+
+
+INIT_VALUES = ("--pack", "--slots", "--production-host", "--tracker", "--staging-origin", "--tracker-url", "--project")
+INIT_ANSWER = "cockpit init --production-host 'app\\.example\\.test' --write (one per production hostname), or cockpit init --no-production --write"
+
+
+def _init_words(argv):
+    """(folders, {flag: [values]}, switches) of an init command line, or None when a flag that takes a value has none."""
+    words, values, switches, index = [], {}, set(), 0
+    while index < len(argv):
+        token = argv[index]
+        if token in INIT_VALUES:
+            if index + 1 >= len(argv) or not argv[index + 1] or argv[index + 1].startswith("--"):
+                return None
+            values.setdefault(token, []).append(argv[index + 1])
+            index += 2
+            continue
+        (switches.add if token.startswith("--") else words.append)(token)
+        index += 1
+    return words, values, switches
+
+
+def cmd_init(argv) -> int:
+    """cockpit init [DIR]: a first pack for a workspace. It prints what it detected and the files it would write, and
+    writes nothing without --write. It never replaces a file, and it never guesses what production is: that takes
+    --production-host REGEX (repeatable) or --no-production. The binding file is written last, once the pack loads."""
+    import re
+    import shlex
+    from . import scaffold
+    usage = EXAMPLES["init"]
+    parsed = _init_words(argv)
+    if parsed is None:
+        _header("missing argument", usage)
+        return 2
+    words, values, switches = parsed
+    one = {flag: found[-1] for flag, found in values.items()}
+    hosts = values.get("--production-host") or []
+    try:
+        count = int(one.get("--slots", "1"))
+        for host in hosts:
+            re.compile(host)
+    except (ValueError, re.error):
+        _header("invalid value", usage)
+        return 2
+    if len(words) > 1 or not 0 <= count <= 8 or one.get("--tracker", "jira") not in ("jira", "command") or (hosts and "--no-production" in switches) \
+            or any(len(found) > 1 for flag, found in values.items() if flag != "--production-host"):
+        _header("stray argument" if len(words) > 1 else "invalid value", usage)
+        return 2
+    writing = "--write" in switches
+    if writing:
+        from .outbox import human_gate
+        human_gate("a new pack and the binding")   # a lane never binds the machine to another workspace
+    found = scaffold.detect(words[0] if words else "", pack_dir=one.get("--pack", ""), slots=count, production_hosts=hosts,
+                            no_production="--no-production" in switches, tracker=one.get("--tracker", ""),
+                            accept_gates="--accept-gates" in switches, starter="--no-starter" not in switches,
+                            staging_origin=one.get("--staging-origin", ""), tracker_url=one.get("--tracker-url", ""), project=one.get("--project", ""))
+    planned = scaffold.plan(found, bind="--no-bind" not in switches, rebind="--rebind" in switches)
+    answered = bool(hosts) or "--no-production" in switches
+    done = None
+    if writing and answered and not planned["refused"]:
+        done = scaffold.write(planned)
+    again = shlex.join(["cockpit", "init", *[word for word in argv if word != "--write"]])
+    if "--json" in switches:
+        print(json.dumps({"workspace": found["workspace"], "pack": found["pack"], "provider": found["provider"], "model": found["model"],
+                          "coding": found["coding"], "tracker": found["tracker"], "production": "none" if found["no_production"] else hosts,
+                          "repos": [{key: repo[key] for key in ("name", "path", "base", "gates", "suggested")} for repo in found["repos"]],
+                          "files": planned["listed"], "binding": (planned["binding"] or {}).get("path", ""), "written": done is not None,
+                          "notes": found["notes"], "refused": planned["refused"]}, indent=2))
+    else:
+        print(f"workspace   {found['workspace']}")
+        print(f"pack        {found['pack']}")
+        print(f"provider    {found['provider'] or '(none found)'}" + (f", model {found['model']}" if found["model"] else ""))
+        print(f"coding tool {' '.join(found['coding']) or '(none found)'}")
+        print(f"tracker     {found['tracker']}")
+        print("production  " + ("none: no_production_hosts" if found["no_production"] else ", ".join(hosts) if hosts else "NOT ANSWERED"))
+        for repo in found["repos"]:
+            gates = f", gates suggested: {'; '.join(repo['suggested'])}" if repo["suggested"] else ""
+            print(f"repo        {repo['name']} at {repo['path']}, base {repo['base']}{gates}")
+        binding = planned["binding"]
+        print("binding     " + ("not written (--no-bind)" if not binding else f"{binding['path']} (already this workspace)" if binding["kept"]
+                                else binding["path"] + (" (replaces another workspace's; a copy is kept)" if binding["replaces"] else "")))
+        for note in found["notes"]:
+            print(f"note: {note}")
+        print("wrote:" if done else "would write:")
+        for name in planned["listed"]:
+            print(f"  {name}")
+    if planned["refused"]:
+        print(f"cockpit: {planned['refused']}", file=sys.stderr)
+        return 2
+    if not answered:
+        print(f"production is not answered, and init never guesses it: {INIT_ANSWER}", file=sys.stderr)
+        return 2 if writing or "--yes" in switches else 0
+    if done is None:
+        if "--json" not in switches:
+            print(f"nothing was written. To write it: {again} --write")
+        return 0
+    if "--json" not in switches:
+        if done["backup"]:
+            print(f"the binding that was there is kept as {done['backup']}")
+        print("next: cockpit setup, then cockpit doctor")
     return 0
 
 
@@ -1751,6 +1855,7 @@ def cmd_fence_check(argv) -> int:
 
 COMMANDS = {
     "fence-check": cmd_fence_check,
+    "init": cmd_init,
     "pack": cmd_pack,
     "describe": cmd_describe,
     "setup": cmd_setup,

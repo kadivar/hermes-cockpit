@@ -13,7 +13,7 @@ class NeedMigrate(CockpitError):
     exit_code = 2
 
     def __init__(self):
-        super().__init__("load skill cockpit-migrate")
+        super().__init__('no workspace is bound: run "cockpit init" (replacing an older pipeline: skill cockpit-migrate)')
 
 
 class Conflict(CockpitError):

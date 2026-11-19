@@ -98,7 +98,7 @@ _TOP = (
        default=90, when=FALSY, site="settings._base"),
     _k("shared_chrome_hours", "int", "How many hours a loan of the human's browser lasts; the Settings page overlays it.", 4,
        default=0, when=BLANK, site="settings._base", security=True),
-    _k("skills_dir", "list", "The folders the pack's skills are found in, each absolute (a fixture pack may name @<folder> beside it).",
+    _k("skills_dir", "list", "The folders the pack's skills are found in, each absolute or {pack}/<folder> for one inside the pack (a fixture pack may name @<folder>).",
        ["/srv/example/skills"], required=True, needs=True),
     _k("providers", "map", "The model providers by name, with `coding` (the human's coding tool) and optionally `chat`.", required=True),
     _k("providers.coding", "map", "The coding tool a kickoff's chat and the human's sessions start.", required=True),
