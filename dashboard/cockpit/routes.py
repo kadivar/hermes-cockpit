@@ -733,8 +733,9 @@ def mount(router):
 
     @router.get("/diff")
     def diff(id: str = "", ticket: str = "", repo: str = "", mode: str = "rc"):
-        """The diff pane: an intent's push against the base (rc), against origin (origin), the pair's real change after
-        its rebase step (change) or the rebase itself (rebase); or a ticket checkout against the base or origin. Read-only."""
+        """The diff pane: an intent's push against the base (base; rc is its older name and answers the same), against
+        origin (origin), the pair's real change after its rebase step (change) or the rebase itself (rebase); or a ticket
+        checkout against the base or origin. Read-only."""
         pack = _guard()
         # a read of a checkout by its folder name: a name no ticket has is an empty pane, as before; a path is refused
         ticket, repo = (_chat(ticket) if ticket else ""), _repo(repo)

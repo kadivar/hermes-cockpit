@@ -118,7 +118,7 @@ def origin_diff_payload(repo_dir: str, local_ref: str, remote_branch: str, base_
     exists = _ok(repo_dir, "rev-parse", "--verify", "-q", remote_ref + "^{commit}")
     out = {"repo_dir": repo_dir, "mode": "origin", "head": local_ref, "remote": remote_ref, "remote_exists": exists, "last_fetch": last_fetch(repo_dir)}
     if not exists:
-        out.update(range=f"(new branch) ..{local_ref}", commits=[], commits_rc=[], dropped=[], stat="", diff="", fast_forward=True,
+        out.update(range=f"(new branch) ..{local_ref}", commits=[], commits_base=[], commits_rc=[], dropped=[], stat="", diff="", fast_forward=True,
                    note=f"{remote_ref} is not known locally: either the branch is not on origin yet (everything local is new) or it was never fetched. Fetch to compare.")
     else:
         rng = f"{remote_ref}..{local_ref}"
@@ -126,11 +126,12 @@ def origin_diff_payload(repo_dir: str, local_ref: str, remote_branch: str, base_
         added = git(repo_dir, "log", "--no-decorate", "--format=%H %h %s (%an, %ar)", rng).strip().splitlines()
         out.update(range=rng,
                    commits=[line.split(" ", 1)[1] for line in added if line.split(" ", 1)[0] in own],
-                   commits_rc=[line.split(" ", 1)[1] for line in added if line.split(" ", 1)[0] not in own],
+                   commits_base=[line.split(" ", 1)[1] for line in added if line.split(" ", 1)[0] not in own],
                    dropped=dropped_classified(repo_dir, remote_ref, local_ref),
                    stat=git(repo_dir, "diff", "--stat=120", rng).strip(),
                    diff=git(repo_dir, "diff", "--no-color", "--find-renames", rng, timeout=60),
                    fast_forward=_ok(repo_dir, "merge-base", "--is-ancestor", remote_ref, local_ref))
+        out["commits_rc"] = list(out["commits_base"])   # the field's older name, which a page built before commits_base reads
     if include_uncommitted:
         _uncommitted(repo_dir, out)
     return _cut(out)
@@ -157,8 +158,8 @@ def _bare(folder: str, ticket: str, repo: str, note: str) -> dict:
 
 
 def intent_diff(pack, row: dict, rows: list, mode: str = "rc") -> dict:
-    """The diff pane of one intent: a push's base..sha (rc), what it changes on origin (origin), the pair's real change
-    after its rebase step (change), or the rebase itself (rebase)."""
+    """The diff pane of one intent: a push's base..sha (base; rc is that mode's older name and reads the same), what it
+    changes on origin (origin), the pair's real change after its rebase step (change), or the rebase itself (rebase)."""
     payload = row.get("payload") or {}
     ticket = row.get("ticket") or ""
     # A forge intent (a CI rerun, a PR edit) names the repo as the forge does, owner/name; the checkout is the name.
@@ -195,7 +196,7 @@ def intent_diff(pack, row: dict, rows: list, mode: str = "rc") -> dict:
             tip = step1["sha"]
             base_after = step1.get("base_after") if SHA.match(str(step1.get("base_after") or "")) else git(folder, "merge-base", base_ref, local).strip()
             out = {"repo_dir": folder, "ticket": ticket, "repo": repo, "intent": row.get("id"), "mode": "change", "base": tip, "merge_base": tip[:12], "head": local,
-                   "remote": f"rebase step {payload['after']} @ {tip[:9]}", "remote_exists": True, "fast_forward": True, "dropped": [], "commits_rc": [],
+                   "remote": f"rebase step {payload['after']} @ {tip[:9]}", "remote_exists": True, "fast_forward": True, "dropped": [], "commits_base": [], "commits_rc": [],
                    "last_fetch": None, "range": f"{tip[:9]} → {local[:9]} (tree diff after the rebase step)",
                    "commits": git(folder, "log", "--no-decorate", "--format=%h %s (%an, %ar)", f"{base_after}..{local}").strip().splitlines(),
                    "stat": git(folder, "diff", "--stat=120", tip, local).strip(),
@@ -239,7 +240,7 @@ def intent_diff(pack, row: dict, rows: list, mode: str = "rc") -> dict:
 
 
 def checkout_diff(pack, ticket: str, repo: str, mode: str = "rc") -> dict:
-    """The diff pane of a ticket checkout: against the base, or against origin."""
+    """The diff pane of a ticket checkout: against the base (base, or rc, its older name), or against origin (origin)."""
     folder = checkout_of(ticket, repo)
     base_ref = _base_ref(pack, folder, repo)
     if base_ref is None or not _ok(folder, "rev-parse", "--verify", "-q", "HEAD^{commit}"):

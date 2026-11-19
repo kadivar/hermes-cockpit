@@ -473,6 +473,7 @@ function DiffFile({ f, repoDir, ticket, startOpen }) {
     ))) : null
   );
 }
+var baseCommits = (data) => data.commits_base || data.commits_rc || [];
 function DiffView({ data, onFetch }) {
   const codeFirst = (fs) => [...fs.filter((f) => !isTestFile(f.path)), ...fs.filter((f) => isTestFile(f.path))];
   const files = useMemo2(() => codeFirst(parseDiff(data.diff)), [data.diff]);
@@ -536,7 +537,7 @@ function DiffView({ data, onFetch }) {
     data.mode === "change" && data.range_diff ? h("details", { className: "text-xs" }, h("summary", { className: "cursor-pointer", style: sub }, "per-commit range-diff: rebase step \u2192 this push (which commits changed, and how)"), h("pre", { className: "whitespace-pre-wrap text-xs", style: mono }, data.range_diff)) : null,
     origin ? h("div", { className: "text-xs font-medium" }, data.mode === "change" ? `The branch's commits after this push (${(data.commits || []).length}); the file diff below is only what changed since the rebase step` : `This branch's own commits the push adds to origin (${(data.commits || []).length})`) : null,
     data.commits && data.commits.length ? h("pre", { className: "whitespace-pre-wrap text-xs", style: mono }, data.commits.join("\n")) : origin && data.remote_exists ? h("div", { className: "text-xs", style: sub }, "None: origin already has every own commit.") : null,
-    origin && data.commits_rc && data.commits_rc.length ? h("div", null, h("div", { className: "text-xs font-medium", style: sub }, `Commits that arrive under the branch from the base branch through the rebase (${data.commits_rc.length}) \u2014 not this ticket's work`), h("pre", { className: "whitespace-pre-wrap text-xs", style: { ...mono, ...sub } }, data.commits_rc.join("\n"))) : null,
+    origin && baseCommits(data).length ? h("div", null, h("div", { className: "text-xs font-medium", style: sub }, `Commits that arrive under the branch from the base branch through the rebase (${baseCommits(data).length}) \u2014 not this ticket's work`), h("pre", { className: "whitespace-pre-wrap text-xs", style: { ...mono, ...sub } }, baseCommits(data).join("\n"))) : null,
     data.mode === "origin" && data.remote_exists ? h("div", { className: "text-xs", style: sub }, "The file diff below is origin's tip \u2192 the local tip: everything the force push changes on the branch.") : null,
     data.stat ? h("pre", { className: "whitespace-pre-wrap text-xs", style: { ...mono, ...sub } }, data.stat) : null,
     ...files.flatMap((f, i) => [
@@ -554,7 +555,7 @@ function DiffView({ data, onFetch }) {
   );
 }
 function DiffPanel({ params, defaultMode, chained, rebaseOnly }) {
-  const [mode, setMode] = useState3(defaultMode || "rc");
+  const [mode, setMode] = useState3(defaultMode || "base");
   const qc = useQueryClient();
   const qs = Object.entries({ ...params, mode }).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
   const q2 = useQuery({ queryKey: ["cockpit", "diff", qs], queryFn: () => CTX.rest("/diff?" + qs), staleTime: 15e3, retry: 0 });
@@ -574,7 +575,7 @@ function DiffPanel({ params, defaultMode, chained, rebaseOnly }) {
     "div",
     { className: "flex items-center gap-1 self-start rounded border p-0.5", style: { borderColor: stroke } },
     chained ? seg(mode, "change", "the change (this push adds, rebase excluded)", setMode) : seg(mode, "origin", rebaseOnly ? "origin \u2192 local (the rebase)" : "origin \u2192 local (what the push overwrites)", setMode),
-    seg(mode, "rc", "vs base (what the whole branch changes)", setMode),
+    seg(mode, "base", "vs base (what the whole branch changes)", setMode),
     chained ? seg(mode, "rebase", "the rebase (what the base branch brings under the branch)", setMode) : null
   );
   if (q2.isLoading) return h("div", { className: "flex flex-col gap-2" }, toggle, h("div", { className: "text-xs p-2", style: sub }, "computing diff"));
@@ -1908,7 +1909,7 @@ function Detail({ id }) {
       h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(tab, "intent", "Intent", setTab), hasRepo ? seg(tab, "diff", r.type === "pr-patch-apply" ? "Diff (what gets pushed)" : r.type === "push-branch" ? "Diff (what gets pushed)" : "Diff (worktree vs the base branch)", setTab) : null, seg(tab, "evidence", "Evidence (QA runs)", setTab)),
       prButtons(r.prs)
     ),
-    tab === "evidence" ? h(Evidence, { ticket: r.ticket }) : tab === "diff" ? h(DiffPanel, { params: { id: r.id }, defaultMode: r.type === "pr-patch-apply" ? "origin" : r.type === "push-branch" ? r.chain && r.chain.role === "content" ? "change" : "origin" : "rc", chained: Boolean(r.chain && r.chain.role === "content"), rebaseOnly: Boolean(p.rebase_only) }) : h(
+    tab === "evidence" ? h(Evidence, { ticket: r.ticket }) : tab === "diff" ? h(DiffPanel, { params: { id: r.id }, defaultMode: r.type === "pr-patch-apply" ? "origin" : r.type === "push-branch" ? r.chain && r.chain.role === "content" ? "change" : "origin" : "base", chained: Boolean(r.chain && r.chain.role === "content"), rebaseOnly: Boolean(p.rebase_only) }) : h(
       "div",
       { className: "flex flex-col gap-2" },
       // PR and CI stay open only while something there needs you (new comments, a failed run)

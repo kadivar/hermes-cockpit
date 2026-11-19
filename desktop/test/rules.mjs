@@ -39,7 +39,7 @@ const entry = [
   `export { OutboxPage, KickoffForm } from ${JSON.stringify(src('app.js'))}`,
   `export { Detail, CiOverride } from ${JSON.stringify(src('views/outbox.js'))}`,
   `export { BlockedCard, ReReviewPanel, credentialAsk, PrGroupPanel, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, PrivilegedPanel } from ${JSON.stringify(src('views/inbox.js'))}`,
-  `export { DiffView } from ${JSON.stringify(src('lib/diff.js'))}`,
+  `export { DiffView, DiffPanel, baseCommits } from ${JSON.stringify(src('lib/diff.js'))}`,
   `export { Board, splitDone, stackByTicket, RECENT_HOURS } from ${JSON.stringify(src('views/board.js'))}`,
   `export { clockOf } from ${JSON.stringify(src('views/live.js'))}`,
   `export { DemoSection, SessionCard } from ${JSON.stringify(src('views/demo.js'))}`,
@@ -81,7 +81,7 @@ const ctx = {
   registerMany(items) { this.registered.push(...items) },
 }
 const mod = await import(pathToFileURL(outfile).href)
-const { clockOf, OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, PacePanel, Settings, Tickets, Vault, RecordDetail, Danger, KeyBar, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel, CSS, perLane, openWeb, isWeb } = mod
+const { clockOf, OutboxPage, KickoffForm, DemoSection, SessionCard, CiOverride, PrGroupPanel, Board, splitDone, stackByTicket, RECENT_HOURS, Detail, BlockedCard, ReReviewPanel, DiffView, DecidePanel, decisionText, TerminalModal, ChangeModal, MapPopover, changeLabel, fileOf, ReworkForm, pickCells, LABELS, COMPACT_COLS, OUTBOX_COLS, BumpsPanel, StandupPanel, WatcherPanel, RefusalPanel, PluginPanel, AnswerPanel, TrackerNotePanel, MergePanel, Usage, PacePanel, Settings, Tickets, Vault, RecordDetail, Danger, KeyBar, RecordForm, KIND_FIELDS, genPassword, SecretField, credentialAsk, calls, AdvisoryPanel, AdvisoriesTab, escapeHtml, PrivilegedPanel, CSS, perLane, openWeb, isWeb, DiffPanel, baseCommits } = mod
 mod.plugin.register(ctx)
 const chip = ctx.registered.find((x) => x.id === 'chip')
 
@@ -1556,6 +1556,29 @@ test('links: a demo record whose link is not a web address renders, and its butt
   opened.length = 0
   assert.equal(openWeb('file:///etc/passwd'), false); assert.equal(openWeb('https://app.acme.test/s/1'), true)
   assert.deepEqual(opened, ['https://app.acme.test/s/1'])
+})
+
+test('diff: the pane asks for the base diff as `base` unless a view names another mode', () => {
+  setFx({ diff: { diff: '', repo: 'repo-api', range: 'origin/main..HEAD' } })
+  calls.queries.length = 0
+  render(createElement(DiffPanel, { params: { id: 'TASK-1/001-push-branch' } }))
+  assert.deepEqual(calls.queries.map((k) => String(k[2])), ['id=TASK-1%2F001-push-branch&mode=base'])
+  calls.queries.length = 0
+  render(createElement(DiffPanel, { params: { id: 'TASK-1/001-push-branch' }, defaultMode: 'origin' }))
+  assert.deepEqual(calls.queries.map((k) => String(k[2])), ['id=TASK-1%2F001-push-branch&mode=origin'])
+  setFx()
+})
+test('diff: the commits a rebase brings are read from commits_base, and from commits_rc when an older kernel answers', () => {
+  assert.deepEqual(baseCommits({ commits_base: ['a1 Move the base'], commits_rc: ['old'] }), ['a1 Move the base'])
+  assert.deepEqual(baseCommits({ commits_rc: ['a1 Move the base'] }), ['a1 Move the base'])
+  assert.deepEqual(baseCommits({}), [])
+  const pane = (extra) => render(createElement(DiffView, { data: { diff: '', repo: 'repo-api', range: 'origin/b..HEAD', mode: 'origin', remote_exists: true, fast_forward: true, commits: [], ...extra } }))
+  for (const extra of [{ commits_base: ['a1 Move the base'] }, { commits_rc: ['a1 Move the base'] }, { commits_base: ['a1 Move the base'], commits_rc: ['a1 Move the base'] }]) {
+    const html = pane(extra)
+    assert.ok(html.includes('from the base branch through the rebase (1)') && html.includes('a1 Move the base'), JSON.stringify(extra))
+  }
+  assert.ok(!pane({}).includes('through the rebase'))
+  assert.ok(!pane({ commits_base: [], commits_rc: [] }).includes('through the rebase'))
 })
 
 // ---------- report ----------
