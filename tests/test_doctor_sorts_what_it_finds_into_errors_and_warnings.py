@@ -184,6 +184,10 @@ def _host_passes(pack, env, monkeypatch, tmp_path):
     }
 
 
+def _pattern_unreadable(pack, env, monkeypatch, tmp_path):
+    pack["egress"] = {**pack["egress"], "production_hosts": [*pack["egress"]["production_hosts"], "shop(.example"]}
+
+
 def _probe_refused(pack, env, monkeypatch, tmp_path):
     pack["egress"] = {
         **pack["egress"],
@@ -261,6 +265,7 @@ CASES = {
     "seat.env-browser-home": _seat_shares_the_browser_home,
     "egress.production-hosts-empty": _no_hosts,
     "egress.production-host-blocked": _host_passes,
+    "egress.pattern-invalid": _pattern_unreadable,
     "egress.host-probe-allowed": _probe_refused,
     "fence.editor-hook": _fence_absent,
     "env-file.missing": _env_file_gone,

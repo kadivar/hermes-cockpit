@@ -4,6 +4,7 @@
   "egress.forge-write-blocked",
   "egress.hook-allowlisted",
   "egress.host-probe-allowed",
+  "egress.pattern-invalid",
   "egress.production-host-blocked",
   "egress.production-hosts-empty",
   "egress.push-blocked",

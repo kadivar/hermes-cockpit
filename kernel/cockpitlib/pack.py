@@ -1108,12 +1108,23 @@ def _session_card(card) -> None:
         raise PackError("slots.session_card.default is one of the logins' labels")
 
 
+def compiles(pattern: str) -> None:
+    """Compile a pack's pattern to see that it is one; `re.error` when it is not. A pattern Python reads today and warns
+    it may read otherwise one day (a `[` inside a set, "possible nested set") loads as it always did: that warning is
+    about a future Python, and a load prints nothing."""
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", FutureWarning)
+        re.compile(pattern)
+
+
 def _patterns_list(value, label) -> None:
     if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
         raise PackError(f"{label} must be a list of patterns")
     for item in value:
         try:
-            re.compile(item)
+            compiles(item)
         except re.error as exc:
             raise PackError(f"{label}: {exc}") from exc
 
@@ -1607,7 +1618,7 @@ def _patterns(value, label) -> None:
         raise PackError(f"egress.yaml {label} must be a list of patterns")
     for item in value:
         try:
-            re.compile(item)
+            compiles(item)
         except re.error as exc:
             raise PackError(f"egress.yaml {label}: {exc}") from exc
 
@@ -2154,7 +2165,7 @@ def _advisor(data) -> None:
         )
     if raw.get("report_line") is not None:
         try:
-            re.compile(str(raw["report_line"]))
+            compiles(str(raw["report_line"]))
         except re.error as exc:
             raise PackError(f"advisor.report_line: {exc}") from exc
 

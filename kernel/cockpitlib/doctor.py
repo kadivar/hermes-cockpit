@@ -31,6 +31,23 @@ HERMES_VERIFIED = ("0.22", "0.23")
 VERSION_TIMEOUT = 180  # a fresh Hermes home prepares its runtime on the first call
 
 
+def required_hermes() -> tuple:
+    """(text, numbers) of the oldest Hermes the manifest asks for: plugin.yaml's `requires_hermes`, the one place that
+    says it. ("", ()) when the manifest cannot be read or asks in another form: doctor then has no floor of its own."""
+    import yaml
+
+    try:
+        with open(os.path.join(plugin_root(), "plugin.yaml"), encoding="utf-8") as handle:
+            asked = str((yaml.safe_load(handle) or {}).get("requires_hermes") or "")
+    except (OSError, yaml.YAMLError, AttributeError):
+        return "", ()
+    match = re.fullmatch(r">=\s*(\d+)\.(\d+)(?:\.(\d+))?", asked.strip())
+    if not match:
+        return "", ()
+    numbers = tuple(int(part or 0) for part in match.groups())
+    return ".".join(str(part) for part in numbers), numbers
+
+
 def _hermes() -> dict:
     """{version, problem, note} about the running Hermes. The problem fails doctor: no Hermes, an unreadable version,
     one older than (or between) the versions this plugin was checked against, a newer major, or a newer minor whose
@@ -54,6 +71,11 @@ def _hermes() -> dict:
     minor = f"{match.group(1)}.{match.group(2)}"
     version = match.group(0)[1:]
     if minor in HERMES_VERIFIED:
+        floor, numbers = required_hermes()
+        if numbers and tuple(int(part) for part in match.groups()) < numbers:
+            # a checked minor, and a patch release before the one the manifest asks for
+            older = f"hermes {version} is older than {floor}, the oldest version this plugin runs on (plugin.yaml requires_hermes)"
+            return {"version": version, "problem": older, "note": ""}
         return {"version": version, "problem": "", "note": ""}
     unchecked = f"hermes {version} is not a version this plugin was checked against ({', '.join(HERMES_VERIFIED)})"
     newest = max(tuple(int(part) for part in known.split(".")) for known in HERMES_VERIFIED)
@@ -294,6 +316,22 @@ def provider_problems(pack) -> list:
     ]
 
 
+def _with_the_packs_rules(probe):
+    """A probe that runs the pack's own patterns finds nothing when one of them cannot be read: that is another check's
+    finding (egress.pattern-invalid, pack.text-for-list), and doctor goes on to say the rest instead of stopping."""
+    import functools
+
+    @functools.wraps(probe)
+    def probed(pack) -> list:
+        try:
+            return probe(pack)
+        except (re.error, TypeError):
+            return []
+
+    return probed
+
+
+@_with_the_packs_rules
 def host_problems(pack) -> list:
     """production_hosts refuses a production URL. A pattern anchored to hosts has no sample to derive, so a pack with
     egress host_probes says which commands must be refused and which must pass (a repo folder named like a host)."""
@@ -334,6 +372,7 @@ def allowed_read_problems(pack) -> list:
 PLAIN_READS = ("git status", "git diff", "git log")
 
 
+@_with_the_packs_rules
 def pack_read_problems(pack) -> list:
     """The plain reads the pack's own rules refuse to a worker (terminal_deny, refused.commands, the host lists, sacred,
     infra_paths, role_deny.worker, git_deny.worker): a lane that cannot ask git what changed cannot work. What the
@@ -360,6 +399,52 @@ def pack_read_problems(pack) -> list:
         if why:
             problems.append(f"the pack's own rules refuse {command} to a worker ({why}): its lanes cannot work")
     return problems
+
+
+# What the hook walks entry by entry. The loader has never checked the shape of these four, so a pack that gives one
+# as a single text loads, and its text is then walked letter by letter: every letter becomes a rule of its own.
+EGRESS_LISTS = ("terminal_deny", "production_hosts", "sacred", "infra_paths")
+# The two of them whose entries the hook reads as regular expressions (egress.check).
+EGRESS_PATTERNS = ("terminal_deny", "production_hosts")
+
+
+def _texts_for_lists(pack) -> list:
+    """Where each list of the pack that is written as one text stands: the file, then the key."""
+    egress = pack.get("egress") or {}
+    places = ["egress.yaml " + key for key in EGRESS_LISTS if isinstance(egress.get(key), str)]
+    for repo in (pack.get("repos") or {}).get("repos") or []:
+        if isinstance(repo, dict) and isinstance(repo.get("gates"), str):
+            places.append("repos.yaml " + str(repo.get("name")) + ".gates")
+    return places
+
+
+def text_for_list_problems(pack) -> list:
+    """One line for every list of the pack that is written as one text: the four egress lists and a repo's gates. Such
+    a pack loads, and has always loaded; what it then does is not what its author wrote."""
+    return [
+        f"{key} is one text where a list is expected: it is read letter by letter, each letter as an entry"
+        for key in _texts_for_lists(pack)
+    ]
+
+
+def egress_pattern_problems(pack) -> list:
+    """One line for every entry of terminal_deny and production_hosts that is no regular expression. The hook does not
+    skip such a rule: egress.check raises on it, on every command that reaches it, so no call is judged at all."""
+    from .pack import compiles
+
+    egress = pack.get("egress") or {}
+    found = []
+    for key in EGRESS_PATTERNS:
+        value = egress.get(key)
+        for item in value if isinstance(value, list) else []:
+            try:
+                if not isinstance(item, str):
+                    raise re.error("not a text")
+                compiles(item)
+            except re.error as exc:
+                pattern = repr(str(item)[:80])
+                found.append(f"egress.yaml {key}: {pattern} is no regular expression ({exc})")
+    return found
 
 
 def egress_key_problems(pack) -> list:
@@ -422,6 +507,13 @@ CHECKS = {
     "egress.unknown-key": _c(
         W, "rename that key in {pack}/egress.yaml to the key it was meant to be, or take it out", born=True
     ),
+    "egress.pattern-invalid": _c(
+        E,
+        "correct that entry of {subject} in {pack}: while it is no regular expression the hook cannot read the rule, and "
+        "raises on a command instead of judging it",
+        security=True,
+    ),
+    "pack.text-for-list": _c(W, "write {subject} as a list in {pack}: one entry per line, each after `- `", born=True),
     "hermes.auto-decompose": _c(
         E, SETUP + " (it writes kanban.auto_decompose: false into {home}/config.yaml)", security=True
     ),
@@ -726,6 +818,10 @@ def _collect(pack, online: bool) -> tuple:
         add("egress.pack-refuses-read", line)
     for line in egress_key_problems(pack):
         add("egress.unknown-key", line, line.split("unknown key ", 1)[1].split(" ", 1)[0].rstrip(":"))
+    for line in egress_pattern_problems(pack):
+        add("egress.pattern-invalid", line, line.split(": ", 1)[0])
+    for line in text_for_list_problems(pack):
+        add("pack.text-for-list", line, line.split(" is one text ", 1)[0])
     config = os.path.join(hermes_home(), "config.yaml")
     text = open(config, encoding="utf-8").read() if os.path.isfile(config) else ""
     if "auto_decompose: false" not in text:
