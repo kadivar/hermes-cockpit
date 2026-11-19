@@ -46,11 +46,18 @@ def test_routes_answer_and_fixture_fields(env):
     open(note, "w", encoding="utf-8").write("Brief\n")
     os.makedirs(os.path.join(os.environ["COCKPIT_WORKSPACE"], "hermes", "qa", "TASK-901"), exist_ok=True)
     client = _client()
+    row = None
     for route in CONTRACT["routes"]:
         method = route["method"]
         path = route["path"]
         kind = "ticket-done" if path == "/ack" else "push-branch"
-        row = _intent(pack, kind)
+        # a route that is handed a row gets one no route has acted on yet; a read that names no row sees the last one
+        # made (a push row costs nine git calls to probe, and thirty-seven reads never looked at theirs)
+        if row is None or method == "POST" or path == "/intent":
+            row = _intent(pack, kind)
+        else:
+            from cockpitlib.halt import clear
+            clear("TASK-100")
         params = {}
         body = {
             "id": row["id"],
