@@ -303,3 +303,40 @@ def test_a_real_ticket_is_still_deleted_and_archived(world, pack_file, monkeypat
     assert not any(os.path.exists(os.path.join(root, "TASK-100")) for root in (qa(), outbox(), wt()))
     assert os.path.isdir(os.path.join(qa(), "TASK-200")) and os.path.isdir(os.path.join(outbox(), "TASK-200"))
     assert os.path.isfile(world["victim"] / "keep.txt")
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+@pytest.mark.parametrize("key", ("", None))
+def test_no_key_at_all_is_refused_by_everything_that_writes_or_removes(world, pack_file, key, monkeypatch):
+    """A read or a listing with no key answers for the records' own level; a write or a removal never does."""
+    from cockpitlib import halt, intents, store
+    from cockpitlib.acts import archive_ticket, delete_ticket, halt_ticket, keep_created, remove_worktrees, resume_ticket, save_demo
+    from cockpitlib.paths import outbox, qa, wt
+    monkeypatch.setenv("COCKPIT_PACK", pack_file)
+    pack = load(pack_file)
+    before = {root: sorted(os.listdir(root)) for root in (qa(), outbox(), wt())}
+    for act in (lambda: delete_ticket(pack, key, force=True), lambda: archive_ticket(pack, key), lambda: remove_worktrees(pack, key),
+                lambda: keep_created(key, "ada", {"id": 1}, pack), lambda: save_demo(key, {"env": "lab"}),
+                lambda: halt.write(key, "stop"), lambda: halt.clear(key), lambda: halt_ticket(pack, key, "stop"), lambda: resume_ticket(key),
+                lambda: store.ticket_lock(key), lambda: intents.reserve_seq(key, "push-branch"),
+                lambda: intents.release_seq(key, "001", "push-branch")):
+        with pytest.raises(CockpitError, match="bad ticket"):
+            act()
+    with pytest.raises(FileNotFoundError, match="no intent"):
+        intents.path_of(f"{key or ''}/001-push-branch")
+    assert halt.halted(key or "") is None and halt.path(key or "").endswith(os.path.join("qa", "halt.json")), "a read stays tolerant"
+    assert {root: sorted(os.listdir(root)) for root in (qa(), outbox(), wt())} == before and _intact(world)
+
+
+def test_a_marker_at_the_records_own_level_is_still_read(world):
+    """A halt.json someone left at the records' own level keeps stopping a creator that names no ticket; it is cleared by hand."""
+    from cockpitlib import halt
+    from cockpitlib.errors import Conflict
+    from cockpitlib.paths import qa
+    with open(os.path.join(qa(), "halt.json"), "w", encoding="utf-8") as handle:
+        handle.write('{"note": "all stop"}')
+    assert halt.halted("") == {"note": "all stop"}
+    with pytest.raises(Conflict, match="all stop"):
+        halt.refuse("")
+    halt.write("TASK-100", "one")
+    assert halt.halted("TASK-100") == {"note": "one"} and halt.clear("TASK-100") and halt.halted("") == {"note": "all stop"}

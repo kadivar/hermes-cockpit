@@ -18,13 +18,20 @@ def halted(ticket: str):
     return json.load(open(file, encoding="utf-8"))
 
 
+def _own(ticket: str) -> str:
+    """The marker of a named ticket, for the two that write and remove: no ticket is read as the records' own marker and
+    is never written or removed as one."""
+    return path(segment(ticket, "ticket"))
+
+
 def write(ticket: str, note: str = "") -> None:
-    os.makedirs(os.path.dirname(path(ticket)), exist_ok=True)
-    dump_json(path(ticket), {"note": note})
+    file = _own(ticket)
+    os.makedirs(os.path.dirname(file), exist_ok=True)
+    dump_json(file, {"note": note})
 
 
 def clear(ticket: str) -> bool:
-    file = path(ticket)
+    file = _own(ticket)
     if not os.path.isfile(file):
         return False
     os.remove(file)
