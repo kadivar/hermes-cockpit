@@ -91,9 +91,8 @@ def note_card(pack, card_id: str, author: str, body: str) -> bool:
         connection.commit()
     except CockpitError as exc:
         # The note is for the human reading the card; the act it reports is already recorded. Hermes refuses a board
-        # write from a lane's own command ("delegate_task child contexts cannot mutate Kanban tasks"), and the refusal
-        # went up as the act's failure: a gatekeeper whose send-back was recorded read "failed", blocked its sweep and
-        # asked the human to do it by hand (2026-11-17, SA-13500).
+        # write from a lane's own command ("delegate_task child contexts cannot mutate Kanban tasks"). That refusal is
+        # logged and never raised: raised, a recorded act would read "failed" to the lane that made it.
         from .store import log
         log(f"NOTE? {card_id}: {str(exc)[-160:]}")
         return False
@@ -1054,7 +1053,7 @@ def continue_ticket(pack, ticket: str, prompt: str, evidence=None, kind: str = "
         except CockpitError as exc:
             # Hermes closes the board to a command a lane runs itself, so the cards cannot be made from here. The
             # request is kept and the housekeeping makes them on its next pass (rework_queued), as it does for a
-            # returned intent's card; the lane is told so instead of "failed" (2026-10-26, a reviewer's rework).
+            # returned intent's card; the lane is told so instead of "failed".
             if not os.environ.get("COCKPIT_LANE") or "helper failed" not in str(exc):
                 raise
             _queue_rework({"ticket": ticket, "title": title, "body": card_body, "instruction": text, "repos": list(repos or []),

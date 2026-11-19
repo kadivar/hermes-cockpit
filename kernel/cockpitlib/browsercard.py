@@ -92,9 +92,9 @@ RUNNING = ("running", "claimed", "in_progress")
 def _lane_card(pack) -> str:
     """The one card the board says this lane is running, or "". Hermes takes HERMES_KANBAN_TASK out of the environment
     of every process a worker starts, so a command the lane runs in its shell (`cockpit record start`) is not told its
-    card: a tester on a test kickoff was refused "runs only on a test kickoff card" and its Fail rows had no video
-    (SA-13488, 2026-11-18). The board is not the lane's to write, and a seat runs one card at a time; two running
-    cards of one lane name none."""
+    card: without this read a tester on a test kickoff is refused "runs only on a test kickoff card" and its Fail rows
+    get no video. The board is not the lane's to write, and a seat runs one card at a time; two running cards of one
+    lane name none."""
     lane = os.environ.get("COCKPIT_LANE") or ""
     slug = str((pack or {}).get("board") or "")
     if not lane or not slug:

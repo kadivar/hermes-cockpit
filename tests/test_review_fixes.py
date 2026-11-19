@@ -1,4 +1,4 @@
-"""Fixes from the review of PRs #13-#19 (2026-10-26): the write check keeps its old floor, the plan gate counts only the human's
+"""Gates and guards at their edges: the write check keeps its old floor, the plan gate counts only the human's
 go after the plan, an outside go covers only outside work, a re-review that starts no card keeps the human's review, the bump
 guard reads the batch the way the sequence does, and the smaller fixes beside them. Both fixture packs."""
 import base64

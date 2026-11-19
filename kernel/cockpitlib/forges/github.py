@@ -94,7 +94,7 @@ class GitHubForge(Forge):
         settles a short burst. A second refusal starts a pause every cockpit process keeps (the watches, the lanes'
         commands, a publish): until it is over a call fails at once and says when to try again, instead of asking
         GitHub again and keeping the limit alive. The Desktop gives a request thirty seconds, so a publish answers
-        well inside that (2026-11-17: three waits of 31 s in all read as "Timed out connecting to Hermes backend")."""
+        well inside that: a wait longer than the Desktop's reads there as a lost connection."""
         until = self._pause_until()
         if until > self.clock():
             raise CockpitError(self._pause_said(until))

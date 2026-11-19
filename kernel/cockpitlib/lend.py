@@ -199,8 +199,8 @@ def approve(card: str, lane: str, slot: int = 1, pack=None) -> str:
                      "item": item, "step": step})
         _write("admin-lends.json", rows)
     # The record first, then the copy: the housekeeping's take_back runs every minute in another process and removes
-    # a lent copy it finds no record for. Placed before its record, the copy was removed in between ("no lend
-    # record", SA-13430, 2026-11-18) and the lane was told a login was lent that its store did not hold.
+    # a lent copy it finds no record for. Placed before its record, the copy can be removed in between ("no lend
+    # record") and the lane is told a login was lent that its store does not hold.
     record("")
     item = place(lane, source.get("origin") or "", source.get("email") or "", source.get("secret") or "",
                  source.get("otp") or "", kind="lent", card=card)

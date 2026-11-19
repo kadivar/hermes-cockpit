@@ -283,8 +283,8 @@ def _rows(pack) -> list:
     inbox = inbox_rows()
     items = all_intents()
     awaiting = _awaiting_push(items)
-    # the board is read once for the whole list: read per intent it was most of a list that took ten seconds and timed
-    # the Desktop out ("Timed out connecting to Hermes backend after 30000ms", 2026-11-17, 447 intents)
+    # the board is read once for the whole list: read per intent, a long list takes longer than the Desktop waits for
+    # an answer
     from cockpitlib.boardview import stale_days
     from cockpitlib.kanban import board_cards
     cards = {card["id"]: card for card in board_cards(str(pack["board"]))}

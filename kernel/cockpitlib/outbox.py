@@ -607,8 +607,8 @@ def reprobe(iid: str, pack=None, actor: str = "human") -> dict:
 
 def staged_pair_refusal(iid: str, payload: dict) -> str:
     """Why an amend with --after is not taken: the intent is a stage (it waits for another intent), and a stage is not
-    also a pair. The amend used to answer "amended" and drop --after without a word; a worker asked to pair a staged
-    pull request with its push tried, saw the link stay empty, and blocked on it (SA-13505/004, 2026-11-18)."""
+    also a pair. Said aloud, because an amend that answers "amended" and drops --after without a word leaves a worker
+    asked to pair a staged pull request with its push looking at a link that stays empty."""
     after = str((payload or {}).get("after") or "").strip()
     if not after:
         return ""

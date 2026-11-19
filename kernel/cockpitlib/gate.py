@@ -467,8 +467,8 @@ def base_gone(pack) -> str:
     """The housekeeping step for a stacked pull request whose base is gone. A PR may be opened into another PR's branch
     (the human's choice, to get a fix that is not on the repo's branch yet). When that PR lands and its branch is
     removed, the open one can no longer be opened and its branch carries commits the repo's branch now has in another
-    form: nobody saw it before the human's Publish failed (SA-13500 on #4703, 2026-11-18). Its push, else the pull
-    request itself, goes back to its writer with the rebase to do; once per intent and base.
+    form: unseen, that surfaces only when the human's Publish fails. Its push, else the pull request itself, goes
+    back to its writer with the rebase to do; once per intent and base.
 
     A base that an open push of the pack is still to send is not gone: it is not there yet."""
     from .gitpush import checkout, publish_name, remote_tip, repo_branch

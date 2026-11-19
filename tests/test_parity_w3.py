@@ -1,4 +1,4 @@
-"""The third batch that closes the gaps the final parity audit left (2026-10-26): a Test kickoff's plan go, the checkouts a
+"""Kickoffs, checkouts and cards: a Test kickoff's plan go, the checkouts a
 session opens, a kept stack's cleanup, the treat card's words, the diagnosis on a mechanical CI rework, intake's outline after
 the go, a row covered by a failed row, a staging card and the slots, one repo's bumps. Both fixture packs."""
 import json

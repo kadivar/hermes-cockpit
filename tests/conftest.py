@@ -19,9 +19,9 @@ def _plain_git(monkeypatch) -> None:
 
 
 # gpg-agent listens on a socket inside its GPG home, and a socket path holds about a hundred characters. macOS hands out a
-# temp folder that is fifty-odd long already (/var/folders/…/T), so a test's GPG home under it ended past the limit and
-# every key generation failed with "can't connect to the gpg-agent: File name too long" (2026-11-17: 75 vault tests on a
-# Mac outside a short TMPDIR). The run's temp root is /tmp there, and a test's folder has a short name (tmp_path below).
+# temp folder that is fifty-odd long already (/var/folders/…/T), so a test's GPG home under it ends past the limit and
+# every key generation fails with "can't connect to the gpg-agent: File name too long". The run's temp root is /tmp
+# there, and a test's folder has a short name (tmp_path below).
 if len(os.path.realpath(__import__("tempfile").gettempdir())) > 24 and os.path.isdir("/tmp") and not os.environ.get("PYTEST_DEBUG_TEMPROOT"):
     os.environ["PYTEST_DEBUG_TEMPROOT"] = "/tmp"
 

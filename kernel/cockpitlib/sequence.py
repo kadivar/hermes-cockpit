@@ -104,9 +104,9 @@ def _barrier(intent, pack) -> dict:
 def _own_push(intent) -> dict:
     """A pull request waits for the push of its own branch while that push is still to go out, however the two were
     linked. Its branch is not on the forge before: the forge answers "Validation Failed (HTTP 422)" and nothing more.
-    A PR paired with its push (--after) is sent with it and does not wait here. Seen on SA-13525 (2026-11-19): the PR
-    waited for an infrastructure note; applying the note filed the push, the note was done, and the PR was offered
-    while the push was still with the gatekeeper."""
+    A PR paired with its push (--after) is sent with it and does not wait here. The case this closes: a PR waits for
+    an infrastructure note, applying the note files the push, the note is done, and the PR would be offered while
+    the push is still with the gatekeeper."""
     payload = intent.get("payload") or {}
     if intent.get("type") != "open-pr" or payload.get("after"):
         return {}

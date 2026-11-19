@@ -531,8 +531,8 @@ def slot_down(slot: int):
 
 def down_said(slot: int, held) -> str:
     """What `slot down` answers. It stops the stack and keeps the binding (a ticket keeps its slot while it has cards),
-    and a down that arrives during a bring-up only waits for it: both answered a bare "down", which read as released
-    while `status` showed the slot as before (SA-13019, 2026-11-18)."""
+    and a down that arrives during a bring-up only waits for it: a bare "down" for either reads as released while
+    `status` shows the slot as before, so the answer says which it was."""
     ticket, owner = read_ticket(slot), read_owner(slot)
     if held == "down held":
         return f"down held: a bring-up holds slot {slot}; it goes down when that ends"

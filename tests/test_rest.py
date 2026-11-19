@@ -265,7 +265,7 @@ def test_cover_rest(env, monkeypatch, tmp_path):
 
 def test_every_seat_gets_cockpit_on_its_own_terminal_path(env):
     """Hermes puts $HERMES_HOME/bin on a lane's terminal PATH, and a seat's HERMES_HOME is its profile folder: the home's
-    link alone left every lane with `cockpit: command not found` (tester-1, 59 times by 2026-11-01)."""
+    link alone leaves every lane with `cockpit: command not found`."""
     from cockpitlib.pack import plugin_root
     from cockpitlib.setup import seat_cockpit, seat_drift
     pack = load_pack(os.environ["COCKPIT_PACK"])
