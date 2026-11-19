@@ -15,7 +15,7 @@ PACKS = (
     os.path.join(ROOT, "packs", "acme", "pack.yaml"),
     os.path.join(ROOT, "packs", "bravo", "pack.yaml"),
 )
-AGENT = "agent/v3110-staging-fixes"
+AGENT = "agent/next-release-fixes"
 
 
 def _head(folder) -> str:

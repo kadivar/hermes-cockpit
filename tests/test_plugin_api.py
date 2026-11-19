@@ -61,13 +61,13 @@ def test_a_plugin_card_records_its_repos(env, pack_file, tmp_path, monkeypatch):
     assert card_entry(board, started["card_id"])["repos"] == [own]
     assert limit_of(started["card_id"]) == 900                           # the run limit stays on it
     # a short name: a repos.yaml label, else the one name it prefixes with a dot
-    shaped = {"repos": {"repos": [{"name": "core.engines.example.net"}, {"name": "web.apps.example.net", "label": "front"},
-                                  {"name": "ops.a.example.net"}, {"name": "ops.b.example.net"}, {"name": "api"}]}}
-    assert _resolve_repos(["core", "front", "web.apps.example.net", "api", "core", ""], shaped) == [
-        "core.engines.example.net", "web.apps.example.net", "api"]
+    shaped = {"repos": {"repos": [{"name": "core.shop.example.test"}, {"name": "web.shop.example.test", "label": "front"},
+                                  {"name": "ops.a.example.test"}, {"name": "ops.b.example.test"}, {"name": "api"}]}}
+    assert _resolve_repos(["core", "front", "web.shop.example.test", "api", "core", ""], shaped) == [
+        "core.shop.example.test", "web.shop.example.test", "api"]
     with pytest.raises(CockpitError, match="nope is not a repo of this pack"):
         _resolve_repos(["core", "nope"], shaped)
-    with pytest.raises(CockpitError, match=r"ops is ambiguous \(ops.a.example.net, ops.b.example.net\)"):
+    with pytest.raises(CockpitError, match=r"ops is ambiguous \(ops.a.example.test, ops.b.example.test\)"):
         _resolve_repos(["ops"], shaped)
     repos_yaml = yaml.safe_load((copied / "repos.yaml").read_text(encoding="utf-8"))
     repos_yaml["repos"][0]["label"] = ""

@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react'
 import { useQuery, CTX, h, sub, mono, stroke, btn, seg, selectBox, ago, thead, trow, Pane, detailHead } from '../lib/sdk.js'
 import { RichMd } from '../lib/markdown.js'
-import { sortLanes } from '../lib/packwords.js'
+import { sortLanes, MODEL_PREFIX } from '../lib/packwords.js'
 import { ChatButton } from './chat.js'
 
 // the time of day of a stamp, on this machine's clock: the backend stamps in UTC (…Z), and cutting the digits out of
@@ -24,8 +24,8 @@ const StreamError = ({ err }) => (err ? h('span', { className: 'truncate', style
 function TranscriptEntry({ e, showThinking }) {
     const [open, setOpen] = useState(false)
     if (e.kind === 'thinking' && !showThinking) return null
-    const lane = e.src === 'hermes' && e.who ? e.who + ' ' : (e.src === 'claude' && e.who === 'advisor' ? 'advisor ' : '')
-    const head = lane + (e.kind === 'prompt' ? '› prompt' : e.kind === 'text' ? '◆ ' + (e.model ? e.model.replace('claude-', '') : 'says') : e.kind === 'tool_use' ? '⚙ ' + (e.name || 'tool') : e.kind === 'tool_result' ? (e.error ? '✗ ' : '↳ ') + (e.name || 'result') : e.kind === 'result' ? '■ result' : e.kind === 'thinking' ? '∴ thinking' : '· ' + e.kind)
+    const lane = e.src === 'hermes' && e.who ? e.who + ' ' : ''
+    const head = lane + (e.kind === 'prompt' ? '› prompt' : e.kind === 'text' ? '◆ ' + (e.model ? e.model.replace(MODEL_PREFIX, '') : 'says') : e.kind === 'tool_use' ? '⚙ ' + (e.name || 'tool') : e.kind === 'tool_result' ? (e.error ? '✗ ' : '↳ ') + (e.name || 'result') : e.kind === 'result' ? '■ result' : e.kind === 'thinking' ? '∴ thinking' : '· ' + e.kind)
     const long = (e.text || '').length > 700 || e.kind === 'tool_result' || e.kind === 'tool_use'
     const rendered = (e.kind === 'text' || e.kind === 'prompt' || e.kind === 'result') && e.html
     const body = e.kind === 'tool_use' ? (open ? e.input : e.summary) : (long && !open ? (e.text || '').slice(0, e.kind === 'tool_result' ? 240 : 700) + (e.text && e.text.length > 240 ? ' [more]' : '') : e.text)
@@ -123,24 +123,24 @@ function Live() {
   const [sub2, setSub2] = useState('all'); const [scope, setScope] = useState('pipeline')
   const jobs = useQuery({ queryKey: ['cockpit', 'jobs'], queryFn: () => CTX.rest('/jobs'), refetchInterval: 10000, retry: 1 })
   const lanes = useQuery({ queryKey: ['cockpit', 'lane-runs'], queryFn: () => CTX.rest('/lane-runs'), refetchInterval: 5000, retry: 1, enabled: sub2 === 'hermes' })
-  const cc = useQuery({ queryKey: ['cockpit', 'coding-sessions', scope], queryFn: () => CTX.rest('/coding-sessions?scope=' + scope), refetchInterval: 5000, retry: 1, enabled: sub2 === 'claude' })
+  const cc = useQuery({ queryKey: ['cockpit', 'coding-sessions', scope], queryFn: () => CTX.rest('/coding-sessions?scope=' + scope), refetchInterval: 5000, retry: 1, enabled: sub2 === 'coding' })
   const [job, setJob] = useState('all'); const [sel, setSel] = useState(null)
   const jobList = (jobs.data && jobs.data.jobs) || []; const activeJob = job
   const dot = (on) => h('span', { style: { color: on ? 'var(--ui-success, #2a9d5c)' : 'var(--ui-text-quaternary)' } }, on ? '●' : '○')
   const whenOf = (mtime) => { const n = Number(mtime); if (!Number.isFinite(n) || n <= 0) return ''; const d = new Date(n * 1000); if (Number.isNaN(d.getTime())) return ''; return ago(d.toISOString()) }
   const row = (key, on, who, what, when, item) => trow(LIVE_COLS, { key, onClick: () => setSel(sel && sel.path === item.path ? null : item), selected: sel && sel.path === item.path, children: [h('div', { key: 'd' }, dot(on)), h('div', { key: 'w', className: 'truncate', style: mono }, who), h('div', { key: 't', className: 'truncate', title: what }, what), h('div', { key: 'a', className: 'text-right truncate', style: sub }, when)] })
   const bar = h('div', { className: 'flex items-center gap-3 px-3 py-1.5 border-b text-xs', style: { borderColor: stroke } },
-    h('div', { className: 'flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, seg(sub2, 'all', 'All (one job, every lane)', setSub2), seg(sub2, 'hermes', 'Hermes (lane runs)', setSub2), seg(sub2, 'claude', 'coding tool (transcripts)', setSub2)),
+    h('div', { className: 'flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, seg(sub2, 'all', 'All (one job, every lane)', setSub2), seg(sub2, 'hermes', 'Hermes (lane runs)', setSub2), seg(sub2, 'coding', 'coding tool (transcripts)', setSub2)),
     sub2 === 'all' ? h('div', { className: 'flex items-center gap-1' }, h('span', { style: sub }, 'job:'), selectBox(activeJob || 'all', setJob, [['all', `all jobs (${jobList.length})`], ...jobList.map((j) => [j.ticket, `${j.ticket} · ${ago(j.last)} ago`])], { style: mono })) : null,
-    sub2 === 'claude' ? h('div', { className: 'ml-auto flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, seg(scope, 'pipeline', 'pipeline', setScope), seg(scope, 'all', 'all sessions', setScope)) : null)
+    sub2 === 'coding' ? h('div', { className: 'ml-auto flex items-center gap-1 rounded border p-0.5', style: { borderColor: stroke } }, seg(scope, 'pipeline', 'pipeline', setScope), seg(scope, 'all', 'all sessions', setScope)) : null)
   if (sub2 === 'all') return h('div', { className: 'flex min-h-0 flex-1 flex-col' }, bar, jobList.length || activeJob !== 'all' ? h('div', { className: 'min-h-0 flex-1 p-3' }, h(JobStream, { ticket: activeJob })) : h('div', { className: 'p-6 text-center text-xs', style: sub }, 'No job on the board yet. Kick one off from the Inbox.'))
   const laneRows = (lanes.data && lanes.data.runs) || []; const ccRows = (cc.data && cc.data.sessions) || []
   const list = sub2 === 'hermes'
     ? h('div', { className: 'cockpit-scroll flex min-w-0 flex-col overflow-auto', style: { flex: sel ? '0 0 40%' : '1 1 auto', borderRight: sel ? `1px solid ${stroke}` : 'none' } }, thead(LIVE_COLS, ['', 'lane', 'card (run log)', '>age']),
         ...laneRows.map((r) => row('l' + (r.card || r.lane || ''), r.running, r.assignee || r.lane || '?', `${r.title || r.card || ''} · ${r.status || ''}`, whenOf(r.mtime), { kind: 'lane', path: r.path || '', card: r.card || '', label: r.title || r.card || '', transcript: r.transcript || '' })), !laneRows.length ? h('div', { className: 'p-3 text-xs', style: sub }, 'no lane runs yet') : null)
     : h('div', { className: 'cockpit-scroll flex min-w-0 flex-col overflow-auto', style: { flex: sel ? '0 0 40%' : '1 1 auto', borderRight: sel ? `1px solid ${stroke}` : 'none' } }, thead(LIVE_COLS, ['', 'ticket', 'session (first prompt)', '>age']),
-        ...ccRows.flatMap((s) => [row('c' + s.id, s.running, s.ticket || (s.dir || '').split('-').slice(-2).join('-'), (s.prompt || '(no prompt yet)').replace(/\s+/g, ' '), whenOf(s.mtime), { kind: 'claude', path: s.path, label: s.id, ticket: s.ticket || '', session: s.id }),
-          ...(s.subagents || []).map((a) => trow(LIVE_COLS, { key: 'a' + a.name, onClick: () => setSel(sel && sel.path === a.path ? null : { kind: 'claude', path: a.path, label: a.name }), selected: sel && sel.path === a.path, children: [h('div', { key: 'd' }, ''), h('div', { key: 'w', style: { ...mono, ...sub } }, '↳ advisor'), h('div', { key: 't', className: 'truncate', style: sub }, a.name), h('div', { key: 'a', className: 'text-right', style: sub }, whenOf(a.mtime))] }))]),
+        ...ccRows.flatMap((s) => [row('c' + s.id, s.running, s.ticket || (s.dir || '').split('-').slice(-2).join('-'), (s.prompt || '(no prompt yet)').replace(/\s+/g, ' '), whenOf(s.mtime), { kind: 'coding', path: s.path, label: s.id, ticket: s.ticket || '', session: s.id }),
+          ...(s.subagents || []).map((a) => trow(LIVE_COLS, { key: 'a' + a.name, onClick: () => setSel(sel && sel.path === a.path ? null : { kind: 'coding', path: a.path, label: a.name }), selected: sel && sel.path === a.path, children: [h('div', { key: 'd' }, ''), h('div', { key: 'w', style: { ...mono, ...sub } }, '↳ advisor'), h('div', { key: 't', className: 'truncate', style: sub }, a.name), h('div', { key: 'a', className: 'text-right', style: sub }, whenOf(a.mtime))] }))]),
         !ccRows.length ? h('div', { className: 'p-3 text-xs', style: sub }, scope === 'pipeline' ? 'No coding tool sessions in the worktrees yet (worker runs persist them from now on).' : 'No sessions.') : null)
   return h('div', { className: 'flex min-h-0 flex-1 flex-col' }, bar, h('div', { className: 'flex min-h-0 flex-1' }, list,
     sel ? h(Pane, { onClose: () => setSel(null) }, h(LaneDetail, { sel })) : null))

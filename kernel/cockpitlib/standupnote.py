@@ -4,10 +4,10 @@
 (published intents and their receipts, the PR watch's merges, finished test runs), never from memory.
 
 Sections, a line per ticket under each, the ticket as a link:
-    Testings:            - "Contact is saved blank when …" ACME-101 — test results posted on the tracker
-    Developments:        Opened PRs: / Merged:  - "…" ACME-102 — api-service#1188 opened
-    PR reviews:          - "…" ACME-103 — web-app#3176 changes requested
-    Dependency bumps:    - BUMPS-2026W42 — api-service#4594
+    Testings:            - "The order total ignores …" TASK-101 — test results posted on the tracker
+    Developments:        Opened PRs: / Merged:  - "…" TASK-102 — api#12 opened
+    PR reviews:          - "…" TASK-103 — web#31 changes requested
+    Dependency bumps:    - the week's batch — api#45
     Waiting on colleagues: our PRs without an approval, PRs we sent back for changes, merged tickets the tracker does
                          not call finished yet (the testing after the merge)
 """

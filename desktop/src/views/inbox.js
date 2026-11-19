@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react'
 import { host, useQuery, useQueryClient, CTX, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, ago, toMs, post, openFile, openIde, trow, SplitList, detailHead, BriefGrid, Section, prButtons, prList, openWeb } from '../lib/sdk.js'
 import { RichMd } from '../lib/markdown.js'
-import { hintsOf } from '../lib/packwords.js'
+import { hintsOf, trackerWord } from '../lib/packwords.js'
 import { DiffView, DiffPanel } from '../lib/diff.js'
 import { ReworkForm, ReopenForm, Row, Detail, typeCell, prCell, ciCell, typeColor, riskColor, OUTBOX_COLS, COMPACT_COLS, LABELS, pickCells } from './outbox.js'
 import { Viewer, fmtSize } from './qa.js'
@@ -157,6 +157,8 @@ function PrDiffPanel({ ticket, pr }) {
     q.data ? h(DiffView, { data: q.data }) : null)
 }
 // the pages' help texts in the pack's words: the /repos route's hints (the query the kickoff form already makes)
+// the tracker's name for a row or a pane that names it: the same query's tracker_kind
+const useTrackerWord = () => trackerWord((useQuery({ queryKey: ['cockpit', 'repos'], queryFn: () => CTX.rest('/repos'), refetchInterval: POLL_MS * 6, retry: 0 }).data || {}).tracker_kind)
 const useHints = () => hintsOf((useQuery({ queryKey: ['cockpit', 'repos'], queryFn: () => CTX.rest('/repos'), refetchInterval: POLL_MS * 6, retry: 0 }).data || {}).hints)
 function ReReviewPanel({ ticket, pr, onDone }) {
   const hints = useHints()
@@ -341,19 +343,20 @@ const TICKET_KEY = /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)+$/
 // one-time information with a Dismiss; nothing follows from it
 function TrackerNotePanel({ n, onDone }) {
   const [busy, setBusy] = useState(false)
+  const word = useTrackerWord(); const place = word === 'Jira' ? 'Jira' : 'tracker'
   const dismiss = async () => {
     if (busy) return; setBusy(true)
     try { const r = await post('/tracker-note-dismiss', { id: n.id }); host.notify({ kind: 'info', title: `${n.ticket}: note dismissed`, message: r.out || '' }); onDone() }
     catch (e) { host.notifyError(e, 'dismiss failed') } finally { setBusy(false) }
   }
   return h('div', { className: 'flex h-full min-h-0 flex-col gap-2 overflow-auto p-3 text-xs', 'data-tracker-note': n.id },
-    detailHead(`${n.ticket} · Jira comment ${n.kind === 'edited' ? 'edited' : 'added'}`, { text: 'for your information', color: 'var(--ui-accent)' }, `${n.author || 'someone'}${n.at ? ' · ' + ago(n.at) + ' ago' : ''}`),
+    detailHead(`${n.ticket} · ${word} comment ${n.kind === 'edited' ? 'edited' : 'added'}`, { text: 'for your information', color: 'var(--ui-accent)' }, `${n.author || 'someone'}${n.at ? ' · ' + ago(n.at) + ' ago' : ''}`),
     h('div', { style: sub }, `${n.kind === 'edited' ? 'An existing comment was edited' : 'A comment was added'} while the ticket's done row waited for you. Nothing runs on it; read it, then dismiss.`),
     h('div', { className: 'rounded-md border px-3 py-2', style: { borderColor: 'var(--ui-accent)', background: 'rgba(56,139,253,.06)' } },
       n.text_html ? h(RichMd, { html: n.text_html, className: 'leading-relaxed' }) : h('div', { className: 'whitespace-pre-wrap' }, n.text || '')),
     h('div', { className: 'flex items-center gap-2' },
-      n.url ? btn('Open in Jira', () => openWeb(n.url), { accent: true, title: n.url }) : null,
-      n.url ? copyBtn(n.url, 'Jira link') : null,
+      n.url ? btn(`Open in ${place}`, () => openWeb(n.url), { accent: true, title: n.url }) : null,
+      n.url ? copyBtn(n.url, `${place} link`) : null,
       h('button', { type: 'button', disabled: busy, onClick: dismiss, className: 'rounded px-3 py-1 text-xs font-medium disabled:opacity-40', style: { background: 'var(--ui-accent)', color: '#fff' } }, busy ? 'working' : 'Dismiss')))
 }
 function AnswerPanel({ a, onDone }) {
@@ -389,6 +392,7 @@ function AnswerPanel({ a, onDone }) {
       h('div', { className: 'flex items-center gap-2' }, primary('Ask for a patch plan', () => act(() => post('/answer-followup', { card: a.card, prompt: ask }), 'follow-up asked'), { disabled: !ask.trim(), title: 'a new card of the same lane with the references; its answer comes back here as a row of its own' }))))
 }
 function Inbox({ rows, refresh, openAll }) {
+  const word = useTrackerWord()
   const q = useQuery({ queryKey: ['cockpit', 'needs-you'], queryFn: () => CTX.rest('/needs-you'), refetchInterval: POLL_MS, retry: 1 })
   const bq = useQuery({ queryKey: ['cockpit', 'bumps'], queryFn: () => CTX.rest('/bumps'), refetchInterval: POLL_MS * 6, retry: 0 })
   const rfq = useQuery({ queryKey: ['cockpit', 'refusals'], queryFn: () => CTX.rest('/refusals'), refetchInterval: POLL_MS * 2, retry: 0 })
@@ -412,8 +416,8 @@ function Inbox({ rows, refresh, openAll }) {
   for (const c of cards.filter((x) => (x.status === 'blocked' || x.status === 'triage') && !x.waits_publish && !lendAsked.has(x.id) && !(notReady(x) && !x.parked && Date.now() / 1000 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: 'b' + c.id, icon: '❓', ticket: c.ticket || '', what: `${c.assignee}${c.status === 'triage' ? ' (asked twice)' : ''} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, ' ').slice(0, 140)}`, action: notReady(c) ? 'send back' : credentialAsk(c.question) ? 'staging login' : 'answer', ts: c.created_at ? new Date(c.created_at * 1000).toISOString() : null, color: 'var(--ui-warning, #c98a00)', card: c })
   // a finished question card: the answer and its files, until you use them (reopen, rework, kick off) or dismiss the row
   for (const a of (q.data && q.data.answers) || []) items.push({ key: 'ans' + a.card, icon: '💡', ticket: a.ticket || '', what: `${a.lane || a.mode || 'the analyst'} answered: ${(a.summary || (a.references || []).map((f) => f.name).join(', ') || a.title || '').replace(/\s+/g, ' ').slice(0, 140)}`, action: 'use answer', ts: a.completed || null, color: 'var(--ui-accent)', answer: a })
-  // a Jira comment added or edited while a ticket's done row waits: read and dismiss
-  for (const n of (q.data && q.data.tracker_notes) || []) items.push({ key: 'tn' + n.id, icon: '💬', ticket: n.ticket || '', what: `Jira comment ${n.kind === 'edited' ? 'edited' : 'added'} by ${n.author || 'someone'} while the done row waits: ${(n.text || '').replace(/\s+/g, ' ').slice(0, 140)}`, action: 'read', ts: n.at || null, color: 'var(--ui-accent)', note: n })
+  // a tracker comment added or edited while a ticket's done row waits: read and dismiss
+  for (const n of (q.data && q.data.tracker_notes) || []) items.push({ key: 'tn' + n.id, icon: '💬', ticket: n.ticket || '', what: `${word} comment ${n.kind === 'edited' ? 'edited' : 'added'} by ${n.author || 'someone'} while the done row waits: ${(n.text || '').replace(/\s+/g, ' ').slice(0, 140)}`, action: 'read', ts: n.at || null, color: 'var(--ui-accent)', note: n })
   const seenPr = new Set(); const seenCi = new Set()
   for (const r of rows) {
     // step 1 of a chain publishes with the intent that follows it: one row for the pair, unless step 1 itself waits for you

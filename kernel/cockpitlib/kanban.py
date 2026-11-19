@@ -186,7 +186,7 @@ def open_twin(slug: str, kind: str, ticket: str = "", key: str = "", title: str 
             return card
     # The title is the way to a card made before the index only. A card the index knows under another key is another
     # card with the same words: a ticket's two PRs each get "<ticket>: review the PR", and the second one's Treat
-    # comments was refused as "already open" for the first (SA-13500, survey-api#4704 after survey-editor#3230).
+    # comments must not be refused as "already open" for the first.
     same = open_same(slug, title) if title else ""
     return "" if same and isinstance((_index().get(slug) or {}).get(same), dict) else same
 
@@ -227,7 +227,7 @@ def board_cards(slug: str, pack=None) -> list:
     found = []
     kinds = _index().get(slug) or {}
     from .registry import card_kinds
-    known = card_kinds(pack)   # once for the board, not once per card (a board of 2,441 cards read the pack's kinds 2,441 times)
+    known = card_kinds(pack)   # once for the board, not once per card
     for row in rows:
         title = row["title"] or ""
         ticket = ticket_of(title)

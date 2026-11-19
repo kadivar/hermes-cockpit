@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Plan pace: the Claude subscription's own usage windows read without Claude Code (telemetry stays off), a pure pace
+"""Plan pace: the coding tool subscription's own usage windows read without the coding tool (telemetry stays off), a pure pace
 calculator, the provider registry, `cockpit pace --json` and the Usage page's Pace data. Both fixture packs see
 the same outcomes; a pack on providers Hermes reads keeps Hermes's reader."""
 import datetime
@@ -20,7 +20,7 @@ PACKS = (
     os.path.join(ROOT, "packs", "acme", "pack.yaml"),
     os.path.join(ROOT, "packs", "bravo", "pack.yaml"),
 )
-UNREADABLE = "Claude Code skips the usage fetch with nonessential traffic off (claude_code_telemetry)"
+UNREADABLE = "the coding tool skips the usage fetch with nonessential traffic off"
 SUB = "claude-subscription-directsdk-experimental"
 UTC = datetime.timezone.utc
 HOUR = 3600.0
@@ -109,7 +109,7 @@ def test_the_binding_window_is_the_most_ahead_account_window_and_gives_the_verdi
     assert calc.report([], now).binding == "" and calc.report([], now).verdict == "on"
 
 
-# ---------- 2. the direct reader of the Claude subscription's usage windows ----------
+# ---------- 2. the direct reader of the subscription's usage windows ----------
 
 def _login(tmp_path, monkeypatch, expires_in=3600.0, token="fake-access-token"):
     folder = tmp_path / "claude"
@@ -133,14 +133,14 @@ LIVE_SHAPE = {
 
 
 def test_the_direct_reader_maps_the_subscriptions_windows_and_sends_the_token_only_as_a_header(bare, tmp_path, monkeypatch):
-    from cockpitlib import claude_oauth
+    from cockpitlib import planwindows
     _login(tmp_path, monkeypatch)
     seen = {}
 
     def fetch(url, headers, timeout):
         seen.update(url=url, headers=headers)
         return LIVE_SHAPE
-    read = claude_oauth.read(fetch=fetch)
+    read = planwindows.read(fetch=fetch)
     assert seen["url"] == "https://api.anthropic.com/api/oauth/usage"
     assert seen["headers"]["Authorization"] == "Bearer fake-access-token" and seen["headers"]["anthropic-beta"] == "oauth-2025-04-20"
     assert read["error"] == ""
@@ -152,23 +152,23 @@ def test_the_direct_reader_maps_the_subscriptions_windows_and_sends_the_token_on
     # an older response without limits[]: the top-level windows (fractions read as percent), Opus/Sonnet model-scoped
     legacy = {"five_hour": {"utilization": 0.4, "resets_at": "2099-01-01T05:00:00Z"}, "seven_day": {"utilization": 12},
               "seven_day_opus": {"utilization": 30, "resets_at": "2099-01-05T00:00:00Z"}, "seven_day_sonnet": "odd"}
-    labels = [(w["label"], w["used_percent"], w["scope"]) for w in claude_oauth.read(fetch=lambda *a, **k: legacy)["windows"]]
+    labels = [(w["label"], w["used_percent"], w["scope"]) for w in planwindows.read(fetch=lambda *a, **k: legacy)["windows"]]
     assert labels == [("Current session", 40.0, "account"), ("Current week", 12.0, "account"), ("Opus week", 30.0, "model")]
 
 
 def test_the_direct_reader_never_refreshes_and_says_why_it_could_not_read(bare, tmp_path, monkeypatch):
-    from cockpitlib import claude_oauth
+    from cockpitlib import planwindows
     called = []
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "nowhere"))
-    assert claude_oauth.read(fetch=lambda *a, **k: called.append(1))["error"].startswith("no subscription login")
+    assert planwindows.read(fetch=lambda *a, **k: called.append(1))["error"].startswith("no subscription login")
     _login(tmp_path, monkeypatch, expires_in=-60)
-    expired = claude_oauth.read(fetch=lambda *a, **k: called.append(1))
+    expired = planwindows.read(fetch=lambda *a, **k: called.append(1))
     assert expired["windows"] == [] and "expired" in expired["error"] and not called      # no call, no refresh
     _login(tmp_path, monkeypatch)
 
     def refused(*_a, **_k):
-        raise claude_oauth.ReadError("HTTP 401")
-    failed = claude_oauth.read(fetch=refused)
+        raise planwindows.ReadError("HTTP 401")
+    failed = planwindows.read(fetch=refused)
     assert failed == {"windows": [], "error": "plan usage read failed: HTTP 401"}
     assert "fake-access-token" not in json.dumps(failed)
 
@@ -177,7 +177,7 @@ def test_the_direct_reader_never_refreshes_and_says_why_it_could_not_read(bare, 
 
 @pytest.fixture
 def sub_pack(request, env, monkeypatch):
-    """A copy of the fixture pack with every seat on the Claude subscription provider (a subscription-only pack)."""
+    """A copy of the fixture pack with every seat on the subscription provider (a subscription-only pack)."""
     import shutil
     import yaml
     dest = env["root"] / "packs" / os.path.basename(os.path.dirname(request.param))
@@ -209,15 +209,15 @@ def _rows() -> dict:
 
 @pytest.mark.parametrize("sub_pack", PACKS, indirect=True)
 def test_when_hermes_cannot_read_the_subscription_the_direct_reader_answers_and_the_gate_and_inbox_follow(sub_pack, tmp_path, monkeypatch):
-    from cockpitlib import claude_oauth
+    from cockpitlib import planwindows
     from cockpitlib.quota import step
     from cockpitlib.settings import budget_state
     pack = load(sub_pack)
     ceiling = pack["budget"]["plan_window_max_pct"]
     _usage({SUB: {"unavailable": UNREADABLE}})
     start = time.time()
-    answers = {"read": {"windows": [], "error": "Claude usage read failed: HTTP 500"}}
-    monkeypatch.setattr(claude_oauth, "read", lambda fetch=None: answers["read"])
+    answers = {"read": {"windows": [], "error": "plan usage read failed: HTTP 500"}}
+    monkeypatch.setattr(planwindows, "read", lambda fetch=None: answers["read"])
     blind = budget_state(pack, now=start)
     assert UNREADABLE in blind["error"] and "HTTP 500" in blind["error"] and blind["over"] is False
     _forget_cache()
@@ -237,14 +237,14 @@ def test_when_hermes_cannot_read_the_subscription_the_direct_reader_answers_and_
 
 @pytest.mark.parametrize("pack_file", PACKS)
 def test_a_provider_hermes_reads_keeps_hermess_reader_and_others_never_reach_the_direct_one(env, pack_file, monkeypatch):
-    """A cockpit-only pack's path: Hermes's reader answers (claude-code included), so the direct reader is never asked; nor for a
-    provider that is not a Claude subscription, nor for one Hermes has no reader for (unmetered stays unmetered)."""
-    from cockpitlib import claude_oauth
+    """A cockpit-only pack's path: Hermes's reader answers (for a subscription provider too), so the direct reader is never asked; nor for a
+    provider that is not a subscription, nor for one Hermes has no reader for (unmetered stays unmetered)."""
+    from cockpitlib import planwindows
     from cockpitlib.settings import budget_state
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     asked = []
-    monkeypatch.setattr(claude_oauth, "read", lambda fetch=None: asked.append(1) or {"windows": [], "error": "x"})
+    monkeypatch.setattr(planwindows, "read", lambda fetch=None: asked.append(1) or {"windows": [], "error": "x"})
     _usage({"fixture-a": {"unavailable": UNREADABLE}})
     budget_state(pack, now=time.time())
     assert asked == []
@@ -288,12 +288,12 @@ WINDOW_KEYS = {"name", "used", "resets_at", "ideal", "verdict", "projected", "bu
 
 @pytest.mark.parametrize("sub_pack", PACKS, indirect=True)
 def test_cockpit_pace_json_keeps_its_contract(sub_pack, monkeypatch, capsys):
-    from cockpitlib import claude_oauth
+    from cockpitlib import planwindows
     from cockpitlib.cli import main
     pack = load(sub_pack)
     _usage({SUB: {"unavailable": UNREADABLE}})
     now = time.time()
-    monkeypatch.setattr(claude_oauth, "read", lambda fetch=None: {"windows": [
+    monkeypatch.setattr(planwindows, "read", lambda fetch=None: {"windows": [
         {"label": "Current session", "used_percent": 21, "resets_at": _iso(now + 2 * HOUR), "scope": "account"},
         {"label": "Current week", "used_percent": 16, "resets_at": _iso(now + 4 * 86400), "scope": "account"}], "error": ""})
     assert main(["pace", "--json", "--days", "0,1,2,3,4", "--start", "09:00", "--end", "19:00", "--peak", "--fresh"]) == 0
@@ -307,7 +307,7 @@ def test_cockpit_pace_json_keeps_its_contract(sub_pack, monkeypatch, capsys):
     assert out["verdict"] in ("ahead", "on", "behind") and out["binding"] in ("Current session", "Current week")
     assert {"basis", "tokens", "tokens_per_run", "wasted_share", "opus_share", "cache_read_share"} <= set(out["efficiency"])
     # the cache: without --fresh a second read inside five minutes asks no reader
-    monkeypatch.setattr(claude_oauth, "read", lambda fetch=None: pytest.fail("cached read asked the reader"))
+    monkeypatch.setattr(planwindows, "read", lambda fetch=None: pytest.fail("cached read asked the reader"))
     assert main(["pace", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["windows"][0]["used"] == 21
 
@@ -349,7 +349,7 @@ def test_efficiency_reads_this_weeks_seat_sessions_and_card_runs(bare, monkeypat
 
 @pytest.mark.parametrize("sub_pack", PACKS, indirect=True)
 def test_the_pace_route_feeds_the_usage_page_with_the_inputs_and_recalculate_bypasses_the_cache(sub_pack, monkeypatch):
-    from cockpitlib import claude_oauth
+    from cockpitlib import planwindows
     app = FastAPI()
     app.include_router(router)
     client = TestClient(app)
@@ -361,7 +361,7 @@ def test_the_pace_route_feeds_the_usage_page_with_the_inputs_and_recalculate_byp
         reads.append(1)
         return {"windows": [{"label": "Current week", "used_percent": 16 + len(reads), "resets_at": _iso(now + 4 * 86400),
                              "scope": "account"}], "error": ""}
-    monkeypatch.setattr(claude_oauth, "read", read)
+    monkeypatch.setattr(planwindows, "read", read)
     body = client.get("/pace").json()
     assert set(CONTRACT) <= set(body) and body["windows"][0]["used"] == 17
     assert body["inputs"]["schedule"] == "all hours" and body["inputs"]["peak"] is False and "sentence" in body["windows"][0]

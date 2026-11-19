@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The second batch that closes the gaps the parity audit found: re-review rules and its card, the PR watch (outdated threads,
+"""Re-review, the PR watch and the outbox's options: re-review rules and its card, the PR watch (outdated threads,
 PRs opened by hand), the notify events, the treat card, bumps, and the rework / hold options of the outbox. Both fixture packs; every
 setting is optional and its default is what the kernel did before."""
 import json
@@ -487,7 +487,7 @@ def test_the_scans_retry_after_the_packs_delay_and_a_staging_run_warms_no_slot(e
     warm_waiting(pack)
     assert warmed == [f"{pack['jira_project']}-1614"]                         # the local run gets the slot, the staging run none
     slot_assign(pack)
-    from tests.test_parity_w1 import _comments
+    from tests.test_slots_plan_gate_and_privileged_lend import _comments
     assert _comments(pack["board"], staging) == [] and _comments(pack["board"], local)
 
 

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""The third batch that closes the gaps the final parity audit left (2026-10-26): a Test kickoff's plan go, the checkouts a
+"""Kickoffs, checkouts and cards: a Test kickoff's plan go, the checkouts a
 session opens, a kept stack's cleanup, the treat card's words, the diagnosis on a mechanical CI rework, intake's outline after
 the go, a row covered by a failed row, a staging card and the slots, one repo's bumps. Both fixture packs."""
 import json
@@ -131,7 +131,7 @@ def test_a_card_whose_environment_has_no_slot_warms_none_and_waits_for_none(env,
     monkeypatch.setattr("cockpitlib.housekeeping.claim", lambda _s: None)
     warm_waiting(pack)
     slot_assign(pack)
-    from tests.test_parity_w1 import _comments
+    from tests.test_slots_plan_gate_and_privileged_lend import _comments
     assert warmed == [] and _comments(pack["board"], staging) == []
 
 

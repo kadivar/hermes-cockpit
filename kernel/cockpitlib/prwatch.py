@@ -260,8 +260,8 @@ _SUMMARY = re.compile(r"<summary\b[^>]*>(.*?)</summary>", re.I | re.S)
 
 def without_asides(body: str) -> str:
     """The body without its outermost folded sections (`<details>`) whose summary names an aside. What such a section
-    holds is not asked of anyone: a review made of one alone was counted as new work because the aside inside carried
-    a finding tag ("NTH:"), and came to the human as comments to treat (SA-13500, survey-api#4704, 2026-11-18)."""
+    holds is not asked of anyone: read with the rest, a review made of one alone counts as new work when the aside
+    inside carries a finding tag, and comes to the human as comments to treat."""
     kept, depth, start, last = [], 0, 0, 0
     for mark in _FOLD.finditer(body or ""):
         if not mark.group(1):
@@ -439,8 +439,8 @@ def first_baseline(previous: dict, ids: list, opened: bool, created: float, now:
 
     At first sight of a PR someone else opened, or the human opened by hand, what is on it is what the pipeline worked
     from. On a PR this pipeline opened nothing is: a review bot answers within minutes, before the watch's next pass,
-    and its findings were taken for the baseline and never became a "treat comments" row (SA-13500, both PRs,
-    2026-11-18). A record such a first read already wrote is read once more from nothing while the PR is a day old."""
+    and findings taken for the baseline would never become a "treat comments" row. A record such a first read
+    already wrote is read once more from nothing while the PR is a day old."""
     known = "ids" in previous or "baseline" in previous
     if not known:
         return set() if opened else set(ids)

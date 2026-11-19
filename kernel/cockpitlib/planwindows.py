@@ -2,16 +2,16 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """The coding tool subscription's own usage windows (the 5-hour session and the weeks), read without the coding tool.
 
-The coding tool's /usage asks GET https://api.anthropic.com/api/oauth/usage with the local login's access token; the
+The coding tool's own usage view asks its vendor's usage endpoint with the local login's access token; the
 tool skips that fetch while its nonessential traffic (telemetry) is off, so Hermes's reader for a subscription provider
 can refuse. This module asks the same endpoint itself, read-only:
 
-- the token comes from the coding tool's local login (`$CLAUDE_CONFIG_DIR/.credentials.json`, else `~/.claude/.credentials.json`,
-  key `claudeAiOauth.accessToken`), is sent only as the Authorization header and is never logged, printed or returned;
+- the token comes from the coding tool's local login (the credentials file in its configuration folder, see TOOL), is
+  sent only as the Authorization header and is never logged, printed or returned;
 - it never refreshes or rotates the token (it is the coding tool's, and a refresh here could log the tool out): an
   expired token is an error, and the caller keeps its last good reading;
 - the answer maps to the windows Hermes's readers give: {label, used_percent, resets_at, scope}, the 5-hour session and
-  the week account-scoped, a model's own weekly limit (Opus, Sonnet, or a newer one) model-scoped.
+  the week account-scoped, a model's own weekly limit model-scoped.
 """
 import datetime
 import json
@@ -19,7 +19,15 @@ import math
 import os
 import time
 
-URL = "https://api.anthropic.com/api/oauth/usage"
+# The coding tool's own identifiers, matched against this machine and sent to its endpoint: never printed, never shown.
+TOOL = {
+    "url": "https://api.anthropic.com/api/oauth/usage",
+    "version_header": "anthropic-beta",
+    "config_env": "CLAUDE_CONFIG_DIR",
+    "config_folder": ".claude",
+    "login_key": "claudeAiOauth",
+}
+URL = TOOL["url"]
 BETA = "oauth-2025-04-20"
 TIMEOUT = 15.0
 LIMIT_LABELS = {"session": "Current session", "weekly_all": "Current week"}
@@ -32,7 +40,7 @@ class ReadError(Exception):
 
 
 def credentials_path() -> str:
-    folder = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+    folder = os.environ.get(TOOL["config_env"]) or os.path.join(os.path.expanduser("~"), TOOL["config_folder"])
     return os.path.join(folder, ".credentials.json")
 
 
@@ -42,7 +50,7 @@ def _token(now: float):
         data = json.load(open(credentials_path(), encoding="utf-8"))
     except (OSError, ValueError):
         return "", "no subscription login on this machine (no readable .credentials.json)"
-    login = data.get("claudeAiOauth") if isinstance(data, dict) else None
+    login = data.get(TOOL["login_key"]) if isinstance(data, dict) else None
     token = str((login or {}).get("accessToken") or "") if isinstance(login, dict) else ""
     if not token:
         return "", "no subscription login on this machine (no access token)"
@@ -115,7 +123,7 @@ def read(fetch=None, now=None) -> dict:
     token, why = _token(moment)
     if not token:
         return {"windows": [], "error": why}
-    headers = {"Authorization": f"Bearer {token}", "anthropic-beta": BETA, "Accept": "application/json",
+    headers = {"Authorization": f"Bearer {token}", TOOL["version_header"]: BETA, "Accept": "application/json",
                "Content-Type": "application/json", "User-Agent": "hermes-cockpit"}
     try:
         payload = (fetch or _fetch)(URL, headers, TIMEOUT)

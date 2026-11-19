@@ -16,7 +16,7 @@ README_LINES = 150
 FORWARD = set()
 RECIPE_HEADINGS = ["Goal", "The pack lines", "The script contract", "A copy-paste example", "How to test it"]
 # Modules the architecture page describes without their file name (a name the docs do not print).
-UNNAMED_MODULES = {"claude_oauth"}
+UNNAMED_MODULES = set()
 
 LINK = re.compile(r"(?<!\!)\[[^\]]*\]\(([^)\s]+)\)")
 FENCE = re.compile(r"^(```|~~~).*?^\1", re.S | re.M)

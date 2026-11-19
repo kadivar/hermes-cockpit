@@ -20,7 +20,7 @@ instruction file is present.
 [`cockpit init`](../quickstart.md#3-write-the-pack-10-minutes) uses. It sets `agent.home` to the workspace,
 `agent.add_dirs` to the parent that holds sibling repositories, `skills_dir` to the skill folders it found, and
 `skills.router` when it found a router file. When `.cursor/mcp.json` exists it adds `--approve-mcps` to `agent.args`,
-because a headless coding tool leaves MCP servers unapproved until that flag is set. The provider and model come from
+because the Cursor CLI leaves a workspace's MCP servers unapproved in a headless run without that flag. The provider and model come from
 the Hermes home.
 
 What it shares with `init`:

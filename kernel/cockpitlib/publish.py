@@ -753,8 +753,8 @@ def discard_pending(intent, forge) -> dict:
 def link_siblings(forge, intent, receipt) -> None:
     """After one intent went out by itself (the Desktop's Publish, the command line's --id): when it opened a PR, the
     ticket's PRs get each other's links, as a digest's reply does. The PRs of a ticket's repos go out one at a time,
-    each when its own push is ready, so the first carries `- (<repo>) TBD` until the second exists; only the digest
-    filled it, and since the Desktop sends one row at a time nothing did (the last fill was 2026-10-13).
+    each when its own push is ready, so the first carries `- (<repo>) TBD` until the second exists. A digest fills
+    it; the Desktop sends one row at a time, so a single send fills it here.
     A fill that fails never fails what went out: the receipt says so."""
     if intent.get("type") != "open-pr" or not receipt.get("ok") or receipt.get("dry_run"):
         return

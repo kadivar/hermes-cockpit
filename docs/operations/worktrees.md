@@ -25,8 +25,8 @@ path is inside a card's area and why ([customize/egress-rules.md](../customize/e
 
 ## Stale worktrees
 
-Every ticket keeps its checkouts under `wt/<ticket>/<repo>` until something removes them, and a finished sprint leaves
-tens of gigabytes behind. `cockpit worktree gc [--days 14] [--dry-run]` is one pass over them. A ticket folder goes only
+Every ticket keeps its checkouts under `wt/<ticket>/<repo>` until something removes them, and they pile up
+and take disk. `cockpit worktree gc [--days 14] [--dry-run]` is one pass over them. A ticket folder goes only
 when every gate passes, and each gate names itself as the reason the folder stays:
 
 - nothing under it was touched for the period (`node_modules`, `vendor` and `.git` aside);

@@ -81,8 +81,8 @@ PROOF = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".mcp.json")   # a screenshot
 
 def rows_failed(text: str) -> bool:
     """A row of the results failed. The mark counts in the tables' rows, not in the prose around them: a counts line
-    "12 ✅ Pass, 0 ❌ Fail" named the mark with no failure, and a run of twelve passes could not be posted as Tested and Ok
-    (2026-11-17, SA-12417). Results written without a table are read whole, as before."""
+    "12 ✅ Pass, 0 ❌ Fail" names the mark with no failure, and a run of passes must still post as Tested and Ok.
+    Results written without a table are read whole."""
     rows = [line for line in (text or "").splitlines() if line.strip().startswith("|")]
     return any(FAIL.search(line) for line in rows) if rows else bool(FAIL.search(text or ""))
 

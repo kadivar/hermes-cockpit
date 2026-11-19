@@ -302,8 +302,12 @@ var HINTS = {
   "bumps_start": "Nothing has started. Pick the batch and Start: a reviewer card runs the organize-bumps skill (tracker ticket, retarget onto the base branch, rebase, the push, the approval once CI is green), every write comes back here for you to publish. Dismiss what a colleague takes."
 };
 var hintsOf = (hints) => ({ ...HINTS, ...Object.fromEntries(Object.entries(hints || {}).filter(([k, v]) => k in HINTS && typeof v === "string" && v)) });
-var LANES_BEFORE = ["intake", "orchestrator", "worker-1", "worker-2", "worker-3", "tester-1", "tester-2", "tester-3", "reviewer", "gatekeeper", "analyst", "claude", "advisor", "default"];
-var AFTER_KIND = { orchestrator: "intake", claude: "analyst" };
+var JIRA_KINDS = ["jira", "rest", "connector"];
+var trackerWord = (kind) => JIRA_KINDS.includes(kind) ? "Jira" : "Tracker";
+var TOOL_PROFILE = "claude";
+var MODEL_PREFIX = "claude-";
+var LANES_BEFORE = ["intake", "orchestrator", "worker-1", "worker-2", "worker-3", "tester-1", "tester-2", "tester-3", "reviewer", "gatekeeper", "analyst", TOOL_PROFILE, "advisor", "default"];
+var AFTER_KIND = { orchestrator: "intake", [TOOL_PROFILE]: "analyst" };
 var ROOT_PROFILE = "default";
 var kindOf = (lane) => String(lane).replace(/-\d+$/, "");
 function laneOrder(seats) {
@@ -2479,8 +2483,8 @@ var StreamError = ({ err }) => err ? h("span", { className: "truncate", style: {
 function TranscriptEntry({ e, showThinking }) {
   const [open, setOpen] = useState11(false);
   if (e.kind === "thinking" && !showThinking) return null;
-  const lane = e.src === "hermes" && e.who ? e.who + " " : e.src === "claude" && e.who === "advisor" ? "advisor " : "";
-  const head = lane + (e.kind === "prompt" ? "\u203A prompt" : e.kind === "text" ? "\u25C6 " + (e.model ? e.model.replace("claude-", "") : "says") : e.kind === "tool_use" ? "\u2699 " + (e.name || "tool") : e.kind === "tool_result" ? (e.error ? "\u2717 " : "\u21B3 ") + (e.name || "result") : e.kind === "result" ? "\u25A0 result" : e.kind === "thinking" ? "\u2234 thinking" : "\xB7 " + e.kind);
+  const lane = e.src === "hermes" && e.who ? e.who + " " : "";
+  const head = lane + (e.kind === "prompt" ? "\u203A prompt" : e.kind === "text" ? "\u25C6 " + (e.model ? e.model.replace(MODEL_PREFIX, "") : "says") : e.kind === "tool_use" ? "\u2699 " + (e.name || "tool") : e.kind === "tool_result" ? (e.error ? "\u2717 " : "\u21B3 ") + (e.name || "result") : e.kind === "result" ? "\u25A0 result" : e.kind === "thinking" ? "\u2234 thinking" : "\xB7 " + e.kind);
   const long = (e.text || "").length > 700 || e.kind === "tool_result" || e.kind === "tool_use";
   const rendered = (e.kind === "text" || e.kind === "prompt" || e.kind === "result") && e.html;
   const body = e.kind === "tool_use" ? open ? e.input : e.summary : long && !open ? (e.text || "").slice(0, e.kind === "tool_result" ? 240 : 700) + (e.text && e.text.length > 240 ? " [more]" : "") : e.text;
@@ -2765,7 +2769,7 @@ function Live() {
   const [scope, setScope] = useState11("pipeline");
   const jobs = useQuery({ queryKey: ["cockpit", "jobs"], queryFn: () => CTX.rest("/jobs"), refetchInterval: 1e4, retry: 1 });
   const lanes = useQuery({ queryKey: ["cockpit", "lane-runs"], queryFn: () => CTX.rest("/lane-runs"), refetchInterval: 5e3, retry: 1, enabled: sub2 === "hermes" });
-  const cc = useQuery({ queryKey: ["cockpit", "coding-sessions", scope], queryFn: () => CTX.rest("/coding-sessions?scope=" + scope), refetchInterval: 5e3, retry: 1, enabled: sub2 === "claude" });
+  const cc = useQuery({ queryKey: ["cockpit", "coding-sessions", scope], queryFn: () => CTX.rest("/coding-sessions?scope=" + scope), refetchInterval: 5e3, retry: 1, enabled: sub2 === "coding" });
   const [job, setJob] = useState11("all");
   const [sel, setSel] = useState11(null);
   const jobList = jobs.data && jobs.data.jobs || [];
@@ -2782,9 +2786,9 @@ function Live() {
   const bar = h(
     "div",
     { className: "flex items-center gap-3 px-3 py-1.5 border-b text-xs", style: { borderColor: stroke } },
-    h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(sub2, "all", "All (one job, every lane)", setSub2), seg(sub2, "hermes", "Hermes (lane runs)", setSub2), seg(sub2, "claude", "coding tool (transcripts)", setSub2)),
+    h("div", { className: "flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(sub2, "all", "All (one job, every lane)", setSub2), seg(sub2, "hermes", "Hermes (lane runs)", setSub2), seg(sub2, "coding", "coding tool (transcripts)", setSub2)),
     sub2 === "all" ? h("div", { className: "flex items-center gap-1" }, h("span", { style: sub }, "job:"), selectBox(activeJob || "all", setJob, [["all", `all jobs (${jobList.length})`], ...jobList.map((j) => [j.ticket, `${j.ticket} \xB7 ${ago(j.last)} ago`])], { style: mono })) : null,
-    sub2 === "claude" ? h("div", { className: "ml-auto flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(scope, "pipeline", "pipeline", setScope), seg(scope, "all", "all sessions", setScope)) : null
+    sub2 === "coding" ? h("div", { className: "ml-auto flex items-center gap-1 rounded border p-0.5", style: { borderColor: stroke } }, seg(scope, "pipeline", "pipeline", setScope), seg(scope, "all", "all sessions", setScope)) : null
   );
   if (sub2 === "all") return h("div", { className: "flex min-h-0 flex-1 flex-col" }, bar, jobList.length || activeJob !== "all" ? h("div", { className: "min-h-0 flex-1 p-3" }, h(JobStream, { ticket: activeJob })) : h("div", { className: "p-6 text-center text-xs", style: sub }, "No job on the board yet. Kick one off from the Inbox."));
   const laneRows = lanes.data && lanes.data.runs || [];
@@ -2800,8 +2804,8 @@ function Live() {
     { className: "cockpit-scroll flex min-w-0 flex-col overflow-auto", style: { flex: sel ? "0 0 40%" : "1 1 auto", borderRight: sel ? `1px solid ${stroke}` : "none" } },
     thead(LIVE_COLS, ["", "ticket", "session (first prompt)", ">age"]),
     ...ccRows.flatMap((s) => [
-      row("c" + s.id, s.running, s.ticket || (s.dir || "").split("-").slice(-2).join("-"), (s.prompt || "(no prompt yet)").replace(/\s+/g, " "), whenOf(s.mtime), { kind: "claude", path: s.path, label: s.id, ticket: s.ticket || "", session: s.id }),
-      ...(s.subagents || []).map((a) => trow(LIVE_COLS, { key: "a" + a.name, onClick: () => setSel(sel && sel.path === a.path ? null : { kind: "claude", path: a.path, label: a.name }), selected: sel && sel.path === a.path, children: [h("div", { key: "d" }, ""), h("div", { key: "w", style: { ...mono, ...sub } }, "\u21B3 advisor"), h("div", { key: "t", className: "truncate", style: sub }, a.name), h("div", { key: "a", className: "text-right", style: sub }, whenOf(a.mtime))] }))
+      row("c" + s.id, s.running, s.ticket || (s.dir || "").split("-").slice(-2).join("-"), (s.prompt || "(no prompt yet)").replace(/\s+/g, " "), whenOf(s.mtime), { kind: "coding", path: s.path, label: s.id, ticket: s.ticket || "", session: s.id }),
+      ...(s.subagents || []).map((a) => trow(LIVE_COLS, { key: "a" + a.name, onClick: () => setSel(sel && sel.path === a.path ? null : { kind: "coding", path: a.path, label: a.name }), selected: sel && sel.path === a.path, children: [h("div", { key: "d" }, ""), h("div", { key: "w", style: { ...mono, ...sub } }, "\u21B3 advisor"), h("div", { key: "t", className: "truncate", style: sub }, a.name), h("div", { key: "a", className: "text-right", style: sub }, whenOf(a.mtime))] }))
     ]),
     !ccRows.length ? h("div", { className: "p-3 text-xs", style: sub }, scope === "pipeline" ? "No coding tool sessions in the worktrees yet (worker runs persist them from now on)." : "No sessions.") : null
   );
@@ -3224,6 +3228,7 @@ function PrDiffPanel({ ticket, pr }) {
     q2.data ? h(DiffView, { data: q2.data }) : null
   );
 }
+var useTrackerWord = () => trackerWord((useQuery({ queryKey: ["cockpit", "repos"], queryFn: () => CTX.rest("/repos"), refetchInterval: POLL_MS * 6, retry: 0 }).data || {}).tracker_kind);
 var useHints = () => hintsOf((useQuery({ queryKey: ["cockpit", "repos"], queryFn: () => CTX.rest("/repos"), refetchInterval: POLL_MS * 6, retry: 0 }).data || {}).hints);
 function ReReviewPanel({ ticket, pr, onDone }) {
   const hints = useHints();
@@ -3542,6 +3547,8 @@ function PrivilegedPanel({ row, onDone, card = null, openCard = null }) {
 var TICKET_KEY = /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)+$/;
 function TrackerNotePanel({ n, onDone }) {
   const [busy, setBusy] = useState13(false);
+  const word = useTrackerWord();
+  const place = word === "Jira" ? "Jira" : "tracker";
   const dismiss = async () => {
     if (busy) return;
     setBusy(true);
@@ -3558,7 +3565,7 @@ function TrackerNotePanel({ n, onDone }) {
   return h(
     "div",
     { className: "flex h-full min-h-0 flex-col gap-2 overflow-auto p-3 text-xs", "data-tracker-note": n.id },
-    detailHead(`${n.ticket} \xB7 Jira comment ${n.kind === "edited" ? "edited" : "added"}`, { text: "for your information", color: "var(--ui-accent)" }, `${n.author || "someone"}${n.at ? " \xB7 " + ago(n.at) + " ago" : ""}`),
+    detailHead(`${n.ticket} \xB7 ${word} comment ${n.kind === "edited" ? "edited" : "added"}`, { text: "for your information", color: "var(--ui-accent)" }, `${n.author || "someone"}${n.at ? " \xB7 " + ago(n.at) + " ago" : ""}`),
     h("div", { style: sub }, `${n.kind === "edited" ? "An existing comment was edited" : "A comment was added"} while the ticket's done row waited for you. Nothing runs on it; read it, then dismiss.`),
     h(
       "div",
@@ -3568,8 +3575,8 @@ function TrackerNotePanel({ n, onDone }) {
     h(
       "div",
       { className: "flex items-center gap-2" },
-      n.url ? btn("Open in Jira", () => openWeb(n.url), { accent: true, title: n.url }) : null,
-      n.url ? copyBtn(n.url, "Jira link") : null,
+      n.url ? btn(`Open in ${place}`, () => openWeb(n.url), { accent: true, title: n.url }) : null,
+      n.url ? copyBtn(n.url, `${place} link`) : null,
       h("button", { type: "button", disabled: busy, onClick: dismiss, className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? "working" : "Dismiss")
     )
   );
@@ -3654,6 +3661,7 @@ function AnswerPanel({ a, onDone }) {
   );
 }
 function Inbox({ rows, refresh, openAll }) {
+  const word = useTrackerWord();
   const q2 = useQuery({ queryKey: ["cockpit", "needs-you"], queryFn: () => CTX.rest("/needs-you"), refetchInterval: POLL_MS, retry: 1 });
   const bq = useQuery({ queryKey: ["cockpit", "bumps"], queryFn: () => CTX.rest("/bumps"), refetchInterval: POLL_MS * 6, retry: 0 });
   const rfq = useQuery({ queryKey: ["cockpit", "refusals"], queryFn: () => CTX.rest("/refusals"), refetchInterval: POLL_MS * 2, retry: 0 });
@@ -3681,7 +3689,7 @@ function Inbox({ rows, refresh, openAll }) {
   const lendAsked = new Set(privileged.map((p) => p.card).filter(Boolean));
   for (const c of cards.filter((x) => (x.status === "blocked" || x.status === "triage") && !x.waits_publish && !lendAsked.has(x.id) && !(notReady(x) && !x.parked && Date.now() / 1e3 - (x.blocked_at || 0) < SEND_BACK_GRACE_S))) items.push({ key: "b" + c.id, icon: "\u2753", ticket: c.ticket || "", what: `${c.assignee}${c.status === "triage" ? " (asked twice)" : ""} asks: ${(c.question || c.block_reason || c.title).replace(/\s+/g, " ").slice(0, 140)}`, action: notReady(c) ? "send back" : credentialAsk(c.question) ? "staging login" : "answer", ts: c.created_at ? new Date(c.created_at * 1e3).toISOString() : null, color: "var(--ui-warning, #c98a00)", card: c });
   for (const a of q2.data && q2.data.answers || []) items.push({ key: "ans" + a.card, icon: "\u{1F4A1}", ticket: a.ticket || "", what: `${a.lane || a.mode || "the analyst"} answered: ${(a.summary || (a.references || []).map((f) => f.name).join(", ") || a.title || "").replace(/\s+/g, " ").slice(0, 140)}`, action: "use answer", ts: a.completed || null, color: "var(--ui-accent)", answer: a });
-  for (const n of q2.data && q2.data.tracker_notes || []) items.push({ key: "tn" + n.id, icon: "\u{1F4AC}", ticket: n.ticket || "", what: `Jira comment ${n.kind === "edited" ? "edited" : "added"} by ${n.author || "someone"} while the done row waits: ${(n.text || "").replace(/\s+/g, " ").slice(0, 140)}`, action: "read", ts: n.at || null, color: "var(--ui-accent)", note: n });
+  for (const n of q2.data && q2.data.tracker_notes || []) items.push({ key: "tn" + n.id, icon: "\u{1F4AC}", ticket: n.ticket || "", what: `${word} comment ${n.kind === "edited" ? "edited" : "added"} by ${n.author || "someone"} while the done row waits: ${(n.text || "").replace(/\s+/g, " ").slice(0, 140)}`, action: "read", ts: n.at || null, color: "var(--ui-accent)", note: n });
   const seenPr = /* @__PURE__ */ new Set();
   const seenCi = /* @__PURE__ */ new Set();
   for (const r of rows) {
@@ -4176,7 +4184,7 @@ function TicketDetail({ ticket, refresh }) {
       { className: "flex items-center gap-2 rounded border p-2 text-xs", style: { borderColor: stroke } },
       h("span", null, "Open a manual session on slot"),
       selectBox(slot, setSlot, ["auto", "1", "2", "3"].map((v) => [v, v])),
-      h("span", { style: sub }, "(stack from the golden dump, worktrees, own Chrome, VS Code; takes ~1 min)"),
+      h("span", { style: sub }, "(stack from the seed data, worktrees, own Chrome, VS Code; takes ~1 min)"),
       h("button", { type: "button", disabled: busy, onClick: () => act("/session", { action: "open", ticket: t.ticket, slot }, "manual session open"), className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? "working" : "Open"),
       btn("Cancel", () => setAsk(null))
     ) : null,
@@ -5684,7 +5692,7 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
     h(
       "div",
       { className: "flex gap-2" },
-      mode === "bumps" ? h("div", { className: "flex flex-wrap items-center gap-2 text-xs" }, ...REPOS.map((r) => h("label", { key: r, className: "flex items-center gap-1" }, h("input", { type: "checkbox", checked: repos.includes(r), onChange: (e) => setRepos(e.target.checked ? [...repos, r] : repos.filter((x) => x !== r)) }), r))) : h("input", { value: ticket, onChange: (e) => setTicket(e.target.value), placeholder: "TASK-13200", autoFocus: true, className: "w-32 rounded border bg-transparent px-1.5 py-0.5", style: { ...mono, borderColor: ok || !ticket ? stroke : "var(--ui-danger, #d33)" } }),
+      mode === "bumps" ? h("div", { className: "flex flex-wrap items-center gap-2 text-xs" }, ...REPOS.map((r) => h("label", { key: r, className: "flex items-center gap-1" }, h("input", { type: "checkbox", checked: repos.includes(r), onChange: (e) => setRepos(e.target.checked ? [...repos, r] : repos.filter((x) => x !== r)) }), r))) : h("input", { value: ticket, onChange: (e) => setTicket(e.target.value), placeholder: "TASK-100", autoFocus: true, className: "w-32 rounded border bg-transparent px-1.5 py-0.5", style: { ...mono, borderColor: ok || !ticket ? stroke : "var(--ui-danger, #d33)" } }),
       h(ClearableTextarea, { value: prompt, onChange: (e) => setPrompt(e.target.value), rows: 2, placeholder: mode === "intake" ? "optional: what you already know, constraints, where to look, what not to touch" : mode === "test" ? "optional: scope, ACs to cover, test data to use, what not to touch" : mode === "review" ? 'optional note for the reviewer (e.g. focus on the PDF path; "findings only" to skip the intents)' : "your question", onPaste: ok ? onPasteImages(key, setFiles) : void 0, className: "min-w-0 flex-1 rounded border bg-transparent px-1.5 py-0.5", style: { borderColor: stroke } })
     ),
     mode === "test" ? h(

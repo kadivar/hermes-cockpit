@@ -63,7 +63,7 @@ is checked in `pack.py` `_egress`).
   kernel's denies are judged first, so an entry that is a push, a changed remote, a code-host write, a commit that skips
   its hooks or a read of a secret file is still refused, and `cockpit doctor` fails on it
   (`allowed.reads lists a command the kernel refuses: <entry>`).
-  An allowed read is also past two narrowing checks that are not kernel denies, as it always was: the refusal of a
+  An allowed read is also past two narrowing checks that are not kernel denies: the refusal of a
   search over a home folder or the machine's root, and the write fence. List reads, and nothing that writes.
 - **Known limit: a read of a remote is judged by where its words stand.** `git remote -v`, `git remote show`,
   `git remote get-url` and `git config --get remote.origin.pushurl` are refused when the words stand together (the

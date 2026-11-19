@@ -19,7 +19,9 @@ from .paths import PLUGIN_ROOT, binding_file, hermes_home
 
 GIT_TIMEOUT = 20
 # The coding tools init looks for on PATH, in this order; the first one found starts the human's sessions. A pack names
-# its own command in providers.coding.command, so this list only saves a first edit.
+# its own command in providers.coding.command, so this list only saves a first edit. Program names and the instruction
+# files such tools read, matched against the machine and the workspace: never printed.
+ROUTER_FILES = ("AGENTS.md", "CLAUDE.md")
 CODING_TOOLS = ("cursor-agent", "claude", "codex", "gemini", "opencode", "aider")
 STARTER = "starter"
 STARTER_PARTS = ("skills", "souls", "bin")
@@ -334,7 +336,7 @@ def detect(directory: str = "", pack_dir: str = "", slots: int = 1, production_h
     chosen = tracker or ("command" if starter and os.path.isfile(os.path.join(starter_dir(), "bin", "tracker")) else "jira")
     if chosen == ISSUES and not repos:
         notes.append("tracker github-issues: no repo was found to hold the issues; list yours in repos.yaml and name it as tracker.repo in pack.yaml")
-    router = next((name for name in ("AGENTS.md", "CLAUDE.md") if os.path.isfile(os.path.join(workspace, name))), "")
+    router = next((name for name in ROUTER_FILES if os.path.isfile(os.path.join(workspace, name))), "")
     name = re.sub(r"[^a-z0-9-]+", "-", os.path.basename(workspace).lower()).strip("-") or "workspace"
     return {
         "workspace": workspace, "pack": pack_dir, "name": name, "moved_from": where["moved_from"], "repos": repos, "host": host, "org": org or "example",

@@ -94,7 +94,7 @@ EXAMPLES = {
     "jira-create": "--summary 'Bump the parser' --labels deps --transition 'In Progress'",
     "jira-transition": "--issue TASK-1 --to 'In Review'",
     "infra-note": "--body-file note.md",
-    "ci-rerun": "--repo api --run-id 18234567890",
+    "ci-rerun": "--repo api --run-id 42",
     "ticket-done": "",
 }
 ID_RE = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+/[0-9]{3}-[a-z-]+$")

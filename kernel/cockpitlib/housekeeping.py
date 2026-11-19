@@ -454,8 +454,7 @@ def reclaim_dead(pack, now=None) -> str:
     """A card the board calls running whose worker is gone goes back to be started again.
 
     A gateway restart or an interrupted session ends the worker; the card keeps `running`, its claim expires and
-    nothing starts it again, and the cards behind it wait for a card nobody works on (2026-11-18: SA-13019's worker
-    and SA-13505's tester stood still for seventeen hours, their chains with them). Handed back are cards whose claim
+    nothing starts it again, and the cards behind it wait for a card nobody works on. Handed back are cards whose claim
     ran out more than ten minutes ago, with no heartbeat since, and whose worker process is not there. A card a plugin
     owns is its plugin's."""
     import time

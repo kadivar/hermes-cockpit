@@ -27,7 +27,7 @@ const laneHue = (lane) => (LANE_HUES.find(([re]) => re.test(lane || '')) || [nul
 const initials = (name) => { const p = String(name || '').trim().split(/[\s_\-./]+/).filter(Boolean); return `${(p[0] || '?')[0]}${p[1] ? p[1][0] : ''}`.toUpperCase() }
 const WARN = 'var(--ui-warning, #c98a00)'; const DANGER = 'var(--ui-danger, #d33)'; const NONE = []
 const ts = (iso) => (iso ? new Date(iso).getTime() : 0)
-// "TASK-13201: Fix the divider" → "Fix the divider" (the ticket is its own chip)
+// "TASK-137: Fix the total" → "Fix the total" (the ticket is its own chip)
 const bareTitle = (c) => { const t = (c.title || '').trim(); const k = c.ticket; if (!k) return t || c.id; const m = t.match(new RegExp('^' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*[:\\-–—]?\\s*', 'i')); return (m ? t.slice(m[0].length) : t) || t || c.id }
 const firstLine = (s) => (String(s || '').split('\n').find((l) => l.trim()) || '').trim()
 // compact run duration like the native RunClock (ui.tsx coarseElapsed + ELAPSED_SUFFIX): 42s · 3m · 2h · 1d, ticking every 5 s while mounted

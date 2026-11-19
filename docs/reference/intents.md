@@ -18,7 +18,7 @@ An intent is one outward act, written as a file in the outbox. A lane writes it 
 | `jira-create` | `--summary` | `--project`, `--issue-type`, `--body`, `--body-file`, `--labels`, `--component`, `--sprint`, `--assignee`, `--transition`, `--waits-for` |  | `--summary 'Bump the parser' --labels deps --transition 'In Progress'` |
 | `jira-transition` | `--to` | `--issue`, `--issue-from`, `--assignee`, `--after`, `--waits-for` |  | `--issue TASK-1 --to 'In Review'` |
 | `infra-note` |  | `--repo`, `--body`, `--body-file`, `--branch`, `--patch-file`, `--number`, `--waits-for` |  | `--body-file note.md` |
-| `ci-rerun` | `--repo`, `--run-id` | `--workflow`, `--sha`, `--waits-for` |  | `--repo api --run-id 18234567890` |
+| `ci-rerun` | `--repo`, `--run-id` | `--workflow`, `--sha`, `--waits-for` |  | `--repo api --run-id 42` |
 | `ticket-done` |  | `--repo`, `--number`, `--merged-at`, `--url`, `--numbers`, `--waits-for` |  |  |
 
 Never published by cockpit (the human acts and acknowledges): `infra-note`, `ticket-done`. Pushes (a verify command runs on their range): `push-branch`, `pr-patch-apply`.

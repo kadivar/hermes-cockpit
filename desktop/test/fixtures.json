@@ -9,31 +9,31 @@
   },
   "rows": [
    {
-    "id": "TASK-13200/push-branch-001",
-    "ticket": "TASK-13200",
+    "id": "TASK-136/push-branch-001",
+    "ticket": "TASK-136",
     "type": "push-branch",
     "status": "endorsed",
     "digest_no": 1,
-    "target": "repo-api feature/TASK-13200",
-    "summary": "Divider colour follows the page background on PDF page 2",
+    "target": "api feature/TASK-136",
+    "summary": "The order total follows the cart after a line is removed",
     "risk": "low",
     "created_by": "worker-1",
     "created_at": "2026-10-11T09:12:00Z",
-    "path": "/ws/outbox/TASK-13200/push-branch-001.json",
+    "path": "/ws/outbox/TASK-136/push-branch-001.json",
     "endorsed": {
      "time": "2026-10-11T12:05:00Z",
      "risk": "low",
      "notes": "small, covered by a unit test"
     },
     "payload": {
-     "repo": "repo-api",
-     "branch": "feature/TASK-13200",
+     "repo": "api",
+     "branch": "feature/TASK-136",
      "sha": "a1b2c3d",
      "base": "rc"
     },
     "pr": {
-     "number": 4321,
-     "url": "https://git.acme.test/acme/repo-api/pull/4321",
+     "number": 21,
+     "url": "https://git.acme.test/acme/api/pull/21",
      "merged": false,
      "state": "open",
      "author": "review-bot",
@@ -46,7 +46,7 @@
     },
     "ci": {
      "state": "green",
-     "branch": "feature/TASK-13200",
+     "branch": "feature/TASK-136",
      "sha": "a1b2c3d",
      "summary": "3/3 passed",
      "last_check": "2026-10-11T12:00:00Z",
@@ -55,10 +55,10 @@
     },
     "prs": [
      {
-      "repo": "repo-api",
-      "number": 4321,
-      "url": "https://git.acme.test/acme/repo-api/pull/4321",
-      "title": "TASK-13200 divider colour",
+      "repo": "api",
+      "number": 21,
+      "url": "https://git.acme.test/acme/api/pull/21",
+      "title": "TASK-136 order total",
       "merged": false,
       "state": "open",
       "approvals": [],
@@ -87,20 +87,20 @@
     "order": 0
    },
    {
-    "id": "TASK-13201/pr-comment-001",
-    "ticket": "TASK-13201",
+    "id": "TASK-137/pr-comment-001",
+    "ticket": "TASK-137",
     "type": "pr-comment",
     "status": "pending",
     "digest_no": 2,
-    "target": "lab-app #877",
-    "summary": "Reply to the reviewer about the i18n key",
+    "target": "web #77",
+    "summary": "Reply to the reviewer about the currency key",
     "risk": "low",
     "created_by": "worker-2",
     "created_at": "2026-10-11T14:40:00Z",
-    "path": "/ws/outbox/TASK-13201/pr-comment-001.json",
+    "path": "/ws/outbox/TASK-137/pr-comment-001.json",
     "payload": {
-     "repo": "lab-app",
-     "number": 877,
+     "repo": "web",
+     "number": 77,
      "in_reply_to": 991
     },
     "pr": null,
@@ -133,19 +133,19 @@
   "cards": [
    {
     "id": "c-101",
-    "ticket": "TASK-13201",
+    "ticket": "TASK-137",
     "status": "blocked",
     "assignee": "intake",
-    "title": "TASK-13201 intake plan",
-    "question": "Should the divider follow the page background or stay white?",
+    "title": "TASK-137 intake plan",
+    "question": "Should a removed line change the total at once or on save?",
     "created_at": 1760182800
    },
    {
     "id": "c-102",
-    "ticket": "TASK-13200",
+    "ticket": "TASK-136",
     "status": "in_progress",
     "assignee": "worker-1",
-    "title": "TASK-13200 implement",
+    "title": "TASK-136 implement",
     "created_at": 1760180000
    }
   ],
@@ -175,33 +175,33 @@
    "built": "2026-10-10T08:00:00Z",
    "nodes": [
     {
-     "id": "reports",
+     "id": "orders",
      "kind": "area",
-     "title": "Reports (PDF)",
-     "summary": "Personalised PDF reports",
-     "hld": "report service",
-     "lld": "ReportRenderer",
+     "title": "Orders",
+     "summary": "Orders and their totals",
+     "hld": "order service",
+     "lld": "OrderTotals",
      "depends": [],
      "anchors": [
       {
-       "repo": "repo-api",
+       "repo": "api",
        "paths": [
-        "src/Modules/Reports/"
+        "src/orders/"
        ],
        "key": [
-        "ReportRenderer"
+        "OrderTotals"
        ]
       }
      ]
     },
     {
-     "id": "pdf-render",
+     "id": "checkout",
      "kind": "feature",
-     "parent": "reports",
-     "title": "Render PDF",
-     "user": "downloads the PDF report",
-     "hld": "render pipeline",
-     "lld": "RenderPdfAction",
+     "parent": "orders",
+     "title": "Checkout",
+     "user": "pays for the order",
+     "hld": "checkout flow",
+     "lld": "place_order",
      "depends": [
       "queue"
      ],
@@ -211,49 +211,49 @@
      "id": "queue",
      "kind": "component",
      "title": "Job queue",
-     "summary": "SQS-backed jobs",
+     "summary": "background jobs",
      "hld": "async work",
-     "lld": "Laravel queue",
+     "lld": "worker queue",
      "used_by": [
-      "pdf-render"
+      "checkout"
      ],
      "anchors": []
     }
    ]
   },
   "counts": {
-   "pdf-render": {
+   "checkout": {
     "total": 1,
     "unseen": 1
    }
   },
   "inherited": {
-   "reports": {
+   "orders": {
     "total": 1,
     "unseen": 1
    }
   },
   "changes": [
    {
-    "repo": "repo-api",
+    "repo": "api",
     "number": 4300,
-    "title": "Fix divider colour on image backgrounds",
+    "title": "Fix the order total after a removed line",
     "author": "dev-a",
     "merged_at": "2026-10-11T10:00:00Z",
     "status": "explained",
     "seen": false,
     "nodes": [
-     "pdf-render"
+     "checkout"
     ],
     "verdict": {
-     "user_change": "the divider matches the page background",
+     "user_change": "the total matches the lines left in the cart",
      "flow_changed": false,
      "risk": "low"
     }
    }
   ],
   "state": {
-   "repo-api": {
+   "api": {
     "last_scan": "2026-10-11T16:00:00Z"
    }
   }
@@ -326,8 +326,8 @@
    {
     "when": "2026-10-11T15:30:00Z",
     "who": "worker-1",
-    "ticket": "TASK-13200",
-    "title": "implement the divider fix",
+    "ticket": "TASK-136",
+    "title": "implement the total fix",
     "input": 30000,
     "output": 4000,
     "cache_read": 70000,
@@ -342,7 +342,7 @@
  "jobs": {
   "jobs": [
    {
-    "ticket": "TASK-13200",
+    "ticket": "TASK-136",
     "last": "2026-10-11T15:30:00Z"
    }
   ]
@@ -353,10 +353,10 @@
     "card": "c-102",
     "running": true,
     "assignee": "worker-1",
-    "title": "TASK-13200 implement",
+    "title": "TASK-136 implement",
     "status": "in_progress",
     "mtime": 1760196600,
-    "path": "/ws/qa/TASK-13200/lane/c-102.log"
+    "path": "/ws/qa/TASK-136/lane/c-102.log"
    }
   ]
  },
@@ -365,9 +365,9 @@
    {
     "id": "sess-0001",
     "running": false,
-    "ticket": "TASK-13200",
-    "dir": "/ws/worktrees/repo-api-TASK-13200",
-    "prompt": "Implement the divider colour fix",
+    "ticket": "TASK-136",
+    "dir": "/ws/worktrees/api-TASK-136",
+    "prompt": "Implement the order total fix",
     "mtime": 1760196600,
     "path": "/ws/transcripts/sess-0001.jsonl",
     "subagents": []
@@ -377,7 +377,7 @@
  "qa": {
   "tickets": [
    {
-    "ticket": "TASK-13200",
+    "ticket": "TASK-136",
     "runs": 1,
     "last_run": "test_run_001",
     "date": "2026-10-11",
@@ -395,7 +395,7 @@
  "tickets": {
   "tickets": [
    {
-    "ticket": "TASK-13200",
+    "ticket": "TASK-136",
     "phase": "at the gate",
     "cards_total": 2,
     "cards_open": 1,
@@ -410,11 +410,11 @@
     "intents_open": 1,
     "worktrees": [
      {
-      "repo": "repo-api",
-      "branch": "feature/TASK-13200",
+      "repo": "api",
+      "branch": "feature/TASK-136",
       "unpushed": 2,
       "dirty": 0,
-      "dir": "/ws/worktrees/repo-api-TASK-13200"
+      "dir": "/ws/worktrees/api-TASK-136"
      }
     ],
     "slot": {
@@ -423,7 +423,7 @@
     },
     "qa": {
      "runs": 1,
-     "dir": "/ws/qa/TASK-13200"
+     "dir": "/ws/qa/TASK-136"
     },
     "last_card": "2026-10-11T15:30:00Z",
     "started": "2026-10-13T09:00+02:00",
@@ -450,16 +450,16 @@
   "cards": [
    {
     "id": "t_c101",
-    "title": "TASK-13201: Fix the divider colour on the PDF cover",
+    "title": "TASK-137: Fix the total colour on the PDF cover",
     "status": "blocked",
     "lane": "intake",
-    "ticket": "TASK-13201",
+    "ticket": "TASK-137",
     "created": "2026-10-11T12:20:00Z",
     "started": "2026-10-11T12:21:00Z",
     "completed": "",
     "heartbeat": "2026-10-11T12:40:00Z",
     "alive": false,
-    "question": "Should the divider follow the page background or stay white?",
+    "question": "Should a removed line change the total at once or on save?",
     "error": "",
     "last_comment": {
      "author": "intake",
@@ -473,10 +473,10 @@
    },
    {
     "id": "t_c102",
-    "title": "TASK-13200: Report download times out on large surveys",
+    "title": "TASK-136: Checkout times out on a large cart",
     "status": "in_progress",
     "lane": "worker-1",
-    "ticket": "TASK-13200",
+    "ticket": "TASK-136",
     "created": "2026-10-11T11:30:00Z",
     "started": "2026-10-11T15:02:00Z",
     "completed": "",
@@ -495,10 +495,10 @@
    },
    {
     "id": "t_c103",
-    "title": "TASK-13210: Benchmark label overlaps the gauge",
+    "title": "TASK-138: The price label overlaps the stock badge",
     "status": "todo",
     "lane": "",
-    "ticket": "TASK-13210",
+    "ticket": "TASK-138",
     "created": "2026-10-11T15:10:00Z",
     "started": "",
     "completed": "",
@@ -513,10 +513,10 @@
    },
    {
     "id": "t_c104",
-    "title": "TASK-13190: Webhook retries double-fire",
+    "title": "TASK-135: Webhook retries double-fire",
     "status": "done",
     "lane": "tester-1",
-    "ticket": "TASK-13190",
+    "ticket": "TASK-135",
     "created": "2026-10-10T09:00:00Z",
     "started": "2026-10-10T09:05:00Z",
     "completed": "2026-10-10T16:40:00Z",
@@ -526,7 +526,7 @@
     "error": "",
     "last_comment": {
      "author": "tester-1",
-     "text": "5/5 scenarios pass; evidence under qa/TASK-13190.",
+     "text": "5/5 scenarios pass; evidence under qa/TASK-135.",
      "at": "2026-10-10T16:40:00Z"
     },
     "runs": 1,
@@ -535,10 +535,10 @@
    },
    {
     "id": "t_c105",
-    "title": "TASK-13185: Review PR repo-api#4120",
+    "title": "TASK-134: Review PR api#20",
     "status": "done",
     "lane": "reviewer",
-    "ticket": "TASK-13185",
+    "ticket": "TASK-134",
     "created": "2026-10-09T13:00:00Z",
     "started": "2026-10-09T13:02:00Z",
     "completed": "2026-10-09T14:10:00Z",
@@ -568,16 +568,16 @@
    "blocked": [
     {
      "id": "t_c101",
-     "title": "TASK-13201: Fix the divider colour on the PDF cover",
+     "title": "TASK-137: Fix the total colour on the PDF cover",
      "status": "blocked",
      "lane": "intake",
-     "ticket": "TASK-13201",
+     "ticket": "TASK-137",
      "created": "2026-10-11T12:20:00Z",
      "started": "2026-10-11T12:21:00Z",
      "completed": "",
      "heartbeat": "2026-10-11T12:40:00Z",
      "alive": false,
-     "question": "Should the divider follow the page background or stay white?",
+     "question": "Should a removed line change the total at once or on save?",
      "error": "",
      "last_comment": {
       "author": "intake",
@@ -592,10 +592,10 @@
    "in_progress": [
     {
      "id": "t_c102",
-     "title": "TASK-13200: Report download times out on large surveys",
+     "title": "TASK-136: Checkout times out on a large cart",
      "status": "in_progress",
      "lane": "worker-1",
-     "ticket": "TASK-13200",
+     "ticket": "TASK-136",
      "created": "2026-10-11T11:30:00Z",
      "started": "2026-10-11T15:02:00Z",
      "completed": "",
@@ -616,10 +616,10 @@
    "todo": [
     {
      "id": "t_c103",
-     "title": "TASK-13210: Benchmark label overlaps the gauge",
+     "title": "TASK-138: The price label overlaps the stock badge",
      "status": "todo",
      "lane": "",
-     "ticket": "TASK-13210",
+     "ticket": "TASK-138",
      "created": "2026-10-11T15:10:00Z",
      "started": "",
      "completed": "",
@@ -636,10 +636,10 @@
    "done": [
     {
      "id": "t_c104",
-     "title": "TASK-13190: Webhook retries double-fire",
+     "title": "TASK-135: Webhook retries double-fire",
      "status": "done",
      "lane": "tester-1",
-     "ticket": "TASK-13190",
+     "ticket": "TASK-135",
      "created": "2026-10-10T09:00:00Z",
      "started": "2026-10-10T09:05:00Z",
      "completed": "2026-10-10T16:40:00Z",
@@ -649,7 +649,7 @@
      "error": "",
      "last_comment": {
       "author": "tester-1",
-      "text": "5/5 scenarios pass; evidence under qa/TASK-13190.",
+      "text": "5/5 scenarios pass; evidence under qa/TASK-135.",
       "at": "2026-10-10T16:40:00Z"
      },
      "runs": 1,
@@ -658,10 +658,10 @@
     },
     {
      "id": "t_c105",
-     "title": "TASK-13185: Review PR repo-api#4120",
+     "title": "TASK-134: Review PR api#20",
      "status": "done",
      "lane": "reviewer",
-     "ticket": "TASK-13185",
+     "ticket": "TASK-134",
      "created": "2026-10-09T13:00:00Z",
      "started": "2026-10-09T13:02:00Z",
      "completed": "2026-10-09T14:10:00Z",

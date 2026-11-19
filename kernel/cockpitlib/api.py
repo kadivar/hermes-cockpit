@@ -66,7 +66,7 @@ def start_card(mode: str, ticket: str, body: str = "", policy: str = "kickoff", 
 
 def _resolve_repos(names: list, pack=None) -> list:
     """The repos.yaml names these stand for, in order, once each: a repos.yaml name as it is; else the repo whose
-    repos.yaml `label` it is; else the one repo whose name starts with it and a dot (core: core.engines.example.net).
+    repos.yaml `label` it is; else the one repo whose name starts with it and a dot (core: core.shop.example.test).
     A blank name is skipped. A name that matches none, or several, raises CockpitError naming it: a dropped name would
     leave the card fence open."""
     repos = [repo for repo in ((_pack(pack).get("repos") or {}).get("repos") or []) if isinstance(repo, dict) and repo.get("name")]

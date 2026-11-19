@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Fixes from the review of PRs #13-#19 (2026-10-26): the write check keeps its old floor, the plan gate counts only the human's
+"""Gates and guards at their edges: the write check keeps its old floor, the plan gate counts only the human's
 go after the plan, an outside go covers only outside work, a re-review that starts no card keeps the human's review, the bump
 guard reads the batch the way the sequence does, and the smaller fixes beside them. Both fixture packs."""
 import base64
@@ -75,7 +75,7 @@ def test_a_read_only_seat_cannot_write_outside_its_roots_by_any_shell_form(env, 
                # a cd that runs into a folder that exists holds for every later command, as the shell does
                f"cd {mine}; npm test > out.log", f"cd {mine}\nnpm test > out.log", f"cd {mine} || exit 1; cmd > out",
                # a cockpit-only pack's own forms: quoted > and tee are data, here-documents are data, $VAR and mkdir -p folders are followed
-               "docker exec api-php-agent-1 php artisan tinker --execute='echo App\\Models\\Survey::find(5)->title;'",
+               "docker exec app-1 php cli.php --execute='echo App\\Models\\Order::find(5)->title;'",
                f"jq '.[] | select(.n>0)' {mine}/x.json", "awk 'NR>1' report.csv | wc -l", "grep -rn tee src/", "echo '<b>x</b>'",
                f"cat > {mine}/notes.md <<'EOF'\n# Notes\n> a quote\ncd app && npm test > out.txt\nEOF",
                "cd $COCKPIT_TEST_QA; cp /tmp/m.png evidences/1.png",
@@ -357,12 +357,12 @@ def test_a_tester_is_sent_back_for_every_gap_its_run_still_has(bare, pack_file, 
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_refusal_row_shows_as_pp_showed_it_and_an_amend_settles_only_its_own_intent(bare, pack_file, monkeypatch):
+def test_a_refusal_row_without_a_card_is_shown_and_an_amend_settles_only_its_own_intent(bare, pack_file, monkeypatch):
     from cockpitlib import refusals
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     ticket = f"{pack['jira_project']}-907"
-    refusals.record(ticket, "jira-comment", "", "human", "the human's own act")   # no card: shown, as the old pipeline did
+    refusals.record(ticket, "jira-comment", "", "human", "the human's own act")   # no card: shown all the same
     assert [row["type"] for row in refusals.unresolved(pack)] == ["jira-comment"]
     refusals.record(ticket, "pr-comment", "", "reviewer-1", "the body names no thread", intent=f"{ticket}/003-pr-comment")
     stamp = refusals.find(f"{ticket}|pr-comment||{ticket}/003-pr-comment")["at"]

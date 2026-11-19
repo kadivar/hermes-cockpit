@@ -899,6 +899,6 @@ def test_a_pack_on_the_legacy_name_sees_the_same_runs_in_the_same_order(env, tmp
     for name in ("test_run_002", "test_run_010", "test_run_001"):
         os.makedirs(os.path.join(folder, name))
     open(os.path.join(folder, "test_run_009"), "w", encoding="utf-8").write("a file, not a run\n")
-    pp_shape = {"testflow": {"run_dir": "test_run_{n:03d}"}}
-    assert shown_runs(pp_shape, folder) == shown_runs(None, folder) == ["test_run_001", "test_run_002", "test_run_010"]
-    assert shown_runs(pp_shape, str(tmp_path / "none")) == []
+    padded = {"testflow": {"run_dir": "test_run_{n:03d}"}}
+    assert shown_runs(padded, folder) == shown_runs(None, folder) == ["test_run_001", "test_run_002", "test_run_010"]
+    assert shown_runs(padded, str(tmp_path / "none")) == []

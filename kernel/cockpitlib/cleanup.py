@@ -138,7 +138,7 @@ def keep_reason(pack, ticket: str, days: int, held: set, carded: dict, cwds: lis
     return ""
 
 
-def survey(pack, days: int = 0, now=None) -> list:
+def inventory(pack, days: int = 0, now=None) -> list:
     """Every ticket folder under wt/: {ticket, repos, keep} — keep is the reason it stays, "" when it can go."""
     days = int(days or DEFAULT_DAYS)
     moment = time.time() if now is None else now
@@ -179,7 +179,7 @@ def gc(pack, days: int = 0, dry_run: bool = False, now=None) -> dict:
     if not DAYS_RANGE[0] <= days <= DAYS_RANGE[1]:
         raise CockpitError(f"days is a whole number from {DAYS_RANGE[0]} to {DAYS_RANGE[1]}")
     removed, kept, lines = [], [], []
-    for row in survey(pack, days, now):
+    for row in inventory(pack, days, now):
         if row["keep"]:
             kept.append({"ticket": row["ticket"], "why": row["keep"]})
             lines.append(f"keep {row['ticket']}: {row['keep']}")

@@ -60,8 +60,8 @@ tracker command, the accounts command) run with the human's environment, and sev
 deny lists are added to the kernel's and cannot remove them. A command line that exactly equals an entry of
 `allowed.reads` is past the pack's **own** rules only (its deny patterns, its hosts, its write roots): the kernel's deny
 list above is judged first (`egress.kernel_refusal`), so an entry that is a push or a code-host write is refused like any
-other, and doctor fails on it. Two narrowing checks, which are no kernel denies, still do not apply to an allowed read,
-as they never did: the refusal of a search over a home folder or the machine's root, and the fence that keeps a seat's
+other, and doctor fails on it. Two narrowing checks, which are no kernel denies, still do not apply to an allowed read:
+the refusal of a search over a home folder or the machine's root, and the fence that keeps a seat's
 writes inside its roots. So list reads there, and nothing that writes. Review a pack as you would review a shell script
 you are about to run.
 
@@ -183,7 +183,7 @@ nothing else:
 | `api.osv.dev` | the advisory watch, only when the pack has an `advisories` block naming `osv` | the names and versions of the packages your shipped repos lock (Composer and npm) | `advisories/sources.py` |
 | `www.cisa.gov`, `www.php.net`, `nodejs.org`, `nginx.org` | the advisory watch, per source named | a plain `GET` of a public feed; nothing about you | `advisories/sources.py` |
 | `hn.algolia.com` | the advisory watch, source `hn` | a search for each watched product name (`php`, `nginx`, `node`, ...) | `advisories/sources.py` |
-| The coding tool's own usage endpoint | the budget gate and the Pace panel, only for a subscription provider whose Hermes reader cannot answer | a `GET` with that tool's local login token as the Authorization header; the token is read from the tool's own credentials file, never refreshed, logged or stored | the usage module named after that tool, beside `pace.py` |
+| The coding tool's own usage endpoint | the budget gate and the Pace panel, only for a subscription provider whose Hermes reader cannot answer | a `GET` with that tool's local login token as the Authorization header; the token is read from the tool's own credentials file, never refreshed, logged or stored | `planwindows.py`, beside `pace.py` |
 | The staging origins in `staging.yaml` | a slot handoff checks an origin is up | a TCP connection, no data | `acts.py` |
 | The pack's `notify` commands | each event | the message body on standard input, to wherever your command sends it | `notify.py` |
 | Loopback: the browser's DevTools port | `cockpit record` | DevTools commands to a local browser | `record.py`, `cdpws.py` |

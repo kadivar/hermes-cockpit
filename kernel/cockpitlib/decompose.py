@@ -89,9 +89,9 @@ def _queue_path() -> str:
 
 def decompose_or_queue(pack, ticket: str, breakdown) -> dict:
     """decompose(), from the command line. Hermes closes the board to a command a lane runs itself ("delegate_task child
-    contexts cannot mutate Kanban tasks"), so intake's own `flow decompose` was refused every time and intake made the
-    cards by hand with its board tool: seats and stack of its own choosing, worker-3 and "Slot: 3" for a ticket whose
-    kickoff had bound stack 1, and the worker could then start no stack at all (SA-13019, 2026-11-18; SA-13516 before).
+    contexts cannot mutate Kanban tasks"), so intake's own `flow decompose` is refused there. Cards intake then makes
+    by hand with its board tool carry seats and a stack of its own choosing, which can contradict the stack the
+    kickoff bound and leave the worker unable to start any.
     The breakdown is checked now, kept, and the housekeeping makes the cards on its next pass (decompose_queued)."""
     rows = check(pack, ticket, breakdown)
     try:

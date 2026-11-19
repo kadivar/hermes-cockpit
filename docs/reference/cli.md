@@ -47,11 +47,11 @@ Every `cockpit` command. A wrong argument prints the reason, the usage and an ex
 | [`perf`](#perf) | `cockpit perf` |
 | [`helper`](#helper) | `cockpit helper run web start` |
 | [`reply`](#reply) | `cockpit reply 'publish 1-3'` |
-| [`ci`](#ci) | `cockpit ci flaky TASK-100 <sha> --run-id 18234567890` |
+| [`ci`](#ci) | `cockpit ci flaky TASK-100 <sha> --run-id 42` |
 | [`test`](#test) | `cockpit test plan TASK-100 plan.md \| test fail TASK-100 3 'what broke' \| test run-dir TASK-100` |
 | [`flow`](#flow) | `cockpit flow decompose TASK-100 breakdown.json \| flow reopen TASK-100 'what changed'` |
 | [`pace`](#pace) | `cockpit pace --json [--days 0,1,2,3,4] [--start HH:MM] [--end HH:MM] [--peak] [--fresh]` |
-| [`record`](#record) | `cockpit record start --session tester-1-TASK-100 --out hermes/qa/TASK-100/test_run_001/evidences/videos/s3-save-button-repro.mp4 --record-id 'survey 4711' --on-screen 'the saved survey, editor open' [--max-seconds 180] [--url-contains /editor] \| record stop --session tester-1-TASK-100 \| record status` |
+| [`record`](#record) | `cockpit record start --session tester-1-TASK-100 --out hermes/qa/TASK-100/test_run_001/evidences/videos/s3-save-button-repro.mp4 --record-id 'order 4711' --on-screen 'the saved order, form open' [--max-seconds 180] [--url-contains /orders] \| record stop --session tester-1-TASK-100 \| record status` |
 
 ## fence-check
 
@@ -551,7 +551,7 @@ cockpit ci flaky|real <ticket> <sha> [--run-id N] [--repo R]: the analyst's verd
 Example:
 
 ```
-cockpit ci flaky TASK-100 <sha> --run-id 18234567890
+cockpit ci flaky TASK-100 <sha> --run-id 42
 ```
 
 It checks its own options (the usage above lists them).
@@ -602,7 +602,7 @@ cockpit record start|stop|status: one reproduction video of a failed scenario on
 Example:
 
 ```
-cockpit record start --session tester-1-TASK-100 --out hermes/qa/TASK-100/test_run_001/evidences/videos/s3-save-button-repro.mp4 --record-id 'survey 4711' --on-screen 'the saved survey, editor open' [--max-seconds 180] [--url-contains /editor]
+cockpit record start --session tester-1-TASK-100 --out hermes/qa/TASK-100/test_run_001/evidences/videos/s3-save-button-repro.mp4 --record-id 'order 4711' --on-screen 'the saved order, form open' [--max-seconds 180] [--url-contains /orders]
 record stop --session tester-1-TASK-100
 record status
 ```

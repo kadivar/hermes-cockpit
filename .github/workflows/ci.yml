@@ -49,6 +49,11 @@ jobs:
           # the coverage gate is counted on one cell; the others run the suite without it
           CHECK_COVERAGE: ${{ matrix.coverage && '1' || '0' }}
           CHECK_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+          # the names of the places this tool was first used in are a secret, never a file of the repository: the
+          # token step writes them to a file of this run and hands it to the guard. A push to the default branch fails
+          # without the secret; a pull request from a fork has no secrets and runs with the committed lists alone
+          EXTRA_TOKENS: ${{ secrets.EXTRA_TOKENS }}
+          CHECK_EXTRA_TOKENS: ${{ github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && 'required' || 'optional' }}
       # the result as data, for the workflow that answers on the pull request (it never runs this code)
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

@@ -33,7 +33,7 @@ built for an older API keeps working on a newer kernel; a newer one is refused a
 - `policy="release"` records the go on the plan instead of asking for it, and says so on the card.
 - An `idempotency_key` gives one card however often it is sent.
 - `repos` (default none) are recorded on that one card: its own PRs read them. Each is a `repos.yaml` `name`, a repo's
-  optional `label` (its short name), or the one name it prefixes with a dot (`core` for `core.engines.example.net`). A
+  optional `label` (its short name), or the one name it prefixes with a dot (`core` for `core.shop.example.test`). A
   name that matches none or several is refused with a `CockpitError` naming it (`<x> is not a repo of this pack`,
   `<x> is ambiguous (…)`) and no card starts. Given repos, the result carries the resolved names as `repos`. Recording
   them also adds each repo's `repos.yaml` `skills` to the card and limits the card's PR pane to those repos. They never

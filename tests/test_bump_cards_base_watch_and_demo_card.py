@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Batch 4 of the parity work: one repo's bumps card, conversation comments without a finding tag, the reviewer's stale ping, a
+"""Cards, watches and the Demo card: one repo's bumps card, conversation comments without a finding tag, the reviewer's stale ping, a
 card per failed rerun attempt, the repo's flaky history, a session refused on a lane's slot, the slot Demo card's own apps, the
 base watch's branch and its card's PR link and files, the bump scan's own repo flag and the Board's Done window. Both fixture packs;
 every new setting is optional and its default is what the kernel did before."""
@@ -173,7 +173,7 @@ def test_a_slot_demo_shows_the_slots_own_apps_with_start_where_the_checkout_exis
 
     def change(data):
         slots = data.setdefault("slots", {})
-        slots["ports"] = {**(slots.get("ports") or {}), "web": 5100, "https": 9440}
+        slots["ports"] = {**(slots.get("ports") or {}), "web": 5100, "https": 8200}
         slots["session_card"] = {"apps": {"App": {"url": "https://app.local.test:{port.web}", "repo": repo}, "API": "https://api.local.test:{port.https}"}}
 
     path = _copy_pack(pack_file, tmp_path, change)
@@ -186,7 +186,7 @@ def test_a_slot_demo_shows_the_slots_own_apps_with_start_where_the_checkout_exis
     monkeypatch.setattr("cockpitlib.acts.origins_up", lambda origins: {name: name == "API" for name in origins})
     shown = _client().get(f"/demo?ticket={ticket}").json()
     assert shown["apps"] == [{"name": "App", "url": "https://app.local.test:5102", "up": False, "repo": repo, "worktree": True},
-                             {"name": "API", "url": "https://api.local.test:9442", "up": True}]
+                             {"name": "API", "url": "https://api.local.test:8202", "up": True}]
     json.dump({"account": "a@x.test"}, open(os.path.join(qa(), ticket, "demo.json"), "w"))
     assert [app["name"] for app in _client().get(f"/demo?ticket={ticket}").json()["apps"]] != ["App", "API"]   # no slot: the staging apps
     _bad(pack_file, tmp_path, lambda data: data.setdefault("slots", {}).update(session_card={"apps": {"x": {"url": "https://x", "other": 1}}}), match="session_card")

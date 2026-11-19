@@ -1138,7 +1138,7 @@ def _allow_hook_at(home) -> str:
 def _bin_link(lanes=()) -> None:
     """`cockpit` where every shell that runs it looks: the Hermes home's bin (the owner's), and each seat's own profile
     bin. Hermes puts `$HERMES_HOME/bin` on a lane's terminal PATH, and a seat's HERMES_HOME is its profile folder, so the
-    home's link alone left every lane with `cockpit: command not found` (tester-1: 59 times by 2026-11-01)."""
+    home's link alone leaves every lane with `cockpit: command not found`."""
     for folder in [hermes_home(), *[profile_dir(lane) for lane in lanes]]:
         try:
             _place_cockpit(os.path.join(folder, "bin"))

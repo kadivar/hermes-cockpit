@@ -16,7 +16,7 @@ from cockpitlib.pack import load
 from dashboard.cockpit.api import router
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CONTRACT = json.load(open(os.path.join(ROOT, "parity", "contract.json"), encoding="utf-8"))
+CONTRACT = json.load(open(os.path.join(ROOT, "dashboard", "routes.contract.json"), encoding="utf-8"))
 FIXTURES = json.load(open(os.path.join(ROOT, "desktop", "test", "fixtures.json"), encoding="utf-8"))
 COMMANDS = (
     "ticket", "watch-pr", "watch-ci", "watch-base", "bumps", "standup",

@@ -5,7 +5,7 @@ import { ChatButton } from './chat.js'
 import { copyBtn, CredRows } from '../lib/secret.js'
 import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, selectBox, post, ago, Section, openIde, openWeb } from '../lib/sdk.js'
 
-// a staging Test run's demo (qa/<T>/demo.json with env: staging): the survey the tester prepared, the steps that are yours,
+// a staging Test run's demo (qa/<T>/demo.json with env: staging): the record the tester prepared, the steps that are yours,
 // and the test account's login from the vault, shown to you only
 function StagingDemo({ d }) {
   const open = (url) => openWeb(url)
@@ -96,7 +96,7 @@ export function DemoSection({ ticket }) {
       d.notes ? h('div', { style: sub }, d.notes) : null))
 }
 
-// the ticket id a card or intent belongs to ("TASK-13167: …" titles)
+// the ticket id a card or intent belongs to ("TASK-132: …" titles)
 export const ticketOf = (title) => ((title || '').match(/^\s*([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)/) || [])[1] || ''
 
 // the lane card an intent came from (its coding session is the best one to chat in), when the intent recorded one

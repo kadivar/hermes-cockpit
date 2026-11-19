@@ -136,16 +136,16 @@ const ago = (min) => new Date(Date.now() - min * 60000).toISOString()
 let seq = 0
 const intent = (over = {}) => {
   const ticket = over.ticket || `TASK-${100 + ++seq}`; seq++
-  return { id: `${ticket}/${over.type || 'push-branch'}-${seq}`, ticket, type: 'push-branch', status: 'published', digest_no: seq, target: 'repo-api feature/x', summary: 'a change', risk: 'low',
-    created_by: 'worker-1', created_at: ago(300), path: `/ws/outbox/${ticket}/${seq}.json`, payload: { repo: 'repo-api' }, pr: null, ci: null, prs: [], ...over }
+  return { id: `${ticket}/${over.type || 'push-branch'}-${seq}`, ticket, type: 'push-branch', status: 'published', digest_no: seq, target: 'api feature/x', summary: 'a change', risk: 'low',
+    created_by: 'worker-1', created_at: ago(300), path: `/ws/outbox/${ticket}/${seq}.json`, payload: { repo: 'api' }, pr: null, ci: null, prs: [], ...over }
 }
-const endorsed = (min = 20) => ({ time: ago(min), risk: 'low', notes: 'small, covered by a unit test', model: 'claude-opus-4-5' })
-const authorPr = (over = {}) => ({ number: 4321, url: 'https://git.acme.test/acme/repo-api/pull/4321', merged: false, state: 'open', author: 'review-bot', role: 'author', new_count: 0, new: [], approvals: [], total: 0, last_check: ago(5), ...over })
+const endorsed = (min = 20) => ({ time: ago(min), risk: 'low', notes: 'small, covered by a unit test', model: 'opus-4-5' })
+const authorPr = (over = {}) => ({ number: 21, url: 'https://git.acme.test/acme/api/pull/21', merged: false, state: 'open', author: 'review-bot', role: 'author', new_count: 0, new: [], approvals: [], total: 0, last_check: ago(5), ...over })
 const ci = (over = {}) => ({ state: 'failed', branch: 'feature/x', sha: 'abc1234', summary: '1/3 failed', last_check: ago(5), handled: false, analysing: false, runs: [], cards: {}, ...over })
-const revPr = (over = {}) => ({ repo: 'lab-app', number: 900, url: 'https://git.acme.test/acme/lab-app/pull/900', role: 'reviewer', state: 'open', merged: false, my_review_state: 'CHANGES_REQUESTED',
+const revPr = (over = {}) => ({ repo: 'web', number: 90, url: 'https://git.acme.test/acme/web/pull/90', role: 'reviewer', state: 'open', merged: false, my_review_state: 'CHANGES_REQUESTED',
   re_requested: false, my_threads: { total: 3, resolved: 1, replied: 0 }, since_review: { commits: 0, files: 0 }, last_activity: ago(10), ...over })
 // the ticket row that carries a reviewer PR: your earlier review, already published
-const revRow = (pr, over = {}) => intent({ ticket: 'TASK-900', type: 'pr-review-submit', status: 'published', payload: { repo: 'lab-app', number: 900 }, prs: [pr], ...over })
+const revRow = (pr, over = {}) => intent({ ticket: 'TASK-900', type: 'pr-review-submit', status: 'published', payload: { repo: 'web', number: 90 }, prs: [pr], ...over })
 const card = (over = {}) => ({ id: 'c-1', ticket: 'TASK-700', status: 'blocked', assignee: 'intake', title: 'TASK-700 intake plan', question: 'Follow the page background?', created_at: Math.floor(Date.now() / 1000) - 600, ...over })
 
 function inbox(rows, { cards = [], watchers = [], privileged = [] } = {}) {
@@ -160,7 +160,7 @@ function outbox(rows) {
   const html = render(createElement(OutboxPage, { initialView: 'inbox', openGroups: true }))   // every group open: the whole gate
   return { html, ...table(html) }
 }
-const DEMO = { slot: 3, apps: [{ name: 'LAB', up: true, url: 'http://lab.slot3.local' }], login: null }
+const DEMO = { slot: 3, apps: [{ name: 'Web', up: true, url: 'http://web.slot3.test' }], login: null }
 function detail(r) {
   setFx({ intent: r, demo: DEMO })
   return render(createElement(Detail, { id: r.id }))
@@ -168,7 +168,7 @@ function detail(r) {
 // an intent as /intent returns it: brief, the outgoing file, the other files, history
 const full = (over = {}) => intent({
   ticket: 'TASK-500', type: 'pr-comment', status: 'endorsed', endorsed: endorsed(), card_id: 't_abc123', brief: '<p>the brief body</p>', outgoing: 'body_file',
-  payload: { repo: 'lab-app', number: 877, body_file: 'b' },
+  payload: { repo: 'web', number: 77, body_file: 'b' },
   files: { body_file: '/ws/outbox/TASK-500/001-body.md', threads_file: '/ws/outbox/TASK-500/001-threads.json' },
   file_contents: { body_file: 'Thanks, fixed in abc1234.', threads_file: '[]' },
   history: [{ event: 'created', time: ago(60) }], log: ['created by worker-1'], ...over })
@@ -194,7 +194,7 @@ test('inbox: blocked card → answer (warning), open cards that are not blocked 
 })
 test('inbox: an endorsed push and the pull request that follows it are one row, the pull request\'s; the push is a row when the pull request is not offered', () => {
   const push = intent({ id: 'TASK-801/001-push-branch', ticket: 'TASK-801', type: 'push-branch', status: 'endorsed', endorsed: endorsed(), chain: { pair: 'TASK-801/002-open-pr' } })
-  const pr = intent({ id: 'TASK-801/002-open-pr', ticket: 'TASK-801', type: 'open-pr', status: 'endorsed', endorsed: endorsed(), payload: { repo: 'repo-api', after: push.id }, chain: { role: 'content', step1_status: 'endorsed' } })
+  const pr = intent({ id: 'TASK-801/002-open-pr', ticket: 'TASK-801', type: 'open-pr', status: 'endorsed', endorsed: endorsed(), payload: { repo: 'api', after: push.id }, chain: { role: 'content', step1_status: 'endorsed' } })
   assert.equal(only(inbox([push, pr])).type, 'open-pr')
   const waiting = { ...pr, waits: { id: 'TASK-801/000-pr-edit', type: 'pr-edit', status: 'endorsed' } }
   assert.equal(only(inbox([push, waiting])).type, 'push-branch')
@@ -226,9 +226,9 @@ test('inbox: a lane that cannot log in to staging → "staging login", and its p
   const q = 'CREDENTIALS NEEDED · staging · qa+admin@acme.test · login rejected: invalid credentials'
   assert.deepEqual(credentialAsk(q), { email: 'qa+admin@acme.test', why: 'login rejected: invalid credentials' })
   assert.deepEqual(credentialAsk('CREDENTIALS NEEDED · staging · qa@acme.test'), { email: 'qa@acme.test', why: '' })
-  assert.deepEqual(credentialAsk('CREDENTIALS NEEDED · lab · lane@acme.test · login rejected'), { email: 'lane@acme.test', why: 'login rejected' })
+  assert.deepEqual(credentialAsk('CREDENTIALS NEEDED · web · lane@acme.test · login rejected'), { email: 'lane@acme.test', why: 'login rejected' })
   assert.deepEqual(credentialAsk('CREDENTIALS NEEDED · desk · lane@north.test · login rejected'), { email: 'lane@north.test', why: 'login rejected' })
-  assert.equal(credentialAsk('CREDENTIALS NEEDED · lab'), null)
+  assert.equal(credentialAsk('CREDENTIALS NEEDED · web'), null)
   assert.equal(credentialAsk('Follow the page background?'), null)
   const r = only(inbox([], { cards: [card({ ticket: 'TASK-703', assignee: 'tester-2', question: q })] }))
   assert.deepEqual([r.ticket, r.action], ['TASK-703', 'staging login'])
@@ -251,9 +251,9 @@ test('board: Done keeps the cards of tickets active in the last 24 h in view, in
   const { recent, hidden } = splitDone(cards, { 'TASK-1': hAgo(2), 'TASK-2': hAgo(30), 'TASK-4': hAgo(RECENT_HOURS) }, now)
   assert.deepEqual(recent.map((c) => c.id), ['a', 'c']); assert.deepEqual(hidden.map((c) => c.id), ['b', 'd', 'e', 'f'])
   assert.deepEqual(splitDone(cards, undefined, now).recent, [])
-  const board = structuredClone(BASE.board); board.ticket_activity = { 'TASK-13190': new Date(Date.now() - 3600e3).toISOString(), 'TASK-13185': new Date(Date.now() - 40 * 3600e3).toISOString() }
+  const board = structuredClone(BASE.board); board.ticket_activity = { 'TASK-135': new Date(Date.now() - 3600e3).toISOString(), 'TASK-134': new Date(Date.now() - 40 * 3600e3).toISOString() }
   setFx({ board }); const html = render(createElement(Board))
-  assert.match(html, /Webhook retries double-fire/); assert.doesNotMatch(html, /Review PR repo-api#4120/); assert.match(html, /show 1 done/)
+  assert.match(html, /Webhook retries double-fire/); assert.doesNotMatch(html, /Review PR api#20/); assert.match(html, /show 1 done/)
   setFx({ board: { ...board, ticket_activity: {} } }); const quiet = render(createElement(Board))
   assert.doesNotMatch(quiet, /Webhook retries double-fire/); assert.match(quiet, /show 2 done/)
 })
@@ -264,16 +264,16 @@ test('board: Done stacks every ticket, a single card included (newest on top); o
 })
 test('board: a Done stack shows the ticket\'s tracker title (else the newest card\'s), its count, and "show N done" sits at the bottom', () => {
   const board = structuredClone(BASE.board)
-  const extra = { ...board.cards.find((c) => c.id === 't_c104'), id: 't_c106', title: 'TASK-13190: Webhook retries: test the fix', completed: '2026-10-11T09:00:00Z', lane: 'tester-2' }
-  board.cards.push(extra); board.cards.push({ ...extra, id: 't_c107', ticket: 'TASK-13180', title: 'TASK-13180: Quiet one', completed: '2026-10-08T09:00:00Z' })
-  board.ticket_activity = { 'TASK-13190': new Date(Date.now() - 3600e3).toISOString() }; board.ticket_titles = { 'TASK-13190': '[Hooks] Webhook deliveries fire twice on retry' }
+  const extra = { ...board.cards.find((c) => c.id === 't_c104'), id: 't_c106', title: 'TASK-135: Webhook retries: test the fix', completed: '2026-10-11T09:00:00Z', lane: 'tester-2' }
+  board.cards.push(extra); board.cards.push({ ...extra, id: 't_c107', ticket: 'TASK-133', title: 'TASK-133: Quiet one', completed: '2026-10-08T09:00:00Z' })
+  board.ticket_activity = { 'TASK-135': new Date(Date.now() - 3600e3).toISOString() }; board.ticket_titles = { 'TASK-135': '[Hooks] Webhook deliveries fire twice on retry' }
   setFx({ board }); const html = render(createElement(Board))
   assert.match(html, /cockpit-kb-stack/); assert.match(html, />2 cards</)
   assert.match(html, /class="cockpit-kb-title">\[Hooks\] Webhook deliveries fire twice on retry</)   // the tracker title is the stack's face
   assert.match(html, /newest: Webhook retries: test the fix/)                          // the newest card in the stack's tooltip
   setFx({ board: { ...board, ticket_titles: {} } })
   assert.match(render(createElement(Board)), /class="cockpit-kb-title">Webhook retries: test the fix</)   // no tracker title yet: the newest card's
-  board.ticket_activity['TASK-13185'] = board.ticket_activity['TASK-13190']; setFx({ board })
+  board.ticket_activity['TASK-134'] = board.ticket_activity['TASK-135']; setFx({ board })
   assert.match(render(createElement(Board)), />1 card</)                               // a single card is a stack too
   assert.doesNotMatch(html, /Webhook retries double-fire/)                            // the older card waits inside the folded stack
   assert.doesNotMatch(html, /Quiet one/); assert.match(html, /show 2 done/)           // two quiet tickets, one unit each
@@ -293,7 +293,7 @@ test('outbox: What leaves shows the rendered preview first and the source (JSON 
   assert.doesNotMatch(rl.slice(0, rl.indexOf('Intent')), />Preview</); assert.match(rl, /Thanks, fixed in abc1234\./)   // nothing to render: the text itself
 })
 test('outbox: a PR\'s skipped comments (no tag, no change requested) are listed apart from the new work', () => {
-  const pr = { number: 4644, role: 'author', state: 'open', url: 'https://git.acme.test/x/4644', total: 7, last_check: ago(1), new_count: 1,
+  const pr = { number: 44, role: 'author', state: 'open', url: 'https://git.acme.test/x/44', total: 7, last_check: ago(1), new_count: 1,
     new: [{ id: 'rv306', author: 'hamadalidev', kind: 'review:commented', body: 'Q: are the inactive questions excluded?' }],
     skipped: [{ id: 'rv304', author: 'bob', kind: 'review:commented', why: 'no tag (B:, CS:, Q:, PP:, NTH:) and no change asked', body: 'Nice work, did not find any more remarks.' }] }
   const html = detail(full({ pr }))
@@ -313,26 +313,26 @@ test('ci override: offered on an open approval the pack allows; a given override
 })
 test('session card: an open manual session shows the slot apps as links and the pack default login preselected; closed shows nothing', () => {
   setFx({ 'session-card': { open: true, ticket: 'TASK-1', slot: 2, default: 'admin', current: { username: 'a@x.test', password: 'pw-1' },
-    apps: [{ name: 'Editor', url: 'https://dev.app.x.test:4202' }, { name: 'LAB', url: 'https://dev.lab.x.test:5182' }],
+    apps: [{ name: 'Admin', url: 'https://app.example.test:8101' }, { name: 'Web', url: 'https://web.example.test:8102' }],
     logins: [{ label: 'admin', user: 'a@x.test' }, { label: 'member', user: 'm@x.test' }] } })
   const html = render(createElement(SessionCard, { ticket: 'TASK-1' }))
   assert.match(html, /Manual session · slot 2/)
-  assert.match(html, /href="https:\/\/dev\.app\.x\.test:4202"/)
-  assert.match(html, /href="https:\/\/dev\.lab\.x\.test:5182"/)
+  assert.match(html, /href="https:\/\/app\.example\.test:8101"/)
+  assert.match(html, /href="https:\/\/web\.example\.test:8102"/)
   assert.match(html, /<option[^>]*value="admin"[^>]*>admin · a@x\.test/)
   assert.match(html, /a@x\.test/)
   assert.match(html, /Get password/)
   setFx({ 'session-card': { open: false, ticket: 'TASK-1' } })
   assert.equal(render(createElement(SessionCard, { ticket: 'TASK-1' })), '')
 })
-test('demo: a staging Test run shows its prepared survey, your steps and the test account (password masked); a slot demo is unchanged', () => {
-  setFx({ demo: { env: 'staging', ticket: 'TASK-1', links: [{ label: 'QA TASK-1 run 001 · #11 · voiceover', url: 'https://s.stg.acme.test/abc123' }],
+test('demo: a staging Test run shows its prepared record, your steps and the test account (password masked); a slot demo is unchanged', () => {
+  setFx({ demo: { env: 'staging', ticket: 'TASK-1', links: [{ label: 'QA TASK-1 run 001 · #11 · voiceover', url: 'https://staging.example.test/abc123' }],
     apps: [{ name: 'app', url: 'https://app.example.test', up: true }, { name: 'api', url: 'https://api.example.test', up: false }],
-    steps: ['Open the survey with VoiceOver on', 'Swipe to the mandatory question'], notes: 'Reply with what VoiceOver read', login: { username: 'qa+admin@acme.test', password: 's3cret' }, login_error: '' } })
+    steps: ['Open the order with VoiceOver on', 'Swipe to the total'], notes: 'Reply with what VoiceOver read', login: { username: 'qa+admin@acme.test', password: 's3cret' }, login_error: '' } })
   const html = render(createElement(DemoSection, { ticket: 'TASK-1' }))
-  assert.match(html, /Demo · staging/); assert.match(html, /https:\/\/s\.stg\.acme\.test\/abc123/); assert.match(html, /your steps/)
+  assert.match(html, /Demo · staging/); assert.match(html, /https:\/\/staging\.example\.test\/abc123/); assert.match(html, /your steps/)
   assert.match(html, /●/); assert.match(html, /○/); assert.match(html, />app</); assert.match(html, />api</)
-  assert.match(html, /<li>Open the survey with VoiceOver on<\/li><li>Swipe to the mandatory question<\/li>/); assert.match(html, /qa\+admin@acme\.test/)
+  assert.match(html, /<li>Open the order with VoiceOver on<\/li><li>Swipe to the total<\/li>/); assert.match(html, /qa\+admin@acme\.test/)
   assert.doesNotMatch(html, /s3cret/); assert.match(html, /••••••••••••/)                       // masked until "show"
   setFx({ demo: { env: 'staging', links: [], steps: ['Open it'], login: null, login_error: 'no stored staging login for x@acme.test' } })
   const none = render(createElement(DemoSection, { ticket: 'TASK-1' })); assert.match(none, /no stored staging login for x@acme\.test/); assert.match(none, /no link recorded yet/)
@@ -340,32 +340,32 @@ test('demo: a staging Test run shows its prepared survey, your steps and the tes
   const quiet = render(createElement(DemoSection, { ticket: 'TASK-1' })); assert.match(quiet, /Demo · staging/); assert.doesNotMatch(quiet, /your steps/)   // nothing for you to do: folded
   setFx({ demo: DEMO }); assert.match(render(createElement(DemoSection, { ticket: 'TASK-1' })), /Demo · slot 3/)
 })
-test('inbox: one row per PR — three held replies on repo-api#4644 are one row; another PR and a lone item stay their own', () => {
-  const held = (n) => intent({ ticket: 'TASK-167', type: 'pr-comment', status: 'held', payload: { repo: 'repo-api', number: 4644 }, hold: { waits: 'human', reason: `reply ${n} waits for the push`, time: ago(30 + n) } })
-  const other = intent({ ticket: 'TASK-167', type: 'pr-comment', status: 'held', payload: { repo: 'repo-editor', number: 3173 }, hold: { waits: 'human', reason: 'editor reply', time: ago(40) } })
+test('inbox: one row per PR — three held replies on api#44 are one row; another PR and a lone item stay their own', () => {
+  const held = (n) => intent({ ticket: 'TASK-167', type: 'pr-comment', status: 'held', payload: { repo: 'api', number: 44 }, hold: { waits: 'human', reason: `reply ${n} waits for the push`, time: ago(30 + n) } })
+  const other = intent({ ticket: 'TASK-167', type: 'pr-comment', status: 'held', payload: { repo: 'admin', number: 73 }, hold: { waits: 'human', reason: 'admin reply', time: ago(40) } })
   const res = inbox([held(1), held(2), held(3), other])
   assert.equal(res.rows.length, 2)
-  const g = res.rows.find((r) => /repo-api#4644/.test(r.what))
-  assert.equal(g.action, 'resolve hold'); assert.match(g.what, /repo-api#4644 — 3 items \(3 pr-comment\) — /); assert.equal(g.ticket, 'TASK-167')
-  assert.ok(res.rows.some((r) => r.type === 'pr-comment' && /editor reply/.test(r.what)))
+  const g = res.rows.find((r) => /api#44/.test(r.what))
+  assert.equal(g.action, 'resolve hold'); assert.match(g.what, /api#44 — 3 items \(3 pr-comment\) — /); assert.equal(g.ticket, 'TASK-167')
+  assert.ok(res.rows.some((r) => r.type === 'pr-comment' && /admin reply/.test(r.what)))
 })
 test('inbox: a push and its replies on one PR are one publish row, the push first in the panel; nothing ready says so', () => {
-  const push = intent({ ticket: 'TASK-168', type: 'push-branch', status: 'endorsed', endorsed: endorsed(), order: 0, payload: { repo: 'repo-api' }, pr: authorPr({ number: 4644 }) })
-  const rep = (n) => intent({ ticket: 'TASK-168', type: 'pr-comment', status: 'endorsed', endorsed: endorsed(), order: 3, payload: { repo: 'repo-api', number: 4644, in_reply_to: n } })
+  const push = intent({ ticket: 'TASK-168', type: 'push-branch', status: 'endorsed', endorsed: endorsed(), order: 0, payload: { repo: 'api' }, pr: authorPr({ number: 44 }) })
+  const rep = (n) => intent({ ticket: 'TASK-168', type: 'pr-comment', status: 'endorsed', endorsed: endorsed(), order: 3, payload: { repo: 'api', number: 44, in_reply_to: n } })
   const r = only(inbox([rep(1), push, rep(2)]))
-  assert.equal(r.action, 'publish'); assert.match(r.what, /repo-api#4644 — 3 items \(2 pr-comment, push-branch\)|repo-api#4644 — 3 items \(push-branch, 2 pr-comment\)/)
+  assert.equal(r.action, 'publish'); assert.match(r.what, /api#44 — 3 items \(2 pr-comment, push-branch\)|api#44 — 3 items \(push-branch, 2 pr-comment\)/)
   const members = [rep(1), push, rep(2)].map((x, i) => ({ key: 'm' + i, action: 'publish', color: GOOD, what: `${x.type} · t — endorsed`, row: x }))
-  const html = render(createElement(PrGroupPanel, { g: { pr: 'repo-api#4644', members }, ticket: 'TASK-168', goOutbox() {}, onDone() {} }))
-  assert.match(html, /TASK-168 · repo-api#4644/); assert.match(html, /3 items on this PR/)
+  const html = render(createElement(PrGroupPanel, { g: { pr: 'api#44', members }, ticket: 'TASK-168', goOutbox() {}, onDone() {} }))
+  assert.match(html, /TASK-168 · api#44/); assert.match(html, /3 items on this PR/)
   assert.match(html, /✓ Publish 3 in order \(push-branch → pr-comment → pr-comment\)/)
   assert.ok(html.indexOf(push.id) < html.indexOf(members[0].row.id), 'the push is listed first')
   assert.equal((html.match(/Open the intent/g) || []).length, 3)
   const waiting = members.map((m) => ({ ...m, action: 'resolve hold', row: { ...m.row, status: 'held' } }))
-  assert.match(render(createElement(PrGroupPanel, { g: { pr: 'repo-api#4644', members: waiting }, ticket: 'TASK-168', goOutbox() {}, onDone() {} })), /Nothing on this PR is ready to publish yet/)
+  assert.match(render(createElement(PrGroupPanel, { g: { pr: 'api#44', members: waiting }, ticket: 'TASK-168', goOutbox() {}, onDone() {} })), /Nothing on this PR is ready to publish yet/)
 })
 test('inbox: a chain marker without a slash still renders, and a slash shows the following id', () => {
-  const plain = intent({ ticket: 'TASK-501', type: 'pr-comment', status: 'endorsed', endorsed: endorsed(), payload: { repo: 'repo-api', number: 1, after: 'noslash' } })
-  const slashed = intent({ ticket: 'TASK-502', type: 'pr-comment', status: 'endorsed', endorsed: endorsed(), payload: { repo: 'repo-api', number: 2, after: 'TASK-502/001-push' } })
+  const plain = intent({ ticket: 'TASK-501', type: 'pr-comment', status: 'endorsed', endorsed: endorsed(), payload: { repo: 'api', number: 1, after: 'noslash' } })
+  const slashed = intent({ ticket: 'TASK-502', type: 'pr-comment', status: 'endorsed', endorsed: endorsed(), payload: { repo: 'api', number: 2, after: 'TASK-502/001-push' } })
   const rows = inbox([plain, slashed]).rows
   assert.ok(rows.some((r) => r.ticket === 'TASK-501' && r.what.includes('→ after nos')), JSON.stringify(rows))
   assert.ok(rows.some((r) => r.ticket === 'TASK-502' && r.what.includes('→ after 001')), JSON.stringify(rows))
@@ -508,13 +508,13 @@ test('inbox: a halted ticket has no standing review row; the same PR on a ticket
 })
 test('inbox: reviewer PR hidden while a review intent for that PR is open; other PR numbers or a published intent do not hide it', () => {
   const pr = revPr({ re_requested: true })
-  const pending = intent({ ticket: 'TASK-900', type: 'pr-review-submit', status: 'pending', payload: { repo: 'lab-app', number: 900 } })
+  const pending = intent({ ticket: 'TASK-900', type: 'pr-review-submit', status: 'pending', payload: { repo: 'web', number: 90 } })
   none(inbox([revRow(pr), pending]))
-  const atGate = intent({ ticket: 'TASK-900', type: 'pr-review-submit', status: 'endorsed', endorsed: endorsed(), payload: { repo: 'lab-app', number: 900 } })
+  const atGate = intent({ ticket: 'TASK-900', type: 'pr-review-submit', status: 'endorsed', endorsed: endorsed(), payload: { repo: 'web', number: 90 } })
   assert.deepEqual(inbox([revRow(pr), atGate]).rows.map((r) => r.action), ['publish'])
-  const otherPr = intent({ ticket: 'TASK-900', type: 'pr-review-submit', status: 'pending', payload: { repo: 'lab-app', number: 901 } })
+  const otherPr = intent({ ticket: 'TASK-900', type: 'pr-review-submit', status: 'pending', payload: { repo: 'web', number: 91 } })
   assert.equal(only(inbox([revRow(pr), otherPr])).action, 're-review')
-  const published = intent({ ticket: 'TASK-900', type: 'pr-review-submit', status: 'published', payload: { repo: 'lab-app', number: 900 } })
+  const published = intent({ ticket: 'TASK-900', type: 'pr-review-submit', status: 'published', payload: { repo: 'web', number: 90 } })
   assert.equal(only(inbox([revRow(pr), published])).action, 're-review')
 })
 test('inbox: failing watcher → fix watcher (danger, ticket "platform"); a healthy watcher → no row', () => {
@@ -555,9 +555,9 @@ test('outbox: the type cell is coloured by family', () => {
 })
 test('outbox: status text names the lane ("waiting for gatekeeper"), never a model, even when the record carries one', () => {
   const t = outbox([
-    intent({ ticket: 'TASK-306', status: 'pending', model: 'claude-sonnet-4-5' }),
+    intent({ ticket: 'TASK-306', status: 'pending', model: 'sonnet-4-5' }),
     intent({ ticket: 'TASK-307', status: 'endorsed', endorsed: endorsed() }),
-    intent({ ticket: 'TASK-308', status: 'held', hold: { reason: 'x', waits: 'human', model: 'claude-opus-4-5' } }),
+    intent({ ticket: 'TASK-308', status: 'held', hold: { reason: 'x', waits: 'human', model: 'opus-4-5' } }),
   ])
   const status = Object.fromEntries(t.rows.map((r) => [r[0].text, r[1].text]))
   assert.equal(status['TASK-306'], '· waiting for gatekeeper')   // in flight: the gate's words
@@ -597,7 +597,7 @@ test('gate: the toolbar hides the tools (sweep, renumber, rescan) behind a toggl
 })
 test('gate: a row of yours appears once — a published intent with new PR comments is your "treat comments" row, not a Published row too; the gate sits in the list\'s footer', () => {
   STORE.showSecurity = true   // the Advisories group shows with the security box ticked
-  const rows = [intent({ ticket: 'TASK-410', type: 'pr-patch-apply', status: 'published', receipt: { time: ago(30), url: 'u' }, payload: { repo: 'repo-api', number: 4644 }, pr: authorPr({ number: 4644, new_count: 2, new: [{ id: 1, at: ago(3) }] }) })]
+  const rows = [intent({ ticket: 'TASK-410', type: 'pr-patch-apply', status: 'published', receipt: { time: ago(30), url: 'u' }, payload: { repo: 'api', number: 44 }, pr: authorPr({ number: 44, new_count: 2, new: [{ id: 1, at: ago(3) }] }) })]
   setFx({ list: { counts: {}, rows }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false } })
   const html = render(createElement(OutboxPage, { initialView: 'inbox', openGroups: true }))
   const t = table(html)
@@ -614,21 +614,21 @@ test('gate: a pane open narrows the list to ticket · status · target · type; 
 })
 test('bumps: the scan\'s candidates are an Inbox row per repo ("start bumps"); its pane picks the batch, Start or Dismiss; nothing runs before that', () => {
   setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false },
-    bumps: { time: ago(60), repos: { 'repo-api': [{ number: 482, title: 'Bump axios from 1.13.4 to 1.13.5', head: 'dependabot/npm_and_yarn/axios-1.13.5', url: 'u' }, { number: 479, title: 'Bump laravel', head: 'dependabot/composer/laravel', url: 'u' }], 'repo-web': [{ number: 9, title: 'Bump leftpad', head: 'renovate/leftpad', url: 'u' }] } } })
+    bumps: { time: ago(60), repos: { 'api': [{ number: 82, title: 'Bump axios from 1.13.4 to 1.13.5', head: 'dependabot/npm_and_yarn/axios-1.13.5', url: 'u' }, { number: 79, title: 'Bump monolog', head: 'dependabot/composer/monolog', url: 'u' }], 'repo-web': [{ number: 9, title: 'Bump leftpad', head: 'renovate/leftpad', url: 'u' }] } } })
   const res = table(render(createElement(OutboxPage, { initialView: 'inbox' })))
   assert.deepEqual(res.rows.map((r) => [r[0].text, r[1].text, r[4].text]), [['bumps', '📦 start bumps', 'dependency'], ['bumps', '📦 start bumps', 'dependency']])
-  assert.match(res.rows[0][2].text, /^repo-api: 2 open bump PR\(s\) — #482 Bump axios/)
-  assert.ok(!render(createElement(OutboxPage, { initialView: 'inbox' })).includes('#482 ↗'), 'the row stays narrow: the links live in the pane')
-  const pane = render(createElement(BumpsPanel, { repo: 'repo-api', prs: [{ number: 482, title: 'Bump axios', head: 'dependabot/x', url: 'u' }], onDone() {} }))
+  assert.match(res.rows[0][2].text, /^api: 2 open bump PR\(s\) — #82 Bump axios/)
+  assert.ok(!render(createElement(OutboxPage, { initialView: 'inbox' })).includes('#82 ↗'), 'the row stays narrow: the links live in the pane')
+  const pane = render(createElement(BumpsPanel, { repo: 'api', prs: [{ number: 82, title: 'Bump axios', head: 'dependabot/x', url: 'u' }], onDone() {} }))
   assert.equal(buttons(pane, 'Start 1 PR(s)').length, 1); assert.equal(buttons(pane, 'Dismiss selected').length, 1); assert.ok(pane.includes('Nothing has started'))
-  assert.ok(pane.includes('#482 ↗ ') && pane.includes('>Bump axios<'), 'the pane opens each PR from a button under its head')
+  assert.ok(pane.includes('#82 ↗ ') && pane.includes('>Bump axios<'), 'the pane opens each PR from a button under its head')
   setFx({ bumps: { time: null, repos: {} } })
 })
 test('kickoff: the Bumps type takes repos by checkbox, not a ticket', () => {
-  setFx({ repos: { repos: ['repo-api', 'repo-editor', 'repo-lab', 'repo-center', 'acme'] } })
+  setFx({ repos: { repos: ['api', 'admin', 'shop', 'portal', 'acme'] } })
   const html = render(createElement(KickoffForm, { onDone() {}, initialMode: 'bumps' }))
   assert.equal((html.match(/type="checkbox"/g) || []).length, 5, 'one checkbox per watched repo')
-  assert.ok(html.includes('repo-lab') && html.includes('organize-bumps on a repo') && html.includes('dependency-bot') && !html.includes('dependabot') && !html.includes('placeholder="TASK-13200"'))
+  assert.ok(html.includes('shop') && html.includes('organize-bumps on a repo') && html.includes('dependency-bot') && !html.includes('dependabot') && !html.includes('placeholder="TASK-136"'))
 })
 test('gate: a published push whose repo ran no CI is not in flight, and its CI cell says so', () => {
   const rows = [intent({ ticket: 'TASK-411', status: 'published', type: 'push-branch', receipt: { time: ago(90), url: 'u' }, ci: ci({ state: 'none', summary: 'no CI runs for this push' }) })]
@@ -646,7 +646,7 @@ const assertSections = (html, mustHave) => {
   for (const x of s) assert.equal(x.open, OPEN_BY_DEFAULT.test(x.title), `section "${x.title}" is ${x.open ? 'open' : 'collapsed'}`)
   return s
 }
-for (const [type, payload] of [['pr-comment', { repo: 'lab-app', number: 877, body_file: 'b' }], ['pr-review-submit', { repo: 'lab-app', number: 877, event: 'COMMENT', body_file: 'b' }], ['jira-comment', { issue: 'TASK-500', body_file: 'b' }], ['pr-patch-apply', { repo: 'lab-app', number: 877, branch: 'feature/x', sha: 'abc1234', threads_file: 't', body_file: 'b' }]]) {
+for (const [type, payload] of [['pr-comment', { repo: 'web', number: 77, body_file: 'b' }], ['pr-review-submit', { repo: 'web', number: 77, event: 'COMMENT', body_file: 'b' }], ['jira-comment', { issue: 'TASK-500', body_file: 'b' }], ['pr-patch-apply', { repo: 'web', number: 77, branch: 'feature/x', sha: 'abc1234', threads_file: 't', body_file: 'b' }]]) {
   test(`detail (${type}): Brief and What leaves open, every other section collapsed`, () => {
     const html = detail(full({ type, payload }))
     const s = assertSections(html, ['Brief', 'What leaves · TASK-500/001-body.md', 'gatekeeper check', 'Details', 'threads · TASK-500/001-threads.json', 'History · log', 'Demo · slot 3'])
@@ -656,13 +656,13 @@ for (const [type, payload] of [['pr-comment', { repo: 'lab-app', number: 877, bo
   })
 }
 test('detail (pr-patch-apply): the Diff tab names what gets pushed', () => {
-  assert.ok(detail(full({ type: 'pr-patch-apply', payload: { repo: 'lab-app', number: 877, branch: 'feature/x', sha: 'abc1234', body_file: 'b' } })).includes('Diff (what gets pushed)'))
+  assert.ok(detail(full({ type: 'pr-patch-apply', payload: { repo: 'web', number: 77, branch: 'feature/x', sha: 'abc1234', body_file: 'b' } })).includes('Diff (what gets pushed)'))
 })
 test('detail (push-branch): no What leaves; Brief open; PR · CI collapsed while nothing needs you, open on new comments', () => {
-  const quiet = detail(full({ type: 'push-branch', outgoing: undefined, payload: { repo: 'repo-api', branch: 'feature/x', sha: 'abc1234' }, pr: authorPr(), ci: ci({ state: 'green' }) }))
+  const quiet = detail(full({ type: 'push-branch', outgoing: undefined, payload: { repo: 'api', branch: 'feature/x', sha: 'abc1234' }, pr: authorPr(), ci: ci({ state: 'green' }) }))
   const s = assertSections(quiet, ['Brief', 'PR · CI', 'Details'])
   assert.ok(!s.some((x) => x.title.startsWith('What leaves')), 'What leaves without an outgoing file')
-  const loud = sections(detail(full({ type: 'push-branch', outgoing: undefined, payload: { repo: 'repo-api' }, pr: authorPr({ new_count: 1, new: [{ id: 1, at: ago(3), author: 'dev-a', kind: 'review', body: 'nit' }] }) })))
+  const loud = sections(detail(full({ type: 'push-branch', outgoing: undefined, payload: { repo: 'api' }, pr: authorPr({ new_count: 1, new: [{ id: 1, at: ago(3), author: 'dev-a', kind: 'review', body: 'nit' }] }) })))
   assert.equal(loud.find((x) => x.title.startsWith('PR · CI')).open, true)
 })
 const assertToolsOrder = (html, where) => {
@@ -686,13 +686,13 @@ test('detail: TicketTools chat sits above the Brief, the Demo right under it (ou
   assertToolsOrder(render(createElement(ReReviewPanel, { ticket: 'TASK-900', pr: revPr({ re_requested: true }), onDone() {} })), 'Inbox re-review panel')
 })
 test('detail: stale_head shows the re-review warning and disables Publish; without it Publish is enabled', () => {
-  const stale = detail(full({ type: 'pr-review-submit', payload: { repo: 'lab-app', number: 877, event: 'COMMENT', body_file: 'b' }, stale_head: { reviewed: 'aaa111', now: 'bbb222' } }))
+  const stale = detail(full({ type: 'pr-review-submit', payload: { repo: 'web', number: 77, event: 'COMMENT', body_file: 'b' }, stale_head: { reviewed: 'aaa111', now: 'bbb222' } }))
   assert.ok(stale.includes('PR head moved'), 'no stale-head warning')
   assert.equal(buttons(stale, '↻ Re-review at the new head').length, 1)
   const pub = buttons(stale, /^✓ (Publish|Post as pending review)/)
   assert.equal(pub.length, 1)
   assert.ok('disabled' in pub[0].attrs, 'Publish is enabled on a stale head')
-  const fresh = detail(full({ type: 'pr-review-submit', payload: { repo: 'lab-app', number: 877, event: 'COMMENT', body_file: 'b' } }))
+  const fresh = detail(full({ type: 'pr-review-submit', payload: { repo: 'web', number: 77, event: 'COMMENT', body_file: 'b' } }))
   assert.ok(!fresh.includes('PR head moved'))
   assert.ok(!('disabled' in buttons(fresh, /^✓ (Publish|Post as pending review)/)[0].attrs), 'Publish disabled without a stale head')
 })
@@ -707,10 +707,10 @@ test('detail: a stage that waits names what it waits for and disables Publish (a
   assert.ok(!('disabled' in buttons(free, /^✓ Publish/)[0].attrs), 'Publish disabled without a wait')
 })
 test('detail: a blocked card working in a ticket worktree shows that worktree\'s diff (vs origin, the uncommitted patch included) with Open IDE; other cards do not', () => {
-  const cd = (over) => ({ id: 'c-1', title: 'TASK-700 patch repo-api#10', status: 'blocked', assignee: 'worker-1', attachments: { docs: [], dirs: [], files: [], brief: '<p>b</p>' }, body_html: '', comments: [], events: [], prs: [], ...over })
-  const view = (over) => { setFx({ demo: DEMO, 'card-detail': cd(over) }); return render(createElement(BlockedCard, { c: card({ assignee: 'worker-1', title: 'TASK-700 patch repo-api#10' }), refresh() {} })) }
-  const wt = view({ worktree: { ticket: 'TASK-700', repo: 'repo-api' } }); const none = view({})
-  assert.ok(wt.includes('Diff · repo-api worktree (vs origin, the uncommitted patch included)'), 'no worktree diff section')
+  const cd = (over) => ({ id: 'c-1', title: 'TASK-700 patch api#10', status: 'blocked', assignee: 'worker-1', attachments: { docs: [], dirs: [], files: [], brief: '<p>b</p>' }, body_html: '', comments: [], events: [], prs: [], ...over })
+  const view = (over) => { setFx({ demo: DEMO, 'card-detail': cd(over) }); return render(createElement(BlockedCard, { c: card({ assignee: 'worker-1', title: 'TASK-700 patch api#10' }), refresh() {} })) }
+  const wt = view({ worktree: { ticket: 'TASK-700', repo: 'api' } }); const none = view({})
+  assert.ok(wt.includes('Diff · api worktree (vs origin, the uncommitted patch included)'), 'no worktree diff section')
   assert.ok(!none.includes('worktree (vs origin'), 'a worktree diff section on a card without a worktree')
   assert.equal(buttons(wt, 'Open IDE').length, buttons(none, 'Open IDE').length + 1)
   setFx({ demo: DEMO })
@@ -736,15 +736,15 @@ test('chat: the terminal widget is part of the bundle, so the frame\'s page load
   assert.equal((page.match(/<\/script>/g) || []).length, 3, 'three scripts, each closed once: the widget, the addon, the wiring')
 })
 test('tickets and PR rows: a "Rework" opens the form that sends what is missing to the worker (tester and reviewer behind)', () => {
-  const html = render(createElement(ReworkForm, { ticket: 'TASK-700', repos: ['repo-api', 'repo-lab'], onDone() {} }))
+  const html = render(createElement(ReworkForm, { ticket: 'TASK-700', repos: ['api', 'shop'], onDone() {} }))
   assert.ok(html.includes('Rework TASK-700: what is missing') && html.includes('For a change of plan use Reopen instead'))
   assert.equal((html.match(/type="checkbox"/g) || []).length, 2, 'one checkbox per repo when there are several')
-  assert.equal(buttons(html, /^Rework repo-api, repo-lab/).length, 1)
-  const part = render(createElement(ReworkForm, { ticket: 'TASK-700', repos: ['acme', 'repo-api'], delivered: ['acme'], onDone() {} }))
-  assert.ok(part.includes('repo-api (nothing delivered)') && buttons(part, /^Rework acme$/).length === 1, 'a reproduction-only worktree is offered unchecked and named so')
+  assert.equal(buttons(html, /^Rework api, shop/).length, 1)
+  const part = render(createElement(ReworkForm, { ticket: 'TASK-700', repos: ['acme', 'api'], delivered: ['acme'], onDone() {} }))
+  assert.ok(part.includes('api (nothing delivered)') && buttons(part, /^Rework acme$/).length === 1, 'a reproduction-only worktree is offered unchecked and named so')
   assert.equal((part.match(/disabled=""/g) || []).length >= 1, true)
   setFx({ 'card-detail': null })
-  const grp = { pr: 'repo-api#4644', members: [{ key: 'k', action: 'publish', color: '#000', what: 'x — y', row: { id: 'TASK-700/001-push-branch', status: 'endorsed', order: 1 } }] }
+  const grp = { pr: 'api#44', members: [{ key: 'k', action: 'publish', color: '#000', what: 'x — y', row: { id: 'TASK-700/001-push-branch', status: 'endorsed', order: 1 } }] }
   const panel = render(createElement(PrGroupPanel, { g: grp, ticket: 'TASK-700', goOutbox() {}, onDone() {} }))
   assert.equal(buttons(panel, 'Rework').length, 1)
 })
@@ -752,7 +752,7 @@ test('tickets and PR rows: a "Rework" opens the form that sends what is missing 
 // ================= Diff view =================
 const fileDiff = (p) => `diff --git a/${p} b/${p}\nindex 1111111..2222222 100644\n--- a/${p}\n+++ b/${p}\n@@ -1,1 +1,2 @@\n context\n+added\n`
 function diffItems(paths) {
-  const html = render(createElement(DiffView, { data: { diff: paths.map(fileDiff).join(''), repo: 'repo-api', range: 'rc..HEAD', mode: 'rc' } }))
+  const html = render(createElement(DiffView, { data: { diff: paths.map(fileDiff).join(''), repo: 'api', range: 'rc..HEAD', mode: 'rc' } }))
   const box = all(parse(html), (n) => /^cockpit-diff\b/.test(cls(n)))[0]
   return elems(box).flatMap((n) => {
     if (cls(n) === 'f') { const s = elems(elems(n)[0]); return [{ file: text(s[1]).replace(/ · test$/, ''), test: text(s[1]).endsWith(' · test'), open: text(s[0]) === '▾' }] }
@@ -760,10 +760,10 @@ function diffItems(paths) {
   })
 }
 test('diff: code files first (in diff order), then the tests behind a "tests (N file(s), collapsed)" divider; tests collapsed, code open', () => {
-  const items = diffItems(['tests/Unit/AFooTest.php', 'src/Modules/Reports/Renderer.php', 'src/__tests__/b.js', 'src/Modules/Reports/Divider.php'])
+  const items = diffItems(['tests/Unit/AFooTest.php', 'src/orders/totals.php', 'src/__tests__/b.js', 'src/orders/lines.php'])
   assert.deepEqual(items, [
-    { file: 'src/Modules/Reports/Renderer.php', test: false, open: true },
-    { file: 'src/Modules/Reports/Divider.php', test: false, open: true },
+    { file: 'src/orders/totals.php', test: false, open: true },
+    { file: 'src/orders/lines.php', test: false, open: true },
     { divider: 'tests (2 file(s), collapsed)' },
     { file: 'tests/Unit/AFooTest.php', test: true, open: false },
     { file: 'src/__tests__/b.js', test: true, open: false },
@@ -772,16 +772,16 @@ test('diff: code files first (in diff order), then the tests behind a "tests (N 
 })
 test('diff: what counts as a test file', () => {
   const cases = {
-    'tests/Unit/Foo.php': true, 'test/helpers.js': true, 'src/__tests__/foo.js': true, 'src/report.spec.ts': true, 'src/widget.cy.js': true,
+    'tests/Unit/Foo.php': true, 'test/helpers.js': true, 'src/__tests__/foo.js': true, 'src/order.spec.ts': true, 'src/widget.cy.js': true,
     'app/Services/BarTest.php': true, 'database/factories/UserFactory.php': true,
-    'src/Modules/Test/Service.php': false, 'src/contest/entry.js': false, 'app/Services/Testing.php': false, 'src/report.ts': false,
+    'src/orders/Test/Service.php': false, 'src/contest/entry.js': false, 'app/Services/Testing.php': false, 'src/order.ts': false,
   }
   const got = Object.fromEntries(diffItems(Object.keys(cases)).filter((x) => x.file).map((x) => [x.file, x.test]))
   assert.deepEqual(got, cases)
 })
 test('diff: a worktree\'s uncommitted changes (no intent) are the patch under review, labelled so and open; under an intent they stay "not part of the intent", collapsed', () => {
   const unc = (intent) => {
-    const html = render(createElement(DiffView, { data: { diff: '', repo: 'repo-api', range: 'origin/b..HEAD', mode: 'origin', remote_exists: true, fast_forward: true, commits: [], uncommitted_status: 'M src/a.php', uncommitted_diff: fileDiff('src/a.php'), ...(intent ? { intent } : {}) } }))
+    const html = render(createElement(DiffView, { data: { diff: '', repo: 'api', range: 'origin/b..HEAD', mode: 'origin', remote_exists: true, fast_forward: true, commits: [], uncommitted_status: 'M src/a.php', uncommitted_diff: fileDiff('src/a.php'), ...(intent ? { intent } : {}) } }))
     const label = html.includes('not committed or pushed yet') ? 'patch' : html.includes('not part of the intent') ? 'intent' : '?'
     return { label, open: all(parse(html), (n) => cls(n) === 'f').map((n) => text(elems(elems(n)[0])[0]) === '▾') }
   }
@@ -791,16 +791,16 @@ test('diff: a worktree\'s uncommitted changes (no intent) are the patch under re
 
 // ================= Advisories =================
 const advisory = (over = {}) => ({ id: 'OSV-aaaa-bbbb-cccc', title: 'prototype pollution in a parser', severity: 'critical', status: 'fix-available', trust: 'high', exploited: false, alert: true, acknowledged: null, last_seen: ago(10),
-  hits: [{ kind: 'package', ecosystem: 'npm', name: 'tiny-parser', version: '1.2.0', repo: 'repo-api', where: 'package-lock.json:9', production: true, fixed_in: '1.2.4', version_checked: true }],
-  fix: { time: null, versions: ['1.2.4'] }, via: ['osv'], url: 'https://osv.example/OSV-aaaa-bbbb-cccc', summary: 'prototype pollution — critical — hits: repo-api tiny-parser 1.2.0 — fixed in 1.2.4', bump_prs: [], ...over })
+  hits: [{ kind: 'package', ecosystem: 'npm', name: 'tiny-parser', version: '1.2.0', repo: 'api', where: 'package-lock.json:9', production: true, fixed_in: '1.2.4', version_checked: true }],
+  fix: { time: null, versions: ['1.2.4'] }, via: ['osv'], url: 'https://osv.example/OSV-aaaa-bbbb-cccc', summary: 'prototype pollution — critical — hits: api tiny-parser 1.2.0 — fixed in 1.2.4', bump_prs: [], ...over })
 test('inbox: step 1 of a chain that the gatekeeper holds with a question is your decide row, not hidden behind its pair in In flight', () => {
   const step1 = intent({ id: 'TASK-501/002-push-branch', ticket: 'TASK-501', type: 'push-branch', status: 'held', chain: { followed_by: 'TASK-501/003-open-pr' },
-    hold: { waits: 'human', ask: 'May the rework also cover the spider chart?', options: ['Yes', 'No'], reason: 'scope', time: ago(5) } })
-  const step2 = intent({ id: 'TASK-501/003-open-pr', ticket: 'TASK-501', type: 'open-pr', status: 'pending', payload: { repo: 'repo-api', after: 'TASK-501/002-push-branch' }, chain: { role: 'content', step1_status: 'held' } })
+    hold: { waits: 'human', ask: 'May the rework also cover the invoice?', options: ['Yes', 'No'], reason: 'scope', time: ago(5) } })
+  const step2 = intent({ id: 'TASK-501/003-open-pr', ticket: 'TASK-501', type: 'open-pr', status: 'pending', payload: { repo: 'api', after: 'TASK-501/002-push-branch' }, chain: { role: 'content', step1_status: 'held' } })
   setFx({ list: { counts: { held: 1, pending: 1 }, rows: [step1, step2] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false } })
   const html = render(createElement(OutboxPage, { initialView: 'inbox', openGroups: true }))
   const rows = table(html).rows.map((cells) => cells.map((c) => c.text).join(' | '))
-  assert.ok(rows.some((r) => /the gatekeeper asks: May the rework also cover the spider chart\?/.test(r) && /decide/.test(r)), rows.join('\n'))
+  assert.ok(rows.some((r) => /the gatekeeper asks: May the rework also cover the invoice\?/.test(r) && /decide/.test(r)), rows.join('\n'))
   const flight = groupHeads(html).find((g) => /In flight/.test(g))
   assert.match(flight, /In flight · 1/)                                                             // only step 2 is the gate's
   const quiet = intent({ ...step1, status: 'held', hold: { waits: 'lane', reason: 'the tester still runs', time: ago(5) } })
@@ -847,7 +847,7 @@ test('advisories: an alert is an Inbox row (danger for a critical); an acknowled
 test('advisories: the Inbox footer has an Advisories group with every advisory, the backlog included', () => {
   STORE.showSecurity = true
   setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false },
-    advisories: { advisories: [advisory(), advisory({ id: 'CVE-2026-1', alert: false, severity: 'medium', bump_prs: [{ repo: 'repo-api', number: 31, covers: ['tiny-parser'] }] })], sources: {} } })
+    advisories: { advisories: [advisory(), advisory({ id: 'CVE-2026-1', alert: false, severity: 'medium', bump_prs: [{ repo: 'api', number: 31, covers: ['tiny-parser'] }] })], sources: {} } })
   const closed = render(createElement(OutboxPage, { initialView: 'inbox' }))
   assert.ok(groupHeads(closed).some((g) => /^▸Advisories · 2/.test(g)), groupHeads(closed).join(' | '))
   const open = render(createElement(OutboxPage, { initialView: 'inbox', openGroups: true }))
@@ -887,13 +887,13 @@ test('advisories: the Platform tab lists every advisory with the sources\' healt
 })
 
 test('card: the pane lists the card\'s own open PRs; merged and closed ones sit under a collapsed "closed" line', () => {
-  const pr = (number, over = {}) => ({ repo: 'repo-api', number, url: 'https://git.acme.test/acme/repo-api/pull/' + number, title: 'bump', state: 'open', merged: false, closed: false, ...over })
-  setFx({ demo: DEMO, 'card-detail': { id: 'c-1', title: 'TASK-700 bumps on repo-api', status: 'blocked', assignee: 'reviewer', attachments: { docs: [], dirs: [], files: [], brief: null }, body_html: '', comments: [], events: [],
+  const pr = (number, over = {}) => ({ repo: 'api', number, url: 'https://git.acme.test/acme/api/pull/' + number, title: 'bump', state: 'open', merged: false, closed: false, ...over })
+  setFx({ demo: DEMO, 'card-detail': { id: 'c-1', title: 'TASK-700 bumps on api', status: 'blocked', assignee: 'reviewer', attachments: { docs: [], dirs: [], files: [], brief: null }, body_html: '', comments: [], events: [],
     prs: [pr(11), pr(9, { merged: true, closed: true })] } })
-  const html = render(createElement(BlockedCard, { c: card({ assignee: 'reviewer', title: 'TASK-700 bumps on repo-api' }), refresh() {} }))
-  assert.equal(buttons(html, 'repo-api #11 ↗').length, 1)
+  const html = render(createElement(BlockedCard, { c: card({ assignee: 'reviewer', title: 'TASK-700 bumps on api' }), refresh() {} }))
+  assert.equal(buttons(html, 'api #11 ↗').length, 1)
   assert.match(html, /<details[^>]*><summary[^>]*>closed \(1\)<\/summary>/)
-  assert.ok(html.indexOf('repo-api #11') < html.indexOf('closed (1)'), 'the open PR comes first')
+  assert.ok(html.indexOf('api #11') < html.indexOf('closed (1)'), 'the open PR comes first')
 })
 
 // ================= Platform =================
@@ -961,7 +961,7 @@ test('outbox: an endorsed stage that waits for the one before it says so in its 
 test('chip: no notification for rc changes (the platform feed), while the outbox ones still fire', () => {
   const run = (withPlatform) => {
     const fx = { list: { counts: { endorsed: 1 }, rows: [intent({ ticket: 'TASK-401', status: 'endorsed', endorsed: endorsed() })] }, 'needs-you': { cards: [], watchers: [] } }
-    if (withPlatform) fx.platform = { ...BASE.platform, changes: [1, 2, 3].map((n) => ({ repo: 'repo-api', number: 4400 + n, title: 'rc change ' + n, author: 'dev-a', merged_at: ago(30 * n), status: 'explained', seen: false, nodes: ['pdf-render'] })) }
+    if (withPlatform) fx.platform = { ...BASE.platform, changes: [1, 2, 3].map((n) => ({ repo: 'api', number: 4400 + n, title: 'rc change ' + n, author: 'dev-a', merged_at: ago(30 * n), status: 'explained', seen: false, nodes: ['checkout'] })) }
     setFx(fx); if (!withPlatform) delete FX.platform
     notes.length = 0; calls.queries.length = 0
     const html = render(chip.render())
@@ -1029,26 +1029,26 @@ test('tickets and usage: a duration column — the ticket\'s span since its firs
 })
 
 test('usage: the Pace panel shows one bar per window (used, the ideal marker, the target line), one sentence, the inputs and the efficiency in plain words, and a Recalculate button', () => {
-  const pace = { provider: 'claude-subscription-x', target_pct: 90, read_at: '2026-11-06T10:00:00+00:00', stale: false, error: '', binding: 'Current week', verdict: 'ahead',
+  const pace = { provider: 'plan-subscription-x', target_pct: 90, read_at: '2026-11-06T10:00:00+00:00', stale: false, error: '', binding: 'Current week', verdict: 'ahead',
     windows: [{ name: 'Current session', used: 21, ideal: 30.5, verdict: 'behind', projected: 40, budget_per_hour: 23.1, active_hours_left: 3, scope: 'account', sentence: 'Current session: 21% used, behind the 30% ideal by now; 23.1% per active hour is left to spend before the reset.' },
       { name: 'Current week', used: 60, ideal: 45, verdict: 'ahead', projected: 120, budget_per_hour: 0.4, active_hours_left: 84, scope: 'account', sentence: 'Current week: 60% used, ahead of the 45% ideal by now; at this pace 120% by the reset against a 90% target.' }],
     inputs: { target_pct: 90, schedule: 'Mon,Tue,Wed,Thu,Fri 09:00-19:00', peak: true, peak_hours: 'weekdays 05:00-11:00 America/Los_Angeles, left out of the spendable hours', band: 3 },
     efficiency: { tokens: 2400000, tokens_per_run: 120000, wasted_share: 0.25, opus_share: 0.7, cache_read_share: 0.615 } }
   setFx({ pace }); const html = render(createElement(PacePanel, {}))
-  assert.ok(html.includes('plan pace · claude-subscription-x') && html.includes('insight only'), html)
+  assert.ok(html.includes('plan pace · plan-subscription-x') && html.includes('insight only'), html)
   assert.equal((html.match(/cockpit-pace-ideal/g) || []).length, 2, 'one ideal marker per window'); assert.equal((html.match(/cockpit-pace-target/g) || []).length, 2, 'one target line per window')
   assert.ok(html.includes('left:30.5%') && html.includes('left:90%') && html.includes('width:60%'), 'the marker at the ideal, the line at the target, the bar at the used %')
   assert.ok(html.includes('ahead of the 45% ideal by now') && html.includes('Current week binds: ahead of pace'))
   for (const s of ['target (quota ceiling)', '90%', 'Mon,Tue,Wed,Thu,Fri 09:00-19:00', 'left out of the spendable hours', '±3 points', 'tokens per card run', '120.0k', 'card runs that failed or were retried', '25%', 'Opus share of tokens', '70%', 'cache reads in input', '62%']) assert.ok(html.includes(s), s)
   assert.equal(buttons(html, 'Recalculate').length, 1)
-  const u = render(createElement(Usage, {})); assert.ok(u.includes('plan pace · claude-subscription-x'), 'the Usage page carries the panel')
+  const u = render(createElement(Usage, {})); assert.ok(u.includes('plan pace · plan-subscription-x'), 'the Usage page carries the panel')
   setFx({ pace: { ...pace, windows: [], binding: '', error: 'no plan window read', stale: true } }); const blind = render(createElement(PacePanel, {}))
   assert.ok(blind.includes('last good reading shown; no plan window read') && !blind.includes('binds'), blind)
   setFx(); assert.ok(!render(createElement(Usage, {})).includes('plan pace'), 'no pace answer, no panel')
 })
 
 test('board: a test card\'s pill is its environment only — local or stg — and other cards keep their flow', () => {
-  setFx(); const b = structuredClone(BASE.board); const c0 = b.cards.find((c) => c.id === 't_c101'); const extra = [{ ...c0, id: 't_c901', title: 'TASK-13200: test on staging — plan, then your go', flow: 'test·staging', status: c0.status }, { ...c0, id: 't_c902', title: 'TASK-13200: test it on slot 2 (tester)', flow: 'test·local', status: c0.status }]
+  setFx(); const b = structuredClone(BASE.board); const c0 = b.cards.find((c) => c.id === 't_c101'); const extra = [{ ...c0, id: 't_c901', title: 'TASK-136: test on staging — plan, then your go', flow: 'test·staging', status: c0.status }, { ...c0, id: 't_c902', title: 'TASK-136: test it on slot 2 (tester)', flow: 'test·local', status: c0.status }]
   b.cards.push(...extra); for (const k of Object.keys(b.by_status || {})) if (b.by_status[k].some((c) => c.id === 't_c101')) b.by_status[k].push(...extra)
   setFx({ board: b }); const html = render(createElement(Board, {}))
   assert.ok(html.includes('class="cockpit-kb-flow" title="test on staging">stg<') && html.includes('title="test on the local slot">local<') && html.includes('title="flow: intake">intake<'), html.match(/cockpit-kb-flow[^<]*</g))
@@ -1156,19 +1156,19 @@ test('inbox: a failing watcher\'s pane says why and offers Run now', () => {
 })
 
 test('inbox: a refusal nothing fixed is a red row; its pane shows the gate\'s reason and offers Send back and Dismiss', () => {
-  const r = { key: 'TASK-13075|jira-comment|t_81|', ticket: 'TASK-13075', type: 'jira-comment', card: 't_81', card_title: 'TASK-13075: test on staging', card_lane: 'tester-3', card_status: 'done', lane: 'tester-3', intent: '', reason: 'a staging Test results post waits for the human: rows 1-16 are blocked', time: '2026-10-16T12:14:17+02:00' }
+  const r = { key: 'TASK-130|jira-comment|t_81|', ticket: 'TASK-130', type: 'jira-comment', card: 't_81', card_title: 'TASK-130: test on staging', card_lane: 'tester-3', card_status: 'done', lane: 'tester-3', intent: '', reason: 'a staging Test results post waits for the human: rows 1-16 are blocked', time: '2026-10-16T12:14:17+02:00' }
   setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false }, refusals: { refusals: [r] } })
   const t = table(render(createElement(OutboxPage, { initialView: 'inbox' }))); assert.equal(t.rows.length, 1)
-  const [tk, a, w] = t.rows[0]; assert.ok(tk.text === 'TASK-13075' && a.text.endsWith('refused') && w.text.startsWith('jira-comment refused for TASK-13075 and nothing fixed it: a staging Test results post'), a.text + ' | ' + w.text)
+  const [tk, a, w] = t.rows[0]; assert.ok(tk.text === 'TASK-130' && a.text.endsWith('refused') && w.text.startsWith('jira-comment refused for TASK-130 and nothing fixed it: a staging Test results post'), a.text + ' | ' + w.text)
   const pane = render(createElement(RefusalPanel, { r, onDone() {} }))
   assert.ok(pane.includes('rows 1-16 are blocked') && pane.includes('ended done without fixing it') && pane.includes('Nothing reached the forge or tracker'))
   assert.equal(buttons(pane, 'Send back to the lane').length, 1); assert.equal(buttons(pane, 'Dismiss').length, 1)
 })
 test('inbox: a PR group gives each item its own step — Publish review… for a posted review, Decide… for a held one — and still says nothing is ready', () => {
-  const posted = intent({ ticket: 'TASK-169', type: 'pr-review-submit', status: 'posted', order: 1, payload: { repo: 'repo-api', number: 355 } })
-  const held = intent({ ticket: 'TASK-169', type: 'pr-review-submit', status: 'held', order: 1, hold: { ask: 'Drop 002?' }, payload: { repo: 'repo-api', number: 355 } })
+  const posted = intent({ ticket: 'TASK-169', type: 'pr-review-submit', status: 'posted', order: 1, payload: { repo: 'api', number: 55 } })
+  const held = intent({ ticket: 'TASK-169', type: 'pr-review-submit', status: 'held', order: 1, hold: { ask: 'Drop 002?' }, payload: { repo: 'api', number: 55 } })
   const members = [held, posted].map((x, i) => ({ key: 'g' + i, action: x.status === 'held' ? 'resolve hold' : 'publish review', color: GOOD, what: `${x.type} · t — ${x.status}`, row: x }))
-  const html = render(createElement(PrGroupPanel, { g: { pr: 'repo-api#355', members }, ticket: 'TASK-169', goOutbox() {}, onDone() {} }))
+  const html = render(createElement(PrGroupPanel, { g: { pr: 'api#55', members }, ticket: 'TASK-169', goOutbox() {}, onDone() {} }))
   assert.equal(all(parse(html), (n) => n.tag === 'button' && n.attrs['data-step'] === 'publish-review').length, 1)
   assert.equal(all(parse(html), (n) => n.tag === 'button' && n.attrs['data-step'] === 'decide').length, 1)
   assert.match(html, /✓ Publish review…/); assert.match(html, /Decide…/); assert.match(html, /Nothing on this PR is ready to publish yet/)
@@ -1183,28 +1183,28 @@ test('decide: the gatekeeper\'s ask, reason and rework render as markdown when t
   assert.ok(plain.includes('Keep `row 3`?') && !plain.includes('<code>row 3</code>'))
 })
 test('inbox: a finished question card is a row (use answer) with the lane\'s summary; its pane has the one-click Reopen with this, Rework only with repos, Kick off, Dismiss, the references and the follow-up preset', () => {
-  const answer = { card: 't_1d726ff1', ticket: 'TASK-13363', title: 'TASK-13363: analysis', lane: 'analyst-2', mode: 'analyst', kind: 'analyst', completed: ago(30), follows: '',
-    summary: 'The divider is white because `page.css` ignores the background. See qa/TASK-13363/analyst-findings.md', summary_html: '<p>The divider is white because <code>page.css</code> ignores the background.</p>',
-    references: [{ name: 'analyst-findings.md', rel: 'hermes/qa/TASK-13363/analyst-findings.md', path: '/ws/hermes/qa/TASK-13363/analyst-findings.md', size: 1200, mtime: 1 }, { name: 'before-A4.png', rel: 'hermes/qa/TASK-13363/evidences/before-A4.png', path: '/ws/hermes/qa/TASK-13363/evidences/before-A4.png', size: 90000, mtime: 2 }],
-    report_html: '<h2>Findings</h2><p>the report body</p>', report_name: 'analyst-findings.md', followup_text: 'Follow-up to card t_1d726ff1 on TASK-13363. Read hermes/qa/TASK-13363/analyst-findings.md. Do not redo the investigation.',
-    reopen_prompt: 'The divider is white…\n\nReferences:\n- hermes/qa/TASK-13363/analyst-findings.md', rework_repos: [], used_by: [], dismissed: '' }
+  const answer = { card: 't_00000001', ticket: 'TASK-139', title: 'TASK-139: analysis', lane: 'analyst-2', mode: 'analyst', kind: 'analyst', completed: ago(30), follows: '',
+    summary: 'The total is stale because `page.css` ignores the background. See qa/TASK-139/analyst-findings.md', summary_html: '<p>The total is stale because <code>page.css</code> ignores the background.</p>',
+    references: [{ name: 'analyst-findings.md', rel: 'hermes/qa/TASK-139/analyst-findings.md', path: '/ws/hermes/qa/TASK-139/analyst-findings.md', size: 1200, mtime: 1 }, { name: 'before-A4.png', rel: 'hermes/qa/TASK-139/evidences/before-A4.png', path: '/ws/hermes/qa/TASK-139/evidences/before-A4.png', size: 90000, mtime: 2 }],
+    report_html: '<h2>Findings</h2><p>the report body</p>', report_name: 'analyst-findings.md', followup_text: 'Follow-up to card t_00000001 on TASK-139. Read hermes/qa/TASK-139/analyst-findings.md. Do not redo the investigation.',
+    reopen_prompt: 'The divider is white…\n\nReferences:\n- hermes/qa/TASK-139/analyst-findings.md', rework_repos: [], used_by: [], dismissed: '' }
   // the row: after the blocked cards, before the intents; action "use answer"
   setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], answers: [answer] }, 'sweep-state': { running: false, requested: false } })
   const t = table(render(createElement(OutboxPage, { initialView: 'inbox' }))); assert.equal(t.rows.length, 1)
-  const [tk, a, w] = t.rows[0]; assert.deepEqual([tk.text, a.text.replace(/^\S*\s/, ''), a.color], ['TASK-13363', 'use answer', ACCENT])
-  assert.match(w.text, /^analyst-2 answered: The divider is white because/)
+  const [tk, a, w] = t.rows[0]; assert.deepEqual([tk.text, a.text.replace(/^\S*\s/, ''), a.color], ['TASK-139', 'use answer', ACCENT])
+  assert.match(w.text, /^analyst-2 answered: The total is stale because/)
   // the pane
   const pane = render(createElement(AnswerPanel, { a: answer, onDone() {} }))
-  assert.match(pane, /TASK-13363 · analyst-2 answered/); assert.match(pane, /<code>page.css<\/code>/)
+  assert.match(pane, /TASK-139 · analyst-2 answered/); assert.match(pane, /<code>page.css<\/code>/)
   assert.equal(buttons(pane, 'Reopen with this').length, 1); assert.equal(buttons(pane, 'Dismiss').length, 1); assert.equal(buttons(pane, 'Kick off with this').length, 1)
   assert.equal(buttons(pane, 'Ask for a patch plan').length, 1); assert.equal(buttons(pane, 'Rework with this').length, 0, 'no delivered repo: no rework')
   assert.match(pane, /edit first/); assert.match(pane, /References \(2\)/); assert.match(pane, /analyst-findings\.md/); assert.match(pane, /before-A4\.png/)
   assert.deepEqual(sections(pane).map((x) => x.title), ['Report · analyst-findings.md']); assert.equal(sections(pane)[0].open, false, 'the report is folded; the summary is open')
-  assert.match(pane, /Follow-up to card t_1d726ff1 on TASK-13363/)   // the follow-up box carries the preset
-  assert.equal(all(parse(pane), (n) => n.tag === 'input' && n.attrs.value === 'TASK-13363').length, 1, 'the kick-off ticket box is prefilled with the answer\'s ticket')
+  assert.match(pane, /Follow-up to card t_00000001 on TASK-139/)   // the follow-up box carries the preset
+  assert.equal(all(parse(pane), (n) => n.tag === 'input' && n.attrs.value === 'TASK-139').length, 1, 'the kick-off ticket box is prefilled with the answer\'s ticket')
   // delivered repos: the rework button appears; a follow-up row names the card it follows
-  const more = render(createElement(AnswerPanel, { a: { ...answer, rework_repos: ['repo-api'], follows: 't_0556d9a7' }, onDone() {} }))
-  assert.equal(buttons(more, 'Rework with this').length, 1); assert.match(more, /follow-up to card t_0556d9a7/)
+  const more = render(createElement(AnswerPanel, { a: { ...answer, rework_repos: ['api'], follows: 't_00000002' }, onDone() {} }))
+  assert.equal(buttons(more, 'Rework with this').length, 1); assert.match(more, /follow-up to card t_00000002/)
   // a reference a later card rewrote is the ticket's, marked shared
   const shared = render(createElement(AnswerPanel, { a: { ...answer, references: [{ ...answer.references[0], shared: true }] }, onDone() {} }))
   assert.equal(all(parse(shared), (n) => n.attrs['data-shared'] === '1').length, 1); assert.match(shared, /a later card rewrote it/)
@@ -1213,30 +1213,44 @@ test('inbox: a finished question card is a row (use answer) with the lane\'s sum
   const bare = render(createElement(AnswerPanel, { a: { ...answer, summary: '', summary_html: '', references: [], report_html: '' }, onDone() {} }))
   assert.match(bare, /ended without a summary/); assert.match(bare, /no file under qa\/ was written/)
   // the "edit first" form is the Reopen form prefilled: ReopenForm takes `initial`
-  const form = render(createElement(mod.ReopenForm, { ticket: 'TASK-13363', initial: { prompt: answer.reopen_prompt, files: [{ name: 'analyst-findings.md', path: 'hermes/qa/TASK-13363/analyst-findings.md' }], from_answer: 't_1d726ff1' }, onDone() {} }))
+  const form = render(createElement(mod.ReopenForm, { ticket: 'TASK-139', initial: { prompt: answer.reopen_prompt, files: [{ name: 'analyst-findings.md', path: 'hermes/qa/TASK-139/analyst-findings.md' }], from_answer: 't_00000001' }, onDone() {} }))
   assert.match(form, /References:/); assert.match(form, /analyst-findings\.md/); assert.equal(buttons(form, /Reopen → intake proposes/).length, 1)
   // an older backend without the key renders the Inbox as before
   setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [] }, 'sweep-state': { running: false, requested: false } })
   assert.equal(table(render(createElement(OutboxPage, { initialView: 'inbox' }))).rows.length, 0)
 })
-test('inbox: a Jira comment added or edited while the done row waits is a read row; its pane renders the comment, opens Jira and has only Dismiss', () => {
-  const note = { id: 'TASK-13363-9001-new-1', ticket: 'TASK-13363', comment: '9001', kind: 'new', author: 'Ann Reporter', at: ago(12), text: 'Still white on **page 2** after the release.', text_html: '<p>Still white on <strong>page 2</strong> after the release.</p>', url: 'https://acme.atlassian.net/browse/TASK-13363?focusedCommentId=9001' }
-  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], tracker_notes: [note] }, 'sweep-state': { running: false, requested: false } })
+test('inbox: on a pack whose tracker is Jira, a comment added or edited while the done row waits is a read row; its pane renders the comment, opens Jira and has only Dismiss', () => {
+  const note = { id: 'TASK-139-9001-new-1', ticket: 'TASK-139', comment: '9001', kind: 'new', author: 'Ann Reader', at: ago(12), text: 'Still wrong on **page 2** after the release.', text_html: '<p>Still wrong on <strong>page 2</strong> after the release.</p>', url: 'https://acme.atlassian.net/browse/TASK-139?focusedCommentId=9001' }
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], tracker_notes: [note] }, 'sweep-state': { running: false, requested: false }, repos: { tracker_kind: 'connector' } })
   const t = table(render(createElement(OutboxPage, { initialView: 'inbox' }))); assert.equal(t.rows.length, 1)
-  const [tk, a, w] = t.rows[0]; assert.deepEqual([tk.text, a.text.replace(/^\S*\s/, ''), a.color], ['TASK-13363', 'read', ACCENT])
-  assert.match(w.text, /^Jira comment added by Ann Reporter while the done row waits: Still white/)
+  const [tk, a, w] = t.rows[0]; assert.deepEqual([tk.text, a.text.replace(/^\S*\s/, ''), a.color], ['TASK-139', 'read', ACCENT])
+  assert.match(w.text, /^Jira comment added by Ann Reader while the done row waits: Still wrong/)
   const pane = render(createElement(TrackerNotePanel, { n: note, onDone() {} }))
-  assert.match(pane, /TASK-13363 · Jira comment added/); assert.match(pane, /<strong>page 2<\/strong>/); assert.match(pane, /Nothing runs on it/)
+  assert.match(pane, /TASK-139 · Jira comment added/); assert.match(pane, /<strong>page 2<\/strong>/); assert.match(pane, /Nothing runs on it/)
   assert.equal(buttons(pane, 'Dismiss').length, 1); assert.equal(buttons(pane, 'Open in Jira').length, 1)
   // no other action: a one-time note (Open in Jira's link can also be copied, for a desktop that cannot open a browser)
   assert.equal(all(parse(pane), (n) => n.tag === 'button').length, 3, 'no other action: a one-time note')
   assert.match(pane, /title="copy Jira link"/)
   const edited = render(createElement(TrackerNotePanel, { n: { ...note, kind: 'edited', text_html: '' }, onDone() {} }))
-  assert.match(edited, /Jira comment edited/); assert.match(edited, /An existing comment was edited/); assert.match(edited, /Still white on \*\*page 2\*\*/)
+  assert.match(edited, /Jira comment edited/); assert.match(edited, /An existing comment was edited/); assert.match(edited, /Still wrong on \*\*page 2\*\*/)
   assert.equal(buttons(render(createElement(TrackerNotePanel, { n: { ...note, url: '' }, onDone() {} })), 'Open in Jira').length, 0)
 })
+test('inbox: a tracker note names the tracker only when the pack\'s tracker is Jira; any other kind, or none sent, reads "Tracker"', () => {
+  const { trackerWord } = mod.words
+  for (const kind of ['jira', 'rest', 'connector']) assert.equal(trackerWord(kind), 'Jira')
+  for (const kind of ['command', 'local', 'issues', '', undefined, null]) assert.equal(trackerWord(kind), 'Tracker')
+  const note = { id: 'TASK-139-7-new-1', ticket: 'TASK-139', comment: '7', kind: 'new', author: 'Ann Reader', at: ago(12), text: 'Still wrong.', url: 'https://tracker.example.test/TASK-139#7' }
+  for (const repos of [{ tracker_kind: 'command' }, {}]) {
+    setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], tracker_notes: [note] }, 'sweep-state': { running: false, requested: false }, repos })
+    const row = table(render(createElement(OutboxPage, { initialView: 'inbox' }))).rows[0]
+    assert.match(row[2].text, /^Tracker comment added by Ann Reader while the done row waits: Still wrong/)
+    const pane = render(createElement(TrackerNotePanel, { n: note, onDone() {} }))
+    assert.match(pane, /TASK-139 · Tracker comment added/); assert.doesNotMatch(pane, /Jira/)
+    assert.equal(buttons(pane, 'Open in tracker').length, 1); assert.match(pane, /title="copy tracker link"/)
+  }
+})
 test('inbox: a refusal\'s reason renders as markdown when the backend sends reason_html', () => {
-  const r = { key: 'TASK-13076|jira-comment|t_82|', ticket: 'TASK-13076', type: 'jira-comment', card: 't_82', card_title: 'TASK-13076: test', card_lane: 'tester-3', card_status: 'done', lane: 'tester-3', intent: '', reason: 'no `Summary` table', reason_html: '<p>no <code>Summary</code> table</p>', time: '2026-10-28T12:14:17+02:00' }
+  const r = { key: 'TASK-131|jira-comment|t_82|', ticket: 'TASK-131', type: 'jira-comment', card: 't_82', card_title: 'TASK-131: test', card_lane: 'tester-3', card_status: 'done', lane: 'tester-3', intent: '', reason: 'no `Summary` table', reason_html: '<p>no <code>Summary</code> table</p>', time: '2026-10-28T12:14:17+02:00' }
   const pane = render(createElement(RefusalPanel, { r, onDone() {} }))
   assert.match(pane, /no <code>Summary<\/code> table/); assert.equal(buttons(pane, 'Send back to the lane').length, 1)
 })
@@ -1246,23 +1260,23 @@ test('markdown: a file the backend did not render goes into the page as text, ne
 test('inbox: a card blocked on a privileged-login request is one row, the 🔑 one; its pane leads back to the card; without the request row the card row stands', () => {
   // the tester blocked with PRIVILEGED LOGIN NEEDED and the Inbox showed two rows for one decision,
   // "tester-1 asks: PRIVILEGED LOGIN NEEDED …" (answer) and the 🔑 row (approve or deny). One decision, one row.
-  const ask = 'PRIVILEGED LOGIN NEEDED · staging · publish the survey as its owner · the test account is not in that organization'
-  const asked = card({ id: 't_aa772bc8', ticket: 'TASK-12420', assignee: 'tester-1', title: 'TASK-12420: test', question: ask, block_reason: ask })
-  const other = card({ id: 't_other', ticket: 'TASK-12421', assignee: 'intake', question: 'Follow the page background?' })
-  const p = { name: 'privileged', ok: false, reason: ask, summary: 'publish the survey as its owner', card: 't_aa772bc8', options: ['Approve this step', 'Deny'] }
+  const ask = 'PRIVILEGED LOGIN NEEDED · staging · refund the order as its owner · the test account is not in that organization'
+  const asked = card({ id: 't_00000003', ticket: 'TASK-124', assignee: 'tester-1', title: 'TASK-124: test', question: ask, block_reason: ask })
+  const other = card({ id: 't_other', ticket: 'TASK-125', assignee: 'intake', question: 'Follow the page background?' })
+  const p = { name: 'privileged', ok: false, reason: ask, summary: 'refund the order as its owner', card: 't_00000003', options: ['Approve this step', 'Deny'] }
   const res = inbox([], { cards: [asked, other], privileged: [p] })
   assert.equal(res.rows.length, 2, JSON.stringify(res.rows))
   const key = res.rows.find((r) => r.action === 'approve or deny'); assert.ok(key, JSON.stringify(res.rows))
-  assert.deepEqual([key.ticket, key.color], ['TASK-12420', WARN])
-  assert.match(key.what, /^tester-1 asks: PRIVILEGED LOGIN NEEDED · staging · publish the survey as its owner/)
-  assert.ok(!res.rows.some((r) => r.action === 'answer' && /TASK-12420/.test(r.ticket)), 'the card row is folded into the 🔑 row: ' + JSON.stringify(res.rows))
-  assert.deepEqual([res.rows.find((r) => r.ticket === 'TASK-12421').action], ['answer'])
+  assert.deepEqual([key.ticket, key.color], ['TASK-124', WARN])
+  assert.match(key.what, /^tester-1 asks: PRIVILEGED LOGIN NEEDED · staging · refund the order as its owner/)
+  assert.ok(!res.rows.some((r) => r.action === 'answer' && /TASK-124/.test(r.ticket)), 'the card row is folded into the 🔑 row: ' + JSON.stringify(res.rows))
+  assert.deepEqual([res.rows.find((r) => r.ticket === 'TASK-125').action], ['answer'])
   // denied, or a backend without the privileged rows: the card's own row is back, as before
   assert.deepEqual([only(inbox([], { cards: [asked] })).action], ['answer'])
   // the pane: approve, deny, and the card's own pane for anything else; without a known card only the two decisions
   const pane = render(createElement(PrivilegedPanel, { row: p, card: asked, openCard() {}, onDone() {} }))
   assert.equal(buttons(pane, 'Approve this step').length, 1); assert.equal(buttons(pane, 'Deny').length, 1); assert.equal(buttons(pane, 'Answer the card instead').length, 1)
-  assert.match(pane, /TASK-12420 · tester-1/); assert.match(pane, /The card t_aa772bc8 is blocked on this request/)
+  assert.match(pane, /TASK-124 · tester-1/); assert.match(pane, /The card t_00000003 is blocked on this request/)
   const bare = render(createElement(PrivilegedPanel, { row: p, onDone() {} }))
   assert.equal(buttons(bare, 'Answer the card instead').length, 0); assert.equal(buttons(bare, 'Approve this step').length, 1)
 })
@@ -1451,19 +1465,19 @@ test('outbox: a hold that waits on you and asks nothing offers Confirm beside Se
 })
 
 test('outbox: an infrastructure note with a patch offers Apply patch and no Publish; a note without one offers neither', () => {
-  const patched = detail(full({ type: 'infra-note', status: 'pending', payload: { repo: 'lab-app', branch: 'bump/x', patch_file: 'records/qa/TASK-500/node.patch' } }))
+  const patched = detail(full({ type: 'infra-note', status: 'pending', payload: { repo: 'web', branch: 'bump/x', patch_file: 'records/qa/TASK-500/node.patch' } }))
   assert.equal(buttons(patched, 'Apply patch').length, 1, patched)
   assert.equal(buttons(patched, /Publish/).length, 0)
-  const plain = detail(full({ type: 'infra-note', status: 'pending', payload: { repo: 'lab-app' } }))
+  const plain = detail(full({ type: 'infra-note', status: 'pending', payload: { repo: 'web' } }))
   assert.equal(buttons(plain, 'Apply patch').length, 0)
   assert.equal(buttons(plain, /Publish/).length, 0)
 })
 test('inbox: a note with a patch is a row to apply, pending or endorsed; a note without one is no row', () => {
-  const payload = { repo: 'lab-app', branch: 'bump/x', patch_file: 'records/qa/TASK-501/node.patch' }
+  const payload = { repo: 'web', branch: 'bump/x', patch_file: 'records/qa/TASK-501/node.patch' }
   assert.equal(only(inbox([intent({ ticket: 'TASK-501', type: 'infra-note', status: 'pending', payload })])).action, 'apply patch')
   assert.equal(only(inbox([intent({ ticket: 'TASK-501', type: 'infra-note', status: 'endorsed', endorsed: endorsed(), payload })])).action, 'apply patch')
   for (const status of ['published-manually', 'dropped', 'published']) none(inbox([intent({ ticket: 'TASK-501', type: 'infra-note', status, payload })]))   // applied or dropped: it has left
-  none(inbox([intent({ ticket: 'TASK-501', type: 'infra-note', status: 'endorsed', endorsed: endorsed(), payload: { repo: 'lab-app' } })]))
+  none(inbox([intent({ ticket: 'TASK-501', type: 'infra-note', status: 'endorsed', endorsed: endorsed(), payload: { repo: 'web' } })]))
 })
 test('board: a live ticket\'s done group stays in view whatever its age, and says what it waits for', () => {
   const old = new Date(Date.now() - 9 * 86400e3).toISOString()
@@ -1477,14 +1491,14 @@ test('board: a live ticket\'s done group stays in view whatever its age, and say
 })
 
 test('inbox: a plugin PR ready to merge is one row naming every ticket it carries, and its pane opens the PR', () => {
-  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], merge_ready: [{ repo: 'api-service.example.net', number: 119, url: 'https://x/pull/119', title: 'Reduce reloads', plugin: 'supervisor', tickets: ['ACME-745', 'ACME-930'] }] }, 'sweep-state': { running: false, requested: false } })
+  setFx({ list: { counts: {}, rows: [] }, 'needs-you': { cards: [], watchers: [], merge_ready: [{ repo: 'orders.shop.example.test', number: 19, url: 'https://x/pull/19', title: 'Reduce reloads', plugin: 'supervisor', tickets: ['ACME-745', 'ACME-930'] }] }, 'sweep-state': { running: false, requested: false } })
   const html = render(createElement(OutboxPage, { initialView: 'inbox' }))
-  assert.match(html, /api-service #119 is ready to merge \(ACME-745, ACME-930\)/)
+  assert.match(html, /orders #19 is ready to merge \(ACME-745, ACME-930\)/)
   assert.match(html, /the final ack follows the merge/)
 })
 
 test('inbox: the merge pane copies the PR link beside Open the PR, for a desktop that cannot open a browser', () => {
-  const html = render(createElement(MergePanel, { m: { repo: 'api-service.example.net', number: 119, url: 'https://x/pull/119', title: 'Reduce reloads', plugin: 'supervisor', tickets: ['ACME-745'] } }))
+  const html = render(createElement(MergePanel, { m: { repo: 'orders.shop.example.test', number: 19, url: 'https://x/pull/19', title: 'Reduce reloads', plugin: 'supervisor', tickets: ['ACME-745'] } }))
   assert.match(html, /Open the PR/)
   assert.match(html, /title="copy PR link"/)
 })
@@ -1514,7 +1528,7 @@ test('desktop overrides: a named override is written and the window reloads once
 
 test('outbox: an intent whose git could not be read offers Re-probe; one whose git was read, or that left, does not', () => {
   const unread = (over = {}) => detail(full({ type: 'push-branch', status: 'held', hold: { waits: 'human', reason: 'git could not be read', ask: '' },
-    payload: { repo: 'lab-app', branch: 'work/TASK-500', probe_error: 'index.lock exists' }, ...over }))
+    payload: { repo: 'web', branch: 'work/TASK-500', probe_error: 'index.lock exists' }, ...over }))
   const held = unread()
   assert.equal(buttons(held, 'Re-probe').length, 1)
   assert.ok(held.includes('index.lock exists'), 'the button says what git answered')
@@ -1542,7 +1556,7 @@ test('inbox: a plugin row with neither a page nor a detail still opens a pane; a
 
 // ================= Links =================
 test('links: only an http(s) address is handed to the system; a file, a script, another scheme or a relative address is not opened', () => {
-  const web = ['https://git.acme.test/acme/repo-api/pull/4321', 'http://lab.slot3.local', 'HTTPS://git.acme.test/a?b=1#c', 'http://127.0.0.1:8080/x']
+  const web = ['https://git.acme.test/acme/api/pull/21', 'http://web.slot3.test', 'HTTPS://git.acme.test/a?b=1#c', 'http://127.0.0.1:8080/x']
   const not = ['file:///etc/passwd', 'file://localhost/Applications/Calculator.app', 'javascript:alert(1)', ' javascript:alert(1)', 'JaVaScRiPt:alert(1)',
     'data:text/html,<script>alert(1)</script>', 'vbscript:msgbox(1)', 'smb://host/share', 'ssh://host', 'ms-msdt:/id', 'x-apple.systempreferences:', 'tel:112',
     'mailto:a@acme.test', '//git.acme.test/x', '/Applications/Calculator.app', '../x', 'u', 'git.acme.test/x', 'https:', 'http://', '', null, undefined, 0, {}, []]
@@ -1564,16 +1578,16 @@ test('links: every view opens an address through the one checked helper, never t
 })
 
 test('links: a demo record whose link is not a web address renders, and its button opens nothing', () => {
-  setFx({ demo: { ticket: 'TASK-1', env: 'staging', account: 'x@acme.test', links: [{ label: 'the survey', url: 'file:///etc/passwd' }, { label: 'the app', url: 'https://app.acme.test/s/1' }], steps: ['look'], apps: [] } })
+  setFx({ demo: { ticket: 'TASK-1', env: 'staging', account: 'x@acme.test', links: [{ label: 'the order', url: 'file:///etc/passwd' }, { label: 'the app', url: 'https://app.acme.test/s/1' }], steps: ['look'], apps: [] } })
   const html = render(createElement(DemoSection, { ticket: 'TASK-1' }))
-  assert.match(html, /the survey/); assert.match(html, /the app/)
+  assert.match(html, /the order/); assert.match(html, /the app/)
   opened.length = 0
   assert.equal(openWeb('file:///etc/passwd'), false); assert.equal(openWeb('https://app.acme.test/s/1'), true)
   assert.deepEqual(opened, ['https://app.acme.test/s/1'])
 })
 
 test('diff: the pane asks for the base diff as `base` unless a view names another mode', () => {
-  setFx({ diff: { diff: '', repo: 'repo-api', range: 'origin/main..HEAD' } })
+  setFx({ diff: { diff: '', repo: 'api', range: 'origin/main..HEAD' } })
   calls.queries.length = 0
   render(createElement(DiffPanel, { params: { id: 'TASK-1/001-push-branch' } }))
   assert.deepEqual(calls.queries.map((k) => String(k[2])), ['id=TASK-1%2F001-push-branch&mode=base'])
@@ -1586,7 +1600,7 @@ test('diff: the commits a rebase brings are read from commits_base, and from com
   assert.deepEqual(baseCommits({ commits_base: ['a1 Move the base'], commits_rc: ['old'] }), ['a1 Move the base'])
   assert.deepEqual(baseCommits({ commits_rc: ['a1 Move the base'] }), ['a1 Move the base'])
   assert.deepEqual(baseCommits({}), [])
-  const pane = (extra) => render(createElement(DiffView, { data: { diff: '', repo: 'repo-api', range: 'origin/b..HEAD', mode: 'origin', remote_exists: true, fast_forward: true, commits: [], ...extra } }))
+  const pane = (extra) => render(createElement(DiffView, { data: { diff: '', repo: 'api', range: 'origin/b..HEAD', mode: 'origin', remote_exists: true, fast_forward: true, commits: [], ...extra } }))
   for (const extra of [{ commits_base: ['a1 Move the base'] }, { commits_rc: ['a1 Move the base'] }, { commits_base: ['a1 Move the base'], commits_rc: ['a1 Move the base'] }]) {
     const html = pane(extra)
     assert.ok(html.includes('from the base branch through the rebase (1)') && html.includes('a1 Move the base'), JSON.stringify(extra))
@@ -1634,7 +1648,7 @@ test('inbox: the re-review and bumps panels print the pack\'s words for what the
   const said = (html, text) => html.includes(text)
   const pr = revPr({})
   const panels = () => [plain(render(createElement(ReReviewPanel, { ticket: 'TASK-900', pr, onDone() {} }))),
-    plain(render(createElement(BumpsPanel, { repo: 'repo-api', prs: [{ number: 482, title: 'Bump axios', head: 'dependabot/x', url: 'u' }], onDone() {} })))]
+    plain(render(createElement(BumpsPanel, { repo: 'api', prs: [{ number: 82, title: 'Bump axios', head: 'dependabot/x', url: 'u' }], onDone() {} })))]
   setFx({})
   let [review, bumps] = panels()
   assert.ok(said(review, HINTS.rereview), review.slice(0, 300)); assert.ok(said(bumps, HINTS.bumps_start), bumps.slice(0, 300))
@@ -1644,7 +1658,7 @@ test('inbox: the re-review and bumps panels print the pack\'s words for what the
   assert.ok(bumps.includes('Pick the batch and Start.') && !said(bumps, HINTS.bumps_start))
 })
 test('live: the lanes are listed in the order of the pack\'s seats; the list the page once had comes out the same', () => {
-  const { laneOrder, sortLanes, LANES_BEFORE } = mod.words
+  const { laneOrder, sortLanes, LANES_BEFORE, TOOL_PROFILE } = mod.words
   const once = ['intake', 'worker-1', 'worker-2', 'worker-3', 'tester-1', 'tester-2', 'tester-3', 'reviewer', 'gatekeeper', 'analyst', 'advisor']
   assert.deepEqual(laneOrder(once), LANES_BEFORE)                       // the kernel's seats plus the three names that are no seat
   for (const none of [undefined, null, [], 'x']) assert.deepEqual(laneOrder(none), LANES_BEFORE)   // an older kernel sends no order
@@ -1653,12 +1667,12 @@ test('live: the lanes are listed in the order of the pack\'s seats; the list the
   assert.deepEqual(sortLanes(shuffled, null), [...LANES_BEFORE, 'alpha', 'zeta'])
   // more seats than the page once knew: each beside its kind, where they used to fall to the end
   const big = ['intake', 'intake-2', 'worker-1', 'worker-2', 'worker-3', 'worker-4', 'tester-1', 'tester-2', 'tester-3', 'tester-4', 'reviewer', 'reviewer-2', 'gatekeeper', 'analyst', 'analyst-2', 'advisor']
-  assert.deepEqual(laneOrder(big), ['intake', 'intake-2', 'orchestrator', 'worker-1', 'worker-2', 'worker-3', 'worker-4', 'tester-1', 'tester-2', 'tester-3', 'tester-4', 'reviewer', 'reviewer-2', 'gatekeeper', 'analyst', 'analyst-2', 'claude', 'advisor', 'default'])
+  assert.deepEqual(laneOrder(big), ['intake', 'intake-2', 'orchestrator', 'worker-1', 'worker-2', 'worker-3', 'worker-4', 'tester-1', 'tester-2', 'tester-3', 'tester-4', 'reviewer', 'reviewer-2', 'gatekeeper', 'analyst', 'analyst-2', TOOL_PROFILE, 'advisor', 'default'])
   assert.deepEqual(sortLanes(['worker-4', 'default', 'tester-1', 'intake-2', 'worker-1', 'other'], big), ['intake-2', 'worker-1', 'worker-4', 'tester-1', 'default', 'other'])
   assert.deepEqual(sortLanes(['worker-4', 'tester-1'], null), ['tester-1', 'worker-4'])   // what the fixed list did with a fourth worker
   // a pack with no advisor seat, and one with no analyst: the names that are no seat still have a place
-  assert.deepEqual(laneOrder(['intake', 'reviewer', 'gatekeeper', 'analyst']), ['intake', 'orchestrator', 'reviewer', 'gatekeeper', 'analyst', 'claude', 'default'])
-  assert.deepEqual(laneOrder(['reviewer', 'gatekeeper', 'advisor']), ['orchestrator', 'reviewer', 'gatekeeper', 'claude', 'advisor', 'default'])
+  assert.deepEqual(laneOrder(['intake', 'reviewer', 'gatekeeper', 'analyst']), ['intake', 'orchestrator', 'reviewer', 'gatekeeper', 'analyst', TOOL_PROFILE, 'default'])
+  assert.deepEqual(laneOrder(['reviewer', 'gatekeeper', 'advisor']), ['orchestrator', 'reviewer', 'gatekeeper', TOOL_PROFILE, 'advisor', 'default'])
 })
 
 // ---------- report ----------
