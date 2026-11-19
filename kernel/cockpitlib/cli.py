@@ -3,7 +3,7 @@ import json
 import os
 import sys
 
-from .doctor import run as doctor_run
+from .doctor import report as doctor_report
 from .errors import CockpitError, NeedMigrate
 from .pack import check_repos, load
 from .paths import pack_path, workspace
@@ -16,7 +16,7 @@ EXAMPLES = {
     "setup": "cockpit setup",
     "update": "cockpit update check | cockpit update apply [--to <commit>] [--no-restart] | cockpit update rollback [--to <commit>] [--no-restart]",
     "apply": "cockpit apply",
-    "doctor": "cockpit doctor",
+    "doctor": "cockpit doctor [--strict] [--json] [--online]",
     "up": "cockpit up",
     "down": "cockpit down",
     "status": "cockpit status",
@@ -67,6 +67,7 @@ FLAGS = {
     "setup": {"--rerender", "--seat"},
     "update": {"--no-restart", "--to"},
     "describe": {"--json"},
+    "doctor": {"--strict", "--json", "--online"},
     "slot": {"--json"},
     "live": {"--lane", "--minutes", "--no-tools", "--once", "--json"},
     "board": {"--status", "--lane", "--all", "--watch", "--json"},
@@ -81,7 +82,7 @@ FLAGS = {
 # Commands that check their own flags (their payload flags come from the intent schema).
 SELF_PARSED = {"outbox", "ci", "test", "advise", "flow", "record", "fence-check"}
 ZERO_ARGS = {
-    "doctor", "up", "down", "status", "apply",
+    "up", "down", "status", "apply",
     "watch-pr", "watch-ci", "watch-base", "workspace-watch",
     "digest", "perf", "resume-context",
 }
@@ -270,9 +271,11 @@ def cmd_setup(argv) -> int:
     gateway_up()
     from .vault import init_vault
     sealed = init_vault()
-    problems = doctor_run(data)
-    if problems:
-        print("\n".join(problems), file=sys.stderr)
+    found = doctor_report(data)["findings"]
+    errors = [item for item in found if item["severity"] == "error"]
+    for line in _finding_lines(errors) + _finding_lines([item for item in found if item["severity"] == "warning"], "warning: "):
+        print(line, file=sys.stderr)
+    if errors:   # a warning is printed and never fails setup; an error does, as every doctor line did before the tiers
         return 1
     from .mapbuild import map_yaml_path, MISSING
     if not os.path.isfile(map_yaml_path(data)):
@@ -286,14 +289,38 @@ def cmd_apply(argv) -> int:
     return cmd_setup(argv)
 
 
-def cmd_doctor(_argv) -> int:
-    from .doctor import notes
+def _finding_lines(found, prefix: str = "") -> list:
+    """Each finding's message, and under it the line that resolves it."""
+    lines = []
+    for item in found:
+        lines.append(prefix + item["message"])
+        if item.get("fix"):
+            lines.append(f"  fix: {item['fix']}")
+    return lines
+
+
+def cmd_doctor(argv) -> int:
+    """cockpit doctor [--strict] [--json] [--online]: the errors, then the warnings, each with the line that resolves it.
+    Only an error fails it; --strict makes a warning fail too, and no flag makes an error pass. --online adds the probes
+    that need the network. A note is printed after the verdict and never changes it."""
+    if [word for word in argv if not word.startswith("--")]:
+        _header("stray argument", EXAMPLES["doctor"])
+        return 2
     data = _pack()
-    problems = doctor_run(data)
-    print("\n".join(problems) if problems else "doctor: OK")
-    for note in notes(data):   # what doctor accepted on a live check, or why one did not pass: printed, never the verdict
-        print(f"note: {note}")
-    return 1 if problems else 0
+    told = doctor_report(data, online="--online" in argv, strict="--strict" in argv)
+    if "--json" in argv:
+        print(json.dumps(told, indent=2))
+        return 0 if told["ok"] else 1
+    found = told["findings"]
+    warnings = [item for item in found if item["severity"] == "warning"]
+    lines = _finding_lines([item for item in found if item["severity"] == "error"]) + _finding_lines(warnings, "warning: ")
+    if told["ok"]:
+        lines.append("doctor: OK" + (f" ({len(warnings)} warning{'s' if len(warnings) > 1 else ''})" if warnings else ""))
+    print("\n".join(lines))
+    for item in found:   # what doctor accepted on a live check, or why one did not pass: printed, never the verdict
+        if item["severity"] == "info":
+            print(f"note: {item['message']}")
+    return 0 if told["ok"] else 1
 
 
 def cmd_up(_argv) -> int:

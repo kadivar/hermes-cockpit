@@ -74,7 +74,8 @@ def test_setup_command_prints_the_doctor_problems_and_fails(bare, monkeypatch, c
     monkeypatch.setattr(cli, "do_setup", lambda data, rerender, seat: ran.append(("setup", rerender, seat)))
     monkeypatch.setattr(cli, "gateway_up", lambda: ran.append(("up",)))
     monkeypatch.setattr("cockpitlib.vault.init_vault", lambda: True)
-    monkeypatch.setattr(cli, "doctor_run", lambda data: ["FAIL gateway is down", "FAIL no board"])
+    failed = [{"severity": "error", "message": line, "fix": ""} for line in ("FAIL gateway is down", "FAIL no board")]
+    monkeypatch.setattr(cli, "doctor_report", lambda data: {"findings": failed})
     assert cli.cmd_setup(["--rerender"]) == 1
     assert ran == [("setup", True, ""), ("up",)]
     assert capsys.readouterr().err.strip().splitlines() == ["FAIL gateway is down", "FAIL no board"]

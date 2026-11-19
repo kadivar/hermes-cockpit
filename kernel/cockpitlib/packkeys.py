@@ -508,6 +508,8 @@ _EGRESS = _in(
     _k("terminal_deny", "list", "Command patterns no lane may run.", [r"\bvaultctl\s+purge\b"], security=True),
     _k("production_hosts", "list", "Host patterns the tool hook blocks; doctor fails when the list is empty.", [r"app\.example\.test"],
        security=True),
+    _k("no_production_hosts", "bool", "True when the project has no production at all, so doctor accepts an empty production_hosts.",
+       False, security=True),
     _k("sacred", "list", "Path patterns no lane may write.", [r"/release/"], security=True),
     _k("infra_paths", "list", "Path patterns of infrastructure a lane may not write.", [r"/deploy/"], security=True),
     _k("destructive_http", "list", "Origin patterns where a destructive HTTP method is refused.", [r"staging\.example\.test"], security=True),
@@ -527,7 +529,7 @@ _EGRESS = _in(
 
 _STAGING = _in(
     STAGING,
-    _k("origins", "map", "The staging origins the lanes open, by name; doctor fails when there are none.",
+    _k("origins", "map", "The staging origins the lanes open, by name; doctor warns when none has a URL.",
        {"app": "https://app.example.test"}, security=True),
     _k("origins.*", "url", "The origin of that name.", "https://app.example.test", security=True),
 )

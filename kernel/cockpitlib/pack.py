@@ -1006,6 +1006,11 @@ def _egress(egress) -> None:
     if not isinstance(probes, dict) or set(probes) - {"refused", "allowed"} or not all(
             isinstance(value, list) and all(isinstance(item, str) and item for item in value) for value in probes.values()):
         raise PackError("egress.yaml host_probes is {refused: [commands], allowed: [commands]}")
+    declared = egress.get("no_production_hosts")
+    if declared is not None and not isinstance(declared, bool):
+        raise PackError("egress.yaml no_production_hosts is true or false")
+    if declared is True and egress.get("production_hosts"):
+        raise PackError("egress.yaml no_production_hosts: true says this project has no production, yet production_hosts lists hosts: keep one")
     if "card_repos_only" in egress:
         raise PackError("egress.yaml: unknown key card_repos_only: it was removed; a worker writes only in its ticket's worktrees")
     seats = [kind for kind in SEAT_KINDS if kind not in ("_common", "root")]
