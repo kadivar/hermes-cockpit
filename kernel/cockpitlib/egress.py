@@ -8,25 +8,16 @@ import shlex
 import threading
 import time
 
-KERNEL_DENY = (
+_BEFORE_FORGE_CLI = (
     r"\bgit\s+push\b",
     r"\bgit\s+remote\b",
     r"\bgit\s+config\b.*(pushurl|hooksPath)",
     r"--no-verify",
     r"\bHUSKY=0\b",
-    r"\bgh\s+pr\s+(create|comment|review|edit|merge|ready|close|reopen|lock|unlock)\b",
-    r"\bgh\s+release\s+(create|edit|delete|upload|delete-asset)\b",
-    r"\bgh\s+api\b.*\s(--method|-X)\s*(POST|PUT|PATCH|DELETE)\b",
-    # Forge writes outside the outbox. gh api with a field or an input file is a POST unless told otherwise.
-    r"\bgh\s+issue\s+(create|comment|edit|close|reopen|delete|transfer|lock|unlock|pin|unpin|develop)\b",
-    r"\bgh\s+workflow\s+(run|enable|disable)\b",
-    r"\bgh\s+run\s+(rerun|cancel|delete)\b",
-    r"\bgh\s+repo\s+(create|delete|edit|fork|rename|archive|unarchive|sync|set-default|deploy-key)\b",
-    r"\bgh\s+label\s+(create|edit|delete|clone)\b",
-    r"\bgh\s+(secret|variable)\s+(set|delete|remove)\b",
-    r"\bgh\s+gist\s+(create|edit|delete)\b",
-    r"\bgh\s+api\b.*\s(-f|-F|--field|--raw-field|--input)(\s|=)",
-    r"\bgh\s+api\b.*\bmutation\b",
+)
+# A forge's writes outside the outbox, through that forge's own CLI: every built-in forge's rules together
+# (forges.cli_deny), so the forge a pack chooses takes no rule out.
+_AFTER_FORGE_CLI = (
     # Skipping the hooks that guard a commit.
     r"-c\s+core\.hooksPath",
     r"\bHUSKY_SKIP_HOOKS\b",
@@ -44,6 +35,14 @@ KERNEL_DENY = (
     # An update replaces the code every seat runs: the human applies it and takes it back.
     r"\bcockpit\s+update\s+(apply|rollback)\b",
 )
+
+
+def _kernel_deny() -> tuple:
+    from .forges import cli_deny
+    return _BEFORE_FORGE_CLI + cli_deny() + _AFTER_FORGE_CLI
+
+
+KERNEL_DENY = _kernel_deny()
 WIDE = {"/", "~", "~/", "$HOME", "${HOME}", "$HOME/", "${HOME}/", "/home", "/Users", "/Volumes"}
 SEARCHERS = {"find", "rg", "fd", "grep", "du", "tree"}
 
