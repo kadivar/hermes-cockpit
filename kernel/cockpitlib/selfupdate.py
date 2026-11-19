@@ -2,16 +2,23 @@
 repository is ahead (checked on demand and hourly), and the update: a fast-forward pull, the kernel's dependencies when
 they changed, no stale bytecode, the Desktop bundle time, Hermes's install record, and a gateway restart. Hermes's own
 updater runs a security scan that calls a kernel built on subprocess "caution" and has no way to accept it; this path
-does the same work without it, for a plugin whose repository is the human's own."""
+does the same work without it, for a plugin whose repository is the human's own.
+
+Before the checkout moves, the incoming tree is run against the live pack (the pre-flight): a pack that fails to load
+stops every lane, so a commit the live pack does not load under is never merged."""
 import json
 import os
 import shutil
 import subprocess
+import sys
+import tempfile
 import time
 
 from .errors import CockpitError
 
 CHECK_EVERY = 3600
+PREFLIGHT_TIMEOUT = 120
+CHANGES_FILE = "UPDATE-CHANGES.json"   # in a release's tree: {"effective_changes": [key, ...]}, the pack values it changes on purpose
 PYCACHE_ROOTS = ("kernel/cockpitlib", "kernel/cockpitlib/advisories", "dashboard/cockpit", "hooks", "hermes_side")
 
 
@@ -41,15 +48,21 @@ def _check_path() -> str:
 
 
 def _read_check() -> dict:
+    """The last check as recorded; nothing on an installation with no workspace bound (the record lives in its records)."""
+    from .errors import NeedMigrate
     try:
         data = json.load(open(_check_path(), encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, NeedMigrate):
         return {}
     return data if isinstance(data, dict) else {}
 
 
 def _write_check(data: dict) -> None:
-    path = _check_path()
+    from .errors import NeedMigrate
+    try:
+        path = _check_path()
+    except NeedMigrate:
+        return   # no workspace bound: there is nowhere to keep the record, and nothing reads it
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(data, handle)
@@ -178,10 +191,152 @@ def _record_hermes_revision(name: str, revision: str) -> str:
         return str(exc)[:160]
 
 
+def _is_ancestor(root: str, older: str, newer: str) -> bool:
+    return _git(root, "merge-base", "--is-ancestor", older, newer).returncode == 0
+
+
+def _bound_pack() -> str:
+    """The live pack's file, or empty on an installation with no workspace bound."""
+    from .errors import NeedMigrate
+    from .paths import pack_path
+    try:
+        return pack_path()
+    except NeedMigrate:
+        return ""
+
+
+def _scratch() -> str:
+    return tempfile.mkdtemp(prefix="cockpit-preflight-")
+
+
+def _export(root: str, commit: str, folder: str) -> str:
+    """That commit's tree as plain files under the folder: an archive, so the checkout and its index are not touched."""
+    tree = os.path.join(folder, "tree")
+    os.makedirs(tree)
+    archive = os.path.join(folder, "tree.tar")
+    _out(root, "archive", "--format=tar", "-o", archive, commit)
+    done = subprocess.run(["tar", "-xf", archive, "-C", tree], capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
+    if done.returncode != 0:
+        raise CockpitError(f"update refused: the tree of {commit[:7]} could not be unpacked: {_last_line(done)}")
+    return tree
+
+
+def _python(root: str) -> str:
+    """The interpreter the installed plugin runs on: its own venv when it has one, else this one."""
+    venv = os.path.join(root, ".venv", "bin", "python")
+    return venv if os.path.exists(venv) else sys.executable
+
+
+def _last_line(done) -> str:
+    """What a failed command said last: its last line on stderr, else on stdout, else its exit status."""
+    for text in (done.stderr, done.stdout):
+        lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+        if lines:
+            return lines[-1][-300:]
+    return f"exit {done.returncode}"
+
+
+def _cockpit(tree: str, python: str, env: dict, *args) -> subprocess.CompletedProcess:
+    """A tree's own `bin/cockpit` in its own process, so the code that answers is that tree's and none of this one's.
+    A command that does not answer in time has failed."""
+    argv = [python, os.path.join(tree, "bin", "cockpit"), *args]
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=PREFLIGHT_TIMEOUT, env=env, cwd=tree, check=False,
+                              stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(argv, 124, "", f"no answer within {PREFLIGHT_TIMEOUT} s")
+
+
+def _effective(tree: str, python: str, env: dict, which: str):
+    """A tree's `pack effective --json` as a dict, or None when that kernel has no such command (it refuses the word as
+    usage: exit 2 with its example). A command that exists and fails, or answers no JSON object, refuses the update."""
+    done = _cockpit(tree, python, env, "pack", "effective", "--json")
+    said = (done.stderr or "").lower()
+    if done.returncode == 2 and ("examples:" in said or "unknown" in said):
+        return None
+    if done.returncode != 0:
+        raise CockpitError(f"update refused: `pack effective` failed on {which}: {_last_line(done)}")
+    try:
+        data = json.loads(done.stdout)
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise CockpitError(f"update refused: `pack effective --json` on {which} answered no JSON object")
+    return data
+
+
+def _flat(value, prefix: str = "") -> dict:
+    """Nested JSON values as {dotted.key: leaf}, so two descriptions compare key by key. An empty mapping is a leaf, save
+    the whole description: an empty one has no keys."""
+    if isinstance(value, dict) and (value or not prefix):
+        found = {}
+        for key, inner in value.items():
+            found.update(_flat(inner, f"{prefix}.{key}" if prefix else key))
+        return found
+    return {prefix: value}
+
+
+def _declared(tree: str) -> list:
+    """The pack keys a release says it changes on purpose (CHANGES_FILE in its tree). An unreadable file declares none."""
+    try:
+        data = json.load(open(os.path.join(tree, CHANGES_FILE), encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    keys = data.get("effective_changes") if isinstance(data, dict) else None
+    return [key for key in keys if isinstance(key, str) and key] if isinstance(keys, list) else []
+
+
+def _preflight(root: str, commit: str, compare: bool = True) -> dict:
+    """The commit's own code run against the live pack before the checkout moves to it. Its `pack check` must pass; and
+    when both it and the installed kernel print the pack's effective values, every value must be the same, save the keys
+    the commit's tree declares (CHANGES_FILE). A refusal raises; the exported tree is removed either way. Nothing can
+    skip it; an installation with no workspace has no live pack and says so."""
+    pack = _bound_pack()
+    if not pack:
+        return {"ran": False, "checks": [], "effective_changes": [],
+                "notes": ["pre-flight skipped: no workspace is bound, so there is no live pack to check the new code against"]}
+    from .paths import hermes_home
+    env = {**os.environ, "COCKPIT_PACK": pack, "COCKPIT_HERMES_HOME": hermes_home(), "PYTHONDONTWRITEBYTECODE": "1"}
+    python = _python(root)
+    found = {"ran": True, "checks": ["pack check"], "effective_changes": [], "notes": []}
+    folder = _scratch()
+    try:
+        tree = _export(root, commit, folder)
+        checked = _cockpit(tree, python, env, "pack", "check")
+        if checked.returncode != 0:
+            # a new dependency is installed only after the merge, so the new code may fail here for lack of it: say so
+            hint = (" (pyproject.toml changes with it: if the new code needs a dependency this environment lacks, install it "
+                    "into the plugin's environment and apply again)") if _out(root, "diff", "--name-only", "HEAD", commit, "--", "pyproject.toml") else ""
+            raise CockpitError(f"update refused: the live pack ({pack}) does not load under {commit[:7]}, and a pack that does not "
+                               f"load stops every lane: {_last_line(checked)}{hint}")
+        theirs = _effective(tree, python, env, commit[:7]) if compare else None
+        ours = _effective(root, python, env, "the installed kernel") if theirs is not None else None
+        if theirs is not None and ours is None:
+            found["notes"].append(f"pre-flight: {commit[:7]} prints the pack's effective values and the installed kernel does not, "
+                                  "so they were not compared this once")
+        if theirs is not None and ours is not None:
+            found["checks"].append("pack effective")
+            before, after = _flat(ours), _flat(theirs)
+            missing = object()
+            differs = sorted(key for key in set(before) | set(after) if before.get(key, missing) != after.get(key, missing))
+            declared = _declared(tree)
+            silent = [key for key in differs if not any(key == name or key.startswith(name + ".") for name in declared)]
+            if silent:
+                raise CockpitError(f"update refused: {commit[:7]} changes what the live pack means without declaring it ("
+                                   + ", ".join(silent[:8]) + (f" and {len(silent) - 8} more" if len(silent) > 8 else "")
+                                   + f"): a release lists such keys under effective_changes in {CHANGES_FILE}")
+            if differs:
+                found["effective_changes"] = differs
+                found["notes"].append("pre-flight: the update changes these pack values, as it declares: " + ", ".join(differs))
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    return found
+
+
 def apply(root: str = "", restart: bool = True, now=None) -> dict:
     """Fast-forward the checkout to origin, refresh the kernel's dependencies when they changed, drop stale bytecode,
     bump the Desktop bundle time when the UI changed, record the revision with Hermes, restart the gateway (detached:
-    it drains running jobs). Refuses a checkout with local edits."""
+    it drains running jobs). Refuses a checkout with local edits, and a commit the live pack does not load under."""
     root = _root(root)
     seen = status(root)
     if seen.get("error"):
@@ -193,7 +348,10 @@ def apply(root: str = "", restart: bool = True, now=None) -> dict:
     fetched = _git(root, "fetch", "-q", "origin", branch)
     if fetched.returncode != 0:
         raise CockpitError((fetched.stderr or fetched.stdout or "fetch failed").strip()[-200:])
-    pulled = _git(root, "merge", "--ff-only", f"origin/{branch}")
+    target = _out(root, "rev-parse", f"origin/{branch}")
+    # only a commit the checkout would move to is checked: one already here changes nothing, one off its line is refused below
+    checked = _preflight(root, target) if target != before and _is_ancestor(root, before, target) else {}
+    pulled = _git(root, "merge", "--ff-only", target)
     if pulled.returncode != 0:
         raise CockpitError("not a fast-forward: " + (pulled.stderr or pulled.stdout or "").strip()[-200:])
     after = _out(root, "rev-parse", "HEAD")
@@ -218,6 +376,7 @@ def apply(root: str = "", restart: bool = True, now=None) -> dict:
             restarted = "hermes not found"
     result = {"ok": True, "from": before[:7], "to": after[:7], "changed": after != before, "commits": commits, "files": len(changed), "pip": pip,
               "bytecode_cleared": cleared, "desktop": bool(desktop), "hermes_record": recorded, "restart": restarted,
+              "preflight": checked,
               "out": (f"updated {before[:7]} → {after[:7]}: {len(commits)} commit(s)" if after != before else "already up to date")
               + (f"; {pip}" if pip else "") + ("; gateway restart requested" if restarted == "requested" else "")
               + ("; restart the Desktop to load the new UI" if desktop else "")}

@@ -195,6 +195,8 @@ def cmd_update(argv) -> int:
         import sys
         done = apply(restart="--no-restart" not in argv)
         print(json.dumps(done, indent=2))
+        for note in (done.get("preflight") or {}).get("notes") or []:
+            print(f"# {note}", file=sys.stderr)
         line = (done.get("next") or {}).get("line") or ""
         if line:   # what is left to the human, one line for this shell, on stderr so the JSON above stays whole
             print(f"# after the update, run:\n{line}", file=sys.stderr)
