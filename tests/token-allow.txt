@@ -1,0 +1,7 @@
+# Exceptions to tests/grep_tokens.py, each one exact line of one file, under the reason it is allowed.
+#
+#   reason: <why this line may stay>
+#   <rule> <path>:<the line, without its indent>
+#
+# A `reason:` line covers the entries below it up to the next blank line. An entry without a reason fails the guard, and
+# so does an entry that no longer matches a line. A real name of an adopter has no exception: it never enters this file.

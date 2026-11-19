@@ -375,8 +375,9 @@ def step_tokens(options) -> list:
         return [check("tokens", "pass", "no forbidden name in the scanned tree")]
     problems = []
     for line in output.strip().splitlines():
-        file = line.rsplit(" in ", 1)[1] if " in " in line else ""
-        problems.append(failure("tokens", file, None, line))
+        # `<rule>: <what> in <path>:<line>`; a file name's own hit has no line
+        file, _, number = (line.rsplit(" in ", 1)[1] if " in " in line else "").partition(":")
+        problems.append(failure("tokens", file, int(number) if number.isdigit() else None, line))
     return [check("tokens", "fail", f"{len(problems)} forbidden names", problems)]
 
 
