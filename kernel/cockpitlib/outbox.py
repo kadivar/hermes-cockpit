@@ -737,7 +737,8 @@ def _run_verify(pack, repo, payload, folder) -> list:
             argv = []
             for word in words:
                 if word == "{files}":
-                    argv.extend(files)
+                    # a committed file may be named like an option (--fix): as ./--fix it is a path to every tool
+                    argv.extend(name if not name.startswith("-") else "./" + name for name in files)
                     continue
                 argv.append(word.replace("{base}", str(payload.get("base") or "")).replace("{sha}", str(payload.get("sha") or ""))
                             .replace("{worktree}", folder).replace("{pack}", pack["_dir"]))
