@@ -129,7 +129,7 @@ def test_a_card_whose_environment_has_no_slot_warms_none_and_waits_for_none(env,
     monkeypatch.setattr("cockpitlib.housekeeping.claim", lambda _s: None)
     warm_waiting(pack)
     slot_assign(pack)
-    from tests.test_parity_w1 import _comments
+    from tests.test_slots_plan_gate_and_privileged_lend import _comments
     assert warmed == [] and _comments(pack["board"], staging) == []
 
 

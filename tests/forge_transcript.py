@@ -21,7 +21,7 @@ the action, what it was given on stdin). `compare` holds them to the same rule; 
 files a change to the tracker seam is proven on: tests/test_publish_read_back.py tests/test_tracker_connector.py
 tests/test_outbox_rules.py tests/test_test_flow.py tests/test_panes.py tests/test_gatekeeper.py tests/test_watchers.py
 tests/test_bumps_and_pr_cards.py tests/test_question_flow.py tests/test_ticket_pages.py tests/test_session_card.py
-tests/test_starter_pack.py tests/test_kernel.py tests/test_cov_group_a.py tests/test_cov_group_b.py
+tests/test_starter_pack.py tests/test_kernel.py tests/test_missing_files_and_silent_tools.py tests/test_read_only_view_edges.py
 tests/test_an_intent_type_is_accepted_under_its_tracker_name.py
 tests/test_the_rest_tracker_is_named_jira_and_still_answers_to_rest.py
 """

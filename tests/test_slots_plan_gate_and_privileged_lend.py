@@ -1,4 +1,4 @@
-"""The first batch that closes the gaps the parity audit found (slot state, plan commands, the plan gate and the in-tool advisor,
+"""Optional settings of slots, plans and lends (slot state, plan commands, the plan gate and the in-tool advisor,
 the privileged lend, the test flow, CI, uploads). Both fixture packs; every setting is optional and its default is what the
 kernel did before."""
 import base64

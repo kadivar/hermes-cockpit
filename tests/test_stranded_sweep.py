@@ -15,7 +15,7 @@ from cockpitlib.intents import load as load_intent
 from cockpitlib.kanban import BoardWrites, board_cards
 from cockpitlib.outbox import create, endorse
 from cockpitlib.pack import load
-from tests.test_parity_w5 import _copy_pack
+from tests.test_settings_a_pack_turns_on import _copy_pack
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKS = (os.path.join(ROOT, "packs", "acme", "pack.yaml"), os.path.join(ROOT, "packs", "bravo", "pack.yaml"))
