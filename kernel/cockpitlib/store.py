@@ -177,8 +177,8 @@ def lock_file(path) -> str:
 
 def ticket_lock(ticket: str) -> str:
     """The lock of a ticket's intents: outbox/<ticket>/.lock."""
-    from .paths import outbox, segment
-    return os.path.join(outbox(), segment(ticket), LOCK_NAME)
+    from .paths import outbox_of, segment
+    return outbox_of(segment(ticket, "ticket"), LOCK_NAME)   # no ticket has no lock: a write never falls back to the outbox's own level
 
 
 def _who() -> dict:

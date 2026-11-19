@@ -275,15 +275,14 @@ def reserve_seq(ticket: str, kind: str) -> str:
     no intent to any reader."""
     with locked(ticket):
         seq = next_seq(ticket)
-        folder = os.path.join(outbox(), ticket)
-        os.makedirs(folder, exist_ok=True)
-        write_bytes(os.path.join(folder, f"{seq}-{kind}.json"), b"", 0o600, exclusive=True)
+        os.makedirs(outbox_of(ticket), exist_ok=True)
+        write_bytes(outbox_of(ticket, f"{seq}-{kind}.json"), b"", 0o600, exclusive=True)
     return seq
 
 
 def release_seq(ticket: str, seq: str, kind: str) -> None:
     """A number that was reserved and never filled is given back: the empty file goes, a written intent stays."""
-    path = os.path.join(outbox(), ticket, f"{seq}-{kind}.json")
+    path = outbox_of(ticket, f"{seq}-{kind}.json")
     with locked(ticket):
         try:
             if os.path.getsize(path) == 0:
