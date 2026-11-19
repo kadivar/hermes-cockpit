@@ -150,7 +150,7 @@ class GitHubForge(Forge):
 
     @staticmethod
     def _pause_file() -> str:
-        from .paths import watch_dir
+        from ..paths import watch_dir
 
         return os.path.join(watch_dir(), "forge-pause.json")
 
