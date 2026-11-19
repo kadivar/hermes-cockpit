@@ -266,12 +266,14 @@ def _load(path: str) -> dict:
 def problems(path: str) -> list:
     """Every problem of the pack at that path, in the order a load meets them: each check of a load is run by itself,
     so one wrong key does not hide the next. The first line is the error a load raises. A check that reads what an
-    earlier, failed check would have settled is not run and says which one it waits for; nothing is loaded or kept."""
+    earlier, failed check would have settled is not run and says which one it waits for; nothing is loaded or kept. A
+    file that is not YAML and a value whose shape no check expected are lines of the report in the words a load refuses
+    them with (_refusal): the report never crashes on a pack either."""
     path = os.path.realpath(path)
     try:
         raw = _read_raw(path)
-    except PackError as exc:
-        return [str(exc)]
+    except Exception as exc:  # noqa: BLE001 - the report starts with what a load raises, whatever shape the damage has
+        return [str(_refusal(exc))]
     found = [REMOVED_KEY] if "worker_branch_prefixes" in raw else []
     found += [f"unknown key {key}" for key in raw if key not in KNOWN and key != "worker_branch_prefixes"]
     data = _begin({key: value for key, value in raw.items() if key in KNOWN}, path)
@@ -287,11 +289,12 @@ def problems(path: str) -> list:
         except PackError as exc:
             found.append(str(exc))
             failed.append(name)
-        except (TypeError, KeyError, AttributeError, ValueError, IndexError) as exc:
-            if not failed:
-                raise
-            # a check that met what an earlier failed check left unsettled, with no dependency written for it
-            found.append(f"{name}: not checked: depends on {failed[-1]} ({type(exc).__name__})")
+        except Exception as exc:  # noqa: BLE001 - as a load refuses it
+            if failed and isinstance(exc, (TypeError, KeyError, AttributeError, ValueError, IndexError)):
+                # a check that met what an earlier failed check left unsettled, with no dependency written for it
+                found.append(f"{name}: not checked: depends on {failed[-1]} ({type(exc).__name__})")
+            else:
+                found.append(str(_refusal(exc)))   # with no failed check before it: the line a load raises, naming the check
             failed.append(name)
     return found
 

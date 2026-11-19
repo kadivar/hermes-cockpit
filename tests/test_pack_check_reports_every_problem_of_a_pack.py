@@ -86,7 +86,7 @@ def test_a_check_that_waits_for_a_failed_one_is_not_run_and_says_which(pack_file
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_check_that_trips_over_what_a_failed_one_left_is_reported_as_waiting_and_a_crash_on_a_sound_pack_is_not_hidden(pack_file, tmp_path, monkeypatch):
+def test_a_check_that_trips_over_what_a_failed_one_left_is_reported_as_waiting_and_a_crash_on_a_sound_pack_is_a_line_that_names_it(pack_file, tmp_path, monkeypatch):
     made = broken_packs.make(pack_file, tmp_path, "ticket-pattern")
 
     def trips(data):
@@ -95,8 +95,15 @@ def test_a_check_that_trips_over_what_a_failed_one_left_is_reported_as_waiting_a
     monkeypatch.setattr(packs, "STEPS", steps)
     found = problems(made)
     assert found[0].startswith("ticket_pattern") and "grooming: not checked: depends on ticket_pattern (KeyError)" in found
-    with pytest.raises(KeyError):
-        problems(pack_file)   # with no failed check before it, a crash is a bug of the check and is not swallowed
+    # with no failed check before it, a crash is reported in the words a load refuses it with: the check and the error
+    crashed = problems(pack_file)
+    assert len(crashed) == 1 and crashed[0].startswith("a value in the pack has a shape ") and "(KeyError: 'ticket_pattern')" in crashed[0]
+    packs._LOADED.clear()
+    with pytest.raises(PackError) as refused:
+        load(pack_file)
+    # the stand-in lives in this file, so each names its own caller as the place; a real check is named alike by both
+    assert str(refused.value) == crashed[0].replace("pack.problems cannot read", "pack.load cannot read")
+    packs._LOADED.clear()
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
@@ -121,3 +128,23 @@ def test_a_file_that_is_missing_or_no_mapping_is_the_one_problem(tmp_path):
     assert problems(str(tmp_path / "absent.yaml")) == [f"missing pack {os.path.realpath(str(tmp_path / 'absent.yaml'))}"]
     made = broken_packs.make(PACKS[0], tmp_path, "not-a-mapping")
     assert problems(made) == ["pack.yaml must be a mapping"]
+
+
+@pytest.mark.parametrize("pack_file", PACKS)
+@pytest.mark.parametrize("name", ("pack.yaml", "egress.yaml"))
+def test_a_file_that_is_not_yaml_is_the_first_line_of_the_report_as_a_load_says_it(pack_file, tmp_path, name, monkeypatch, capsys):
+    import shutil
+    folder = os.path.join(str(tmp_path), "packs", os.path.basename(os.path.dirname(pack_file)))
+    shutil.copytree(os.path.dirname(pack_file), folder, symlinks=True)
+    made = os.path.join(folder, "pack.yaml")
+    target = os.path.join(folder, name)
+    with open(target, "a", encoding="utf-8") as handle:
+        handle.write("\nbroken: [unclosed\n")
+    with pytest.raises(PackError) as refused:
+        load(made)
+    assert f"{name}, line " in str(refused.value) and "not valid YAML" in str(refused.value)
+    found = problems(made)
+    assert found[0] == str(refused.value), "the first line of the report is the error a load raises"
+    monkeypatch.setenv("COCKPIT_PACK", made)
+    assert main(["pack", "check", "--all"]) == 2
+    assert "not valid YAML" in capsys.readouterr().err
