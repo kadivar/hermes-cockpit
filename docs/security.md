@@ -179,6 +179,7 @@ nothing else:
 | Hermes's hosted connector | tracker kind `connector` (the default) | the same tracker calls, through Hermes; cockpit holds no credential | `connector.py`, `trackers/jira.py` |
 | The pack's tracker command | tracker kind `command` | the intent as JSON on standard input; for a read named in `tracker.reads`, the ticket key | `trackers/command.py` |
 | No network: files under `tracker.local.root` | tracker kind `local` | nothing leaves the machine | `trackers/local.py` |
+| No new destination: the code host, through its command line (the first row) | tracker kind `github-issues`: the tracker watch reads; a publish writes | issue numbers, titles, bodies, labels and comments of `tracker.repo`, with the human's own login held by that tool; with `forge.kind: local` nothing leaves the machine | `trackers/github_issues.py`, `forges/` |
 | `api.osv.dev` | the advisory watch, only when the pack has an `advisories` block naming `osv` | the names and versions of the packages your shipped repos lock (Composer and npm) | `advisories/sources.py` |
 | `www.cisa.gov`, `www.php.net`, `nodejs.org`, `nginx.org` | the advisory watch, per source named | a plain `GET` of a public feed; nothing about you | `advisories/sources.py` |
 | `hn.algolia.com` | the advisory watch, source `hn` | a search for each watched product name (`php`, `nginx`, `node`, ...) | `advisories/sources.py` |

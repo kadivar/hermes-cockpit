@@ -214,6 +214,120 @@ def check_a_missing_pull_request_is_a_refusal_not_an_empty_answer(world):
     raise AssertionError("a pull request that is not there was read")
 
 
+def check_an_issue_is_made_read_edited_closed_and_opened_again(world):
+    forge = world.forge
+    assert base.ISSUES in forge.capabilities()
+    made = forge.create_issue(world.repo, "The export has no header", "Seen on run 1.", labels=["bug"], assignees=[forge.me()])
+    number = made["number"]
+    found = forge.issue(world.repo, number)
+    assert found == made and set(found) >= {"number", "title", "body", "state", "labels", "author", "assignees", "url"}
+    assert (found["title"], found["body"], found["state"], found["labels"]) == ("The export has no header", "Seen on run 1.", "open", ["bug"])
+    assert (found["author"], found["assignees"]) == (forge.me(), [forge.me()])
+    assert found["url"] == forge.issue_url(world.repo, number) == f"{forge.url(world.repo)}/issues/{number}"
+    assert forge.update_issue(world.repo, number, {"title": "The export lost its header"})["title"] == "The export lost its header"
+    found = forge.issue(world.repo, number)
+    assert (found["title"], found["body"], found["state"]) == ("The export lost its header", "Seen on run 1.", "open")
+    forge.update_issue(world.repo, number, {"body": "Seen on runs 1 and 2.", "state": "closed"})
+    found = forge.issue(world.repo, number)
+    assert (found["title"], found["body"], found["state"]) == ("The export lost its header", "Seen on runs 1 and 2.", "closed")
+    forge.update_issue(world.repo, number, {"state": "open"})
+    assert forge.issue(world.repo, number)["state"] == "open"
+    plain = forge.create_issue(world.repo, "A second one", "")
+    assert plain["number"] != number and (plain["body"], plain["labels"], plain["assignees"]) == ("", [], [])
+    for fields in ({"state": "merged"}, {"labels": ["x"]}):
+        try:
+            forge.update_issue(world.repo, number, fields)
+        except CockpitError:
+            continue
+        raise AssertionError(f"an issue was edited with {fields}")
+
+
+def check_an_issue_and_a_pull_request_never_share_a_number(world):
+    forge = world.forge
+    pull, _sha = _open(world)
+    issue = forge.create_issue(world.repo, "A report", "")["number"]
+    world.branch("work/two")
+    later = forge.create_pr(world.repo, "Another change", "", "work/two", "main")["number"]
+    assert len({pull, issue, later}) == 3 and pull < issue < later
+    assert forge.pr(world.repo, later)["title"] == "Another change" and forge.issue(world.repo, issue)["title"] == "A report"
+    for ask in (lambda: forge.issue(world.repo, pull), lambda: forge.pr(world.repo, issue)):
+        try:
+            ask()
+        except CockpitError:
+            continue
+        raise AssertionError("a pull request was read as an issue, or an issue as a pull request")
+
+
+def check_an_issue_carries_labels_and_people_like_a_pull_request(world):
+    forge = world.forge
+    number = forge.create_issue(world.repo, "A report", "", labels=["bug"])["number"]
+    assert forge.labels(world.repo, number) == ["bug"]
+    forge.add_labels(world.repo, number, ["in progress"])
+    assert forge.labels(world.repo, number) == ["bug", "in progress"] == forge.issue(world.repo, number)["labels"]
+    forge.set_labels(world.repo, number, ["bug", "in review"])
+    assert forge.issue(world.repo, number)["labels"] == ["bug", "in review"]
+    forge.remove_label(world.repo, number, "bug")
+    assert forge.labels(world.repo, number) == ["in review"]
+    forge.assign(world.repo, number, [forge.me()])
+    assert forge.issue(world.repo, number)["assignees"] == [forge.me()]
+
+
+def check_an_issue_is_commented_on_and_a_comment_edited(world):
+    forge = world.forge
+    number = forge.create_issue(world.repo, "A report", "")["number"]
+    other = forge.create_issue(world.repo, "Another report", "")["number"]
+    assert forge.issue_comments(world.repo, number) == []
+    first = forge.add_issue_comment(world.repo, number, "Tested and Not Ok.")
+    second = forge.add_issue_comment(world.repo, number, "Second note.")
+    forge.add_issue_comment(world.repo, other, "On the other one.")
+    rows = forge.issue_comments(world.repo, number)
+    assert [(row["id"], row["author"], row["body"]) for row in rows] == [(first["id"], forge.me(), "Tested and Not Ok."), (second["id"], forge.me(), "Second note.")]
+    assert rows[0] == first and set(first) >= {"id", "author", "body", "url", "created", "updated"}
+    assert first["url"].startswith(forge.issue_url(world.repo, number)) and first["created"] == first["updated"] < second["created"]
+    assert [row["id"] for row in forge.issue_comments(world.repo, number, since=second["created"])] == [second["id"]]
+    forge.edit_issue_comment(world.repo, first["id"], "Tested and Ok after the fix.")
+    rows = forge.issue_comments(world.repo, number)
+    assert [(row["id"], row["body"]) for row in rows] == [(first["id"], "Tested and Ok after the fix."), (second["id"], "Second note.")]
+    assert rows[0]["created"] == first["created"] and rows[0]["updated"] > second["updated"]
+    assert sorted(row["id"] for row in forge.issue_comments(world.repo, number, since=second["created"])) == sorted([first["id"], second["id"]])
+    assert [row["body"] for row in forge.issue_comments(world.repo, other)] == ["On the other one."]
+    try:
+        forge.edit_issue_comment(world.repo, 999999, "Nothing to edit.")
+    except CockpitError:
+        return
+    raise AssertionError("a comment that is not there was edited")
+
+
+def check_a_dry_run_reads_an_issue_and_journals_its_writes(world):
+    number = world.forge.create_issue(world.repo, "A report", "", labels=["bug"])["number"]
+    said = world.forge.add_issue_comment(world.repo, number, "As it is.")
+    dry = world.dry()
+    assert dry.issue(world.repo, number)["title"] == "A report" and len(dry.issue_comments(world.repo, number)) == 1
+    assert dry.create_issue(world.repo, "Not made", "") == {"dry_run": True}
+    assert dry.update_issue(world.repo, number, {"state": "closed"}) == {"dry_run": True}
+    assert dry.add_issue_comment(world.repo, number, "Not sent") == {"dry_run": True}
+    dry.edit_issue_comment(world.repo, said["id"], "Not sent")
+    assert len(dry.writes) == 4
+    found = world.forge.issue(world.repo, number)
+    assert (found["state"], found["labels"]) == ("open", ["bug"])
+    assert [row["body"] for row in world.forge.issue_comments(world.repo, number)] == ["As it is."]
+    try:
+        world.forge.issue(world.repo, number + 1)
+    except CockpitError:
+        return
+    raise AssertionError("the dry run made an issue, or one that is not there was read")
+
+
+def check_a_missing_issue_is_a_refusal_not_an_empty_answer(world):
+    for ask in (lambda: world.forge.issue(world.repo, 999), lambda: world.forge.issue_comments(world.repo, 999),
+                lambda: world.forge.add_issue_comment(world.repo, 999, "To no one."), lambda: world.forge.update_issue(world.repo, 999, {"state": "closed"})):
+        try:
+            ask()
+        except CockpitError:
+            continue
+        raise AssertionError("an issue that is not there was read or written")
+
+
 def check_it_says_what_it_is_and_what_it_has(world):
     forge = world.forge
     assert forge.kind and forge.me() and forge.repo(world.repo) == f"{forge.org}/{world.repo}" and forge.repo("other/name") == "other/name"
@@ -222,6 +336,7 @@ def check_it_says_what_it_is_and_what_it_has(world):
     assert isinstance(forge.hosts(), list) and isinstance(type(forge).cli_deny(), tuple)
     assert forge.branch_url(world.repo, "work/one").startswith(forge.url(world.repo))
     assert forge.review_url(world.repo, 4, 9).startswith(forge.url(world.repo, 4)) and forge.run_url(world.repo, 5).startswith(forge.url(world.repo))
+    assert forge.issue_url(world.repo, 6) == f"{forge.url(world.repo)}/issues/6"
 
 
 CHECKS = [value for name, value in sorted(globals().items()) if name.startswith("check_")]

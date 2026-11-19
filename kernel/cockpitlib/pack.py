@@ -366,7 +366,7 @@ def _steps() -> tuple:
         ("board_done_days", _board_done_days), ("worktree_gc", _worktree_gc), ("seats", _seats), ("plugins", _plugin_blocks),
         ("tracker", _tracker), ("demo_login_origins", _demo_login_origins), ("forge", _forge), ("outbox", _outbox_policy),
         ("watchers", _watchers), ("perf_export", _perf_export), ("awake", _awake), ("environments", _environments), ("prompts", _prompts),
-        ("advisor", _advisor), ("companions", _companions), ("policy", _policy), ("accounts", _accounts), ("helpers", _helpers),
+        ("advisor", _advisor), ("companions", _companions), ("tracker_repo", _tracker_repo), ("policy", _policy), ("accounts", _accounts), ("helpers", _helpers),
         ("card_kinds", _card_kinds), ("kickoff", _kickoff), ("kickoff_modes", _kickoff_modes), ("plugin_pages", _plugin_pages),
     )
 
@@ -375,7 +375,7 @@ def _steps() -> tuple:
 # leaves the one that waits for it unrun. Every check but the first two waits for the required keys.
 NEEDS = {
     "spellings": (), "required": (),
-    "accounts": ("required", "companions"), "helpers": ("required", "companions"),
+    "accounts": ("required", "companions"), "helpers": ("required", "companions"), "tracker_repo": ("required", "tracker", "companions"),
     "card_kinds": ("required", "companions", "plugins"), "kickoff": ("required", "companions", "plugins"),
     "kickoff_modes": ("required", "companions", "plugins"), "plugin_pages": ("required", "plugins"),
 }
@@ -444,7 +444,10 @@ def batch_project(pack) -> str:
 
 def _require(data) -> None:
     newer = {old: f"{block}.{field}" for old, block, field in SPELLINGS}
+    tracker = data.get("tracker")
     for key in ("name", "board", "github_org", "jira_url", "jira_project", "seats", "providers", "roles", "skills_dir"):
+        if key == "jira_url" and isinstance(tracker, dict) and tracker.get("kind") in TRACKER_KINDS_ON_THE_FORGE:
+            continue   # its tickets are pages of the forge: there is no other URL to give
         if key not in data:
             raise PackError(f"missing {newer[key]} (or its older spelling {key})" if key in newer else f"missing {key}")
 
@@ -1425,10 +1428,14 @@ def _repo_setup(data, repo) -> None:
 VALIDATOR = "cockpit_pack.py"
 
 
-TRACKER_KEYS = {"kind", "url", "project", "auth_env", "issue_type", "command", "summary_max", "connector", "browse_url", "reads", "local"}
-TRACKER_KINDS = ("connector", "rest", "jira", "command", "local")   # the trackers package's NAMES, spelled here so a load imports none
+TRACKER_KEYS = {"kind", "url", "project", "auth_env", "issue_type", "command", "summary_max", "connector", "browse_url", "reads", "local",
+                "repo", "status_labels", "closed_statuses"}
+TRACKER_KINDS = ("connector", "rest", "jira", "command", "local", "github-issues")   # the trackers package's NAMES, spelled here so a load imports none
+TRACKER_KINDS_ON_THE_FORGE = ("github-issues",)   # the kinds whose tickets are the forge's issues
+TRACKER_ISSUE_KEYS = ("repo", "status_labels", "closed_statuses")   # the settings of those kinds alone
+TRACKER_ISSUE_STATES = ("open", "closed")   # the two statuses an issue has with no label: they take none
 TRACKER_READS = ("comments", "me", "status")
-TRACKER_PAGE_FIELDS = ("url", "key", "project")
+TRACKER_PAGE_FIELDS = ("url", "key", "project", "number")
 TRACKER_LOCAL_STATUSES = ("To Do", "In Progress", "In Review", "Done")   # the local tracker's STATUSES, for the same reason
 FORGE_KEYS = {"kind", "host", "local", "org", "human_login", "human_emails", "bots", "mention_tags", "review_labels", "ready_labels", "bump_batch",
               "skip_outdated", "rereview_at_once", "discover_prs", "bumps_shipped_only", "bump_push_prefix", "rereview_job",
@@ -1441,7 +1448,8 @@ def _tracker(data) -> None:
     """tracker: the tracker cockpit writes to. kind connector (the default): Hermes's hosted connector (tracker.connector,
     default jira), signed in with `hermes connectors connect`. kind jira (rest is accepted as another name for it):
     Jira's REST API with the credentials the named environment variables hold. kind command: the pack's own command
-    (argv, {pack} filled), which then receives each intent."""
+    (argv, {pack} filled), which then receives each intent. kind local: tickets kept in files. kind github-issues: the
+    issues of one repo on the pack's forge, <project>-<n> being issue n."""
     raw = data.get("tracker")
     if raw is None:
         return
@@ -1466,10 +1474,10 @@ def _tracker(data) -> None:
         raise PackError("tracker.summary_max is a positive whole number")
     # browse_url: a ticket's page as a template, for a tracker whose pages are not <url>/browse/<key>
     page = raw.get("browse_url")
-    if page is not None and not (isinstance(page, str) and "{key}" in page
+    if page is not None and not (isinstance(page, str) and ("{key}" in page or "{number}" in page)
                                  and set(re.findall(r"\{([^{}]*)\}", page)) <= set(TRACKER_PAGE_FIELDS)):
-        raise PackError("tracker.browse_url is a ticket's page with {key} in it, and {url} or {project} where they go, "
-                        "e.g. '{url}/issues/{key}'")
+        raise PackError("tracker.browse_url is a ticket's page with {key} in it (or {number}, the number the key ends with), and {url} or "
+                        "{project} where they go, e.g. '{url}/issues/{key}'")
     # reads: the read actions the pack's command answers besides summary; one it does not name is never run
     reads = raw.get("reads")
     if reads is not None:
@@ -1492,6 +1500,32 @@ def _tracker(data) -> None:
                 name in known and isinstance(to, list) and all(item in known for item in to) for name, to in moves.items())):
             raise PackError("tracker.local.transitions maps a status to the statuses it may move to, each one of tracker.local.statuses, "
                             "e.g. {To Do: [Doing], Doing: [Done]}")
+    # repo, status_labels, closed_statuses: the issues of the forge as tickets, and the labels that carry a status
+    for key in TRACKER_ISSUE_KEYS:
+        if key in raw and raw.get("kind") not in TRACKER_KINDS_ON_THE_FORGE:
+            raise PackError(f"tracker.{key} is for tracker.kind {TRACKER_KINDS_ON_THE_FORGE[0]}")
+    if "repo" in raw and not (isinstance(raw["repo"], str) and raw["repo"]):
+        raise PackError("tracker.repo names a repo of repos.yaml: the one whose issues are the tickets")
+    labels = raw.get("status_labels")
+    if "status_labels" in raw and not (
+            isinstance(labels, dict) and labels and all(isinstance(text, str) and text.strip() for pair in labels.items() for text in pair)
+            and len({name.strip().lower() for name in labels}) == len(labels) == len({label.strip().lower() for label in labels.values()})
+            and not {name.strip().lower() for name in labels} & set(TRACKER_ISSUE_STATES)):
+        raise PackError("tracker.status_labels maps a status name to the label that carries it, each name and each label once; Open and "
+                        "Closed are an issue's own and take none, e.g. {In Progress: in progress, Done: done}")
+    closed = raw.get("closed_statuses")
+    if "closed_statuses" in raw and not (isinstance(closed, list) and all(isinstance(name, str) and name in (labels or {}) for name in closed)):
+        raise PackError("tracker.closed_statuses lists statuses of tracker.status_labels: the ones a closed issue has, e.g. [Done]")
+
+
+def _tracker_repo(data) -> None:
+    """tracker.repo is a repo of repos.yaml: checked once the pack's repos are read."""
+    raw = data.get("tracker")
+    if not isinstance(raw, dict) or "repo" not in raw:
+        return
+    known = [repo.get("name") for repo in data["repos"]["repos"] if isinstance(repo, dict)]
+    if raw["repo"] not in known:
+        raise PackError(f"tracker.repo names a repo of repos.yaml ({', '.join(str(name) for name in known)}), not {raw['repo']}")
 
 
 def _outbox_policy(data) -> None:

@@ -13,6 +13,10 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
 - **A tracker protocol.** `tracker.kind: local` keeps tickets as files; `tracker.browse_url` is a ticket's page as a
   template; a tracker command may answer reads (`tracker.reads: [comments, me, status]`), which turns the comment watch
   on for it. A pack that sets none of these behaves as before.
+- **GitHub Issues as the tracker.** `tracker.kind: github-issues` makes the issues of one repo the tickets: `GH-12` is
+  issue 12, read and written through the code host the pack already publishes to (with `forge.kind: local`, through
+  files). `tracker.status_labels` and `tracker.closed_statuses` carry more statuses than Open and Closed as labels.
+  `cockpit init --tracker github-issues` writes it. See `docs/customize/tracker-github-issues.md`.
 - **A key registry.** Every key a pack may set is listed as data, with its shape, its default and one sentence on what
   it does. It is held against the validators, both fixture packs and the code that reads each key.
 - **`cockpit pack effective`** prints every setting of the bound pack with the value in force and where it came from;

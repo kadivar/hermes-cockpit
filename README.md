@@ -40,7 +40,7 @@ Cockpit is open source under the GNU Affero General Public License, version 3 or
   shell scripts.
 - **Python** 3.11 or newer, with PyYAML (the plugin's own virtual environment provides it, see below).
 - **git**, and the code host's command line (`gh`), signed in as you.
-- **A tracker**: Jira through Hermes's connector or its REST API, or any tracker through a command of your own.
+- **A tracker**: Jira, GitHub Issues, or your own through a command.
 - **GPG** with a public key, for the vault that holds the lanes' test logins.
 - **ffmpeg** and **ffprobe**, for the video a tester records of a failed scenario.
 

@@ -401,6 +401,54 @@ class GitHubForge(Forge):
                          "title": item.get("title") or ""})
         return rows
 
+    # ---- issues
+    @staticmethod
+    def _issue_view(found: dict) -> dict:
+        return {"number": found.get("number"), "title": found.get("title") or "", "body": found.get("body") or "",
+                "state": found.get("state") or "open",
+                "labels": sorted(str((row.get("name") if isinstance(row, dict) else row) or "") for row in found.get("labels") or []),
+                "author": (found.get("user") or {}).get("login") or "",
+                "assignees": [str((row or {}).get("login") or "") for row in found.get("assignees") or []], "url": found.get("html_url") or ""}
+
+    @staticmethod
+    def _issue_comment_view(found: dict) -> dict:
+        return {"id": found.get("id"), "author": (found.get("user") or {}).get("login") or "", "body": found.get("body") or "",
+                "url": found.get("html_url") or "", "created": found.get("created_at") or "",
+                "updated": found.get("updated_at") or found.get("created_at") or ""}
+
+    def issue(self, repo: str, number) -> dict:
+        found = self.get(f"repos/{self.repo(repo)}/issues/{number}")
+        if not isinstance(found, dict) or not found.get("number"):
+            raise CockpitError(f"no issue {self.repo(repo)}#{number}")
+        if found.get("pull_request") is not None:   # the issues API answers for a pull request too
+            raise CockpitError(f"{self.repo(repo)}#{number} is a pull request, not an issue")
+        return self._issue_view(found)
+
+    def create_issue(self, repo: str, title: str, body: str, labels=(), assignees=()) -> dict:
+        made = self.write("POST", f"repos/{self.repo(repo)}/issues", {"title": title, "body": body or "", **({"labels": list(labels)} if labels else {}),
+                                                                      **({"assignees": list(assignees)} if assignees else {})})
+        return made if self.dry_run else self._issue_view(made if isinstance(made, dict) else {})
+
+    def update_issue(self, repo: str, number, fields: dict) -> dict:
+        unknown = sorted(set(fields) - {"title", "body", "state"})
+        if unknown or fields.get("state", "open") not in ("open", "closed"):
+            raise CockpitError(f"an issue's title, body and state (open, closed) are edited, not {', '.join(unknown) or fields.get('state')}")
+        made = self.write("PATCH", f"repos/{self.repo(repo)}/issues/{number}", dict(fields))
+        return made if self.dry_run else self._issue_view(made if isinstance(made, dict) else {})
+
+    def issue_comments(self, repo: str, number, since=None) -> list:
+        import urllib.parse
+        asked = f"&since={urllib.parse.quote(str(since), safe=':')}" if since else ""
+        found = self.get(f"repos/{self.repo(repo)}/issues/{number}/comments?per_page=100{asked}") or []
+        return [self._issue_comment_view(item) for item in found if isinstance(item, dict) and item.get("id")]
+
+    def add_issue_comment(self, repo: str, number, body: str) -> dict:
+        made = self.write("POST", f"repos/{self.repo(repo)}/issues/{number}/comments", {"body": body})
+        return made if self.dry_run else self._issue_comment_view(made if isinstance(made, dict) else {})
+
+    def edit_issue_comment(self, repo: str, comment_id, body: str) -> None:
+        self.write("PATCH", f"repos/{self.repo(repo)}/issues/comments/{comment_id}", {"body": body})
+
 
 # what a forge answered before the protocol: an object with these may stand in for one (a test's double, a pack's own)
 BEFORE = ("org", "human_login", "dry_run", "writes", "repo", "me", "url", "pr", "pr_for_head", "labels", "checks", "threads")

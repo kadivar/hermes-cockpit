@@ -3,8 +3,9 @@
 """The pack's tracker: which one `tracker.kind` picks, a ticket's link, and the cache of ticket titles.
 
 The protocol and its implementations live in `trackers/` (`base.py` the operations and capabilities, `jira.py` Jira's
-REST API and Hermes's connector, `command.py` the pack's own command, `local.py` tickets in files). tracker.kind picks
-one: `connector` (the default), `jira` (`rest` is accepted as another name for it), `command` or `local`. This module
+REST API and Hermes's connector, `command.py` the pack's own command, `local.py` tickets in files, `github_issues.py`
+the issues of the pack's forge). tracker.kind picks one: `connector` (the default), `jira` (`rest` is accepted as
+another name for it), `command`, `local` or `github-issues`. This module
 is what the rest of the kernel imports: the pack's tracker section read once (`_config`), the tracker made of it
 (`tracker_for`), and the names code written before the package imported from here.
 
@@ -40,8 +41,15 @@ def tracker_kind(config) -> str:
     return "rest" if kind in REST_KINDS else kind
 
 
+def _made(pack, config, *more):
+    """The tracker of that section; one whose tickets live on the pack's forge is made with the pack as well."""
+    if trackers.implementation(trackers.kind_of(config)).over_forge:
+        return trackers.make(config, *more, pack=pack)
+    return trackers.make(config, *more)
+
+
 def tracker_for(pack, dry_run: bool = False):
-    return trackers.make(_config(pack), dry_run)
+    return _made(pack, _config(pack), dry_run)
 
 
 def reader_for(pack):
@@ -58,7 +66,7 @@ def browse(pack, issue: str) -> str:
     """A ticket's page on the pack's tracker."""
     config = _config(pack)
     try:
-        return trackers.make(config).browse_url(issue)
+        return _made(pack, config).browse_url(issue)
     except CockpitError:   # a tracker that cannot be made still has the page its settings spell
         return trackers.link(config, issue)
 

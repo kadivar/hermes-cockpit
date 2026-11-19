@@ -18,12 +18,24 @@ tracker:
 ```
 
 `tracker.kind` is `connector` (the default: Hermes's hosted connector), `jira` (Jira's REST API with the two
-environment names in `tracker.auth_env`; `rest` is accepted as another name for it), `command`, or `local` (tickets
-kept as files, no account needed). Naming `tracker.command` alone makes the kind `command`; `kind: command` without a
-command is refused. `{pack}` is the pack's folder.
+environment names in `tracker.auth_env`; `rest` is accepted as another name for it), `command`, `local` (tickets
+kept as files, no account needed), or `github-issues` (the issues of the code host the pack publishes to: see
+[its recipe](tracker-github-issues.md)). Naming `tracker.command` alone makes the kind `command`; `kind: command`
+without a command is refused. `{pack}` is the pack's folder.
 
-A ticket's link is `<tracker.url>/browse/<key>` unless you give `tracker.browse_url`, a template with `{key}` and,
-where they go, `{url}` and `{project}`: `browse_url: "{url}/issues/{key}"`.
+A ticket's link is `<tracker.url>/browse/<key>` unless you give `tracker.browse_url`, a template with `{key}` (or
+`{number}`, the number the key ends with) and, where they go, `{url}` and `{project}`:
+`browse_url: "{url}/issues/{key}"`.
+
+What each kind has. An intent that needs what the pack's tracker lacks is refused when it is written:
+
+| Capability | `connector`, `jira` | `command` | `local` | `github-issues` |
+|---|---|---|---|---|
+| summary, comment, edit-comment, create, transition, assignee | yes | yes | yes | yes |
+| status, comments, identity (the comment watch needs them) | yes | the ones named in `tracker.reads` | yes | yes |
+| attachments | yes | yes (your command's own) | yes | no |
+| sprint, component | yes | yes (your command's own) | no | no |
+| transition-through (a move by way of another status) | yes | no | yes | no |
 
 To let the comment watch and the standup note read your tracker, name the reads your command answers:
 

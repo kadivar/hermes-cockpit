@@ -164,3 +164,27 @@ def review(full: str, number: int, author: str, state_name: str, body: str = "",
                                   "commit_id": commit, "submitted_at": at, "comments": []}
     save(data)
     return made
+
+
+def issue(full: str, number: int, title: str, body: str = "", state_name: str = "open", labels=(), author: str = "") -> dict:
+    """An issue on the forge, as someone made it there; its author is the human unless named."""
+    data = state()
+    found = {"number": number, "title": title, "body": body, "state": state_name, "user": {"login": author or data.get("me") or "human"},
+             "labels": sorted(labels), "assignees": [], "html_url": f"https://github.com/{full}/issues/{number}", "created_at": "2026-01-01T00:00:00Z",
+             "issue_comments": []}
+    repo(data, full).setdefault("issues", {})[str(number)] = found
+    save(data)
+    return found
+
+
+def issue_comment(full: str, number: int, author: str, body: str) -> int:
+    """A comment someone wrote on an issue, later than every comment before it. Its id."""
+    data = state()
+    held = repo(data, full)["issues"][str(number)]
+    data["next_id"] = int(data.get("next_id") or 5000) + 1
+    data["tick"] = int(data.get("tick") or 0) + 1
+    now = f"2026-01-01T{data['tick'] // 3600:02d}:{data['tick'] // 60 % 60:02d}:{data['tick'] % 60:02d}Z"
+    held["issue_comments"].append({"id": data["next_id"], "body": body, "user": {"login": author}, "created_at": now, "updated_at": now,
+                                   "html_url": f"https://github.com/{full}/issues/{number}#issuecomment-{data['next_id']}"})
+    save(data)
+    return data["next_id"]

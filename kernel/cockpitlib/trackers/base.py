@@ -38,7 +38,7 @@ CAPABILITIES = (SUMMARY, STATUS, COMMENTS, IDENTITY, COMMENT, EDIT_COMMENT, ATTA
                 SPRINT, COMPONENT)
 
 BROWSE_URL = "{url}/browse/{key}"         # a ticket's page when the pack gives no tracker.browse_url
-BROWSE_FIELDS = ("url", "key", "project")
+BROWSE_FIELDS = ("url", "key", "project", "number")
 PAGE = 100                                # comments read per ticket
 
 
@@ -66,11 +66,12 @@ def missing(have, intent_type: str, payload: dict) -> list:
 
 
 def link(config: dict, key: str) -> str:
-    """A ticket's page: tracker.browse_url with {url}, {key} and {project} filled, or <url>/browse/<key>."""
+    """A ticket's page: tracker.browse_url with {url}, {key}, {project} and {number} (the key's last part) filled, or <url>/browse/<key>."""
     key = str(key)
     project = key.rsplit("-", 1)[0] if "-" in key else str(config.get("project") or "")
+    number = key.rsplit("-", 1)[1] if "-" in key else ""
     said = str(config.get("browse_url") or BROWSE_URL)
-    for name, value in (("url", str(config.get("url") or "").rstrip("/")), ("key", key), ("project", project)):
+    for name, value in (("url", str(config.get("url") or "").rstrip("/")), ("key", key), ("project", project), ("number", number)):
         said = said.replace("{" + name + "}", value)
     return said
 
@@ -117,6 +118,7 @@ class Tracker:
 
     kind = ""
     noun = "tracker"     # what a note to the human calls a comment's home
+    over_forge = False   # whether its tickets live on the pack's forge: such a tracker is made with the pack, not its tracker section alone
     HAS = ()
 
     def __init__(self, config, dry_run: bool = False):

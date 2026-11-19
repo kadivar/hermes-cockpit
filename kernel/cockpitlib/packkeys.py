@@ -380,7 +380,8 @@ _TOP = (
     _k("helpers", "path", "The helpers file beside pack.yaml: the dev stack, tunnels and services started from one place.", "helpers.yaml"),
     _k("tracker", "map", "The tracker cockpit writes to and how it signs in.", {"kind": "connector"}, security=True),
     _k("tracker.kind", "str", "How the tracker is reached: Hermes's connector, Jira's REST API (jira; rest is accepted as another name "
-       "for it), the pack's command, or tickets kept in files (local).", "jira", enum=("connector", "rest", "jira", "command", "local"),
+       "for it), the pack's command, tickets kept in files (local), or the issues of the pack's forge (github-issues).", "jira",
+       enum=("connector", "rest", "jira", "command", "local", "github-issues"),
        default=Ref("trackers:DEFAULT"), cases=(("tracker.command", TRUTHY, "command"),),
        when=FALSY, site="trackers/__init__.kind_of", security=True),
     _k("tracker.url", "url", "The tracker's base URL: a ticket's link starts here and its host is a tracker host for the fence; a pack "
@@ -397,9 +398,9 @@ _TOP = (
     _k("tracker.summary_max", "int", "The longest summary a created ticket may have.", 72, min=1),
     _k("tracker.connector", "str", "The Hermes connector a connector tracker uses.", "jira", default="jira", when=FALSY,
        site="trackers/jira.ConnectorTracker.__init__", security=True),
-    _k("tracker.browse_url", "str", "A ticket's page as a template with {key}, and {url} (tracker.url) or {project} (the key's project) "
-       "where they go; <url>/browse/<key> when unset.", "{url}/issues/{key}", default=Ref("trackers.base:BROWSE_URL"), when=FALSY,
-       site="trackers/base.link"),
+    _k("tracker.browse_url", "str", "A ticket's page as a template with {key} or {number} (the number the key ends with), and {url} "
+       "(tracker.url) or {project} (the key's project) where they go; <url>/browse/<key> when unset, and the issue's own page for "
+       "tracker.kind github-issues.", "{url}/issues/{key}", default=Ref("trackers.base:BROWSE_URL"), when=FALSY, site="trackers/base.link"),
     _k("tracker.reads", "list", "The read actions a tracker command answers besides summary (comments, me, status): the comment watch and "
        "the standup note's statuses use them; one not named is never run.", ["comments", "me", "status"], needs=True, security=True),
     _k("tracker.local", "map", "The file-backed tracker's own settings, for tracker.kind local.", {"root": "/srv/tracker"}),
@@ -409,6 +410,12 @@ _TOP = (
        default=Ref("trackers.local:STATUSES"), when=FALSY, site="trackers/local.LocalTracker.__init__"),
     _k("tracker.local.transitions", "map", "The statuses each status of the local tracker may move to; any may follow any when unset.",
        {"To Do": ["In Progress"], "In Progress": ["Done"]}, open=True),
+    _k("tracker.repo", "str", "For tracker.kind github-issues, the repo of repos.yaml whose issues are the tickets (<project>-<n> is "
+       "issue n); the first repo when unset.", "api", needs=True),
+    _k("tracker.status_labels", "map", "For tracker.kind github-issues, the statuses beside Open and Closed, each with the label that "
+       "carries it, in the order they are looked for.", {"In Progress": "in progress", "Done": "done"}, open=True, needs=True),
+    _k("tracker.closed_statuses", "list", "For tracker.kind github-issues, the statuses of tracker.status_labels that a closed issue "
+       "has; the others are an open issue's.", ["Done"], needs=True),
     _k("forge", "map", "Who the human is on the forge and how reviews and bumps are handled there.", {"human_login": "example-dev"}),
     _k("forge.kind", "str", "Which forge the pack publishes to.", "github", enum=("github", "local"), default=Ref("forges:DEFAULT"), when=FALSY,
        site="forges/__init__.kind_of", security=True),

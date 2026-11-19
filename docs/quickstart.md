@@ -50,7 +50,7 @@ are options too:
 |---|---|
 | `--staging-origin URL` | the origin the lanes test on; `staging.yaml` is written only with it |
 | `--tracker-url URL`, `--project KEY` | the tracker's base URL and project key (`tracker.url`, `tracker.project`) |
-| `--tracker command` or `--tracker jira` | `command` (the choice when the starter is copied) wires the starter's `bin/tracker`, a tracker kept in a file, so the pipeline works before a real one is connected; `jira` leaves the tracker to Hermes's connector |
+| `--tracker command`, `--tracker jira` or `--tracker github-issues` | `command` (the choice when the starter is copied) wires the starter's `bin/tracker`, a tracker kept in a file, so the pipeline works before a real one is connected; `jira` leaves the tracker to Hermes's connector; `github-issues` makes the issues of the first repo the tickets (`GH-12` is issue 12; `--project` names another prefix), with no tracker URL: see [customize/tracker-github-issues.md](customize/tracker-github-issues.md) |
 | `--accept-gates` | the suggested test commands are written as each repo's `gates` |
 | `--slots N` | `seats.slots`, 0 to 8 (default 1) |
 | `--pack DIR`, `--no-starter`, `--no-bind`, `--rebind` | another place for the pack; no starter files; no binding; replace a binding to another workspace (a copy of it is kept) |

@@ -353,7 +353,7 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 | Key | Type | Notes | Default | What it does | Example |
 |---|---|---|---|---|---|
 | `tracker` | map | security |  | The tracker cockpit writes to and how it signs in. | `{"kind": "connector"}` |
-| `tracker.kind` | str | one of `connector`, `rest`, `jira`, `command`, `local`; security | `"connector"`; `"command"` when `tracker.command` is set (also when empty or 0) | How the tracker is reached: Hermes's connector, Jira's REST API (jira; rest is accepted as another name for it), the pack's command, or tickets kept in files (local). | `jira` |
+| `tracker.kind` | str | one of `connector`, `rest`, `jira`, `command`, `local`, `github-issues`; security | `"connector"`; `"command"` when `tracker.command` is set (also when empty or 0) | How the tracker is reached: Hermes's connector, Jira's REST API (jira; rest is accepted as another name for it), the pack's command, tickets kept in files (local), or the issues of the pack's forge (github-issues). | `jira` |
 | `tracker.url` | url | older spelling: `jira_url`; security | the value of `jira_url` (also when empty or 0) | The tracker's base URL: a ticket's link starts here and its host is a tracker host for the fence; a pack gives it here or as jira_url. | `https://tracker.example.test` |
 | `tracker.project` | str | older spelling: `jira_project` | the value of `jira_project` (also when empty or 0) | The tracker project key new tickets and the bump batch's ticket are made under; a pack gives it here or as jira_project. | `TASK` |
 | `tracker.auth_env` | list | security |  | The two environment names that hold the email and the API token of a REST tracker. | `["TRACKER_EMAIL", "TRACKER_AUTH"]` |
@@ -361,12 +361,15 @@ Every key a pack may set, by file and by block. `*` stands for a name the pack c
 | `tracker.command` | argv | security |  | The pack's own tracker command ({pack} filled in), which receives each intent. | `["{pack}/bin/tracker"]` |
 | `tracker.summary_max` | int | 1 to … |  | The longest summary a created ticket may have. | `72` |
 | `tracker.connector` | str | security | `"jira"` (also when empty or 0) | The Hermes connector a connector tracker uses. | `jira` |
-| `tracker.browse_url` | str |  | `"{url}/browse/{key}"` (also when empty or 0) | A ticket's page as a template with {key}, and {url} (tracker.url) or {project} (the key's project) where they go; <url>/browse/<key> when unset. | `{url}/issues/{key}` |
+| `tracker.browse_url` | str |  | `"{url}/browse/{key}"` (also when empty or 0) | A ticket's page as a template with {key} or {number} (the number the key ends with), and {url} (tracker.url) or {project} (the key's project) where they go; <url>/browse/<key> when unset, and the issue's own page for tracker.kind github-issues. | `{url}/issues/{key}` |
 | `tracker.reads` | list | security |  | The read actions a tracker command answers besides summary (comments, me, status): the comment watch and the standup note's statuses use them; one not named is never run. | `["comments", "me", "status"]` |
 | `tracker.local` | map |  |  | The file-backed tracker's own settings, for tracker.kind local. | `{"root": "/srv/tracker"}` |
 | `tracker.local.root` | str | security |  | The folder the local tracker keeps its tickets in; tracker/ in the records folder when unset. | `/srv/tracker` |
 | `tracker.local.statuses` | list |  | `["To Do", "In Progress", "In Review", "Done"]` (also when empty or 0) | The local tracker's statuses, the first a new ticket's. | `["To Do", "Doing", "Done"]` |
 | `tracker.local.transitions` | map |  |  | The statuses each status of the local tracker may move to; any may follow any when unset. | `{"In Progress": ["Done"], "To Do": ["In Progress"]}` |
+| `tracker.repo` | str |  |  | For tracker.kind github-issues, the repo of repos.yaml whose issues are the tickets (<project>-<n> is issue n); the first repo when unset. | `api` |
+| `tracker.status_labels` | map |  |  | For tracker.kind github-issues, the statuses beside Open and Closed, each with the label that carries it, in the order they are looked for. | `{"Done": "done", "In Progress": "in progress"}` |
+| `tracker.closed_statuses` | list |  |  | For tracker.kind github-issues, the statuses of tracker.status_labels that a closed issue has; the others are an open issue's. | `["Done"]` |
 
 ### forge
 

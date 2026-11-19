@@ -273,7 +273,7 @@ def cmd_init(argv) -> int:
     except (ValueError, re.error):
         _header("invalid value", usage)
         return 2
-    if len(words) > 1 or not 0 <= count <= 8 or one.get("--tracker", "jira") not in ("jira", "command") or (hosts and "--no-production" in switches) \
+    if len(words) > 1 or not 0 <= count <= 8 or one.get("--tracker", "jira") not in scaffold.TRACKERS or (hosts and "--no-production" in switches) \
             or any(len(found) > 1 for flag, found in values.items() if flag != "--production-host"):
         _header("stray argument" if len(words) > 1 else "invalid value", usage)
         return 2

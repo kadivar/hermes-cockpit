@@ -50,6 +50,16 @@ def pull_of(repo, number):
     return found
 
 
+def stamp(state):
+    """A moment later than every one given before: an issue's comments are told apart by their time."""
+    state["tick"] = int(state.get("tick") or 0) + 1
+    return f"2026-01-01T{state['tick'] // 3600:02d}:{state['tick'] // 60 % 60:02d}:{state['tick'] % 60:02d}Z"
+
+
+def issue_view(issue):
+    return {key: ([{"name": label} for label in value] if key == "labels" else value) for key, value in issue.items() if key != "issue_comments"}
+
+
 def comment_view(comment):
     return {key: comment[key] for key in ("id", "body", "path", "line", "html_url", "user", "position", "pull_request_review_id",
                                           "created_at", "in_reply_to_id") if key in comment}
@@ -91,7 +101,7 @@ def rest(state, method, path, body):
         return [pull for pull in repo["pulls"].values() if pull["state"] == "open" and (not head or pull["head"]["ref"] == head)
                 and (not query.get("base") or pull["base"]["ref"] == query["base"])]
     if rest_path == "/pulls" and method == "POST":
-        number = max([int(key) for key in repo["pulls"]] or [0]) + 1
+        number = max([int(key) for key in [*repo["pulls"], *repo.get("issues", {})]] or [0]) + 1   # issues and pull requests count on together
         pull = {"number": number, "title": body["title"], "body": body.get("body") or "", "draft": bool(body.get("draft")),
                 "user": {"login": me}, "merged": False, "requested_reviewers": [],
                 "head": {"ref": body["head"], "sha": state.get("heads", {}).get(f"{owner}/{name}:{body['head']}", "0" * 40)},
@@ -175,10 +185,48 @@ def rest(state, method, path, body):
             return found["reactions"][-1]
         found["body"] = body["body"]
         return comment_view(found)
+    if rest_path == "/issues" and method == "POST":
+        number = max([int(key) for key in [*repo["pulls"], *repo.get("issues", {})]] or [0]) + 1
+        made = {"number": number, "title": body["title"], "body": body.get("body") or "", "state": "open", "user": {"login": me},
+                "labels": sorted(set(body.get("labels") or [])), "assignees": [{"login": login} for login in body.get("assignees") or []],
+                "html_url": f"{url}/issues/{number}", "created_at": stamp(state), "issue_comments": []}
+        repo.setdefault("issues", {})[str(number)] = made
+        return issue_view(made)
+    one = re.fullmatch(r"/issues/(\d+)", rest_path)
+    if one:
+        found = repo.get("issues", {}).get(one.group(1))
+        if found is None and one.group(1) in repo["pulls"]:   # the issues API answers for a pull request too, and says it is one
+            pull = repo["pulls"][one.group(1)]
+            return {"number": pull["number"], "title": pull["title"], "body": pull["body"], "state": pull["state"], "user": pull["user"],
+                    "labels": [{"name": label} for label in pull["labels"]], "assignees": pull["assignees"], "html_url": pull["html_url"],
+                    "pull_request": {"html_url": pull["html_url"]}}
+        if found is None:
+            fail(f"HTTP 404: no issue {one.group(1)}")
+        if method == "PATCH":
+            found.update({key: body[key] for key in ("title", "body", "state") if key in body})
+        return issue_view(found)
+    said = re.fullmatch(r"/issues/comments/(\d+)", rest_path)
+    if said:
+        found = next((row for held in repo.get("issues", {}).values() for row in held["issue_comments"] if str(row["id"]) == said.group(1)), None)
+        if found is None:
+            fail("HTTP 404: no comment")
+        if method == "PATCH":
+            found.update(body=body["body"], updated_at=stamp(state))
+        return found
     issue = re.fullmatch(r"/issues/(\d+)/(labels|assignees|comments)(?:/(.+))?", rest_path)
     if issue:
-        pull = pull_of(repo, issue.group(1))
+        ticket = repo.get("issues", {}).get(issue.group(1))   # an issue that is not a pull request: its comments carry their times
+        pull = ticket or pull_of(repo, issue.group(1))
         what = issue.group(2)
+        if ticket and what == "comments" and method == "GET":
+            import urllib.parse
+            since = urllib.parse.unquote(query.get("since", ""))
+            return [row for row in ticket["issue_comments"] if row["updated_at"] >= since]
+        if ticket and what == "comments":
+            now = stamp(state)
+            ticket["issue_comments"].append({"id": new_id(state), "body": body["body"], "user": {"login": me}, "created_at": now, "updated_at": now})
+            ticket["issue_comments"][-1]["html_url"] = f"{url}/issues/{ticket['number']}#issuecomment-{ticket['issue_comments'][-1]['id']}"
+            return ticket["issue_comments"][-1]
         if what == "comments" and method == "GET":
             return pull["issue_comments"]
         if what == "labels" and method == "GET":

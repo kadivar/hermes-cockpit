@@ -20,6 +20,10 @@ class World:
     first = ""     # the status of a new ticket
     then = ""      # a status a new ticket can move to
 
+    def page_part(self, key: str) -> str:
+        """What of a ticket's key its page's address carries: the key itself, unless the tracker's pages are numbered otherwise."""
+        return key
+
     def dry(self):
         """The same tracker in a dry run."""
         raise NotImplementedError
@@ -57,7 +61,8 @@ def check_a_ticket_is_made_and_its_summary_and_status_are_read(world):
     second = _ticket(world, "A second one")
     assert second != key and tracker.summary(second) == "A second one"
     assert tracker.statuses([key, second]) == {key: world.first, second: world.first}
-    assert key in tracker.browse_url(key) and tracker.comment_url(key, "7").startswith(tracker.browse_url(key).split("#")[0])
+    assert world.page_part(key) in tracker.browse_url(key) and tracker.browse_url(key) != tracker.browse_url(second)
+    assert tracker.comment_url(key, "7").startswith(tracker.browse_url(key).split("#")[0])
 
 
 def check_a_comment_is_posted_and_listed(world):
@@ -104,11 +109,18 @@ def check_the_comments_since_a_moment_are_the_ones_written_or_edited_from_then_o
     assert {row["id"]: row["text"] for row in later}[first] == "The first note, corrected."
 
 
-def check_a_file_is_attached_with_a_comment(world):
+def check_a_file_is_attached_with_a_comment(world):   # or refused, by a tracker that says it has no attachments
     tracker = world.tracker
     key = _ticket(world)
     path = world.file("evidence/shot-3.txt")
     steps = {}
+    if base.ATTACHMENTS not in tracker.capabilities():   # by what the tracker says it has, never by its kind
+        try:
+            tracker.comment({"ticket": key, "payload": {"issue": key, "body": "See shot-3.txt.", "attach": [path]}}, steps)
+        except base.Unsupported as exc:
+            assert base.ATTACHMENTS in str(exc) and tracker.comments(key) == [], "refused by the capability's name, and nothing was posted"
+            return
+        raise AssertionError("a tracker without attachments took a comment with a file")
     _url, out, made = tracker.comment({"ticket": key, "payload": {"issue": key, "body": "See shot-3.txt.", "attach": [path]}}, steps)
     assert made["comment"] and world.attached(key) == ["shot-3.txt"]
     assert len(tracker.comments(key)) == 1
@@ -129,10 +141,11 @@ def check_a_dry_run_journals_and_writes_nothing(world):
 def check_it_says_what_it_is_and_what_it_has(world):
     tracker = world.tracker
     assert tracker.kind and set(tracker.capabilities()) <= set(base.CAPABILITIES)
-    assert {base.SUMMARY, base.STATUS, base.COMMENTS, base.IDENTITY, base.COMMENT, base.EDIT_COMMENT, base.ATTACHMENTS, base.CREATE,
+    assert {base.SUMMARY, base.STATUS, base.COMMENTS, base.IDENTITY, base.COMMENT, base.EDIT_COMMENT, base.CREATE,
             base.TRANSITION} <= set(tracker.capabilities())
     assert tracker.capabilities() == type(tracker).offers(tracker.config)
-    assert base.missing(tracker.capabilities(), "jira-comment", {"attach": ["a.png"], "comment_id": "7"}) == []
+    lacking = [name for name in (base.ATTACHMENTS,) if name not in tracker.capabilities()]   # the one of these a tracker may lack
+    assert base.missing(tracker.capabilities(), "jira-comment", {"attach": ["a.png"], "comment_id": "7"}) == lacking
     assert tracker.noun and isinstance(tracker.writes, list)
 
 
