@@ -33,6 +33,9 @@ INTENT_SKILLS = {"open-pr": ("open-pr",), "pr-review-submit": ("pr-review",), "p
 PLACEHOLDER_MODEL = "set-a-model"
 REMOTE = re.compile(r"^(?:[a-z+]+://)?(?:[^@/]+@)?(?P<host>[A-Za-z0-9][A-Za-z0-9.-]*\.[A-Za-z]{2,})(?::\d+)?[:/](?P<org>[^/:]+(?:/[^/]+)*)/(?P<name>[^/]+?)(?:\.git)?/?$")
 FORGE_HOST = "github.com"
+ISSUES = "github-issues"                   # the tracker kind whose tickets are the issues of a repo on the pack's forge
+ISSUES_PROJECT = "GH"                      # the prefix of its tickets when init is given no --project
+TRACKERS = ("jira", "command", ISSUES)     # what init --tracker takes
 
 
 # ---------- detection ----------
@@ -223,6 +226,14 @@ def _text(file: str, data: dict, notes=None, head=()) -> str:
     return "\n".join([*(f"# {line}" for line in head), *([""] if head else []), *_emit(file, data, notes or {})]) + "\n"
 
 
+def _tracker(found: dict) -> dict:
+    """The pack's tracker block for the tracker chosen: the issues of the first repo need no URL, the others start a ticket's link at one."""
+    if found["tracker"] == ISSUES:
+        return {"kind": ISSUES, "project": found["project"], **({"repo": found["repos"][0]["name"]} if found["repos"] else {})}
+    return {**({"kind": "command", "command": ["{pack}/bin/tracker"], "reads": ["comments", "me", "status"]} if found["tracker"] == "command" else {}),
+            "url": found["tracker_url"], "project": found["project"]}
+
+
 def files_for(found: dict) -> dict:
     """{file name: text} of the pack for what was detected and answered."""
     from . import packkeys
@@ -232,8 +243,7 @@ def files_for(found: dict) -> dict:
     pack = {
         "name": name, "board": name,
         "forge": {"org": found["org"]},
-        "tracker": {**({"kind": "command", "command": ["{pack}/bin/tracker"], "reads": ["comments", "me", "status"]} if found["tracker"] == "command" else {}),
-                    "url": found["tracker_url"], "project": found["project"]},
+        "tracker": _tracker(found),
         "skills_dir": found["skills_dir"],
         "seats": {"slots": found["slots"], "intake": 1, "reviewer": 1, "analyst": 1},
         "slot_provider": "none",
@@ -320,12 +330,15 @@ def detect(directory: str = "", pack_dir: str = "", slots: int = 1, production_h
     if starter and not have:
         notes.append(f"the starter pack is not in {starter_dir()}: the pack is written without starter skills")
     chosen = tracker or ("command" if starter and os.path.isfile(os.path.join(starter_dir(), "bin", "tracker")) else "jira")
+    if chosen == ISSUES and not repos:
+        notes.append("tracker github-issues: no repo was found to hold the issues; list yours in repos.yaml and name it as tracker.repo in pack.yaml")
     router = next((name for name in ("AGENTS.md", "CLAUDE.md") if os.path.isfile(os.path.join(workspace, name))), "")
     name = re.sub(r"[^a-z0-9-]+", "-", os.path.basename(workspace).lower()).strip("-") or "workspace"
     return {
         "workspace": workspace, "pack": pack_dir, "name": name, "moved_from": where["moved_from"], "repos": repos, "host": host, "org": org or "example",
         "provider": model["provider"], "model": model["model"], "coding": coding, "slots": slots, "production_hosts": list(production_hosts),
-        "no_production": no_production, "tracker": chosen, "tracker_url": tracker_url or "https://tracker.example.test", "project": project or "TASK",
+        "no_production": no_production, "tracker": chosen, "tracker_url": tracker_url or "https://tracker.example.test",
+        "project": project or (ISSUES_PROJECT if chosen == ISSUES else "TASK"),
         "accept_gates": accept_gates, "starter": bool(starter and have), "starter_skills": have,
         "soul": bool(starter and os.path.isfile(os.path.join(starter_dir(), "souls", "common.md"))),
         "skills_dir": ["{pack}/skills"], "agent": {"home": ".", "add_dirs": [], "args": []}, "router": router, "staging_origin": staging_origin,
