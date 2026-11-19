@@ -89,6 +89,10 @@
    "key": "forge.org"
   },
   {
+   "file": "forges/local.py",
+   "key": "forge.org"
+  },
+  {
    "file": "gate.py",
    "key": "jira_project"
   },

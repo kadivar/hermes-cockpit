@@ -223,6 +223,9 @@ def rest(state, method, path, body):
         run = repo["runs"].setdefault(rerun.group(1), {})
         run["reruns"] = run.get("reruns", 0) + 1
         return {}
+    compared = re.fullmatch(r"/compare/(.+)", rest_path)
+    if compared and compared.group(1) in (repo.get("compares") or {}):   # only a comparison a test seeded: any other is still a 404
+        return repo["compares"][compared.group(1)]
     fail(f"HTTP 404: {method} {path}")
 
 

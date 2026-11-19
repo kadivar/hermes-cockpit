@@ -8,7 +8,7 @@ from ..errors import PackError
 from .base import Forge, Unsupported, missing, needs  # noqa: F401 - the protocol's names, for the code that uses a forge
 
 DEFAULT = "github"
-KINDS = {"github": ("github", "GitHubForge")}
+KINDS = {"github": ("github", "GitHubForge"), "local": ("local", "LocalForge")}
 
 
 def kind_of(pack) -> str:
