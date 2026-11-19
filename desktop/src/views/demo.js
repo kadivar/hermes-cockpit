@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { ChatButton } from './chat.js'
 import { copyBtn, CredRows } from '../lib/secret.js'
-import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, selectBox, post, ago, Section, openIde } from '../lib/sdk.js'
+import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, selectBox, post, ago, Section, openIde, openWeb } from '../lib/sdk.js'
 
 // a staging Test run's demo (qa/<T>/demo.json with env: staging): the survey the tester prepared, the steps that are yours,
 // and the test account's login from the vault, shown to you only
 function StagingDemo({ d }) {
-  const open = (url) => CTX.os.openExternal(url)
+  const open = (url) => openWeb(url)
   const steps = d.steps || []
   const apps = d.apps || []
   return h(Section, { title: 'Demo · staging', open: steps.length > 0, extra: (d.links || []).slice(0, 2).map((l) => h('button', { key: l.url, type: 'button', onClick: () => open(l.url), title: l.url, className: 'rounded px-1.5 py-0.5 text-[0.6875rem]', style: { border: `1px solid ${stroke}`, color: 'var(--ui-accent)' } }, 'open ' + (l.label || 'link'))) },
@@ -42,7 +42,7 @@ export function SessionCard({ ticket }) {
     setBusy(true)
     try { const r = await post('/session-login', { ticket, slot: d.slot, user: chosen.user }); setCred({ label, username: r.user, password: r.password }) } catch (e) { host.notifyError(e, 'login failed') } finally { setBusy(false) }
   }
-  const open = (url) => CTX.os.openExternal(url)
+  const open = (url) => openWeb(url)
   return h(Section, { title: `Manual session · slot ${d.slot}`, open: true },
     h('div', { className: 'flex flex-col gap-3 text-xs', 'data-session-card': d.slot },
       h('div', { className: 'grid items-center gap-x-3 gap-y-1', style: { gridTemplateColumns: '9rem 1fr auto' } },
@@ -67,7 +67,7 @@ export function DemoSection({ ticket }) {
   if (ticket && d && d.env === 'staging') return h(StagingDemo, { d })
   if (!ticket || !d || !d.slot) return null
   const refresh = () => qc.invalidateQueries({ queryKey: ['cockpit', 'demo', ticket] })
-  const open = (url) => CTX.os.openExternal(url)
+  const open = (url) => openWeb(url)
   const upApps = (d.apps || []).filter((a) => a.up && a.name !== 'API')
   const act = async (key, path, body, msg) => { setBusy(key); try { const r = await post(path, body); host.notify({ kind: 'success', message: msg || (r && r.out) || 'done' }); refresh() } catch (e) { host.notifyError(e, 'failed') } finally { setBusy('') } }
   const login = d.login

@@ -162,6 +162,19 @@ var post = (path, body) => {
   p.then(() => setTimeout(() => inflight.delete(key), COOLDOWN_MS), () => inflight.delete(key));
   return p;
 };
+var isWeb = (url) => {
+  try {
+    const u = new URL(String(url == null ? "" : url));
+    return (u.protocol === "http:" || u.protocol === "https:") && Boolean(u.host);
+  } catch (e) {
+    return false;
+  }
+};
+var openWeb = (url) => {
+  if (!isWeb(url)) return false;
+  CTX.os.openExternal(String(url));
+  return true;
+};
 var openIde = async (body) => {
   try {
     const r = await post("/open-ide", body);
@@ -185,7 +198,7 @@ var prButtons = (prs) => (prs || []).length ? h("span", { className: "flex flex-
     onClick: (e) => {
       e.stopPropagation();
       haptic("tap");
-      CTX.os.openExternal(p.url);
+      openWeb(p.url);
     },
     title: `${p.title || ""}
 ${p.url}`,
@@ -1006,7 +1019,7 @@ function SecretField({ label, reveal, disabled, why, multiline, card }) {
 
 // src/views/demo.js
 function StagingDemo({ d }) {
-  const open = (url) => CTX.os.openExternal(url);
+  const open = (url) => openWeb(url);
   const steps = d.steps || [];
   const apps = d.apps || [];
   return h(
@@ -1064,7 +1077,7 @@ function SessionCard({ ticket }) {
       setBusy(false);
     }
   };
-  const open = (url) => CTX.os.openExternal(url);
+  const open = (url) => openWeb(url);
   return h(
     Section,
     { title: `Manual session \xB7 slot ${d.slot}`, open: true },
@@ -1106,7 +1119,7 @@ function DemoSection({ ticket }) {
   if (ticket && d && d.env === "staging") return h(StagingDemo, { d });
   if (!ticket || !d || !d.slot) return null;
   const refresh = () => qc.invalidateQueries({ queryKey: ["cockpit", "demo", ticket] });
-  const open = (url) => CTX.os.openExternal(url);
+  const open = (url) => openWeb(url);
   const upApps = (d.apps || []).filter((a) => a.up && a.name !== "API");
   const act = async (key, path, body, msg) => {
     setBusy(key);
@@ -1397,7 +1410,7 @@ function PrBox({ pr, ticket, repo, refresh }) {
       h("div", { className: "font-medium" }, pr.role === "reviewer" ? `PR #${pr.number} by ${pr.author} \xB7 you reviewed it \xB7 ${pr.my_threads ? `${pr.my_threads.resolved}/${pr.my_threads.total} of your threads resolved, ${pr.my_threads.replied} replied` : ""} \xB7 ${pr.merged ? "merged: your review is closed" : pr.state} \xB7 checked ${ago(pr.last_check)} ago` : `PR #${pr.number} \xB7 ${pr.merged ? "merged" : pr.state} \xB7 ${pr.total} comment(s) on the PR \xB7 checked ${ago(pr.last_check)} ago`),
       h("a", { href: pr.url, onClick: (e) => {
         e.preventDefault();
-        CTX.os.openExternal(pr.url);
+        openWeb(pr.url);
       }, style: { color: "var(--ui-accent)" } }, "open on the forge"),
       copyBtn(pr.url, "PR link"),
       pr.new_count && pr.role !== "reviewer" ? h(
@@ -1681,7 +1694,7 @@ function Detail({ id }) {
       r.status !== "reopened" ? btn("Reopen with details", () => setAsk(ask === "reopen" ? null : "reopen"), { accent: true, title: "restart the flow on this ticket with your prompt and evidence; intake proposes and waits for your go" }) : null,
       r.pr ? h("a", { href: r.pr.url, onClick: (e) => {
         e.preventDefault();
-        CTX.os.openExternal(r.pr.url);
+        openWeb(r.pr.url);
       }, className: "text-xs", style: { color: "var(--ui-accent)" } }, "PR on the forge") : null,
       r.pr ? copyBtn(r.pr.url, "PR link") : null,
       btn("Reveal", () => CTX.os.revealPath(r.path))
@@ -1703,7 +1716,7 @@ function Detail({ id }) {
       }, className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: "var(--ui-success, #2a9d5c)", color: "#fff" }, title: "stage 2: submit the pending review with the verdict and a summary you confirm" }, "\u2713 Publish review") : null,
       r.type === "pr-review-submit" && r.status === "posted" && r.review ? h("a", { href: r.review.url, onClick: (e) => {
         e.preventDefault();
-        CTX.os.openExternal(r.review.url);
+        openWeb(r.review.url);
       }, className: "text-xs", style: { color: "var(--ui-accent)" } }, "check it on the forge") : null,
       r.type === "pr-review-submit" && r.status === "posted" ? btn("Discard pending review", () => setAsk(ask === "discard" ? null : "discard"), { danger: true, title: "delete the pending review on the forge; the intent goes back to endorsed (send it back with notes, or post again)" }) : null,
       // a hold that asks nothing is yours to confirm: that is the pane's first button, where Publish is once it is confirmed
@@ -1919,7 +1932,7 @@ function Detail({ id }) {
           ),
           ...r.ci.runs.map((x) => h("div", { key: x.id, className: "flex gap-2" }, h("span", { style: { color: x.conclusion === "success" ? "var(--ui-success, #2a9d5c)" : x.status !== "completed" ? "var(--ui-warning, #c98a00)" : "var(--ui-danger, #d33)" } }, x.conclusion || x.status), h("a", { href: x.url, onClick: (e) => {
             e.preventDefault();
-            CTX.os.openExternal(x.url);
+            openWeb(x.url);
           }, style: { color: "var(--ui-accent)" } }, `${x.workflow} / ${x.name}`), r.ci.cards[String(x.id)] ? h("span", { style: sub }, `\u2192 analyst card ${r.ci.cards[String(x.id)]}`) : null))
         ) : null
       ) : null,
@@ -1935,7 +1948,7 @@ function Detail({ id }) {
           h("div", { className: "font-medium" }, `Published ${ago(r.receipt.time)} ago`),
           r.receipt.url ? h("a", { href: r.receipt.url, onClick: (e) => {
             e.preventDefault();
-            CTX.os.openExternal(r.receipt.url);
+            openWeb(r.receipt.url);
           }, style: { color: "var(--ui-accent)" } }, r.receipt.url) : null,
           r.receipt.output ? h("pre", { className: "whitespace-pre-wrap", style: { ...mono, ...sub } }, String(r.receipt.output).slice(0, 600)) : null
         ) : null,
@@ -2580,7 +2593,7 @@ var bumpPill = (p) => h("button", {
   title: `${p.repo}#${p.number} \xB7 ${p.title || ""}${p.covers && p.covers.length ? " \xB7 " + p.covers.join(", ") : ""}`,
   onClick: (e) => {
     e.stopPropagation();
-    if (p.url) CTX.os.openExternal(p.url);
+    if (p.url) openWeb(p.url);
   },
   className: "rounded px-1 text-[0.6875rem] whitespace-nowrap",
   style: { border: `1px solid ${ACCENT}`, color: ACCENT, background: "rgba(56,139,253,.08)" }
@@ -2648,11 +2661,11 @@ function AdvisoryPanel({ a, onDone }) {
       (a.via || [a.source]).filter(Boolean).join(", "),
       ...Array.isArray(a.sources) ? a.sources.filter((s) => s && s.url).map((s) => h("a", { key: s.url, href: s.url, title: s.url, onClick: (e) => {
         e.preventDefault();
-        CTX.os.openExternal(s.url);
+        openWeb(s.url);
       }, style: { color: ACCENT } }, s.name || s.url)) : [],
       a.url ? h("a", { href: a.url, onClick: (e) => {
         e.preventDefault();
-        CTX.os.openExternal(a.url);
+        openWeb(a.url);
       }, style: { color: ACCENT } }, "open the advisory") : null
     ),
     a.bump_prs && a.bump_prs.length ? h("div", { className: "flex flex-wrap items-center gap-1" }, h("span", { style: sub }, "bump PR(s) in flight: "), ...a.bump_prs.map(bumpPill)) : null,
@@ -2986,7 +2999,7 @@ function ReReviewPanel({ ticket, pr, onDone }) {
       h(TicketTools, { ticket, part: "demo" }),
       (pr.replies || []).length ? h(Section, { title: `The author's replies in your threads (${pr.replies.length})` }, ...pr.replies.map((c, i) => h("div", { key: i, className: "rounded border px-2 py-1", style: { borderColor: stroke } }, h("div", { style: sub }, `${c.author || ""} \xB7 ${c.at ? ago(c.at) + " ago" : ""}`), c.html ? h(RichMd, { html: c.html }) : h("div", { className: "whitespace-pre-wrap" }, (c.body || c.text || "").slice(0, 1200))))) : null,
       h(ClearableTextarea, { value: note, onChange: (e) => setNote(e.target.value), rows: 3, placeholder: "optional note for the reviewer, e.g. the author says everything is addressed; focus on thread 2 and the new migration", className: "rounded border bg-transparent px-2 py-1", style: { borderColor: stroke } }),
-      h("div", { className: "flex gap-1.5" }, h("button", { type: "button", disabled: busy, onClick: go, className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? "working" : "Re-review what changed"), btn("Open PR", () => CTX.os.openExternal(pr.url)))
+      h("div", { className: "flex gap-1.5" }, h("button", { type: "button", disabled: busy, onClick: go, className: "rounded px-2.5 py-0.5 text-xs font-medium", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? "working" : "Re-review what changed"), btn("Open PR", () => openWeb(pr.url)))
     )
   );
 }
@@ -3137,7 +3150,7 @@ function BumpsPanel({ repo, prs, onDone, release }) {
     "div",
     { className: "flex flex-col gap-3 p-3 text-xs" },
     detailHead(`${repo} \xB7 dependency bumps`, { text: `${prs.length} open bump PR(s)`, color: "var(--ui-accent)" }, "found by cockpit bumps, read-only"),
-    h("div", { className: "flex flex-wrap items-center gap-1" }, ...prs.map((p) => h("button", { key: p.number, type: "button", onClick: () => CTX.os.openExternal(p.url), title: `${p.title}
+    h("div", { className: "flex flex-wrap items-center gap-1" }, ...prs.map((p) => h("button", { key: p.number, type: "button", onClick: () => openWeb(p.url), title: `${p.title}
 ${p.url}`, className: "rounded border px-2 py-0.5 text-xs whitespace-nowrap", style: { borderColor: stroke } }, `#${p.number} \u2197 `, h("span", { style: sub }, p.title.length > 48 ? p.title.slice(0, 47) + "\u2026" : p.title)))),
     h("div", { style: sub }, "Nothing has started. Pick the batch and Start: a reviewer card runs the organize-bumps skill (tracker ticket, retarget onto the base branch, rebase, the push, the approval once CI is green), every write comes back here for you to publish. Dismiss what a colleague takes."),
     h("div", { className: "flex flex-col gap-1" }, ...prs.map((p) => h(
@@ -3146,7 +3159,7 @@ ${p.url}`, className: "rounded border px-2 py-0.5 text-xs whitespace-nowrap", st
       h("input", { type: "checkbox", checked: chosen.includes(p.number), onChange: (e) => setChosen(e.target.checked ? [...chosen, p.number] : chosen.filter((n) => n !== p.number)) }),
       h("a", { href: p.url, onClick: (e) => {
         e.preventDefault();
-        CTX.os.openExternal(p.url);
+        openWeb(p.url);
       }, style: mono }, `#${p.number}`),
       h("span", null, p.title),
       h("span", { style: sub }, p.head)
@@ -3282,7 +3295,7 @@ function TrackerNotePanel({ n, onDone }) {
     h(
       "div",
       { className: "flex items-center gap-2" },
-      n.url ? btn("Open in Jira", () => CTX.os.openExternal(n.url), { accent: true, title: n.url }) : null,
+      n.url ? btn("Open in Jira", () => openWeb(n.url), { accent: true, title: n.url }) : null,
       n.url ? copyBtn(n.url, "Jira link") : null,
       h("button", { type: "button", disabled: busy, onClick: dismiss, className: "rounded px-3 py-1 text-xs font-medium disabled:opacity-40", style: { background: "var(--ui-accent)", color: "#fff" } }, busy ? "working" : "Dismiss")
     )
@@ -3645,7 +3658,7 @@ function MergePanel({ m }) {
     h(
       "div",
       { className: "flex items-center gap-2" },
-      m.url ? btn("Open the PR", () => CTX.os.openExternal(m.url), { accent: true, title: m.url }) : null,
+      m.url ? btn("Open the PR", () => openWeb(m.url), { accent: true, title: m.url }) : null,
       m.url ? copyBtn(m.url, "PR link") : null
     ),
     h("div", { style: sub }, "Merge it on the forge when you are ready. The row leaves once the watch sees it merged; each of its tickets then gets its ticket-done row for your ack.")
@@ -4579,7 +4592,7 @@ function ChangeModal({ repo, number, byId, onClose, onSeen, onUnseen }) {
         h("span", { className: "font-medium text-sm" }, `${repo} #${number}`),
         c ? h("span", { className: "truncate" }, c.title) : null,
         c ? h("span", { style: sub }, `${c.author} \xB7 merged ${ago(c.merged_at)} ago`) : null,
-        h("span", { className: "ml-auto flex items-center gap-1" }, c ? btn("PR on the forge", () => CTX.os.openExternal(c.url)) : null, c && !c.seen ? btn("Mark as seen", onSeen, { accent: true }) : null, c && c.seen ? btn("Undo seen", onUnseen) : null, btn("\u2715 close", onClose))
+        h("span", { className: "ml-auto flex items-center gap-1" }, c ? btn("PR on the forge", () => openWeb(c.url)) : null, c && !c.seen ? btn("Mark as seen", onSeen, { accent: true }) : null, c && c.seen ? btn("Undo seen", onUnseen) : null, btn("\u2715 close", onClose))
       ),
       h(
         "div",
