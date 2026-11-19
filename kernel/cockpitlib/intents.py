@@ -98,8 +98,14 @@ def is_intent_file(name: str) -> bool:
 
 
 def path_of(iid: str) -> str:
+    """The intent's file: <ticket>/<name>, each one path segment. An id that names another place is no intent."""
+    from .errors import CockpitError
+    from .paths import segment
     ticket, name = iid.split("/", 1)
-    return os.path.join(outbox(), ticket, name + ".json")
+    try:
+        return os.path.join(outbox(), segment(ticket), segment(name) + ".json")
+    except CockpitError as exc:
+        raise FileNotFoundError(f"no intent {iid}") from exc
 
 
 def load(iid: str):
@@ -159,11 +165,20 @@ def next_seq(ticket: str) -> str:
 
 
 def check_ticket(ticket: str, pattern: str) -> str:
-    if not TICKET_RE.match(ticket or ""):
+    """The key, when it is a ticket key of the kernel's shape and of the pack's. The whole key is read: a trailing line
+    break or anything that is not text is refused."""
+    if not isinstance(ticket, str) or not TICKET_RE.fullmatch(ticket):
         raise CockpitError(f"bad ticket {ticket!r}")
     if pattern and not re.match(pattern, ticket):
         raise CockpitError(f"bad ticket {ticket!r}")
     return ticket
+
+
+def ticket_folder(root: str, ticket: str, pack=None) -> str:
+    """The ticket's folder under that root. The key is checked as the outbox checks it and the folder cannot lie
+    outside the root: a path, a dot name or an empty key never names a folder to write or remove."""
+    from .paths import inside
+    return inside(root, check_ticket(ticket, (pack or {}).get("ticket_pattern")), what="ticket")
 
 
 def check_payload(kind: str, payload) -> dict:

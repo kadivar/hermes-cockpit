@@ -132,5 +132,35 @@ def chat_dir() -> str:
     return os.path.join(records(), "chat")
 
 
+def segment(name, what: str = "name") -> str:
+    """A name that is one path segment. An empty name, a dot name, or one with a separator or a NUL is refused: joined
+    to a folder it would name another place."""
+    from .errors import CockpitError
+    text = name if isinstance(name, str) else ""
+    if not text or text in (".", "..") or any(mark in text for mark in ("/", "\\", "\x00")):
+        raise CockpitError(f"bad {what} {name!r}")
+    return text
+
+
+def inside(root: str, *names, what: str = "name") -> str:
+    """The path of those names under the root, each one segment. A path that a link takes out of the root is refused."""
+    from .errors import CockpitError
+    path = os.path.join(root, *[segment(name, what) for name in names])
+    if not os.path.realpath(path).startswith(os.path.realpath(root) + os.sep):
+        raise CockpitError(f"bad {what} {names[-1]!r}: it leads outside {root}")
+    return path
+
+
+def within(root: str, relative, what: str = "name") -> str:
+    """That relative path under the root (a repository may be named group/name). One that is absolute, holds a NUL, or
+    climbs or is linked out of the root is refused."""
+    from .errors import CockpitError
+    text = relative if isinstance(relative, str) else ""
+    path = os.path.join(root, text)
+    if not text or "\x00" in text or os.path.isabs(text) or not os.path.realpath(path).startswith(os.path.realpath(root) + os.sep):
+        raise CockpitError(f"bad {what} {relative!r}")
+    return path
+
+
 def receipt_log() -> str:
     return os.path.join(outbox(), "_published.log")

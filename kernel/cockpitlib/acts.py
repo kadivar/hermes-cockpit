@@ -16,7 +16,8 @@ from .errors import CockpitError, Conflict
 from .gh import ForgeError, run_json
 from .halt import clear, write
 from .kanban import BoardWrites, archive_ticket_cards, board_cards, card_title, db_path, delete_ticket_cards, open_twin, ticket_of
-from .paths import PLUGIN_ROOT, outbox, platform_dir, qa, watch_dir, wt
+from .intents import check_ticket, ticket_folder
+from .paths import PLUGIN_ROOT, inside, outbox, platform_dir, qa, segment, watch_dir, within, wt
 from .worktree import dest, list_worktrees, repo_source
 
 RUNNING = ("in_progress", "running", "claimed")
@@ -748,8 +749,7 @@ def keep_created(ticket: str, name: str, body, pack=None) -> dict:
     label = (name or "").strip()
     if not label:
         raise CockpitError("created data needs a name")
-    from .paths import qa
-    folder = os.path.join(qa(), ticket, "created")
+    folder = os.path.join(ticket_folder(qa(), ticket, pack), "created")
     os.makedirs(folder, exist_ok=True)
     safe = "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in label)
     origin = _public_origin(pack)
@@ -761,8 +761,7 @@ def keep_created(ticket: str, name: str, body, pack=None) -> dict:
 
 def snapshot_settings(ticket: str, settings: dict) -> dict:
     """Remember the settings that already existed before the run."""
-    from .paths import qa
-    folder = os.path.join(qa(), ticket)
+    folder = ticket_folder(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, "settings-before.json")
     open(path, "w", encoding="utf-8").write(json.dumps(settings or {}))
@@ -771,8 +770,7 @@ def snapshot_settings(ticket: str, settings: dict) -> dict:
 
 def cleanup_settings(ticket: str) -> dict:
     """Put back only settings that already existed. Created data is left in place."""
-    from .paths import qa
-    path = os.path.join(qa(), ticket, "settings-before.json")
+    path = os.path.join(ticket_folder(qa(), ticket), "settings-before.json")
     if not os.path.isfile(path):
         return {}
     try:
@@ -1269,6 +1267,9 @@ def snapshot(pack, ticket) -> list:
 
 
 def remove_worktrees(pack, ticket) -> list:
+    """Every checkout of the ticket, then its folder. The name is one folder under the worktree root (the collector
+    passes whatever folder it listed), never a path out of it."""
+    base = inside(wt(), ticket, what="ticket")
     removed = []
     for path in list_worktrees(ticket):
         repo = os.path.basename(path)
@@ -1281,7 +1282,6 @@ def remove_worktrees(pack, ticket) -> list:
         if os.path.isdir(path):
             shutil.rmtree(path)
         removed.append(path)
-    base = os.path.join(wt(), ticket)
     if os.path.isdir(base):
         try:
             os.rmdir(base)
@@ -1317,6 +1317,7 @@ def drop_branches(snap, force) -> tuple:
 
 
 def archive_ticket(pack, ticket) -> dict:
+    check_ticket(ticket, (pack or {}).get("ticket_pattern"))
     refuse_busy(pack, ticket)
     ids = archive_ticket_cards(pack["board"], ticket)
     removed = remove_worktrees(pack, ticket)
@@ -1326,12 +1327,15 @@ def archive_ticket(pack, ticket) -> dict:
 
 
 def delete_ticket(pack, ticket, force=False) -> dict:
+    """The ticket's checkouts, branches, cards and records go. Only a ticket key names what goes: the two record
+    folders are the key's own, under the records, before anything is touched."""
+    folders = (ticket_folder(qa(), ticket, pack), ticket_folder(outbox(), ticket, pack))
     snap = snapshot(pack, ticket)
     refuse_busy(pack, ticket)
     remove_worktrees(pack, ticket)
     kept, deleted = drop_branches(snap, force)
     ids = delete_ticket_cards(pack["board"], ticket)
-    for folder in (os.path.join(qa(), ticket), os.path.join(outbox(), ticket)):
+    for folder in folders:
         if os.path.isdir(folder):
             shutil.rmtree(folder)
     end_chat(ticket)
@@ -1935,7 +1939,7 @@ def write_verdict(repo, number, text: str) -> dict:
         raise CockpitError("repo and number")
     if not body:
         raise CockpitError("verdict")
-    path = os.path.join(changes_dir(), f"{repo}-{number}.json")
+    path = within(changes_dir(), f"{repo}-{number}.json", "repo")
     record = _read(path)
     if not record:
         raise CockpitError("no change")
@@ -1951,6 +1955,7 @@ def mark_seen(pack, repo, number, mark_all=False) -> dict:
         names = [name for name in os.listdir(folder) if name.endswith(".json")]
     elif repo and number:
         names = [f"{repo}-{number}.json"]
+        within(folder, names[0], "repo")
     else:
         raise CockpitError("repo and number")
     marked = []
@@ -1970,6 +1975,7 @@ def mark_unseen(repo, number, mark_all=False) -> dict:
         names = [name for name in os.listdir(folder) if name.endswith(".json")]
     elif repo and number:
         names = [f"{repo}-{number}.json"]
+        within(folder, names[0], "repo")
     else:
         raise CockpitError("repo and number")
     for name in names:
@@ -1981,7 +1987,7 @@ def mark_unseen(repo, number, mark_all=False) -> dict:
 
 
 def change_detail(repo, number) -> dict:
-    path = os.path.join(changes_dir(), f"{repo}-{number}.json")
+    path = within(changes_dir(), f"{repo}-{number}.json", "repo")
     record = _read(path)
     if not record:
         return {"repo": repo, "number": number, "diff": "", "seen": False}
@@ -2034,7 +2040,8 @@ def node_diff(pack, node_id, days=7) -> dict:
 
 
 def _pr_path(ticket, repo, number) -> str:
-    return os.path.join(qa(), ticket, "pr", f"{repo}-{number}.json")
+    """The watch record of that pull request. A ticket or a repository that is a path is refused."""
+    return within(os.path.join(qa(), segment(ticket, "ticket") if ticket else "", "pr"), f"{repo}-{number}.json", "repo")
 
 
 def acknowledge_closed(pack) -> list:
@@ -2078,7 +2085,7 @@ def forget_pr(ticket, repo, number) -> dict:
     removed = []
     for path in (
         _pr_path(ticket, repo, number),
-        os.path.join(platform_dir(), "pr", f"{repo}-{number}.json"),
+        within(os.path.join(platform_dir(), "pr"), f"{repo}-{number}.json", "repo"),
     ):
         if os.path.isfile(path):
             os.remove(path)
@@ -2695,7 +2702,7 @@ def save_demo(ticket, record, slot: int = 1) -> dict:
                 secret[key] = value
             continue
         clean[key] = value
-    folder = os.path.join(qa(), ticket)
+    folder = ticket_folder(qa(), ticket)
     os.makedirs(folder, exist_ok=True)
     _write(os.path.join(folder, "demo.json"), clean)
     if secret:

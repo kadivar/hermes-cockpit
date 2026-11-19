@@ -1,6 +1,7 @@
 """Page routes. Identity comes from the pack. An empty object is not a response."""
 import json
 import os
+import re
 import time
 
 from fastapi import HTTPException, Request
@@ -131,6 +132,60 @@ def _act(fn):
     except CockpitError as exc:
         status = exc.exit_code if exc.exit_code >= 400 else 400
         raise HTTPException(status, str(exc)) from exc
+
+
+def _ticket(pack, value, blank=False, also=()) -> str:
+    """The ticket a request names, checked as the outbox checks it: it names a folder under the records, never a path.
+    Anything else is a 400. `blank` lets a request name none; `also` lists the words a route reads beside a key."""
+    if (blank and value in (None, "")) or (also and value in also):
+        return value or ""
+    from cockpitlib.intents import check_ticket
+    try:
+        return check_ticket(value, (pack or {}).get("ticket_pattern"))
+    except CockpitError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+def _chat(value) -> str:
+    """The chat a request names: the human's own, or a ticket's by its folder name. A chat is kept under that name, so
+    one that is a path is a 400."""
+    from cockpitlib.paths import segment
+    try:
+        return segment(value or "own", "ticket")
+    except CockpitError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+REPO_NAME = re.compile(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*")
+SHA = re.compile(r"[0-9A-Fa-f]{1,64}")
+
+
+def _repo(value) -> str:
+    """The repository a request names, if any: a name, or group/name, of letters, digits, dot, dash and underscore.
+    A dot name or anything else could climb out of a record folder: 400."""
+    if value in (None, ""):
+        return ""
+    if not isinstance(value, str) or not REPO_NAME.fullmatch(value) or any(part in (".", "..") for part in value.split("/")):
+        raise HTTPException(400, f"bad repo {value!r}")
+    return value
+
+
+def _number(value):
+    """The pull-request number a request names, as it was sent: digits only, never text that becomes part of a path."""
+    if value in (None, "", 0):
+        return 0
+    if isinstance(value, bool) or not isinstance(value, (int, str)) or not str(value).isdigit():
+        raise HTTPException(400, f"bad number {value!r}")
+    return value
+
+
+def _sha(value) -> str:
+    """The commit a request names, if any: hexadecimal only."""
+    if value in (None, ""):
+        return ""
+    if not isinstance(value, str) or not SHA.fullmatch(value):
+        raise HTTPException(400, f"bad sha {value!r}")
+    return value
 
 
 def _node_counts(tree, changes, days) -> tuple:
@@ -535,9 +590,7 @@ def mount(router):
         ticket = str(body.get("ticket") or "").strip()
         if not ticket:
             raise HTTPException(400, "missing ticket")
-        from cockpitlib.intents import TICKET_RE
-        if not TICKET_RE.match(ticket):   # the ticket names a folder under qa/: never a path
-            raise HTTPException(400, f"bad ticket {ticket!r}")
+        ticket = _ticket(pack, ticket)   # the ticket names a folder under qa/: never a path
         name = os.path.basename(body.get("name") or "note.txt")
         if "b64" in body:   # a file chosen or pasted in the page (bytes): qa/<ticket>/human/<stamp>/<name>
             import base64
@@ -599,7 +652,7 @@ def mount(router):
         try:
             made = continue_ticket(
                 pack,
-                body.get("ticket") or "",
+                _ticket(pack, body.get("ticket"), blank=True),
                 body.get("prompt") or "",
                 body.get("evidence") or [],
                 body.get("kind") or "reopen",
@@ -682,6 +735,7 @@ def mount(router):
         """The diff pane: an intent's push against the base (rc), against origin (origin), the pair's real change after
         its rebase step (change) or the rebase itself (rebase); or a ticket checkout against the base or origin. Read-only."""
         pack = _guard()
+        ticket, repo = _ticket(pack, ticket, blank=True), _repo(repo)
         from cockpitlib import diffs
 
         def empty(exc):   # no checkout yet: the pane says so instead of failing
@@ -713,11 +767,13 @@ def mount(router):
     def fetch(body: dict):
         pack = _guard()
         from cockpitlib.acts import fetch_ref
-        return _act(lambda: fetch_ref(pack, body.get("repo") or "", body.get("branch") or "", body.get("ticket") or ""))
+        ticket, repo = _ticket(pack, body.get("ticket"), blank=True), _repo(body.get("repo"))
+        return _act(lambda: fetch_ref(pack, repo, body.get("branch") or "", ticket))
 
     @router.get("/worktrees")
     def worktrees(ticket: str = ""):
         pack = _guard()
+        ticket = _ticket(pack, ticket, blank=True)
         from cockpitlib.worktree import list_worktrees, ticket_checkouts
         return {"worktrees": ticket_checkouts(ticket, pack) if ticket else list_worktrees()}
 
@@ -726,7 +782,7 @@ def mount(router):
         """The IDE on a ticket's worktrees, from any pane of the ticket (an intent's pane names the intent). A ticket with
         no worktree yet says so."""
         pack = _guard()
-        ticket = body.get("ticket") or ""
+        ticket = _ticket(pack, body.get("ticket"), blank=True)
         if not ticket and body.get("id"):
             from cockpitlib.intents import load
             try:
@@ -789,19 +845,21 @@ def mount(router):
     def platform_change(repo: str = "", number: int = 0):
         _guard()
         from cockpitlib.acts import change_detail
-        return change_detail(repo, number)
+        return change_detail(_repo(repo), number)
 
     @router.post("/platform-verdict")
     def platform_verdict(body: dict):
         _guard()
         from cockpitlib.acts import write_verdict
-        return _act(lambda: write_verdict(body.get("repo") or "", body.get("number") or 0, body.get("text") or ""))
+        repo, number = _repo(body.get("repo")), _number(body.get("number"))
+        return _act(lambda: write_verdict(repo, number, body.get("text") or ""))
 
     @router.post("/platform-seen")
     def platform_seen(body: dict):
         pack = _guard()
         from cockpitlib.acts import mark_seen
-        return _act(lambda: mark_seen(pack, body.get("repo") or "", body.get("number") or 0, mark_all=bool(body.get("all"))))
+        repo, number = _repo(body.get("repo")), _number(body.get("number"))
+        return _act(lambda: mark_seen(pack, repo, number, mark_all=bool(body.get("all"))))
 
     @router.post("/platform-scan")
     def platform_scan(body: dict):
@@ -838,7 +896,8 @@ def mount(router):
     def pr_treat(body: dict):
         pack = _guard()
         from cockpitlib.acts import treat_pr
-        return _act(lambda: treat_pr(pack, body.get("ticket") or "", body.get("repo") or "", body.get("number") or 0, body.get("note") or ""))
+        ticket, repo, number = _ticket(pack, body.get("ticket"), blank=True), _repo(body.get("repo")), _number(body.get("number"))
+        return _act(lambda: treat_pr(pack, ticket, repo, number, body.get("note") or ""))
 
     @router.get("/advisories")
     def advisories():
@@ -879,52 +938,59 @@ def mount(router):
 
     @router.post("/pr-forget")
     def pr_forget(body: dict):
-        _guard()
+        pack = _guard()
         from cockpitlib.acts import forget_pr
-        return _act(lambda: forget_pr(body.get("ticket") or "", body.get("repo") or "", body.get("number") or 0))
+        ticket, repo, number = _ticket(pack, body.get("ticket"), blank=True), _repo(body.get("repo")), _number(body.get("number"))
+        return _act(lambda: forget_pr(ticket, repo, number))
 
     @router.post("/pr-seen")
     def pr_seen(body: dict):
-        _guard()
+        pack = _guard()
         from cockpitlib.acts import mark_pr_seen
-        return _act(lambda: mark_pr_seen(body.get("ticket") or "", body.get("repo") or "", body.get("number") or 0))
+        ticket, repo, number = _ticket(pack, body.get("ticket"), blank=True), _repo(body.get("repo")), _number(body.get("number"))
+        return _act(lambda: mark_pr_seen(ticket, repo, number))
 
     @router.post("/ci-mark")
     def ci_mark(body: dict):
         pack = _guard()
         from cockpitlib.acts import mark_ci
+        ticket, repo, sha = _ticket(pack, body.get("ticket"), blank=True), _repo(body.get("repo")), _sha(body.get("sha"))
         return _act(lambda: mark_ci(
             pack,
-            body.get("ticket") or "",
-            body.get("sha") or "",
+            ticket,
+            sha,
             body.get("verdict") or "",
-            body.get("repo") or "",
+            repo,
             body.get("run_id") or "",
         ))
 
     @router.post("/ci-forget")
     def ci_forget(body: dict):
-        _guard()
+        pack = _guard()
         from cockpitlib.acts import forget_ci
-        return _act(lambda: forget_ci(body.get("ticket") or "", body.get("sha") or ""))
+        ticket, sha = _ticket(pack, body.get("ticket"), blank=True), _sha(body.get("sha"))
+        return _act(lambda: forget_ci(ticket, sha))
 
     @router.post("/ci-dismiss")
     def ci_dismiss(body: dict):
         pack = _guard()
         from cockpitlib.acts import dismiss_ci
-        _health("ci-watch", detail=f"dismiss {body.get('ticket')}")
-        return _act(lambda: dismiss_ci(pack, body.get("ticket") or "", body.get("repo") or "", body.get("sha") or ""))
+        ticket, repo, sha = _ticket(pack, body.get("ticket"), blank=True), _repo(body.get("repo")), _sha(body.get("sha"))
+        _health("ci-watch", detail=f"dismiss {ticket}")
+        return _act(lambda: dismiss_ci(pack, ticket, repo, sha))
 
     @router.post("/pr-rereview")
     def pr_rereview(body: dict):
         pack = _guard()
         from cockpitlib.prwatch import request_rereview
-        return _act(lambda: request_rereview(pack, body.get("ticket") or "", body.get("repo") or "", body.get("number") or 0,
+        ticket, repo, number = _ticket(pack, body.get("ticket"), blank=True), _repo(body.get("repo")), _number(body.get("number"))
+        return _act(lambda: request_rereview(pack, ticket, repo, number,
                                              body.get("note") or "", supersede=body.get("supersede") or ""))
 
     @router.get("/pr")
     def pr(repo: str = "", number: int = 0, ticket: str = ""):
         pack = _guard()
+        ticket, repo = _ticket(pack, ticket, blank=True), _repo(repo)
         from cockpitlib.acts import pr_state
         state = pr_state(ticket, repo, number)
         state["org"] = pack["github_org"]
@@ -933,6 +999,7 @@ def mount(router):
     @router.get("/pr-diff")
     def pr_diff(repo: str = "", number: int = 0, ticket: str = "", mode: str = ""):
         pack = _guard()
+        ticket, repo = _ticket(pack, ticket, blank=True), _repo(repo)
         from cockpitlib.acts import checkout_diff, compare_diff_text, pr_diff_text, pr_state
         state = pr_state(ticket, repo, number) if ticket else {}
         reviewed = str(state.get("reviewed_sha") or "")
@@ -984,6 +1051,7 @@ def mount(router):
     @router.get("/ticket")
     def ticket(ticket: str):
         pack = _guard()
+        ticket = _ticket(pack, ticket)
         from cockpitlib.halt import halted
         row = _ticket_index(pack, only=ticket).get(ticket) or _ticket_row(ticket, [], [])
         row["halted"] = bool(halted(ticket))
@@ -1005,7 +1073,7 @@ def mount(router):
     @router.post("/ticket-archive")
     def ticket_archive(body: dict):
         pack = _guard()
-        ticket = body.get("ticket") or ""
+        ticket = _ticket(pack, body.get("ticket"))
         if body.get("confirm") != ticket:
             raise HTTPException(400, "confirm=<ticket> required")
         from cockpitlib.acts import archive_ticket
@@ -1015,7 +1083,7 @@ def mount(router):
     def ticket_halt(body: dict):
         pack = _guard()
         from cockpitlib.acts import halt_ticket
-        ticket = body.get("ticket") or ""
+        ticket = _ticket(pack, body.get("ticket"))
         if body.get("confirm") != ticket:
             raise HTTPException(400, "confirm=<ticket> required")
         lines = _act(lambda: halt_ticket(pack, ticket, body.get("note") or ""))
@@ -1023,16 +1091,16 @@ def mount(router):
 
     @router.post("/ticket-resume")
     def ticket_resume(body: dict):
-        _guard()
+        pack = _guard()
         from cockpitlib.acts import resume_ticket
-        ticket = body.get("ticket") or ""
+        ticket = _ticket(pack, body.get("ticket"))
         return {"ok": True, "out": resume_ticket(ticket)}
 
     @router.post("/ticket-delete")
     def ticket_delete(body: dict):
         pack = _guard()
         from cockpitlib.acts import delete_ticket
-        ticket = body.get("ticket") or ""
+        ticket = _ticket(pack, body.get("ticket"))
         if body.get("confirm") != ticket:
             raise HTTPException(400, "confirm=<ticket> required")
         return _act(lambda: delete_ticket(pack, ticket, force=bool(body.get("force"))))
@@ -1073,7 +1141,8 @@ def mount(router):
     def platform_unseen(body: dict):
         _guard()
         from cockpitlib.acts import mark_unseen
-        return _act(lambda: mark_unseen(body.get("repo") or "", body.get("number") or 0, bool(body.get("all"))))
+        repo, number = _repo(body.get("repo")), _number(body.get("number"))
+        return _act(lambda: mark_unseen(repo, number, bool(body.get("all"))))
 
     @router.post("/login-rejected")
     def login_rejected(body: dict):
@@ -1251,6 +1320,7 @@ def mount(router):
         ticket = str(body.get("ticket") or row.get("ticket") or "").strip()
         if not ticket:
             raise HTTPException(400, "missing ticket")
+        ticket = _ticket(pack, ticket)
         note = str(body.get("note") or "").strip()
         why = (f"The {row.get('type')} you wrote on card {row.get('card') or '?'} was refused and nothing went out: {row.get('reason')}\n"
                if row else "")
@@ -1406,8 +1476,9 @@ def mount(router):
         if action == "handoff":
             out = _act(lambda: session_handoff(pack, body.get("slot") or 1, body.get("lane") or ""))
             return {"ok": True, "session": {"action": action, "out": out}}
-        out = _act(lambda: session_open(pack, body.get("slot") or "auto", body.get("ticket") or ""))
-        return {"ok": True, "session": {"action": "open", "out": out, "ticket": body.get("ticket") or ""}}
+        ticket = _ticket(pack, body.get("ticket"), blank=True)
+        out = _act(lambda: session_open(pack, body.get("slot") or "auto", ticket))
+        return {"ok": True, "session": {"action": "open", "out": out, "ticket": ticket}}
 
     @router.get("/slots")
     def slots():
@@ -1432,6 +1503,7 @@ def mount(router):
     @router.get("/demo")
     def demo(ticket: str = ""):
         pack = _guard()
+        ticket = _ticket(pack, ticket, blank=True)
         record = {}
         path = os.path.join(qa(), ticket, "demo.json") if ticket else ""
         if path and os.path.isfile(path):
@@ -1501,13 +1573,14 @@ def mount(router):
     @router.post("/demo")
     def demo_write(body: dict):
         """The lane writes the demo record. A secret is stored on the slot, not in the file."""
-        _guard()
+        pack = _guard()
         ticket = str((body or {}).get("ticket") or "").strip()
         if not ticket:
             raise HTTPException(400, "missing ticket")
+        ticket = _ticket(pack, ticket)
         from cockpitlib.acts import save_demo
         slot = body.get("slot") or 1
-        clean = save_demo(ticket, body, int(slot))
+        clean = _act(lambda: save_demo(ticket, body, int(slot)))
         return {"ok": True, "ticket": ticket, "record": clean}
 
     @router.post("/created")
@@ -1517,6 +1590,7 @@ def mount(router):
         ticket = str((body or {}).get("ticket") or "").strip()
         if not ticket:
             raise HTTPException(400, "missing ticket")
+        ticket = _ticket(pack, ticket)
         from cockpitlib.acts import keep_created
         saved = _act(lambda: keep_created(ticket, (body or {}).get("name") or "", body.get("body"), pack))
         return {"ok": True, "ticket": ticket, "name": saved["name"], "link": saved["link"]}
@@ -1528,6 +1602,7 @@ def mount(router):
         ticket = str((body or {}).get("ticket") or "").strip()
         if not ticket:
             raise HTTPException(400, "missing ticket")
+        ticket = _ticket(pack, ticket)
         from cockpitlib.acts import run_listed
         line = _act(lambda: run_listed(ticket, (body or {}).get("request") or "", pack))
         return {"ok": True, "ticket": ticket, "request": line}
@@ -1536,7 +1611,7 @@ def mount(router):
     def demo_login(body: dict):
         pack = _guard()
         from cockpitlib.slots import provider_for, write_slot_secret
-        ticket = body.get("ticket") or ""
+        ticket = _ticket(pack, body.get("ticket"), blank=True)
         user = body.get("user") or ""
         login = provider_for(pack.get("slot_provider"), pack).login(ticket, user)
         slot = int(body.get("slot") or 1)
@@ -1563,6 +1638,7 @@ def mount(router):
         """While the human's manual session on this ticket is open: the slot's app addresses and the logins to pick from, with the
         one the slot holds now. Closed (or no card in the pack): {open: false}."""
         pack = _guard()
+        ticket = _ticket(pack, ticket, blank=True)
         from cockpitlib.slots import read_owner, read_slot_secret, read_ticket
         spec = (pack.get("slots") or {}).get("session_card") or {}
         count = max(1, int((pack.get("seats") or {}).get("slots") or 1))
@@ -1588,6 +1664,7 @@ def mount(router):
         user = str(body.get("user") or "")
         if not ticket or not user:
             raise HTTPException(400, "ticket and user")
+        ticket = _ticket(pack, ticket)
         slot = int(body.get("slot") or 1)
         login = _act(lambda: provider_for(pack.get("slot_provider"), pack).login(ticket, user))
         if not login.get("password"):
@@ -1602,15 +1679,16 @@ def mount(router):
         from cockpitlib.acts import resolve_slot
         from cockpitlib.slots import provider_for
         provider = provider_for(pack.get("slot_provider"), pack)
+        ticket, repo = _ticket(pack, body.get("ticket"), blank=True), _repo(body.get("repo"))
         number = _act(lambda: resolve_slot(pack, body.get("slot") or "auto"))
         words = (pack.get("slots") or {}).get("start_repo")
         if words and body.get("repo"):   # the pack starts the one app the card names, not the slot's whole stack
             from cockpitlib.slots import CommandProvider
-            ran = _act(lambda: CommandProvider(pack).run("start-repo", number, body.get("ticket") or "", words=words, repo=str(body["repo"])))
+            ran = _act(lambda: CommandProvider(pack).run("start-repo", number, ticket, words=words, repo=repo))
             if ran["state"] not in ("ok", "working"):
                 raise HTTPException(409, f"start {ran['state']}: {ran['tail']}".strip(": "))
             return {"ok": True, "repo": body.get("repo"), "out": "started", "slot": number, "runtime": ran["out"]}
-        started = _act(lambda: provider.up(number, body.get("ticket") or ""))
+        started = _act(lambda: provider.up(number, ticket))
         return {"ok": True, "repo": body.get("repo"), "out": "started", "slot": number, "runtime": started}
 
     @router.get("/usage")
@@ -1644,7 +1722,7 @@ def mount(router):
     def chat_open(body: dict):
         _guard()
         from cockpitlib.chat import open_chat
-        ticket = body.get("ticket") or "own"
+        ticket = _chat(body.get("ticket"))
         opened = open_chat(
             ticket,
             int(body.get("cols") or 120),
@@ -1660,7 +1738,7 @@ def mount(router):
     def chat_read(ticket: str = "own", offset: int = 0):
         _guard()
         from cockpitlib.chat import read_chat
-        return read_chat(ticket, offset)
+        return read_chat(_chat(ticket), offset)
 
     @router.post("/chat-write")
     def chat_write(body: dict):
@@ -1668,7 +1746,7 @@ def mount(router):
         import base64
         from cockpitlib.chat import write_chat
         from cockpitlib.errors import CockpitError
-        ticket = body.get("ticket") or "own"
+        ticket = _chat(body.get("ticket"))
         if body.get("text") is not None:
             payload = str(body.get("text")).encode()
         else:
@@ -1683,21 +1761,21 @@ def mount(router):
     def chat_resize(body: dict):
         _guard()
         from cockpitlib.chat import resize_chat
-        resize_chat(body.get("ticket") or "own", int(body.get("cols") or 120), int(body.get("rows") or 36))
+        resize_chat(_chat(body.get("ticket")), int(body.get("cols") or 120), int(body.get("rows") or 36))
         return {"ok": True}
 
     @router.post("/chat-end")
     def chat_end(body: dict):
         _guard()
         from cockpitlib.chat import end_chat
-        end_chat(body.get("ticket") or "own")
+        end_chat(_chat(body.get("ticket")))
         return {"ok": True}
 
     @router.get("/chat-state")
     def chat_state(ticket: str = "own", card: str = ""):
         _guard()
         from cockpitlib.chat import chat_state as state
-        return state(ticket, card)
+        return state(_chat(ticket), card)
 
     @router.get("/coding-sessions")
     def coding_sessions(scope: str = "pipeline"):
@@ -1784,7 +1862,7 @@ def mount(router):
     def job_stream(ticket: str = "", since: str = ""):
         pack = _guard()
         from cockpitlib.lanefeed import job_stream as stream
-        return stream(pack, ticket, since)
+        return stream(pack, _ticket(pack, ticket, blank=True, also=("all",)), since)
 
     @router.get("/lane-stream")
     def lane_stream(card: str = "", since: str = ""):

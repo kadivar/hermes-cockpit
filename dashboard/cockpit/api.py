@@ -465,8 +465,10 @@ def kickoff(body: dict):
     from cockpitlib.errors import CockpitError
     from cockpitlib.kickoff import start
     from cockpitlib.settings import load as load_settings
+    from dashboard.cockpit.routes import _ticket
+    ticket = _ticket(pack, body.get("ticket"), blank=True)
     try:
-        made = start(pack, body.get("mode") or "intake", ticket=body.get("ticket") or "", prompt=body.get("prompt") or "",
+        made = start(pack, body.get("mode") or "intake", ticket=ticket, prompt=body.get("prompt") or "",
                      repos=body.get("repos") or [], repo=body.get("repo") or "", prs=body.get("prs") or [],
                      chrome=bool(body.get("chrome")), seats=load_settings(pack)["seats"], environment=body.get("env") or "",
                      evidence=body.get("evidence") or [])

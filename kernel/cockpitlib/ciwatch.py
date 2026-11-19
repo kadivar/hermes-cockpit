@@ -28,12 +28,13 @@ TAIL_LINES = 40
 
 
 def _folder(ticket: str) -> str:
-    from .paths import qa
-    return os.path.join(qa(), ticket, "ci")
+    from .paths import qa, segment
+    return os.path.join(qa(), segment(ticket, "ticket") if ticket else "", "ci")
 
 
 def record_path(ticket: str, repo: str, sha: str) -> str:
-    return os.path.join(_folder(ticket), f"{repo}-{sha[:12]}.json")
+    from .paths import within
+    return within(_folder(ticket), f"{repo}-{sha[:12]}.json", "repo")
 
 
 def _read(path: str) -> dict:
