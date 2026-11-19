@@ -918,7 +918,7 @@
   },
   "scripts/check::main": {
    "complexity": 16,
-   "lines": 46
+   "lines": 45
   },
   "scripts/gen::_DoctorScan.from_function": {
    "complexity": 17,
