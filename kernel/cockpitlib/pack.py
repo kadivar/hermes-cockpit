@@ -25,7 +25,31 @@ KNOWN = {
 # Fixes to the Hermes Desktop a pack may opt into by name (desktop.overrides); what each one writes lives in the
 # desktop half (desktop/src/lib/overrides.js), so a pack chooses among them and cannot write anything else.
 DESKTOP_OVERRIDES = ("opaque-window",)
-DESKTOP_KEYS = ("overrides", "mermaid_url", "live_jobs", "done_recent_hours", "diff_held_suffix")
+DESKTOP_KEYS = ("overrides", "mermaid_url", "live_jobs", "done_recent_hours", "diff_held_suffix", "hints")
+# Help text of the Desktop pages that names a team's way of working (its review skill, its bump routine): the default
+# of each desktop.hints key. The page prints what the route sends, so a pack with other skills says so in its own words.
+DESKTOP_HINTS = {
+    "bumps_tab": "Bumps → reviewer (organize-bumps on a repo)",
+    "review": ("The reviewer checks each PR head out in a worktree, runs your pr-review skill (review → judge → moderate) against the real "
+               "code, leaves the findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing "
+               "reaches the forge before that."),
+    "bumps": ("Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you which (the skill's batch "
+              "confirmation); then per PR: tracker ticket, retarget onto the base branch, rebase, the push (dependency-bot branches only), "
+              "and the approval once CI is green — every write comes back here for you to publish. The weekday scan offers the candidates "
+              "in the Inbox by itself."),
+    "rereview": ("the reviewer lane runs your pr-review skill's open verify on your threads (sufficient / insufficient / deferred), reviews "
+                 "only the diff since your last review with local-review and finding-moderation, and writes one review intent for your "
+                 "publish"),
+    "bumps_start": ("Nothing has started. Pick the batch and Start: a reviewer card runs the organize-bumps skill (tracker ticket, retarget "
+                    "onto the base branch, rebase, the push, the approval once CI is green), every write comes back here for you to "
+                    "publish. Dismiss what a colleague takes."),
+}
+
+
+def desktop_hints(pack) -> dict:
+    """{id: text}: the Desktop's help texts in force, the pack's desktop.hints over the kernel's own."""
+    raw = ((pack or {}).get("desktop") or {}).get("hints") or {}
+    return {name: str(raw.get(name) or text) for name, text in DESKTOP_HINTS.items()}
 ROLES = ("intake", "worker", "tester", "reviewer", "analyst", "gatekeeper", "advisor")
 # cockpit's own skills (skills/<name>). Hermes names a plugin's skill <plugin>:<name>, so a pack lists them as cockpit:<name>.
 BUNDLED = ("outbox", "cockpit-ops", "cockpit-migrate", "platform-map")
@@ -1036,7 +1060,14 @@ def _desktop(data) -> None:
     "all" stream merges (none: every ticket)."""
     raw = data.get("desktop") or {}
     if not isinstance(raw, dict) or [key for key in raw if key not in DESKTOP_KEYS]:
-        raise PackError("desktop takes overrides (and mermaid_url, live_jobs, done_recent_hours, diff_held_suffix)")
+        raise PackError("desktop takes overrides (and mermaid_url, live_jobs, done_recent_hours, diff_held_suffix, hints)")
+    hints = raw.get("hints")
+    if hints is not None:
+        if not isinstance(hints, dict) or set(hints) - set(DESKTOP_HINTS):
+            raise PackError(f"desktop.hints takes {', '.join(DESKTOP_HINTS)}, each a help text of the pages")
+        for name, text in hints.items():
+            if text is not None and (not isinstance(text, str) or "\n" in text or len(text) > 600):
+                raise PackError(f"desktop.hints.{name} is one line of text of at most 600 characters")
     suffix = raw.get("diff_held_suffix")
     if suffix is not None and (not isinstance(suffix, str) or not re.fullmatch(r"[\w.-]*", suffix)):
         raise PackError("desktop.diff_held_suffix is the end of a branch name (letters, digits, dot, dash, underscore), or empty for none")
@@ -1056,7 +1087,7 @@ def _desktop(data) -> None:
     if unknown:
         raise PackError(f"desktop.overrides: no override {unknown[0]} (known: {', '.join(DESKTOP_OVERRIDES)})")
     data["desktop"] = {"overrides": list(dict.fromkeys(names)), **({"mermaid_url": url} if url else {}), **({"live_jobs": jobs} if jobs else {}), **({"done_recent_hours": recent} if recent else {}),
-                       **({"diff_held_suffix": suffix} if suffix is not None else {})}
+                       **({"diff_held_suffix": suffix} if suffix is not None else {}), **({"hints": dict(hints)} if hints else {})}
 
 
 def _standup(data) -> None:

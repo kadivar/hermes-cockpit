@@ -25,16 +25,20 @@ TRUTHY = "<truthy>"     # a case's test: the other key holds any value that coun
 class Ref:
     """A constant of a kernel module, named and not copied: "module:NAME", divided by `per` when the reader does."""
 
-    def __init__(self, target: str, per: int = 1):
-        self.target, self.per = target, per
+    def __init__(self, target: str, per: int = 1, item: str = ""):
+        self.target, self.per, self.item = target, per, item
 
     def __repr__(self) -> str:
+        if self.item:
+            return f"Ref({self.target!r}, item={self.item!r})"
         return f"Ref({self.target!r})" if self.per == 1 else f"Ref({self.target!r}, per={self.per})"
 
     def value(self):
         import importlib
         module, name = self.target.split(":")
         found = getattr(importlib.import_module(f"{__package__}.{module}"), name)
+        if self.item:
+            return found[self.item]   # one entry of a constant that is a mapping
         return found / self.per if self.per != 1 else found
 
 
@@ -488,6 +492,20 @@ _TOP = (
     _k("desktop.live_jobs", "int", "How many of the newest jobs Live's \"all\" stream merges.", 20, min=1),
     _k("desktop.done_recent_hours", "int", "How long the Board's Done keeps a ticket in view, in hours.", 48, min=1, max=720, default=24,
        when=FALSY, site="boardview.board"),
+    _k("desktop.hints", "map", "Help texts of the pages that name a team's way of working, each replaceable by the pack's own words.",
+       {"review": "The reviewer reviews each pull request and writes one review intent for you to publish."}),
+    _k("desktop.hints.bumps_tab", "str", "The label of the kickoff form's tab for dependency bumps.", "Bumps → reviewer",
+       default=Ref("pack:DESKTOP_HINTS", item="bumps_tab"), when=FALSY),
+    _k("desktop.hints.review", "str", "What the kickoff form says a PR review does.",
+       "The reviewer reviews each pull request and writes one review intent for you to publish.",
+       default=Ref("pack:DESKTOP_HINTS", item="review"), when=FALSY),
+    _k("desktop.hints.bumps", "str", "What the kickoff form says a bumps kickoff does.",
+       "Tick the repos; every write comes back here for you to publish.", default=Ref("pack:DESKTOP_HINTS", item="bumps"), when=FALSY),
+    _k("desktop.hints.rereview", "str", "What the Inbox says a re-review does, after \"Re-review does\".",
+       "the reviewer reviews what changed since your review and writes one review intent",
+       default=Ref("pack:DESKTOP_HINTS", item="rereview"), when=FALSY),
+    _k("desktop.hints.bumps_start", "str", "What the Inbox says under a repo's open bump pull requests before a batch is started.",
+       "Nothing has started. Pick the batch and Start.", default=Ref("pack:DESKTOP_HINTS", item="bumps_start"), when=FALSY),
     _k("desktop.diff_held_suffix", "str", "The end of a branch name the diff pane takes off to find the remote branch, for a repo that "
        "names no branch_suffix_when_held; empty for none.", "-held", default=Ref("diffs:LEGACY_HELD_SUFFIX"), when=NONE),
     _k("board_done_days", "int", "How many days a finished ticket's done cards stay on the Board.", 5, min=0, max=30,

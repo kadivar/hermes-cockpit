@@ -477,7 +477,7 @@ def _last_active(intents, cards) -> float:
 def mount(router):
     @router.get("/repos")
     def repos():
-        from cockpitlib.pack import forge_org, tracker_project, tracker_url
+        from cockpitlib.pack import desktop_hints, forge_org, tracker_project, tracker_url
         pack = _guard()
         staging = _staging(pack)
         return {
@@ -488,6 +488,7 @@ def mount(router):
             "project": tracker_project(pack) or "",
             "origins": staging["origins"],
             "mermaid_url": (pack.get("desktop") or {}).get("mermaid_url") or "",
+            "hints": desktop_hints(pack),
         }
 
     @router.get("/intent-types")

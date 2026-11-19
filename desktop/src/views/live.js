@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useQuery, CTX, h, sub, mono, stroke, btn, seg, selectBox, ago, thead, trow, Pane, detailHead } from '../lib/sdk.js'
 import { RichMd } from '../lib/markdown.js'
+import { sortLanes } from '../lib/packwords.js'
 import { ChatButton } from './chat.js'
 
 // the time of day of a stamp, on this machine's clock: the backend stamps in UTC (…Z), and cutting the digits out of
@@ -92,18 +93,17 @@ function LaneLog({ path }) {
 const perLane = (entries, n) => { const seen = {}; const kept = []; for (let i = entries.length - 1; i >= 0; i--) { const w = entries[i].who || ''; seen[w] = (seen[w] || 0) + 1; if (seen[w] <= n) kept.push(entries[i]) } return kept.reverse() }
 function JobStream({ ticket }) {
   const [err, setErr] = useState('')
-  const [entries, setEntries] = useState([]); const [last, setLast] = useState(''); const [running, setRunning] = useState(false); const [follow, setFollow] = useState(true); const [who, setWho] = useState('all'); const [offered, setOffered] = useState([])
+  const [entries, setEntries] = useState([]); const [last, setLast] = useState(''); const [running, setRunning] = useState(false); const [follow, setFollow] = useState(true); const [who, setWho] = useState('all'); const [offered, setOffered] = useState([]); const [seats, setSeats] = useState(null)
   const boxRef = { current: null }
   useEffect(() => { setEntries([]); setLast(''); setOffered([]) }, [ticket])
   useEffect(() => {
     let stop = false; let timer = null
     const tick = async () => { try { const r = await CTX.rest(`/job-stream?ticket=${encodeURIComponent(ticket)}&since=${encodeURIComponent(last)}`); if (stop) return; setErr('')
-        if (r.entries.length) { setEntries((xs) => perLane([...xs, ...r.entries], r.per_lane || 300)); setLast(r.last || last) } if (r.lanes) setOffered(r.lanes); setRunning(r.running); timer = setTimeout(tick, r.running ? 3000 : 10000) } catch (e) { if (!stop) { setErr(errText(e)); timer = setTimeout(tick, 10000) } } }
+        if (r.entries.length) { setEntries((xs) => perLane([...xs, ...r.entries], r.per_lane || 300)); setLast(r.last || last) } if (r.lanes) setOffered(r.lanes); if (r.lane_order) setSeats(r.lane_order); setRunning(r.running); timer = setTimeout(tick, r.running ? 3000 : 10000) } catch (e) { if (!stop) { setErr(errText(e)); timer = setTimeout(tick, 10000) } } }
     tick(); return () => { stop = true; if (timer) clearTimeout(timer) }
   }, [ticket, last])
   useEffect(() => { if (follow && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight })
-  const LANE_ORDER = ['intake', 'orchestrator', 'worker-1', 'worker-2', 'worker-3', 'tester-1', 'tester-2', 'tester-3', 'reviewer', 'gatekeeper', 'analyst', 'claude', 'advisor', 'default']
-  const lanes = [...new Set([...offered, ...entries.map((e) => e.who)].filter(Boolean))].sort((a, b) => (LANE_ORDER.indexOf(a) + 1 || 99) - (LANE_ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b))
+  const lanes = sortLanes([...new Set([...offered, ...entries.map((e) => e.who)].filter(Boolean))], seats)
   const shown = entries.filter((e) => who === 'all' || e.who === who)
   const kindColor = (e) => e.src === 'board' ? (e.kind === 'blocked' || e.kind === 'gave_up' || e.kind === 'protocol_violation' ? 'var(--ui-danger, #d33)' : e.kind === 'completed' || e.kind === 'review_requested' ? 'var(--ui-success, #2a9d5c)' : 'var(--ui-text-secondary)') : (ENTRY_COLOR[e.kind] || sub.color)
   return h('div', { className: 'flex h-full flex-col gap-1' },

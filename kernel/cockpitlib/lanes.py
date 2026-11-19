@@ -30,6 +30,26 @@ def seats_from(pack, seats=None) -> dict:
     }
 
 
+# The kinds of seat in the order the Live page lists their lanes: the order a ticket passes through them, then the two
+# that serve the others. It is a page's order, not pack.ROLES': the gatekeeper is listed before the analyst there.
+LIVE_KINDS = ("intake", "worker", "tester", "reviewer", "gatekeeper", "analyst", "advisor")
+
+
+def live_order(pack) -> list:
+    """The pack's seats in the order the Live page lists them: by kind (LIVE_KINDS), each kind's seats by number. The
+    counts are the ones in force (the Settings page's over the pack's); a pack without seats has none."""
+    from .errors import CockpitError
+    if not (pack or {}).get("seats"):
+        return []
+    try:
+        from .settings import load
+        seats = load(pack)["seats"]
+    except (CockpitError, OSError):   # no workspace to read the settings from: the pack's own counts
+        seats = pack["seats"]
+    found = seats_from(pack, seats)
+    return [lane for kind in LIVE_KINDS for lane in found.get(kind) or []]
+
+
 def advisor_seat(pack) -> bool:
     """The kernel asks the advisor through its own seat: the pack names checkpoints, no command of its own, and the
     advisor does not run inside the coding tool."""

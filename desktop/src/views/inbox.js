@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { host, useQuery, useQueryClient, CTX, OPEN, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, ago, toMs, post, openFile, openIde, trow, SplitList, detailHead, BriefGrid, Section, prButtons, prList, openWeb } from '../lib/sdk.js'
 import { RichMd } from '../lib/markdown.js'
+import { hintsOf } from '../lib/packwords.js'
 import { DiffView, DiffPanel } from '../lib/diff.js'
 import { ReworkForm, ReopenForm, Row, Detail, typeCell, prCell, ciCell, typeColor, riskColor, OUTBOX_COLS, COMPACT_COLS, LABELS, pickCells } from './outbox.js'
 import { Viewer, fmtSize } from './qa.js'
@@ -153,7 +154,10 @@ function PrDiffPanel({ ticket, pr }) {
     q.data && mode === 'since' && !(q.data.commits || []).length && !(q.data.diff || '').trim() ? h('div', { className: 'text-xs', style: sub }, 'Nothing pushed since your review: the head is still what you reviewed.') : null,
     q.data ? h(DiffView, { data: q.data }) : null)
 }
+// the pages' help texts in the pack's words: the /repos route's hints (the query the kickoff form already makes)
+const useHints = () => hintsOf((useQuery({ queryKey: ['cockpit', 'repos'], queryFn: () => CTX.rest('/repos'), refetchInterval: POLL_MS * 6, retry: 0 }).data || {}).hints)
 function ReReviewPanel({ ticket, pr, onDone }) {
+  const hints = useHints()
   const [note, setNote] = useState(''); const [busy, setBusy] = useState(false); const [tab, setTab] = useState('review')
   useEffect(() => { setTab('review') }, [ticket, pr.repo, pr.number])
   const mt = pr.my_threads || {}; const sr = pr.since_review || {}
@@ -171,7 +175,7 @@ function ReReviewPanel({ ticket, pr, onDone }) {
         { label: 'Your threads', text: `${mt.total || 0} opened · ${mt.resolved || 0} resolved · ${mt.replied || 0} replied by the author` },
         { label: 'Since review', text: sr.commits ? `${sr.commits} commit(s), ${sr.files != null ? sr.files : '?'} file(s) changed${sr.last_push ? ', last push ' + ago(sr.last_push) + ' ago' : ''}` : 'nothing pushed' },
         { label: 'Last activity', text: pr.last_activity ? ago(pr.last_activity) + ' ago' : '–' },
-        { label: 'Re-review does', text: 'the reviewer lane runs your pr-review skill\'s open verify on your threads (sufficient / insufficient / deferred), reviews only the diff since your last review with local-review and finding-moderation, and writes one review intent for your publish' }] })) })(),
+        { label: 'Re-review does', text: hints.rereview }] })) })(),
     h(TicketTools, { ticket, part: 'demo' }),
     (pr.replies || []).length ? h(Section, { title: `The author's replies in your threads (${pr.replies.length})` }, ...pr.replies.map((c, i) => h('div', { key: i, className: 'rounded border px-2 py-1', style: { borderColor: stroke } }, h('div', { style: sub }, `${c.author || ''} · ${c.at ? ago(c.at) + ' ago' : ''}`), (c.html ? h(RichMd, { html: c.html }) : h('div', { className: 'whitespace-pre-wrap' }, (c.body || c.text || '').slice(0, 1200)))))) : null,
     h(ClearableTextarea, { value: note, onChange: (e) => setNote(e.target.value), rows: 3, placeholder: 'optional note for the reviewer, e.g. the author says everything is addressed; focus on thread 2 and the new migration', className: 'rounded border bg-transparent px-2 py-1', style: { borderColor: stroke } }),
@@ -262,12 +266,13 @@ function itemRow(it, selected, onClick, compact) {
 }
 // the open dependency-bot PRs cockpit bumps found: pick the batch, Start runs the organize-bumps skill on a reviewer card; Dismiss hides a PR until its head moves
 function BumpsPanel({ repo, prs, onDone, release }) {
+  const hints = useHints()
   const [chosen, setChosen] = useState(prs.map((p) => p.number)); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false)
   const act = async (path, body, msg) => { setBusy(true); try { const r = await post(path, body); host.notify({ kind: 'success', title: msg, message: r.out }); onDone() } catch (e) { host.notifyError(e, 'failed') } finally { setBusy(false) } }
   return h('div', { className: 'flex flex-col gap-3 p-3 text-xs' },
     detailHead(`${repo} · dependency bumps`, { text: `${prs.length} open bump PR(s)`, color: 'var(--ui-accent)' }, 'found by cockpit bumps, read-only'),
     h('div', { className: 'flex flex-wrap items-center gap-1' }, ...prs.map((p) => h('button', { key: p.number, type: 'button', onClick: () => openWeb(p.url), title: `${p.title}\n${p.url}`, className: 'rounded border px-2 py-0.5 text-xs whitespace-nowrap', style: { borderColor: stroke } }, `#${p.number} ↗ `, h('span', { style: sub }, p.title.length > 48 ? p.title.slice(0, 47) + '…' : p.title)))),
-    h('div', { style: sub }, 'Nothing has started. Pick the batch and Start: a reviewer card runs the organize-bumps skill (tracker ticket, retarget onto the base branch, rebase, the push, the approval once CI is green), every write comes back here for you to publish. Dismiss what a colleague takes.'),
+    h('div', { style: sub }, hints.bumps_start),
     h('div', { className: 'flex flex-col gap-1' }, ...prs.map((p) => h('label', { key: p.number, className: 'flex items-center gap-2' },
       h('input', { type: 'checkbox', checked: chosen.includes(p.number), onChange: (e) => setChosen(e.target.checked ? [...chosen, p.number] : chosen.filter((n) => n !== p.number)) }),
       h('a', { href: p.url, onClick: (e) => { e.preventDefault(); openWeb(p.url) }, style: mono }, `#${p.number}`), h('span', null, p.title), h('span', { style: sub }, p.head)))),

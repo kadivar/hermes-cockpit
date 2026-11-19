@@ -49,6 +49,10 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
 - **The comment ids of an earlier pipeline's watch records are read by the pack's mapping**: `migrate.yaml`
   `records.watch_id_prefixes`, by default the three prefixes the kernel always read. A `migrate.yaml` that cannot be
   read stops the PR watch's pass with a health line instead of announcing old comments as new.
+- **The pages' help texts that name a team's skills are the pack's**: `desktop.hints` (`review`, `bumps`, `bumps_tab`,
+  `rereview`, `bumps_start`), each defaulting to the words the page always printed.
+- **The Live page lists a pack's own seats in order.** The job stream sends the seats in force by kind and number, so
+  a fourth worker or a second reviewer is listed beside its kind and no longer after everything else.
 - **A bug report is a pull request** that adds one failing test under `tests/reports/`; there is no issue tracker.
   `CONTRIBUTING.md` and `CLA.md` say how a change is proposed and under what agreement.
 - **A contribute skill** and `AGENTS.md` for a coding assistant: every wish is placed on a ladder (a pack recipe, a

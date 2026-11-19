@@ -321,6 +321,47 @@
           "minimum": 1,
           "maximum": 720
         },
+        "hints": {
+          "description": "Help texts of the pages that name a team's way of working, each replaceable by the pack's own words.",
+          "type": "object",
+          "properties": {
+            "bumps": {
+              "description": "What the kickoff form says a bumps kickoff does.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "bumps_start": {
+              "description": "What the Inbox says under a repo's open bump pull requests before a batch is started.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "bumps_tab": {
+              "description": "The label of the kickoff form's tab for dependency bumps.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "rereview": {
+              "description": "What the Inbox says a re-review does, after \"Re-review does\".",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "review": {
+              "description": "What the kickoff form says a PR review does.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
         "live_jobs": {
           "description": "How many of the newest jobs Live's \"all\" stream merges.",
           "type": "integer",

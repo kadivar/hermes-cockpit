@@ -289,6 +289,43 @@ var endorserOf = (r) => r && r.endorsed && r.endorsed.by || "gatekeeper";
 // src/app.js
 import { useState as useState20, useEffect as useEffect12 } from "react";
 
+// src/lib/packwords.js
+var RUN_NAMES = { title: "Test Run", results: "test-results.md", evidence: "evidences", plan: "test-scenarios.md" };
+var runNames = (names) => ({ ...RUN_NAMES, ...Object.fromEntries(Object.entries(names || {}).filter(([k, v]) => k in RUN_NAMES && typeof v === "string" && v)) });
+var escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+var evidenceRel = (rel, evidence) => String(rel).replace(new RegExp("^\\.?\\/?" + escapeRe(evidence) + "\\/"), "");
+var HINTS = {
+  "bumps_tab": "Bumps \u2192 reviewer (organize-bumps on a repo)",
+  "review": "The reviewer checks each PR head out in a worktree, runs your pr-review skill (review \u2192 judge \u2192 moderate) against the real code, leaves the findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing reaches the forge before that.",
+  "bumps": "Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you which (the skill's batch confirmation); then per PR: tracker ticket, retarget onto the base branch, rebase, the push (dependency-bot branches only), and the approval once CI is green \u2014 every write comes back here for you to publish. The weekday scan offers the candidates in the Inbox by itself.",
+  "rereview": "the reviewer lane runs your pr-review skill's open verify on your threads (sufficient / insufficient / deferred), reviews only the diff since your last review with local-review and finding-moderation, and writes one review intent for your publish",
+  "bumps_start": "Nothing has started. Pick the batch and Start: a reviewer card runs the organize-bumps skill (tracker ticket, retarget onto the base branch, rebase, the push, the approval once CI is green), every write comes back here for you to publish. Dismiss what a colleague takes."
+};
+var hintsOf = (hints) => ({ ...HINTS, ...Object.fromEntries(Object.entries(hints || {}).filter(([k, v]) => k in HINTS && typeof v === "string" && v)) });
+var LANES_BEFORE = ["intake", "orchestrator", "worker-1", "worker-2", "worker-3", "tester-1", "tester-2", "tester-3", "reviewer", "gatekeeper", "analyst", "claude", "advisor", "default"];
+var AFTER_KIND = { orchestrator: "intake", claude: "analyst" };
+var ROOT_PROFILE = "default";
+var kindOf = (lane) => String(lane).replace(/-\d+$/, "");
+function laneOrder(seats) {
+  if (!Array.isArray(seats) || !seats.length) return LANES_BEFORE;
+  const out = seats.filter((s) => typeof s === "string" && s);
+  for (const [name, kind] of Object.entries(AFTER_KIND)) {
+    if (out.includes(name)) continue;
+    let at = -1;
+    out.forEach((s, i) => {
+      if (kindOf(s) === kind) at = i;
+    });
+    if (at < 0) at = kind === "intake" ? -1 : out.length - 1 - (out.includes("advisor") ? 1 : 0);
+    out.splice(at + 1, 0, name);
+  }
+  if (!out.includes(ROOT_PROFILE)) out.push(ROOT_PROFILE);
+  return out;
+}
+var sortLanes = (names, seats) => {
+  const order = laneOrder(seats);
+  return [...names].sort((a, b) => (order.indexOf(a) + 1 || order.length + 1) - (order.indexOf(b) + 1 || order.length + 1) || a.localeCompare(b));
+};
+
 // src/views/inbox.js
 import { useState as useState13, useEffect as useEffect8 } from "react";
 
@@ -588,14 +625,6 @@ import { useState as useState9, useEffect as useEffect6 } from "react";
 
 // src/views/qa.js
 import { useState as useState4, useEffect as useEffect3 } from "react";
-
-// src/lib/packwords.js
-var RUN_NAMES = { title: "Test Run", results: "test-results.md", evidence: "evidences", plan: "test-scenarios.md" };
-var runNames = (names) => ({ ...RUN_NAMES, ...Object.fromEntries(Object.entries(names || {}).filter(([k, v]) => k in RUN_NAMES && typeof v === "string" && v)) });
-var escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-var evidenceRel = (rel, evidence) => String(rel).replace(new RegExp("^\\.?\\/?" + escapeRe(evidence) + "\\/"), "");
-
-// src/views/qa.js
 var fmtSize = (n) => n > 1e6 ? (n / 1e6).toFixed(1) + " MB" : n > 1e3 ? Math.round(n / 1e3) + " KB" : n + " B";
 var verdictMark = (v) => v === "pass" ? { t: "\u2705 pass", c: "var(--ui-success, #2a9d5c)" } : v === "fail" ? { t: "\u274C fail", c: "var(--ui-danger, #d33)" } : v === "warn" ? { t: "\u26A0 partial", c: "var(--ui-warning, #c98a00)" } : { t: v, c: "var(--ui-text-tertiary)" };
 var blobCache = /* @__PURE__ */ new Map();
@@ -2429,6 +2458,7 @@ function JobStream({ ticket }) {
   const [follow, setFollow] = useState11(true);
   const [who, setWho] = useState11("all");
   const [offered, setOffered] = useState11([]);
+  const [seats, setSeats] = useState11(null);
   const boxRef = { current: null };
   useEffect7(() => {
     setEntries([]);
@@ -2448,6 +2478,7 @@ function JobStream({ ticket }) {
           setLast(r.last || last);
         }
         if (r.lanes) setOffered(r.lanes);
+        if (r.lane_order) setSeats(r.lane_order);
         setRunning(r.running);
         timer = setTimeout(tick, r.running ? 3e3 : 1e4);
       } catch (e) {
@@ -2466,8 +2497,7 @@ function JobStream({ ticket }) {
   useEffect7(() => {
     if (follow && boxRef.current) boxRef.current.scrollTop = boxRef.current.scrollHeight;
   });
-  const LANE_ORDER = ["intake", "orchestrator", "worker-1", "worker-2", "worker-3", "tester-1", "tester-2", "tester-3", "reviewer", "gatekeeper", "analyst", "claude", "advisor", "default"];
-  const lanes = [...new Set([...offered, ...entries.map((e) => e.who)].filter(Boolean))].sort((a, b) => (LANE_ORDER.indexOf(a) + 1 || 99) - (LANE_ORDER.indexOf(b) + 1 || 99) || a.localeCompare(b));
+  const lanes = sortLanes([...new Set([...offered, ...entries.map((e) => e.who)].filter(Boolean))], seats);
   const shown = entries.filter((e) => who === "all" || e.who === who);
   const kindColor = (e) => e.src === "board" ? e.kind === "blocked" || e.kind === "gave_up" || e.kind === "protocol_violation" ? "var(--ui-danger, #d33)" : e.kind === "completed" || e.kind === "review_requested" ? "var(--ui-success, #2a9d5c)" : "var(--ui-text-secondary)" : ENTRY_COLOR[e.kind] || sub.color;
   return h(
@@ -2964,7 +2994,9 @@ function PrDiffPanel({ ticket, pr }) {
     q2.data ? h(DiffView, { data: q2.data }) : null
   );
 }
+var useHints = () => hintsOf((useQuery({ queryKey: ["cockpit", "repos"], queryFn: () => CTX.rest("/repos"), refetchInterval: POLL_MS * 6, retry: 0 }).data || {}).hints);
 function ReReviewPanel({ ticket, pr, onDone }) {
+  const hints = useHints();
   const [note, setNote] = useState13("");
   const [busy, setBusy] = useState13(false);
   const [tab, setTab] = useState13("review");
@@ -3003,7 +3035,7 @@ function ReReviewPanel({ ticket, pr, onDone }) {
           { label: "Your threads", text: `${mt.total || 0} opened \xB7 ${mt.resolved || 0} resolved \xB7 ${mt.replied || 0} replied by the author` },
           { label: "Since review", text: sr.commits ? `${sr.commits} commit(s), ${sr.files != null ? sr.files : "?"} file(s) changed${sr.last_push ? ", last push " + ago(sr.last_push) + " ago" : ""}` : "nothing pushed" },
           { label: "Last activity", text: pr.last_activity ? ago(pr.last_activity) + " ago" : "\u2013" },
-          { label: "Re-review does", text: "the reviewer lane runs your pr-review skill's open verify on your threads (sufficient / insufficient / deferred), reviews only the diff since your last review with local-review and finding-moderation, and writes one review intent for your publish" }
+          { label: "Re-review does", text: hints.rereview }
         ] }));
       })(),
       h(TicketTools, { ticket, part: "demo" }),
@@ -3141,6 +3173,7 @@ function itemRow(it, selected, onClick, compact) {
   ], compact) });
 }
 function BumpsPanel({ repo, prs, onDone, release }) {
+  const hints = useHints();
   const [chosen, setChosen] = useState13(prs.map((p) => p.number));
   const [note, setNote] = useState13("");
   const [busy, setBusy] = useState13(false);
@@ -3162,7 +3195,7 @@ function BumpsPanel({ repo, prs, onDone, release }) {
     detailHead(`${repo} \xB7 dependency bumps`, { text: `${prs.length} open bump PR(s)`, color: "var(--ui-accent)" }, "found by cockpit bumps, read-only"),
     h("div", { className: "flex flex-wrap items-center gap-1" }, ...prs.map((p) => h("button", { key: p.number, type: "button", onClick: () => openWeb(p.url), title: `${p.title}
 ${p.url}`, className: "rounded border px-2 py-0.5 text-xs whitespace-nowrap", style: { borderColor: stroke } }, `#${p.number} \u2197 `, h("span", { style: sub }, p.title.length > 48 ? p.title.slice(0, 47) + "\u2026" : p.title)))),
-    h("div", { style: sub }, "Nothing has started. Pick the batch and Start: a reviewer card runs the organize-bumps skill (tracker ticket, retarget onto the base branch, rebase, the push, the approval once CI is green), every write comes back here for you to publish. Dismiss what a colleague takes."),
+    h("div", { style: sub }, hints.bumps_start),
     h("div", { className: "flex flex-col gap-1" }, ...prs.map((p) => h(
       "label",
       { key: p.number, className: "flex items-center gap-2" },
@@ -5371,7 +5404,8 @@ var capFree = (flows, mode, slotted) => {
   const n = mode === "test" && slotted ? f.local : f.free;
   return n <= 0 ? { label: f.label + (mode === "test" && slotted ? " on a local slot" : ""), why: f.why } : null;
 };
-var KICKOFF_TABS = [["intake", "Ticket \u2192 intake (plan, then your go)"], ["test", "Test \u2192 tester (plan, your go, run, your review, post)"], ["review", "PR review \u2192 reviewer (review intents to publish)"], ["bumps", "Bumps \u2192 reviewer (organize-bumps on a repo)"], ["analyst", "Question \u2192 analyst"]];
+var KICKOFF_TABS = [["intake", "Ticket \u2192 intake (plan, then your go)"], ["test", "Test \u2192 tester (plan, your go, run, your review, post)"], ["review", "PR review \u2192 reviewer (review intents to publish)"], ["bumps", HINTS.bumps_tab], ["analyst", "Question \u2192 analyst"]];
+var kickoffTabs = (hints) => KICKOFF_TABS.map(([mode, label]) => [mode, mode === "bumps" ? hintsOf(hints).bumps_tab : label]);
 function KickoffForm({ onDone, initialMode = "intake" }) {
   const info = useRepoInfo();
   const REPOS = info.repos || [];
@@ -5414,9 +5448,9 @@ function KickoffForm({ onDone, initialMode = "intake" }) {
   return h(
     "div",
     { className: "flex flex-col gap-2 border-b px-3 py-2 text-xs", style: { borderColor: "var(--ui-accent)" } },
-    h("div", { className: "flex items-center gap-2" }, h("div", { className: "font-medium" }, "Kick off"), tabs(mode, setMode, [...KICKOFF_TABS, ...added.map((m) => [m.mode, m.label])])),
+    h("div", { className: "flex items-center gap-2" }, h("div", { className: "font-medium" }, "Kick off"), tabs(mode, setMode, [...kickoffTabs(info.hints), ...added.map((m) => [m.mode, m.label])])),
     mode === "test" ? h("div", { className: "flex items-center gap-2" }, h("span", { style: sub }, "where"), tabs(env, setEnv, envs.map((e) => [e.name, e.slot ? `${e.name} (a slot of this machine)` : `${e.name} (test accounts)`]))) : null,
-    h("div", { style: sub }, mode === "intake" ? 'A tracker key is enough: intake reads the ticket, reproduces on a free slot, proposes the plan on a card and asks you "go?" here. For an issue without a ticket, pick a key like ' + localKey(PROJECT) + " and describe it; intake proposes the ticket too." : mode === "test" ? !slotted ? 'A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on staging with the test accounts in its vault (it never sees a password; a failed login asks you here in a masked form). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. Nothing destructive, nothing outside the test accounts; the test data it creates is kept as the reference and the evidence.' : `A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on its local slot (the ticket's worktree branches when there are any, else the base branch). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. The test data it creates is kept as the reference and the evidence.` : mode === "review" ? "The reviewer checks each PR head out in a worktree, runs your pr-review skill (review \u2192 judge \u2192 moderate) against the real code, leaves the findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing reaches the forge before that." : mode === "bumps" ? "Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you which (the skill's batch confirmation); then per PR: tracker ticket, retarget onto the base branch, rebase, the push (dependency-bot branches only), and the approval once CI is green \u2014 every write comes back here for you to publish. The weekday scan offers the candidates in the Inbox by itself." : plugged ? plugged.text || plugged.label : "The analyst answers with evidence from code, staging and logs (read-only). Its answer and the files it wrote come to the Inbox as a row: reopen, rework or kick off with them in one click, ask for a patch plan, or dismiss."),
+    h("div", { style: sub }, mode === "intake" ? 'A tracker key is enough: intake reads the ticket, reproduces on a free slot, proposes the plan on a card and asks you "go?" here. For an issue without a ticket, pick a key like ' + localKey(PROJECT) + " and describe it; intake proposes the ticket too." : mode === "test" ? !slotted ? 'A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on staging with the test accounts in its vault (it never sees a password; a failed login asks you here in a masked form). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. Nothing destructive, nothing outside the test accounts; the test data it creates is kept as the reference and the evidence.' : `A tester stakes out the Test Run comment (init), writes the plan and asks you "go?". After your go it runs on its local slot (the ticket's worktree branches when there are any, else the base branch). Every run comes back for your review with its results and evidence (failures recorded on video); only after you accept does the post wait in the Outbox for you to publish. The test data it creates is kept as the reference and the evidence.` : mode === "review" ? hintsOf(info.hints).review : mode === "bumps" ? hintsOf(info.hints).bumps : plugged ? plugged.text || plugged.label : "The analyst answers with evidence from code, staging and logs (read-only). Its answer and the files it wrote come to the Inbox as a row: reopen, rework or kick off with them in one click, ask for a patch plan, or dismiss."),
     h(
       "div",
       { className: "flex gap-2" },

@@ -6,6 +6,31 @@
    "reason": "the suffix is one team's; a repo names its own as branch_suffix_when_held"
   },
   {
+   "key": "desktop.hints.bumps",
+   "planned": "Tick the repos. Per repo a reviewer card lists its open dependency-bot pull requests and asks you which; every write it then prepares comes back here for you to publish. The weekday scan offers the candidates in the Inbox by itself.",
+   "reason": "the text describes one pack's bump routine"
+  },
+  {
+   "key": "desktop.hints.bumps_start",
+   "planned": "Nothing has started. Pick the batch and Start: a reviewer card works through it, and every write comes back here for you to publish. Dismiss what a colleague takes.",
+   "reason": "the text names one pack's skill and its steps"
+  },
+  {
+   "key": "desktop.hints.bumps_tab",
+   "planned": "Bumps → reviewer",
+   "reason": "the label names one pack's skill"
+  },
+  {
+   "key": "desktop.hints.rereview",
+   "planned": "the reviewer lane checks whether each of your threads was answered, reviews only the diff since your last review, and writes one review intent for your publish",
+   "reason": "the text names one pack's review skills"
+  },
+  {
+   "key": "desktop.hints.review",
+   "planned": "The reviewer checks each PR head out in a worktree, reviews it against the real code, leaves the findings on the card and writes one review intent per PR. You publish them from the Outbox; nothing reaches the forge before that.",
+   "reason": "the text names one pack's review skill and its steps"
+  },
+  {
    "key": "finding_labels",
    "planned": [],
    "reason": "review tags are one team's convention; without any, only a suggestion block asks for work"
