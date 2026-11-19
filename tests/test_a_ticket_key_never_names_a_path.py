@@ -74,7 +74,7 @@ POSTS = (
     ("/demo-start", {"slot": 1}),
     ("/kickoff", {"mode": "intake", "prompt": "x"}),
 )
-GETS = (("/diff", {"repo": "api"}), ("/worktrees", {}), ("/pr", {"repo": "api", "number": 1}), ("/pr-diff", {"repo": "api", "number": 1}),
+GETS = (("/worktrees", {}), ("/pr", {"repo": "api", "number": 1}), ("/pr-diff", {"repo": "api", "number": 1}),
         ("/ticket", {}), ("/demo", {}), ("/session-card", {}), ("/job-stream", {}))
 NEEDS_A_KEY = ("/upload", "/ticket-archive", "/ticket-halt", "/ticket-resume", "/ticket-delete", "/refusal-send-back", "/demo", "/created",
                "/scripted", "/session-login")
@@ -100,6 +100,16 @@ def test_a_read_route_refuses_a_ticket_that_is_not_a_key(world, pack_file, monke
     for key in _keys(world["victim"]):
         response = client.get(path, params={**params, "ticket": key})
         assert response.status_code == 400, f"{path} {key!r} {response.status_code} {response.text}"
+    assert _intact(world)
+
+
+def test_the_diff_pane_reads_a_checkout_by_one_folder_name_never_by_a_path(world):
+    client = _client()
+    for key in (*PATHS, str(world["victim"])):
+        response = client.get("/diff", params={"ticket": key, "repo": "api"})
+        assert response.status_code == 400 and "bad ticket" in response.json()["detail"], key
+    empty = client.get("/diff", params={"ticket": "TASK-missing", "repo": "api"})   # no such checkout: an empty pane, as before
+    assert empty.status_code == 200 and empty.json()["diff"] == ""
     assert _intact(world)
 
 

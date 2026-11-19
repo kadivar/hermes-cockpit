@@ -148,7 +148,7 @@ def _ticket(pack, value, blank=False, also=()) -> str:
 
 def _chat(value) -> str:
     """The chat a request names: the human's own, or a ticket's by its folder name. A chat is kept under that name, so
-    one that is a path is a 400."""
+    one that is a path is a 400. The diff pane reads a checkout by the same kind of name."""
     from cockpitlib.paths import segment
     try:
         return segment(value or "own", "ticket")
@@ -735,7 +735,8 @@ def mount(router):
         """The diff pane: an intent's push against the base (rc), against origin (origin), the pair's real change after
         its rebase step (change) or the rebase itself (rebase); or a ticket checkout against the base or origin. Read-only."""
         pack = _guard()
-        ticket, repo = _ticket(pack, ticket, blank=True), _repo(repo)
+        # a read of a checkout by its folder name: a name no ticket has is an empty pane, as before; a path is refused
+        ticket, repo = (_chat(ticket) if ticket else ""), _repo(repo)
         from cockpitlib import diffs
 
         def empty(exc):   # no checkout yet: the pane says so instead of failing
