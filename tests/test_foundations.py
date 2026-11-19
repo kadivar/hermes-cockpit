@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Reference foundations: resume, lend, warm, gate, standup window, authenticator seed."""
 import datetime
 import json

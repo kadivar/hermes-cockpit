@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A pack's tracker command may answer reads (comments, me, status) besides its writes. They are run only for a pack
 that names them in tracker.reads, so a command written before they existed is never run with an action it does not
 know; a read the command answers with exit 2 is one it does not have."""

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The Board's reading of what Hermes keeps: a time in any of its shapes, and what a lane asked when it blocked."""
 import sqlite3
 

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Applying an update replaces the code every seat runs: it is the human's act. A lane's command is refused by the
 kernel's own denies, its call of the verb and of the route is refused too, and the human's goes through."""
 import os

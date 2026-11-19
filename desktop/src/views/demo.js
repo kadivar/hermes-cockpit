@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState } from 'react'
 import { ChatButton } from './chat.js'
 import { copyBtn, CredRows } from '../lib/secret.js'

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The CI watch: the forge's workflow runs on each commit the human pushed or authors a PR for, one record per commit.
 
 A failed attempt of a run gets one analyst card, with the failed jobs' log tail and the run's flaky history. A commit

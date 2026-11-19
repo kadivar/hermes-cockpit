@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The gate between the lanes' intents and the human's publish: the gatekeeper's sweep, holds that wait on the lanes,
 intents sent back to their lane, the digest the human answers by number, and the ready-for-review announcement.
 """

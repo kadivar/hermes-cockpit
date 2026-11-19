@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Where the kernel and the routes write a file, found by reading the source: `open` in a writing mode, `os.fdopen`
 and `os.open` for writing, `Path.write_text`/`write_bytes`, `os.replace`/`os.rename`, the `shutil` copies and moves,
 and the calls of `store`'s own writers. A write is atomic here only when it goes through `store`; everything else is

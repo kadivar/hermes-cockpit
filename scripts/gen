@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The references and schemas that are written from the code, so they cannot drift from it.
 
     scripts/gen           writes every generated file

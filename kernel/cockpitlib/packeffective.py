@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What a pack's settings come to: every registry key with the value in force and where that value came from.
 
 It only observes. The pack is loaded first (so a pack that does not load has no dump), then each file is read as the

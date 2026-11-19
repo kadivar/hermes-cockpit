@@ -1,3 +1,5 @@
+/* SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar */
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
 
 .cockpit-spin{display:inline-block;animation:cockpitSpin 1s linear infinite}@keyframes cockpitSpin{to{transform:rotate(360deg)}}
 @keyframes cockpitPulse{0%{opacity:.9;r:inherit}50%{opacity:.25}100%{opacity:.9}}.cockpit-glow{animation:cockpitPulse 1.8s ease-in-out infinite}

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Inbox rows that were dead ends get their way out: a provider hold ends now, an unreadable plan reader is read again,
 cards parked at the budget ceiling are a row (they had none) and can be let run, and a row whose plugin is not
 installed any more can be dismissed."""

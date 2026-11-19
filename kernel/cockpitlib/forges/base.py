@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The forge protocol: what the kernel asks of the place pull requests live, as operations and never as one forge's URLs.
 
 An implementation subclasses `Forge` and answers the operations its forge has; the rest stay as they are here and refuse

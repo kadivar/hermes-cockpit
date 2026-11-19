@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Deliberately broken packs, each a fixture pack with one or more values spoiled: the corpus the pack loader's first
 error is held against. A mutation is (name, {file: change(data)}); make() writes the spoiled copy and returns its
 pack.yaml."""

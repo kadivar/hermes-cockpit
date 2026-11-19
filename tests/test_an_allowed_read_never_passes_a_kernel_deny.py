@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A pack's `allowed.reads` exempts a command line from the pack's own denies and from nothing the kernel refuses: the
 kernel's deny list, the forge command line's write rules, the push that hides behind git's options, a commit that skips
 its hooks and an HTTP write to the forge are judged first, whatever the pack lists. Doctor names an entry a kernel deny

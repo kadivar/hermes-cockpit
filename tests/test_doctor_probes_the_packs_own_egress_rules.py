@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Doctor asks the pack's own rules what it asks the kernel's: a pack whose denies refuse a plain `git status`, `git
 diff` or `git log` to a worker leaves its lanes unable to work, which is an error; and a key in egress.yaml that no
 kernel code reads (a typo such as `production_host`) is a warning that names the key it was probably meant to be. The

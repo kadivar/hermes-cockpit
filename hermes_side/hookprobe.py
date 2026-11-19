@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What this Hermes offers a plugin's hooks, asked from inside Hermes's environment (see cockpitlib.hermesrt), for doctor
 to compare with the recorded contract when Hermes is newer than the versions cockpit was checked against. It reads
 Hermes's modules and writes nothing: no plugin is discovered, no hook registered, no file touched. The one call it makes

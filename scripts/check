@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Everything CI runs, cheapest first, as one command. CI calls this and nothing else, so a green run here is a green
 run there. It ends with one line: `CHECK pass` or `CHECK fail · <failed ids>`.
 

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The trackers a pack can write to, by `tracker.kind`. Each is one implementation of the protocol in `base`.
 
 `make` is what `tracker.tracker_for` returns. `seam` is for code that is handed a tracker: it gives back the tracker

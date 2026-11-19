@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A pull-request link in a card comment becomes `repo#n` whatever forge it points at: the built-in forges' own hosts,
 the host the pack names (`forge.host`, a self-hosted forge) and the file-backed forge's `local://` links are handled as
 a github.com link always was. A link to anything else stays a link."""

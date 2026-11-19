@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Every command of the replay's corpus gets, from each seat's fence, the decision it got before the forge seam.
 
 The forge CLI's deny rules come from the forge implementations now, as a union over every built-in forge. This pins

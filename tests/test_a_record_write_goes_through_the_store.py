@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A write that does not go through store is on a reviewed list: a new one cannot appear unseen, and the list only shrinks.
 
 Records are plain files that crons, lanes, the routes and the human's CLI write at the same time. `store` writes one

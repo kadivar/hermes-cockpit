@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit worktree add <ticket> <repo> --from <ref>` on a checkout that is already there.
 
 It used to return the folder as it stood and say nothing: a reviewer told to refresh to the PR head (the re-review

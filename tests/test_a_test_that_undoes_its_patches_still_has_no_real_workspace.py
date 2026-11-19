@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The tests' sandbox belongs to the process, not to a fixture: undoing every monkeypatch never reaches the machine.
 
 A test that called monkeypatch.undo() used to drop the fixtures' own environment with its patches, and the next kernel

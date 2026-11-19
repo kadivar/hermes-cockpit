@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Nobody asked, nothing prompts: the older vault readers (masking, the demo card, the seat audit, account renewal,
 lends, upload scanning) never ask for a passphrase or wait for a security key; a human act may."""
 import os

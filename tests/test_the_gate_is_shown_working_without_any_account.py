@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit demo gate`: the outbox gate shown working in a sandbox under the temp folder, with no Hermes, no forge
 account and no tracker. It runs on a machine with no bound workspace and on one bound elsewhere, and touches neither."""
 import hashlib

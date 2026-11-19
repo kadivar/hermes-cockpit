@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Moving this installation to another repository: the checkout follows a new `origin` and not one working file changes.
 
 It only happens when the new repository's branch has the very tree that is installed (the two tree hashes are compared and

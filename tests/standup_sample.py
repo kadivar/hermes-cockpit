@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """One window's acts that put a line under every section of the standup note, for the tests that hold its text."""
 
 U = "https://forge.example.test/example-org"

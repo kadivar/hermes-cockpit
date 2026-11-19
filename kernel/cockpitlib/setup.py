@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Create every seat, the board, the crons, and the local gateway marker. Idempotent."""
 import json
 import os

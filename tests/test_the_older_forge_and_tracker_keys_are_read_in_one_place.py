@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """github_org, jira_url and jira_project are read through pack.forge_org, pack.tracker_url and pack.tracker_project
 only: a reader that subscripts the pack for one of them misses a pack that spells it forge.org, tracker.url or
 tracker.project in a hand-built pack, and is one more place to change when the spelling written to disk does."""

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Stale worktrees: the ticket folders under wt/ that nothing has touched for a fortnight. `cockpit worktree gc` lists and
 removes them; the Settings page turns a daily pass on (worktree_gc, off by default). A folder goes only when every gate
 passes, and each gate names itself as the reason to keep: nothing under it was touched for the period (node_modules,

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What the dashboard reads back: a ticket's page, its diff, the live page, activity, usage and rendered documents."""
 import json
 import os

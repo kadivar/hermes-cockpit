@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """tracker.kind jira is the documented name of Jira's REST API; rest is accepted as another name for it. A pack that
 says either gets the same tracker, and the fixture packs keep saying rest."""
 import os

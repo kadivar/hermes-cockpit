@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The board. Reads are read-only SQL; writes go through Hermes's own kanban functions (cockpitlib.hermesrt).
 
 A ticket token does not match a longer key.

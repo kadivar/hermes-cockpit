@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # The real-Hermes harness (plan §10.3), outside pytest, for both fixture packs on fresh temp homes:
 # setup → doctor → setup → doctor, the seats' plugin hooks through Hermes's own dispatch, the plugin API on a real
 # board, Hermes's respawn guard and cockpit's unguard, a push to a local bare remote, the seats' extra plugins and

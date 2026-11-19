@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The stack watch's readers, matching, merging and sources, one function at a time. The flow on both packs is in
 test_bumps_and_pr_cards (test_the_stack_watch_raises_one_row_per_uncovered_production_alert)."""
 import datetime

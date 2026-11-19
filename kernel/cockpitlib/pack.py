@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Load a pack. Skill directories are absolute or {pack}/<folder>. The shipped fixture may use @anchors."""
 import copy
 import os

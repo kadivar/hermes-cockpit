@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A pack's own approvals (pack.yaml `asks`): a lane blocks with a line that starts with an ask's mark, the Inbox offers
 Approve and Deny. Approve runs the pack's command as the human and resumes the card with what the command printed; the
 kernel knows nothing of what the command does. Deny answers the card with the pack's words."""

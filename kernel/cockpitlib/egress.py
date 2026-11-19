@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Fail-closed command check. Pack denies are appended. Kernel denies cannot be removed."""
 import contextlib
 import contextvars

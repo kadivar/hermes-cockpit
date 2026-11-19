@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What cards cockpit makes, what a kickoff starts, and the pages beside cockpit's own: card kinds,
 kickoff modes and plugin pages.
 

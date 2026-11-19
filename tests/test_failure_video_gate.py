@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A test kickoff's run card closes as done only when every Fail row of its run has a failure video that plays, or the
 human saw why there is none. Both fixture packs; a tester phase inside a dev flow and a supervisor card are untouched."""
 import os

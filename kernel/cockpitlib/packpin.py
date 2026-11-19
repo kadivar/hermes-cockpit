@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The lines a pack adds so that a default no longer decides anything for it.
 
 A default the kernel is going to change is listed in pending_defaults.json beside this module, with the value it will

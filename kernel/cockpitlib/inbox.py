@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Rows other plugins put on the human's Inbox, and the wake markers housekeeping leaves for them.
 
 A file contract, so no code is imported across plugins: a plugin writes <records>/inbox/<plugin>/<id>.json as

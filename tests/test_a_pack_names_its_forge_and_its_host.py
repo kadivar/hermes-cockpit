@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """forge.kind chooses the forge a pack publishes to and forge.host its own host; a pack that names neither is on
 github.com through `gh` with no host at all, exactly as before."""
 import json

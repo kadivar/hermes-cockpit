@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Hermes's own plugin bookkeeping, from inside Hermes's environment (see cockpitlib.hermesrt): the install record's
 revision after cockpit updated itself (and its source after the checkout moved to another repository), so `hermes plugins check-updates` and the Plugins page agree with the checkout;
 and the live activation nudge after an update; whether a provider plugin's requirements are installed; what a provider name resolves to.

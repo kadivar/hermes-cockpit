@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The README and the pages under docs/ are what a stranger reads first: every relative link points at a file that is
 there (and at a heading that is there, when it names one), the README stays one screen long, every recipe has the same
 five headings, and the architecture page names every module of the kernel."""

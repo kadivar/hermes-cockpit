@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Hermes's databases (a board's kanban.db, a seat's state.db) are opened through one helper that can only read.
 
 Cockpit reads them with SQL and writes them only through Hermes's own functions. store.read_db is the one place a

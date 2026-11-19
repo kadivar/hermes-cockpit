@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A default the kernel gives a pack key where it reads it is on a reviewed list: a new one cannot appear unseen.
 
 `cockpit pack effective` can only say what a key comes to when the registry knows every place that fills an unset key

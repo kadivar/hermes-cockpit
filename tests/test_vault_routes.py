@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The Vault page's routes: metadata in lists, a value only through /vault-reveal, nothing for a lane."""
 import json
 import os

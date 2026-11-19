@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The forge of a replay: a quiet one. A read is answered from the recorded reads, a write is refused, nothing leaves.
 
 REPLAY_FORGE_READS names the recorded reads ({"login": …, "pulls": {"owner/name#7": {…}}}), REPLAY_CALLS the file every

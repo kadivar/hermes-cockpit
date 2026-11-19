@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The recorded hook payload schema. COCKPIT_STUB_HOOKS=schema stands for a Hermes that moved to another one."""
 import os
 

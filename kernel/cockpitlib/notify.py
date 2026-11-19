@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Messages to the human. The pack names one command per event (notify.<event>: argv); the body goes on stdin.
 
 {event}, {key} and the caller's fields are filled into the arguments, and COCKPIT_EVENT and COCKPIT_EVENT_KEY are

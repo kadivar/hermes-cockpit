@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit update rehome <url>`: the checkout follows another repository whose branch holds the very tree installed, and
 not one working file changes; a different tree, local edits, a clashing worktree or a lane are refused with nothing
 changed; a step that fails takes the others back; `--undo` restores the branch, the remotes and the records; and

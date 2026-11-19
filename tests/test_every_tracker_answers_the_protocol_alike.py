@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Every built-in tracker passes the one conformance suite (tests/tracker_conformance.py): Jira's REST API through the
 stand-in on a local port, the pack's command through the starter pack's example, and the local tracker over its files."""
 import json

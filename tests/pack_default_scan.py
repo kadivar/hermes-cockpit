@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Where the kernel gives a pack key a default at the place it reads it: `x.get("key") or DEFAULT` and
 `x.get("key", DEFAULT)`, found by reading the source. A receiver counts when it is the pack, a block of it, or a name
 the function set from one; the key must be one the registry knows."""

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Tickets a plugin runs itself (a release supervisor's units), so cockpit's own watchers leave the follow-up to it.
 
 A plugin rewrites its whole list on each of its passes; a list it stopped refreshing lapses, so a plugin that was

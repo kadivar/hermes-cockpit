@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # Fixture runtime for the north site: --slot N --do VERB [--port P] [-- ARGS]; one line per call in $COCKPIT_ROOT/north-runtime.log.
 while [ $# -gt 0 ]; do case "$1" in --slot) slot=$2; shift 2;; --do) verb=$2; shift 2;; --port) port=$2; shift 2;; --) shift; break;; *) break;; esac; done
 echo "$verb slot=$slot env=$COCKPIT_SLOT ticket=$COCKPIT_TICKET owner=$COCKPIT_OWNER lane=$COCKPIT_LANE port=$port args=$*" >> "$COCKPIT_ROOT/north-runtime.log"

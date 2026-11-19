@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Workspace paths. Records live under the workspace hermes/ directory.
 
 ~/.hermes is the installation: seats, crons, the vault, and vault backups.

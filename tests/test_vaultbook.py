@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The vault book: vaults, records of three kinds, history, seat copies, the audit, and a machine without the private key."""
 import json
 import os

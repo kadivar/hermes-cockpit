@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The forge organisation, the tracker's URL and its project have two spellings each (github_org or forge.org, jira_url
 or tracker.url, jira_project or tracker.project). A pack that uses one loads and behaves as the same pack using the
 other; a pack that gives both keeps what each reader has always read, and the doctor says so when they differ."""

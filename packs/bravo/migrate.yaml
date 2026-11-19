@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # A fictional earlier pipeline ("tide") this fixture moves off. Every name here is invented.
 legacy:
   profiles: {replace: [reviewer], remove: [tide-bot, tide-helper]}

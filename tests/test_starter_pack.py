@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The starter pack is real: each skill a scaffolded pack names is there under its own name, every cockpit command a
 starter text cites is one the kernel takes, and each example script answers the contract it is an example of."""
 import json

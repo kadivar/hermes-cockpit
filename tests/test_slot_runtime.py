@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A slot's runtime: its verbs, its lock, its helpers, and when a ticket's copy is warmed or stopped."""
 import json
 import os

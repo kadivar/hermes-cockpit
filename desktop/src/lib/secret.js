@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 // shared widgets for anything that shows a stored login: the copy button, the masked rows, and a field that opens a value only when asked
 import { useState, useEffect, useRef } from 'react'
 import { host, CTX, h, sub, mono, stroke } from './sdk.js'

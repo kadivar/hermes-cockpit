@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """AGENTS.md is the one source a coding assistant reads; every other entry file is a generated pointer of a few lines
 to it and to the contribute skill. A pointer that restated a rule would drift from the source, so none may."""
 import importlib.machinery

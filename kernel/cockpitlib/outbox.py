@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Create and move intents. Lanes write. The gatekeeper endorses. The human publishes."""
 import os
 import re

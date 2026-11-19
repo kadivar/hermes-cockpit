@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 // Cockpit desktop page: inbox, outbox gate, live view, tickets, evidence.
 // Reads through the plugin backend. Hold and drop happen here. Publish runs only after the human confirms.
 // npm run build writes plugin.js, the file the host loads.

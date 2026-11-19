@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Batch 4 of the parity work: one repo's bumps card, conversation comments without a finding tag, the reviewer's stale ping, a
 card per failed rerun attempt, the repo's flaky history, a session refused on a lane's slot, the slot Demo card's own apps, the
 base watch's branch and its card's PR link and files, the bump scan's own repo flag and the Board's Done window. Both fixture packs;

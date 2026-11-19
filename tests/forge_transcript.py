@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The forge transcript: what the forge stand-in (tests/bin/gh) was asked, test by test, and the watcher records each test left.
 
 It proves a change to the forge seam kept every call: record before, record after, compare.

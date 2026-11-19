@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Drop and hold are for open intents: one that already left (published, acknowledged), one that is a pending review on
 the forge, and one that was dropped are refused instead of being moved to a status the table does not allow. And a
 press on row `a-1` is no press on row `a`."""

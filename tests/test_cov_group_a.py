@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The quiet branches of the recorder, its DevTools socket, the standup note, the worktree pass, the self-update, the
 quota gate, the usage readers, the plan reader, the connector child, the browser facts and the vault: what each does when
 a file is missing, a tool does not answer, or the input has a shape nobody planned for."""

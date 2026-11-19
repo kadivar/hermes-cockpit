@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Test stand-in for the hermes CLI. It records cron jobs the way Hermes does, refuses a script the home lacks,
 and publishes a runtime command whose hermes_cli is tests/fake_hermes."""
 import json

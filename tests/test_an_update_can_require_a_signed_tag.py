@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """With signers named (COCKPIT_UPDATE_SIGNERS, or a tracked UPDATE-SIGNERS in the installed tree), an update is a tag one
 of them signed and nothing else: the check offers only such a tag, the update moves to the furthest one or to the one
 named, and an unsigned head, a plain tag and a tag signed with another key are refused with the reason. With no signers

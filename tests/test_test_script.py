@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """scripts/test never falls back to one slow process by itself: without pytest and pytest-xdist it stops and names the
 install command. TEST_WORKERS=0 is one process on purpose."""
 import os

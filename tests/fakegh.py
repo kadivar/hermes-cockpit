@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Seed and read the forge stand-in (tests/bin/gh). Test setup only."""
 import json
 import os

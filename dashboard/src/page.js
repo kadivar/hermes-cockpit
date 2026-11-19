@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+// SPDX-License-Identifier: AGPL-3.0-or-later
 const SCREEN = "/api/plugins/cockpit/screen"
 const PUBLISH = "/api/plugins/cockpit/publish"
 const KICKOFF = "/api/plugins/cockpit/kickoff"

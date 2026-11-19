@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The update's pre-flight: before the checkout moves, the incoming commit's own code is run against the live pack. A
 commit the pack does not load under, or one that changes what the pack means without declaring it, is refused and the
 checkout stays where it was; the exported tree is removed either way; nothing skips the check."""

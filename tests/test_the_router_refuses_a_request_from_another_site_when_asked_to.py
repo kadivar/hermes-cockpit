@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The dashboard router can refuse a request another site's page made: with COCKPIT_ORIGIN_CHECK set, a request whose
 Origin header is neither a loopback origin, the address the request itself was sent to, nor one the installation lists
 is answered 403. A request with no Origin (the Desktop, a same-origin read, curl) passes unchanged, and without the

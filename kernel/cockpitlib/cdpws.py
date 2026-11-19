@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A minimal Chrome DevTools Protocol client over a WebSocket (RFC 6455), standard library only.
 
 Cockpit's runtime carries no WebSocket package, and `cockpit record` needs only this: open a page target's

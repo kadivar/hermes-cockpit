@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 // Fixes to the Hermes Desktop a pack opts into by name (pack.yaml desktop.overrides; cockpit's pack check knows the
 // names). Each writes one setting the Desktop keeps in its own storage, where Hermes offers no way to change it on
 // that platform. They are named here, not in the pack: a pack chooses among these and cannot write anything else.

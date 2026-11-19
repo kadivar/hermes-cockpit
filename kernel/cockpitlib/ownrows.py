@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Cockpit's own Inbox rows, and the buttons on them.
 
 A situation only the human can end (an intent no sweep decides, a return nobody amends, a provider hold, cards parked at

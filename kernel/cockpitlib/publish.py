@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Publish an endorsed intent as the human: one publisher per type, each one verify → act → read back.
 
 Each step a publisher finishes is saved on the intent (receipt_steps), so a publish that fails half-way resumes at the

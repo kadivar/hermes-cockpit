@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Where a test runs. The pack's `environments: [{name, origins, slot}]`, else two neutral ones: `local` (a slot of
 this machine) and `staging` (the origins in staging.yaml, no slot)."""
 import os

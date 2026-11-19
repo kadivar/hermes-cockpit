@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # Outside pytest: one real setup of a pack, then show each seat would load register().
 # Usage: real-plugins.sh <plugin-root> <pack-name> <out-dir>
 set -u

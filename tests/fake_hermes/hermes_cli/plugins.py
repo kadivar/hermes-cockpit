@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The recorded plugin hook surface (tests/contract/hermes-hooks.json): the hook names and the pre_tool_call dispatch.
 COCKPIT_STUB_HOOKS, a comma list, stands for a Hermes that changed one of them: `no-event` (transform_terminal_output is
 gone), `drop-kwarg` (tool_call_id is no longer sent), `no-block` (a block is ignored), `renamed` (the dispatch function is

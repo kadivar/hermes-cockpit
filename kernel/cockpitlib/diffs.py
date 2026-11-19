@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What a push or a checkout changes, as the Inbox's diff pane shows it: the commits and the diff against the base
 branch's merge-base, against origin (what a force push drops, marked replaced or lost), the pair's real change after
 a rebase step, and the rebase itself. Read-only: never fetches, never pushes."""

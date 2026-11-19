@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A forge stand-in for tests: the `gh api` REST and GraphQL calls cockpit makes, against a JSON state file.
 
 State: $COCKPIT_ROOT/fake-gh.json (tests.fakegh seeds it). Every call is appended to $COCKPIT_ROOT/fake-gh-calls.jsonl.

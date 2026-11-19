@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What the Desktop bundle carries from a third party is a declared dependency at an exact version, named in
 THIRD-PARTY-NOTICES.md with its licence, and no Desktop source asks a content network for code."""
 import json

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Intake's plan and what holds a kickoff: the go, the advisor, the plan gate, the budget and the plan window."""
 import json
 import os

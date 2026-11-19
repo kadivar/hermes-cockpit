@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The fence's forge-CLI denies are every built-in forge's own rules together: the forge a pack chooses changes its
 hosts and never the commands a lane is refused."""
 import pytest

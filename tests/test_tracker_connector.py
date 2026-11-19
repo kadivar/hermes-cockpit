@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The tracker through Hermes's Jira connector (tracker.kind connector, the default) beside the REST API (rest, or its
 older name jira) and the pack's command. The connector answers with Jira's own JSON, so the REST tracker's logic —
 transition matching, read-backs, dry runs — is the one under test; only the transport is the connector's."""

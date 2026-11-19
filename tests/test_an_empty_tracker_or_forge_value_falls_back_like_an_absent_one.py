@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A key written with no value (`tracker: {url: null}`, `url: ""`) is read as an absent key is: the other spelling
 answers, and the text "None" is never a URL, a project or an organisation."""
 import pytest

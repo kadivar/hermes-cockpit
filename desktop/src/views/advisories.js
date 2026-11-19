@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState } from 'react'
 import { clockOf } from './live.js'
 import { host, CTX, h, sub, mono, stroke, ClearableTextarea, btn, ago, post, detailHead, openWeb } from '../lib/sdk.js'

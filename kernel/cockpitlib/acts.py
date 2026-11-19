@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What the page buttons change. A handler that returns success without one of these is a stub.
 
 Identity (org, base branch, ticket pattern, slot spec) comes from the pack. The board

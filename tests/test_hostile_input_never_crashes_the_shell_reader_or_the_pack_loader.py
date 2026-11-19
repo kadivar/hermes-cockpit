@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The two parsers that read text someone else wrote, under generated input: the fence's shell reader never raises, ends
 within a bound, and never lets through a line one of the kernel's own deny rules matches; the pack loader answers a
 damaged pack with a pack or a PackError and nothing else. The cases come from a seeded generator, so a failure names

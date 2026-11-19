@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """One scan: the manifest (rebuilt when its inputs changed), every source the pack names (a failure is recorded, never
 fatal), items merged by id and alias, matched against the manifest, state carried over, advisories.json written whole."""
 import datetime

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Start a card for a kickoff mode: the policy the Kick off page and other plugins share.
 
 Halt and twin checks, the mode's preflight steps (registry.KICKOFF_MODES), seat capacity, the lane the pack picks,

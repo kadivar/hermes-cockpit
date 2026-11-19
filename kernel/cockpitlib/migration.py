@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Moving an install that ran another pipeline onto cockpit. The engine is generic: every legacy name, path, cron,
 plugin, hook and record layout comes from the pack's migrate.yaml, and the adopter's own exporters hand over what
 only they can read (logins as neutral JSON lines on a pipe).

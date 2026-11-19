@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The second batch that closes the gaps the parity audit found: re-review rules and its card, the PR watch (outdated threads,
 PRs opened by hand), the notify events, the treat card, bumps, and the rework / hold options of the outbox. Both fixture packs; every
 setting is optional and its default is what the kernel did before."""

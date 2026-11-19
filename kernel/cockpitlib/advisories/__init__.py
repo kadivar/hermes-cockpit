@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The stack advisory watch: what the pack's shipped repos build and run (manifest), public advisory sources (sources),
 matching and state (match), and the scan that writes the platform's advisories.json (scan). A component format is one
 entry in manifest.READERS; a source is one entry in sources.REGISTRY."""

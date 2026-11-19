@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit update apply --to <commit>`: the checkout fast-forwards to a commit between itself and its repository's head,
 through the same pre-flight; a commit off that line, behind the checkout, or unknown is refused with the reason."""
 import json

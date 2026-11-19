@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 // Stand-in for @hermes/plugin-sdk under node: no host, no query cache. useQuery answers synchronously from the recorded fixtures
 // (test/fixtures.json) so react-dom/server can render each view in one pass.
 import { forwardRef, createElement } from 'react'

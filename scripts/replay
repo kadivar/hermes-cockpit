@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """scripts/replay snapshot|capture|compare|receipt: see docs/operations/replay.md."""
 import os
 import sys

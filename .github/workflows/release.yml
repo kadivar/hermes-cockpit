@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 name: release
 # A pushed tag v<version> becomes a release, when its signature is good: the tag is verified against the signers the
 # owner configured, the one command CI runs is run on it, the Python and npm dependency sets are written as CycloneDX

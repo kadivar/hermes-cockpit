@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit publish --all` holds the rows it read when it started. Publishing one row may publish another row of the same
 batch first: a move the tracker only reaches through an earlier move sends that earlier move, from the file. The batch
 then reads each row again just before its turn, so the row that already left is not sent twice and is not refused as

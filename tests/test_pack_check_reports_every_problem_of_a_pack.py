@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit pack check --all` reports every problem of a pack, where a load stops at the first. Each check of a load
 runs by itself; one that reads what an earlier, failed check would have settled is not run and says which it waits
 for. A load itself is unchanged: over a corpus of deliberately broken packs it raises exactly the message it raised

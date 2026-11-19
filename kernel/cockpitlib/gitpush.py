@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The git side of a push intent: what a push would send (probed when the intent is written), and the push itself.
 
 A push leaves from the repo's main checkout, as the human: a lane's worktree cannot push. It fast-forwards, or

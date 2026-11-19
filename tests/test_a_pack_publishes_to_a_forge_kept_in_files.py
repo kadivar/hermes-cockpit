@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """forge.kind local: pull requests, reviews and checks live in files under one folder and a push goes to a bare
 repository there. No network, no CLI, no credentials: the outbox publishes to it and the watch reads it like any forge."""
 import json

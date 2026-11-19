@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 // The Settings page: the seats of every flow and the budget that stops new kickoffs (cockpitlib.settings, hermes/watch/settings.json).
 // Everything reads from here: the capacity pills and the kickoff refusal, the lane choosers, cockpit setup apply for the profiles.
 // Then the daily pass over stale worktrees (cockpitlib.cleanup, worktree_gc: off by default; Preview and Run now run it by hand).

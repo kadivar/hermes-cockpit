@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The functions another plugin may call. Their signatures are pinned (tests/contract/cockpit-api.json); a change
 raises API_VERSION, so a plugin can check the version it was built for before it calls anything. A version this
 kernel still serves stays at or above API_MIN_SUPPORTED: a plugin built for an older API keeps working on a newer

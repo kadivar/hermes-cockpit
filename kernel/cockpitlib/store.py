@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Atomic records and the receipt log: the one place a record is written.
 
 A record is a plain file that crons, lanes, the routes and the human's CLI write and read at the same time. Every

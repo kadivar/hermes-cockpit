@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState, useEffect } from 'react'
 import { host, haptic, useQuery, useQueryClient, CTX, POLL_MS, h, sub, mono, stroke, ClearableTextarea, btn, seg, post, tabs, useList } from './lib/sdk.js'
 import { HINTS, hintsOf } from './lib/packwords.js'

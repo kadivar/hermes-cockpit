@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What a worktree-runtime pack does, pinned surface by surface: a pack shaped like the reference one (runtime
 worktree, branch_prefix mo, slots.provider command, no marker beside a worktree). `cockpit worktree add`, the worktree
 list and status, the checkout the outbox and the push read, a card's checkout, the gate folder and the worker's write

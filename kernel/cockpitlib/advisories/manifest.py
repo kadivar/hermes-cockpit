@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What the pack's shipped repos build and run, read off their checkouts — never the network. Each reader in READERS is
 {name, globs, parse(text, repo, rel) -> [component]}; the walk, the production rule, the dedupe and the fingerprint are
 shared. A component: {kind: runtime|package|image|os, ecosystem, name, version, repo, where: "path:line", production,

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The pack's own tracker command: the intent as JSON on stdin, the action in COCKPIT_TRACKER_ACTION, JSON back.
 
 The writes (comment, create, transition) and the title read (summary) are every such command's. The reads the comment

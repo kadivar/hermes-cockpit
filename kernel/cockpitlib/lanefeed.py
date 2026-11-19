@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What the Live page streams: a card's details and conversation on the board, a ticket's job stream, and the tail of a
 lane's run log. Read-only; a log outside the board's log folder is not read.
 

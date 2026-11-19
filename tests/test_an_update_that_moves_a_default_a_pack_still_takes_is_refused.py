@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """An update whose kernel gives a pack key another default is refused while the live pack still takes that key from the
 default, and lands once the pack wrote the value out (`cockpit pack pin`). Both kernels are real ones: this repository's
 own, and a copy of it with one default moved. A different list of pending defaults alone changes nothing."""

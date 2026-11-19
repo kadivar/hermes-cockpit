@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Doctor's findings carry a tier. An error fails doctor and setup; a warning is printed with the line that resolves it
 and fails only under --strict; a note never does. Which checks guard a boundary is pinned in
 tests/contract/doctor-security.json: each of them is an error, fires as one, and no flag turns it into less. The lines

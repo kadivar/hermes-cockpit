@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """One terminal per ticket, held by this process. Closing the modal leaves it running."""
 import base64
 import fnmatch

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A ticket's PRs name each other whichever way the second one went out: one row at a time links them as the digest does."""
 from cockpitlib import publish
 from cockpitlib.errors import CockpitError

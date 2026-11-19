@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Staging accounts the pack declares, from creation to renewal.
 
 pack.yaml logins.accounts names a manifest beside the pack:

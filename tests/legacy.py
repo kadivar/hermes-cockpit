@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Build the fictional legacy install a fixture's migrate.yaml describes, in the test's temp home and workspace."""
 import json
 import os

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # Weekly dependency updates, one pull request per ecosystem for the minor and patch releases (a major release comes
 # alone, since it is the one that needs reading). Security updates come as they are published, whatever the schedule.
 version: 2

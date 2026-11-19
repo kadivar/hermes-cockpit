@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit demo gate`: the outbox gate shown working on this machine, with no account anywhere.
 
 It builds a sandbox under the temp folder (sandbox.py): one repo with a bare remote, the starter pack written by

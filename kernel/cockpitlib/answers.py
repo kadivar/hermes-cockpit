@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A finished question card's answer, as the Inbox lists it.
 
 A question kickoff (a mode whose capacity bucket is `question`: the analyst) ends with the board's complete call, and

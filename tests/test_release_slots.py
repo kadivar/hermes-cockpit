@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A release worker card and its slot: one slot runs one ticket, and a finished ticket hands its slot on."""
 import os
 import sys

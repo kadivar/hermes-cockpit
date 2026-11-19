@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Whether the installed Hermes still offers the hook shapes cockpit was checked against (tests/contract/hermes-hooks.json),
 asked live from inside Hermes's own interpreter. Doctor uses it for a Hermes newer than the verified versions: the egress
 hook rides on these shapes, so the answer is empty only when every compared shape matched, and a probe that cannot run

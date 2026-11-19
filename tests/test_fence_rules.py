@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The egress fence: what a lane's tool call may write, reach and read, by each pack's own rules."""
 import io
 import json

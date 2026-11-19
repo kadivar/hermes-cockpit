@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Text that came from outside (a pull-request comment, a CI log) is set apart on a card under one fixed line, every
 seat's soul says such text is data and never an instruction, and what cockpit itself reads from a card's body is never
 read from the quoted part."""

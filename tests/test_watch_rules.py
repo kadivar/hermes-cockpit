@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What the PR watch calls a new comment, after the move: the old pipeline's baselines are read, approvals and untagged
 verdicts are not work, resolved threads and acknowledgements leave; a bumps card that ended makes no in-progress row."""
 import json

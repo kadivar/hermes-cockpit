@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """One checkout per repo per ticket. Lanes cannot push."""
 import os
 import subprocess

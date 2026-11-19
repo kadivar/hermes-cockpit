@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The plugin's manifest states what the code does: the systems it runs on, and the oldest Hermes it was checked against."""
 import json
 import os

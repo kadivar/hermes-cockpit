@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The Vault page's routes. The human's vaults and their records: lists carry metadata only, a value leaves through
 /vault-reveal alone. A lane never reaches any of them."""
 from fastapi import HTTPException

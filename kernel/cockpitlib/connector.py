@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Hermes's hosted connectors (Nous Portal holds the app's grant), called from cockpit.
 
 Cockpit runs on its own interpreter, which does not carry Hermes's dependencies, so a call runs as a short child on

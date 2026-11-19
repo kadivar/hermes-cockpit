@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The kernel's denies for a changed remote and for the git settings that redirect or disguise a push read git's argv,
 as the push deny does: an option between `git` and the verb, a wrapper or an inner shell line carries none of them past
 the fence. Listing remotes and reading settings behind the same options stays a read."""

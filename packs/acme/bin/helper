@@ -1,4 +1,7 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # Fixture helper runtime: one line per call in $COCKPIT_ROOT/acme-helpers.log; marker files steer its answers.
 verb=$1; name=${2:-}; shift; [ $# -gt 0 ] && shift
 echo "$verb $name $*" >> "$COCKPIT_ROOT/acme-helpers.log"

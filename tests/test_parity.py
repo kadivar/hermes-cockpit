@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The Inbox and the flows as the human relied on them before cockpit: the rows that ask the human, what each answer does,
 and the cards a flow makes. Both fixture packs."""
 import json

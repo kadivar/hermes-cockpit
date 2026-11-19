@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # Outside pytest: a real setup of a pack on a fresh Hermes home, then the migrator's plan, apply, verify and rollback
 # against that home (the fixture's migrate.yaml names an invented legacy pipeline, so plan and apply find little).
 # Usage: real-migrate.sh <plugin-root> <pack-name> <out-dir>

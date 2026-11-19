@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The tracker is a protocol (cockpitlib.trackers.base) with one implementation per `tracker.kind`. The kernel asks it for
 operations; what a tracker lacks is a capability it does not name, refused when the intent is written."""
 import os

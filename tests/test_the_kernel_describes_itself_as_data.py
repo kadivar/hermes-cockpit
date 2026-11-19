@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit describe --json`: the kernel's verbs, intent types, kickoff modes, card kinds and marks as data, read from the
 tables the kernel runs on, on a machine with no workspace and no pack. Its top-level shape is pinned."""
 import json

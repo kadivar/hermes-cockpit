@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A command a replay never runs (the runtime's CLI, a transfer tool, a remote shell): it notes the call and refuses.
 
 REPLAY_STANDIN names the command it stands in for; REPLAY_CALLS the file the call is appended to.

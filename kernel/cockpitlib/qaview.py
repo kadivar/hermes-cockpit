@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """QA evidence as the page reads it: each ticket's test runs (qa/<ticket>/<testflow.run_dir>, and legacy test_run_NNN),
 the results table of a run, its evidence files, the review files and the test plan. Read-only."""
 import base64

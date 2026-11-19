@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 name: codeql
 # Static analysis of the Python kernel and the Desktop's JavaScript sources: on the release channel, on every pull
 # request, and weekly (a query added upstream may find something in code that did not change).

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A tracker kept in files: one JSON file per ticket under one folder. No network, no command, no credentials.
 
 `tracker.kind: local` chooses it; `tracker.local.root` names the folder (default: `tracker/` in the records folder).

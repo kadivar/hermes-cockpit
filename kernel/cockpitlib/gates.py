@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Run the test commands a pack lists on each repo. The kernel does not invent them.
 
 Each run has an id, a log, and a record under <records>/qa/<ticket>/gates/. The repo's failures pattern names the

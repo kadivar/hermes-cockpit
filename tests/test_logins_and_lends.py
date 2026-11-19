@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A lane's logins: the vault fills them, a lend is approved once and taken back, and no secret reaches a tool."""
 import io
 import json

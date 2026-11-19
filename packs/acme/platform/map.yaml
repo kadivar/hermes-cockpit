@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # Conceptual map for the acme fixture. Not a list of repositories.
 version: 1
 repos: [api, web]

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 // the form that creates or changes one record of a vault; the fields it shows come from the record's kind
 import { useState } from 'react'
 import { host, useQueryClient, CTX, h, sub, stroke, ClearableTextarea, btn, post } from '../lib/sdk.js'

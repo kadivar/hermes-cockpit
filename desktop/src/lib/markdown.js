@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState, useEffect, useMemo } from 'react'
 import { SandboxedFrame, h, sub, mono, stroke, btn, useQuery, CTX, POLL_MS } from './sdk.js'
 

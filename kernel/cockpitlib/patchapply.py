@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What one pr-patch-apply intent does: the branch push, then one action per judged review thread.
 
 The manifest (threads_file, JSON) has one row per thread: {n, comment_id, thread, location, reviewer, type, reply}.

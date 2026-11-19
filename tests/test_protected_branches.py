@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Two protected branches (an integration branch beside the release branch): what only the human writes, which base a
 repo's work starts from, and which PR base a lane may not pick."""
 import os

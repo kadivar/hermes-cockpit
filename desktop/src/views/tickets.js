@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState, useEffect } from 'react'
 import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, selectBox, ago, fmtDur, post, openIde, openFile, trow, SplitList, detailHead, tabs, Section, prList } from '../lib/sdk.js'
 import { RichMd, escapeHtml } from '../lib/markdown.js'

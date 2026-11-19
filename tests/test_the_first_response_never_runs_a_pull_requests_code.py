@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """CI is one command, and the workflow that answers on a pull request holds a writing token: it never checks out or
 runs the pull request's code, takes nothing from the uploaded result unchecked, finds the pull request from the run's
 own event, and decides the owner-review label from the forge's list of changed files. Its script is run here under

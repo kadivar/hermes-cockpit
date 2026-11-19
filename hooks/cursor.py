@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Cursor preToolUse hook: the egress fence for a lane whose model runs Cursor's own agent (a cursor-agent seat).
 
 Hermes never sees that agent's tool calls, so its pre_tool_call hook cannot fence them; Cursor hands each one to this

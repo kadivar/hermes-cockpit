@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What the human runs after an update, as one line for their shell: the plugin's own launcher resolved for this machine
 (a bare `cockpit` is on nobody's PATH by default), the seats re-rendered on the new kernel, doctor, and the Desktop started
 again when its UI changed. One line, the steps joined with &&, so a copy and a paste do it all and stop at the first

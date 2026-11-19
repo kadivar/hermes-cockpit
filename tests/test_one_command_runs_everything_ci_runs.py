@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """scripts/check is the one command a contributor and CI both run: it picks its steps by id, reads pytest's own report
 into a stable result file, and ends with one verdict line. These tests read its logic and run it in a tree of its own
 with stand-in tools; none of them runs this repository's suite."""

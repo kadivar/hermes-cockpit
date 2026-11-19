@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit worktree add` never switches the repo's own checkout: whatever branch it is on (agent/v*, rc, a ticket
 branch the human holds) and even when it is the workspace repo, the ticket gets wt/<ticket>/<repo> on its own branch,
 under the held branch's suffix when the human's checkout has that branch. Both fixture packs."""

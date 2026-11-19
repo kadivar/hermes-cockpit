@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { useQuery, CTX, h, sub, mono, stroke, btn, ago, post, SandboxedFrame } from '../lib/sdk.js'
 // the terminal widget, bundled as text and written into the frame's own page: the page fetches nothing at run time

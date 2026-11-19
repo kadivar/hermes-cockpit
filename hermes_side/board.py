@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Board writes through Hermes's own kanban functions.
 
 Runs inside Hermes's environment (see cockpitlib.hermesrt): the standard library and hermes_cli only, never cockpitlib.

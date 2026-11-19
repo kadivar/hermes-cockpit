@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The schemas under kernel/schema describe the shape of each pack file for an editor: a pack that loads fits them, a
 key the loader refuses is refused, and a wrong type is named."""
 import json

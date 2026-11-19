@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Pure functions: does an advisory touch a manifest component, what state is it in, is it worth an Inbox row. No network."""
 import datetime
 import re

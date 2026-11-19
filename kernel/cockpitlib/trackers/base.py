@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The tracker protocol: what the kernel asks of the place tickets live, as operations and never as one tracker's URLs.
 
 An implementation subclasses `Tracker` and answers the operations its tracker has; the rest stay as they are here and

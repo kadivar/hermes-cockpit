@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """GitHub, as the human's own `gh` login: REST and GraphQL through `gh api`, bodies as JSON files.
 
 A dry run still reads (so what it prints carries real ids) and records every write instead of sending it.

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The human's vault book: vaults (scopes) of records, kept in cockpit's GPG-sealed store.
 
 A vault is a folder under ``~/.hermes/vault/scopes``. A record is one sealed JSON file in it, with an id, a kind

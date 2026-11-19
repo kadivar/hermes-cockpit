@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The analyst card that assesses one advisory against the stack: one per advisory while it is open."""
 import re
 

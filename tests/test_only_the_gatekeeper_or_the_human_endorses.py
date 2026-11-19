@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit outbox endorse` is the gatekeeper's or the human's: another lane is refused, and the endorsement names who
 really gave it."""
 import os

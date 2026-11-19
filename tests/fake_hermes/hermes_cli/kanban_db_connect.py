@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """connect(board=) opens $HERMES_HOME/kanban/boards/<board>/kanban.db and makes the tables Hermes has."""
 import os
 import sqlite3

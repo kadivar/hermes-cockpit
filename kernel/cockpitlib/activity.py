@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A ticket's activity: what its intents went through, and what happened on its cards. Which board events count as the
 ticket moving, and which are housekeeping."""
 import datetime

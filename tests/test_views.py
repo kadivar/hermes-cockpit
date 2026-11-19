@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The pages after a move: the Board, QA and Usage views read the records they show; a card carries its Brief; the chat
 runs a conversation, not a print; the IDE command runs; the Inbox reads the pack once."""
 import json

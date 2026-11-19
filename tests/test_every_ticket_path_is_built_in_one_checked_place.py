@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A path from a ticket key (or any other name) to a folder under the records or the worktrees is built by
 paths.qa_of, paths.outbox_of and paths.worktree_of, which check the key as one path segment and that nothing leaves the
 root. No other file joins one of those roots with a name it was given: this test reads the source and fails when one

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The Python dependencies: what the code imports at run time is what pyproject.toml declares, what only the tests import
 is in the `test` extra, both sets are locked with a hash for every file, and CI, the release and the self-update
 install from the lock."""

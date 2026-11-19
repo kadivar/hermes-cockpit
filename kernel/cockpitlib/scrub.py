@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """No stored secret goes out in a tool call or comes back in a result.
 
 The index (~/.hermes/vault/scrub.index, a protected path) holds a salted hash, a length, and a prefix hash for each

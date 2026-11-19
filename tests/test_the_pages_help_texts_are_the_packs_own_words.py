@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The Desktop's help texts that name a team's way of working (its review skill, its bump routine) are pack keys
 (desktop.hints). The page prints what the /repos route sends; a pack that sets none gets the words the page always
 printed, which the page also keeps for a kernel that sends none."""

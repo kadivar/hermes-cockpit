@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A ticket's cards sit on the stack the ticket holds; a stack reserved in error can be given back; down says what it left."""
 import pytest
 

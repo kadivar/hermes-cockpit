@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The outbox is the only door: who may hold, drop and publish, what a chain shows, and what a publish refuses."""
 import io
 import json

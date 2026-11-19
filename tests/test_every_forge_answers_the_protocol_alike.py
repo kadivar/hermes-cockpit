@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Every built-in forge passes the one conformance suite (tests/forge_conformance.py): GitHub through the stand-in `gh`,
 and the local forge over its files and a bare repository."""
 import os

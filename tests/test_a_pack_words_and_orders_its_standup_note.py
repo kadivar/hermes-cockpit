@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A pack may give the standup note its own headings, hide a section, order the sections and name the file of its
 chat-formatted twin (the standup block). A pack without the block gets the note it always got: the text of a note
 that fills every section is held against the one captured before the block existed."""

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Free public advisory sources. REGISTRY lists {name, trust: high|low, fetch(manifest, cache) -> [item]}: adding a source
 is one entry, and the pack's advisories.sources picks among them. Every request goes through Cache.get and the one http()
 (tests replace it with local feeds). An item: {id, aliases, title, severity, cvss, published, modified, url, source,

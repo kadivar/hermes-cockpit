@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A lane's own coding-tool session (providers.coding.lane_transcript_glob), found by card and read as Live entries.
 
 The coding tool's lines carry no time. A line gets one the first time cockpit reads it: the lines already there when

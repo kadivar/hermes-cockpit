@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What every hook script does before it imports cockpitlib: a Python with PyYAML, a usual PATH, the kernel on sys.path."""
 import os
 import sys

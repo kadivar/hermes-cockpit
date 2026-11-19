@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # Outside pytest: the real cockpit CLI writes, endorses and publishes a push to a local bare remote. No forge, no Hermes.
 set -u
 plugin=$1; name=$2; out=$3

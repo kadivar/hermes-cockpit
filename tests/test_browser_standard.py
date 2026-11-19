@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The browser model for every cockpit consumer: Hermes 0.23's built-in browser is every lane's; the external browser
 (Chrome MCP, the human's or the agents' own-CDP Chrome) is only a test kickoff's option; `cockpit record` makes the
 failure videos of a test kickoff. Both fixture packs."""

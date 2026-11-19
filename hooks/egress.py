@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """pre_tool_call hook. Unreadable input blocks. A match exits 2 and names the reason as the message."""
 import json
 import os

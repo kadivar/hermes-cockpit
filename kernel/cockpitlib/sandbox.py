@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A workspace that is nobody's: a folder with a workspace, a root of repos with bare remotes, an empty Hermes home, and
 the shell that points cockpit at them. The test suite's fixtures and `cockpit demo` are both made of it.
 

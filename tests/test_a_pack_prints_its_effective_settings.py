@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit pack effective` prints every setting of the bound pack with the value in force and where it came from, the
 same text for the same pack; `cockpit pack explain` says what one key means. Neither changes anything."""
 import json

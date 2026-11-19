@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What the human reviewed is what leaves, for the two things an endorsement did not bind: an attachment (it stays in
 the workspace and is read at publish) and the summary of a two-stage review (it is read again when the pending review
 is submitted). A record made before either digest was kept publishes exactly as it did, and a relink, which changes

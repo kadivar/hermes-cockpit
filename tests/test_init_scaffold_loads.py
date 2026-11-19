@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The pack `cockpit init` writes is one that works: over seven workspace layouts and both answers about production,
 with nothing but the binding file to find it, the pack loads, its repos resolve, Hermes knows its provider, setup passes,
 doctor has no error, every warning names its fix, and a second init changes no byte."""

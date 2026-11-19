@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A push intent whose git could not be read once (`probe_error`) never verified again: only Send back or Drop cleared
 it. Re-probe reads git again through the amend path, with the payload as it was; a hold over a probe error is also
 tried again by the housekeeping re-check, a few times, minutes apart."""

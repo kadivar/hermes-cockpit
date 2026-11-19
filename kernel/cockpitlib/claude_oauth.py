@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The coding tool subscription's own usage windows (the 5-hour session and the weeks), read without the coding tool.
 
 The coding tool's /usage asks GET https://api.anthropic.com/api/oauth/usage with the local login's access token; the

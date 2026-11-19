@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Checkpoints ask the advisor seat. The pack names the checkpoints, the answers each one may give, the prompt and how
 many calls a ticket gets; the kernel asks, parses the answer, records the verdict and blocks the card on a failure.
 

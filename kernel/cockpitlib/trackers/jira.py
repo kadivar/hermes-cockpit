@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Jira as a tracker: its REST API with the human's credentials, or the same calls through Hermes's hosted connector.
 
 `tracker.kind: jira` (`rest` is accepted as another name for it): Jira's REST API with the environment variables the

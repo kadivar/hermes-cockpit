@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The ticket pane's card while the human's manual session is open: the slot's app addresses and a login picker."""
 import os
 import shutil

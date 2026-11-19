@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The pack's tracker: which one `tracker.kind` picks, a ticket's link, and the cache of ticket titles.
 
 The protocol and its implementations live in `trackers/` (`base.py` the operations and capabilities, `jira.py` Jira's

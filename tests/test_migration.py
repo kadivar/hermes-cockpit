@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """An older install moves to this kernel and back: planned, applied, verified, rolled back."""
 import io
 import json

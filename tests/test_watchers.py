@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The watchers: CI, pull requests, the base branch, the standup and the digest, and how a failed one reads."""
 import json
 import os

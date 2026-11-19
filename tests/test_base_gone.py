@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A pull request stacked on another PR's branch goes back for a rebase when that branch is gone from the remote."""
 import pytest
 

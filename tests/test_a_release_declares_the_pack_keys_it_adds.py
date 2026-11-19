@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The update pre-flight refuses a kernel that prints a pack value the installed one does not, unless the release
 declares the key (UPDATE-CHANGES.json). A key this release adds is declared there, and is nothing but a new row: a
 registry key with a default, which neither fixture pack sets."""

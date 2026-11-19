@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The read-only views' edges: a diff pane after a rebase, an intent's Brief per kind,
 QA results tables, lane feeds and transcripts, the plan gate's clock and an infrastructure note that cannot be applied."""
 import json

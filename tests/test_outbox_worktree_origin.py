@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """`outbox new` for a push reads the ticket's own worktree, the same checkout `verify` compares with.
 
 It used to take the sha from the repo's primary ref, so a worktree whose HEAD differed filed an intent that

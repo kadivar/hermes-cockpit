@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A pack whose files have not changed is loaded once per process; anything it was loaded from changing loads it again
 (PR #69 review: 0.45 s of a 0.54 s view was the pack being parsed again). And a board's kinds are read once per read."""
 import os

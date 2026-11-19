@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The Live page lists a ticket's lanes in the order of the pack's own seats, which the job stream sends: by kind, each
 kind's seats by number. A pack whose seats are the ones the page once listed by name gets the same order; a pack with
 more seats gets them in their place and no longer at the end."""

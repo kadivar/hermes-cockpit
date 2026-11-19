@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A bug report is one test marked known_bug: while its assertion fails the run is green and lists it, once it passes
 the run fails and asks for the marker to be dropped, and a report that cannot run is an ordinary failure. The marker is
 tests/conftest.py's; each case here runs it in a folder of its own, outside this repository's settings."""

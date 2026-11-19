@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Another plugin's cards, modes, Inbox rows and requests go through cockpit's own policy."""
 import json
 import os

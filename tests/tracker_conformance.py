@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """One behaviour, every tracker: the checks a tracker implementation passes to stand behind the protocol in cockpitlib.trackers.base.
 
 Each `check_*` takes a World: the tracker under test and the few things a test must know or arrange that the protocol

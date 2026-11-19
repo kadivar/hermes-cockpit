@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Both fixture packs reach the same outcomes with different pack values: the command line and the long walks."""
 import io
 import json

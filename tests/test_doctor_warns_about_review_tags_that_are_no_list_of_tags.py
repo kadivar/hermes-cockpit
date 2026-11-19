@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """finding_labels is a list of short tags. A pack that wrote something else has always loaded, and still does, read
 exactly as before; doctor now says so in a warning, which fails nothing."""
 import os

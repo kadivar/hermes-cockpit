@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Setup renders every seat from the pack (profile, soul, skills, plugins, crons) and doctor names what differs."""
 import io
 import json

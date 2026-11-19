@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Live's job stream: every lane keeps its newest rows, a session is shown once (under the card it was started for),
 and a plugin's own Hermes profile (the supervisor's brain) joins the stream under the ticket it was asked about."""
 import json

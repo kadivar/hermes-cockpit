@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A card the board calls running whose worker is gone is handed back, so it and the cards behind it move again."""
 import os
 import sqlite3

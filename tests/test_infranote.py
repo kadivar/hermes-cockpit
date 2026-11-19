@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A lane may not write an infrastructure path: it leaves a patch in a note, and the human applies that one diff."""
 import os
 import subprocess

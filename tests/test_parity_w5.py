@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The aggregate fix set of 2026-10-28, item by item. Both fixture packs; every new behaviour sits under a setting or fires only
 where the kernel contradicted its own documented intent."""
 import json

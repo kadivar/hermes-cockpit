@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The repository's automation as files: every action a workflow uses is pinned to a commit, every workflow states the
 permissions it holds, none runs a pull request's code with the repository's own token, a release starts from a pushed
 tag only, and the updater configuration covers the three ecosystems the repository has."""

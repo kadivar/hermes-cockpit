@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The contribute skill and AGENTS.md are instructions a coding assistant follows to the letter, so everything they
 cite must be real: every repository path, every `cockpit` verb, every script, every pack key. The skill's modes table
 and its mode sections say the same thing, and the file stays short enough to be read in full."""

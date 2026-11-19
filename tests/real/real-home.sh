@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # Outside pytest: one setup of a fixture pack on a fresh real Hermes home, then doctor, then a second setup.
 # Usage: real-home.sh <plugin-root> <pack-name> <out-dir>
 set -u

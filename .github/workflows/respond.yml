@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 name: respond
 # The first response on a pull request: one comment with the result of every check, kept up to date, and a block a
 # contributor's coding assistant can read. This workflow holds a token that writes to pull requests, so it NEVER

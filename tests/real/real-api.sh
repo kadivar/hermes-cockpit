@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # Outside pytest: cockpit's plugin API against a real Hermes board on a fresh temp home.
 # Usage: real-api.sh <plugin-root> <pack-name> <out-dir>
 set -u

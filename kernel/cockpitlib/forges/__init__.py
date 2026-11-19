@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The forges a pack can publish to, by `forge.kind`. Each is one implementation of the protocol in `base`.
 
 `make` is what `publish.forge_for` returns. `seam` is for code that is handed a forge: it gives back the forge itself, or

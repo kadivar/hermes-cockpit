@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Section 18 proof: every route answers, every command writes its record, two packs stay apart."""
 import json
 import os

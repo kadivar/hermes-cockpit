@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A forge kept in files: pull requests, labels, comments, review threads, reviews and checks as JSON under one folder,
 with a bare git repository per repo as the remote a push goes to. No network, no CLI, no credentials.
 

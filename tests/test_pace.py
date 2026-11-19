@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Plan pace: the Claude subscription's own usage windows read without Claude Code (telemetry stays off), a pure pace
 calculator, the provider registry, `cockpit pace --json` and the Usage page's Pace data. Both fixture packs see
 the same outcomes; a pack on providers Hermes reads keeps Hermes's reader."""

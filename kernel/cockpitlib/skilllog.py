@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Which skills a lane loaded for a ticket.
 
 Hermes loads a skill two ways: the lane calls skill_view, or the card names it and Hermes preloads it with

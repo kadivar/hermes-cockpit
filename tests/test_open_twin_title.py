@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A card with the same title under another key is another card: the title finds only a card made before the index."""
 from cockpitlib import kanban
 

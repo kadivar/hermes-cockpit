@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A watch record an earlier pipeline wrote names its comments by that pipeline's prefixes. The mapping is the pack's
 (migrate.yaml records.watch_id_prefixes), by default the three the kernel has always read. A migrate.yaml that is
 there and cannot be read stops the watcher pass with a health line: a pass run with no mapping would announce every

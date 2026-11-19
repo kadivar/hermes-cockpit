@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A ticket key names one folder under the records and the worktrees: a path, a dot name or an empty key is refused by
 every route that takes one and again by the kernel functions that write or remove under it."""
 import os

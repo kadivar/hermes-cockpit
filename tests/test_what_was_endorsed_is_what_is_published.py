@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A draft kept beside an intent is bound to its endorsement: the publish refuses a draft that changed since, an amend
 asks for a new endorsement, and an intent endorsed before digests were kept publishes as it always did."""
 import hashlib

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Write the entry files other coding assistants read, each a pointer of a few lines to AGENTS.md and the contribute
 skill. They are generated so they cannot drift: `scripts/gen-pointers` rewrites them, `--check` fails when one differs.
 

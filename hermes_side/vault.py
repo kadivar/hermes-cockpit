@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Seat logins through Hermes's own vault store, one store per seat home (<home>/vault).
 
 Runs inside Hermes's environment (see cockpitlib.hermesrt): the standard library and Hermes's modules only, never

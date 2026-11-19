@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A ticket's checkouts: one per repo on the ticket branch, who may push from them, and what a card shows of them."""
 import json
 import os

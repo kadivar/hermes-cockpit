@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Each button changes the board, the worktree, or a watcher file. Success alone is not enough."""
 import json
 import os

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Cron scripts find cockpit without PATH, and state-commit writes local commits only."""
 import json
 import os

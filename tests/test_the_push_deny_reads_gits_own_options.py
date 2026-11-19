@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The kernel's push deny reads git's argv: an option between `git` and the verb (-C, -c, --git-dir, --work-tree,
 --no-pager …), a wrapper, or an inner shell line does not carry a push past it. What was refused stays refused and a
 read stays a read, for a seat that writes, a seat that only reads, and the human."""

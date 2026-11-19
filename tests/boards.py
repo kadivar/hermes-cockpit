@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Board states a card reaches only by running (running, review, done, todo, triage). Test setup only."""
 import sqlite3
 

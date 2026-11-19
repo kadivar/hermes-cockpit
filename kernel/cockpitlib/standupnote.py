@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The daily standup note: what the platform did since the window opened, read from the records that already exist
 (published intents and their receipts, the PR watch's merges, finished test runs), never from memory.
 

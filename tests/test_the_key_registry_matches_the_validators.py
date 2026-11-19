@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The key registry says what the validators accept and what the readers do with an unset key: each claim is held
 against the validator's own key set, both fixture packs, a load of the example, and the reader itself."""
 import ast

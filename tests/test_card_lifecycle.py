@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A card from kickoff to done: housekeeping, hand-offs between lanes, a crashed run, a ticket's chat and its resume note."""
 import io
 import json

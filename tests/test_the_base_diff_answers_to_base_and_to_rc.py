@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The diff pane's mode against the base branch is named `base`; `rc` is its older name and answers the same. The
 commits a rebase brings under a branch are served as commits_base and, for a page built before that name, commits_rc."""
 import json

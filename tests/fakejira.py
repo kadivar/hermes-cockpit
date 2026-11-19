@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A Jira REST stand-in for tests: the calls cockpit's tracker makes, served from memory on a local port."""
 import json
 import re

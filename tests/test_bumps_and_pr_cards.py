@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Dependency bumps and pull-request cards: candidates, grooming, treat cards and what a card shows of its PRs."""
 import json
 import os

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # Outside pytest: a real setup of a pack on a fresh home, then, in each seat, the hooks cockpit registers and the
 # pre-tool decisions Hermes's own dispatch makes (seat-hooks.py, seat-pretool.py), under Hermes's interpreter.
 # Usage: real-seat-hooks.sh <plugin-root> <pack-name> <out-dir>

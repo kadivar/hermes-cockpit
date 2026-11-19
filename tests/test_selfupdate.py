@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Cockpit updating itself: the status of the checkout against its repository, the hourly check, the Inbox row, and the
 update (fast-forward, dependencies when they changed, bytecode, the Desktop bundle time, Hermes's record, the gateway)."""
 import json

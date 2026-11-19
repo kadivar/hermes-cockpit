@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Markdown and tracker documents (ADF) to safe HTML for the page. Text is escaped first; only the markup made here
 reaches the page, and a link keeps only an http(s) or mailto target."""
 import html

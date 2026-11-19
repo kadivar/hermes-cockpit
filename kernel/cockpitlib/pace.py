@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Plan pace: how a subscription's usage windows are being spent against cockpit's quota ceiling. Insight only:
 nothing here gates, parks or starts a card.
 

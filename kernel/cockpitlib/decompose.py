@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """After go, intake breaks the ticket into cards: per repo, the pack's chain of kinds (a worker, then a tester, then a
 reviewer, say), each the child of the one before. Intake writes the breakdown; the kernel checks it against the pack
 and the plan and makes the cards through the board."""

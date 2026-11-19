@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """fetch_account_usage(provider, read_only=) from $COCKPIT_ROOT/fake-usage.json: {provider: {windows: [...], unavailable, raise}}."""
 import datetime
 import json

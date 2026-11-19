@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 // shared SDK surface: the plugin context (CTX), host/haptic re-exports, the h() helper, REST helpers, and the page's small widgets + CSS.
 import { host, haptic, useQuery, useQueryClient, ROUTES_AREA, SIDEBAR_NAV_AREA, SandboxedFrame } from '@hermes/plugin-sdk'
 import { useState, useEffect } from 'react'

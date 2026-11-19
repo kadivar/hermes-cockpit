@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Every key a pack may set, as data: where it lives, its shape, its default and one sentence on what it does.
 
 Nothing here checks a pack: pack.load and its validators do that, and this table only describes what they accept and

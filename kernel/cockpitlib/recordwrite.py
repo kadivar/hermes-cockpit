@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Write a watcher's record only when it says something new, and keep the watcher's own bookkeeping out of it.
 
 The CI and PR watchers read the forge on a timer and used to rewrite every record each pass just to move `last_check`.

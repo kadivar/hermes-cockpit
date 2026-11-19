@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A publish to the forge or the tracker sends what the intent recorded, and every write is read back."""
 import json
 import os

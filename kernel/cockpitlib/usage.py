@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Token totals from each seat's state.db. An empty database is a zero, not an error."""
 import os
 import re

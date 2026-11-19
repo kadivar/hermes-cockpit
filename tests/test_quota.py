@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Provider quotas are always respected: a plan window that cannot be read gates on its last good reading, a provider's
 limit holds that provider's seats until it resets, and at the ceiling a running card finishes its turn while its retry
 and new cards wait. Both fixture packs reach the same outcomes."""

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The fence learns the running card from the hook's own input, not only from the environment.
 
 Hermes removes HERMES_KANBAN_TASK from the environment of every process a worker starts, and the command hook

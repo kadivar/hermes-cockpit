@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Several processes write the same records at once and none loses another's change.
 
 Each test starts real processes (the kernel as a lane, a cron or the CLI runs it) in the test's own workspace and lets

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The board functions cockpit calls, with Hermes 0.22.2's rules (tests/contract/hermes-kanban.json).
 
 It writes only the columns a test's table has, so a test may build a smaller table.

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """This kernel as data, for a tool that would otherwise read its source: the verbs with their flags, the intent types,
 the kickoff modes and card kinds, the words a lane is told to write, the seat kinds. Every value is read from the table
 the kernel itself runs on, so the description cannot drift from the behaviour. It reads no workspace and no pack: what a

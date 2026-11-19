@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The quiet branches of the kernel's commands and the dashboard's routes: a wrong shape that is refused, a record that
 cannot be read, a board that is not there, a helper that fails. Each one has an outcome a human or a lane sees."""
 import io

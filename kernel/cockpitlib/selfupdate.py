@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Cockpit updating itself from its own repository, from the Settings page or the shell: what is installed, whether the
 repository is ahead (checked on demand and hourly), and the update: a fast-forward pull, the kernel's dependencies when
 they changed, no stale bytecode, the Desktop bundle time, Hermes's install record, and a gateway restart. Hermes's own

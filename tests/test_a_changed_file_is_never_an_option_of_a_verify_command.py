@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A pack's verify command gets the changed files as arguments. A committed file whose name starts with a dash is
 passed as ./name, so the tool reads it as a file and never as one of its options."""
 import json

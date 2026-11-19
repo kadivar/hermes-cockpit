@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Which browser a card may drive.
 
 Hermes's built-in browser (browser_exec on the card's own session, browser_vault, browser_cdp, browser_dialog) is every

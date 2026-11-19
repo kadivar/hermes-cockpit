@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The Inbox panes after the move: an intent's pane is the enriched list row with its Brief, the diff pane reads the
 checkout in every mode, the demo card's staging login comes from a seat store on a sealed machine, and the standup
 note has its sections."""

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A seat's logins live in that seat's own Hermes vault store. The lane fills them with Hermes's browser_vault.
 
 Cockpit places, lists, and removes them through the hermes_side vault helper; the password never comes back here.

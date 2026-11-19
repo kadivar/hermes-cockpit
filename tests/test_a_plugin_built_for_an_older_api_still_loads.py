@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The plugin API's version check: a plugin names the version it was built for, and every version this kernel still
 serves is accepted, so raising API_VERSION does not strand the plugins written before it."""
 import json

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Hermes 0.22.2's vault store API (agent/vault_store.py), for tests: the same shapes and rules, stdlib only.
 
 The real store encrypts with a Fernet key; this one keeps a base64 body beside a key file, so tests can run without

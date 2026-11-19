@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # Issues are switched off in the repository's settings. This file is the fallback for the day they are on by mistake:
 # no blank issue can be opened, and the one link sends the reader to how a report is filed here (a pull request).
 blank_issues_enabled: false

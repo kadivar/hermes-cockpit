@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """store writes a record whole or not at all, with the bytes the plain write gave.
 
 A record is replaced in one step from a synced temp file beside it: a reader sees the old file or the new, a failed

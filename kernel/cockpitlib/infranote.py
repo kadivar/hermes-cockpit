@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """An infrastructure change a lane may not write: the lane leaves it as a patch, the human applies it.
 
 The pack's egress keeps the infrastructure paths (CI workflows, Dockerfiles, deploy files) closed to every lane. A lane

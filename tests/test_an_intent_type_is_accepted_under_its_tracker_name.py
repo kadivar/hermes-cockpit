@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """tracker-comment, tracker-create and tracker-transition are other names of jira-comment, jira-create and
 jira-transition. Wherever a type comes in from outside (the command line, a pack, a plugin) either name is taken; the
 type in memory and every file name, id and `type` field written stays the jira one, so a record reads as it always did."""

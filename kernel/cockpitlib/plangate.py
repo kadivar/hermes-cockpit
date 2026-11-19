@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The plan gate on a worker card. `Plan gate: human` in the card body (or an advisor verdict at C0 other than the
 checkpoint's first answer) means the worker blocks for "plan ok" after C0, and its pushes wait until the human said it."""
 import re

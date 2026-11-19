@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit init` detects, says what it would write, and writes only with --write. It never replaces a file, never
 guesses what production is, scans for a secret before its first write, takes back what it made when the pack does not
 load, and writes the binding last."""

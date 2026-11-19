@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Doctor and a Hermes newer than the versions cockpit was checked against: instead of failing on the version alone, it
 asks the installed Hermes, live and read-only, whether its hooks still answer the recorded shapes. They do: the version
 is accepted with a note. They do not, or the question cannot be asked: the version fails doctor exactly as before. An

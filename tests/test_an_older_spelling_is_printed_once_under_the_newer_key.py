@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The registry records github_org, jira_url and jira_project as older spellings of forge.org, tracker.url and
 tracker.project. The effective dump of a pack that uses the older ones is what it always was; a pack that uses only the
 newer ones has each value printed once, under the newer key, which names the spelling it also answers for."""

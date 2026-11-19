@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What waits outside the lanes: a hold the pack has since answered, and a Board card for a ticket's outbox items."""
 from cockpitlib import boardview, gate
 

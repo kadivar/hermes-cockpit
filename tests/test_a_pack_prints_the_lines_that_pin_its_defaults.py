@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit pack pin` prints the lines that write out each value a pack takes from a default that is listed for change.
 It writes nothing. A pack that adds the lines means exactly what it meant, with those sources moved from the default to
 the pack, and has nothing left to pin."""

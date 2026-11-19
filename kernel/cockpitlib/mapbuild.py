@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Compile platform/map.yaml into the tree the Platform page draws.
 
 The file is a conceptual model: areas, the features inside them, and the

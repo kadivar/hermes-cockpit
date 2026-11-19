@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Local stand-ins for the public advisory feeds and a fixture stack, for the advisories tests. Nothing here touches the
 network: `feeds(pack)` answers each source's URL the way that source would, with values made from the pack's name."""
 import datetime

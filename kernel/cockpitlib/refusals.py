@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A refused outbox write is logged and kept as a row. It becomes an Inbox row only after the lane's card has ended without
 fixing it: while the card works (or blocks, asking the human itself) the lane may still put it right, and an intent of the
 same ticket and type made later settles it, and so does a later amend of the refused intent itself."""

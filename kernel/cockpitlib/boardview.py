@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The board as the page reads it: every open card and the done ones of the last days, each with its ticket, lane, run
 state, the question when blocked and the last comment line; a card's Brief and the records it mentions. Read-only."""
 import html

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A change that reads a record and writes it back takes the record's lock, and a record changed underneath is refused.
 
 The lock is a flock on outbox/<ticket>/.lock (or the dot file beside a shared file), re-entrant in one thread, waited

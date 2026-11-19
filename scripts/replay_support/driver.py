@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Runs inside the kernel under replay, as its own process: freezes the clock, denies the network, then captures.
 
 Standard library only until the kernel is imported, and the kernel is asked for nothing it does not have already: a

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A first pack for a workspace: what `cockpit init` detects, the files it would write, and the writing itself.
 
 Nothing is written until write() is called, and write() never replaces a file: the pack is built in a folder beside its

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The kernel asks a forge for operations; GitHub's are made of the same `gh` calls as before, and an object from before
 the protocol (a double that answers REST paths) still stands in for a forge."""
 import json

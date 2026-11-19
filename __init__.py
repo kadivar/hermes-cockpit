@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Hermes plugin entry. Registers the bundled migrate skill and the egress hook."""
 import os
 import sys

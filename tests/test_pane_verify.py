@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The pane's Verify said ok for an intent endorse then refused: it verified without the pack, so the push checks (the
 remote lease, the repo's verify commands) never ran."""
 import os

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Text that came from outside (a tracker or pull-request comment, a CI log), set apart on a card.
 
 A lane reads a card as its task. Words a stranger wrote must not read as the task: they stand under one fixed line that

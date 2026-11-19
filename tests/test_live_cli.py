@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit live` and `cockpit board`: a terminal view of the board and the lanes, with no gateway."""
 import io
 import json

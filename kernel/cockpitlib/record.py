@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit record`: one reproduction video of a failed test scenario, from the browser the test kickoff drives.
 
 start attaches to the page of a browser session over CDP (the card's Hermes built-in browser session, or the external

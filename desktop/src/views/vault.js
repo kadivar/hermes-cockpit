@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 // the Vault page: the human's vaults on the left, a vault's records in the middle, one record on the right
 import { useState } from 'react'
 import { host, useQuery, useQueryClient, CTX, h, sub, mono, stroke, btn, seg, selectBox, post, ago, SplitList, trow, detailHead, Section } from '../lib/sdk.js'

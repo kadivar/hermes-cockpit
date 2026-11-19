@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """An intent as the Inbox and Outbox panes read it: the list row plus what leaves (the drafted files, rendered), its
 receipt log lines, and the Brief: four fields derived from what the lane and the gatekeeper already wrote."""
 import json

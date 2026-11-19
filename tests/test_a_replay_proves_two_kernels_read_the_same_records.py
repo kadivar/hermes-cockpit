@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """scripts/replay: a snapshot of a workspace is cut reading only; one kernel captured twice over it answers the same,
 byte for byte; a changed record shows as exactly the views that read it; the receipt holds hashes and counts and nothing
 of the records."""

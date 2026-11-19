@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """What is already on a PR at the watch's first read is news when this pipeline opened the PR, and the baseline otherwise."""
 from cockpitlib import prwatch
 

@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 // Behaviour tests: the page's decision logic, not just "it renders". Same approach as smoke.mjs (src/ bundled with the SDK
 // stubbed, rendered with react-dom/server), but each test sets its own small fixture and asserts what appears and what does
 // not: Inbox rows and their actions, the Outbox table, the detail pane's sections, the diff view's file order, the Platform

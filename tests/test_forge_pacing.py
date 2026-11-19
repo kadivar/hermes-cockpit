@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """GitHub's secondary rate limit refuses a burst with a 403; the forge tries once more, then every process pauses."""
 import subprocess
 

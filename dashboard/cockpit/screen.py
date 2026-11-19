@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """One payload for the Cockpit page. Each pane reads this. Nothing is invented."""
 import os
 import sqlite3

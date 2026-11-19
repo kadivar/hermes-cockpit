@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """One behaviour, every forge: the checks a forge implementation passes to stand behind the protocol in cockpitlib.forges.base.
 
 Each `check_*` takes a World: the forge under test and the few things a test must arrange that the protocol has no

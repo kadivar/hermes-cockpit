@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The pull-request watch: every PR a ticket's intents name, read from the forge as the human, one record per PR.
 
 New comments are counted on a stable id per comment (conversation comments, inline review comments and reviews). The

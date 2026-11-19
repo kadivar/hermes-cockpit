@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The test flow: the gate's runs, the manual plan and its evidence, reruns, and what a failure opens."""
 import json
 import os

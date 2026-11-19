@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Hermes vault key, wrapped to a GPG public key. The private key is only for unwrap and restore."""
 import json
 import os

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The references under docs/reference and the editor schemas are written from the code by scripts/gen: the committed
 files are what the code gives now, the same tree gives the same bytes twice, and no table is left with a hole."""
 import importlib.machinery

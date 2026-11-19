@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The pack names the coding-tool home, its arguments, and an optional skill router."""
 import os
 import shutil

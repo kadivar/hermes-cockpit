@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A returned intent that nothing can move any more used to stay `returned` with no row: its close-out card ended
 without an amend, the file that kept its instruction was gone (recard skipped it every minute), or its close-out card
 could not be placed (retried every minute, silently). Each is now one Inbox row, written once, with Send back again

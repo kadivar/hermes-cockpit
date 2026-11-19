@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The private key that opens cockpit's vault, as the human's vault book sees it.
 
 The book never prompts: every decrypt it makes runs with ``--pinentry-mode error`` and a timeout, and only when the

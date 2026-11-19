@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A pack may word a test report its own way (testflow.title, testflow.banners) and name a run's files its own way
 (testflow.evidence_dir, plan_file, results_file). The report is written and read back by the same words. A pack that
 sets none of them is read by the kernel's own, exactly as before the keys existed."""

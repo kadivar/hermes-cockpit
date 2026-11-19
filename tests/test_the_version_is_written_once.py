@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The plugin's version is written once, in the manifest Hermes reads; every other file that must state it literally
 states the same, and `scripts/bump` writes them all and cuts the changelog."""
 import importlib.machinery

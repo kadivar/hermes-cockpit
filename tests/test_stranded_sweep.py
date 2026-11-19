@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A pending intent the gatekeeper's sweep card ended without endorsing or holding had no row and no sweep request:
 it stayed pending for good and kept its ticket from being done. Now the sweep is asked for again, and after the pack's
 `outbox.sweep_passes` such sweeps (default 2) the intent is one Inbox row with Sweep now, Send back and Drop."""

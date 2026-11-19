@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Replay: prove that a new kernel reads an installation's real records exactly as the kernel running now does.
 
 snapshot  copies the records, the pack and the board out of a workspace, reading only

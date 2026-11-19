@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A stand-in plugin repository for the update tests: an "origin", a "seed" that pushes to it, and an "install" cloned
 from it. Its `bin/cockpit` is a small script that answers the two commands the update's pre-flight runs, from files in
 its own tree, so a commit decides what its own code says about the pack."""

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """tracker.kind local: tickets live as JSON files under one folder. No network, no command, no credentials: the outbox
 publishes to it and the comment watch reads it like any tracker."""
 import json

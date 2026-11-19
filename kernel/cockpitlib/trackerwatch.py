@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The tracker under watch while a ticket's "done, confirm?" row is in the Inbox.
 
 A ticket whose `ticket-done` is pending is finished for the pipeline but not yet for the human: the tracker's issue

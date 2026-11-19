@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
 // Render smoke test: bundle src/ with the SDK stubbed, register the plugin with a stub context, render every view once with
 // react-dom/server. A view passes when it renders without throwing and the output carries its title text.
 import { build } from 'esbuild'

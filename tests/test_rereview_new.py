@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """A PR the human reviews: the comments a re-review covered are no longer counted as new; what arrives after it is."""
 import json
 import os

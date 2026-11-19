@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # Outside pytest: Hermes's own respawn guard on a real board. A PR link a lane writes in a card comment makes
 # check_respawn_guard return active_pr; the same link written by cockpit is defused and does not; cockpit's unguard
 # hands a guarded card to another seat of its kind and back, and the guard lets the card go. A blocked treat card is

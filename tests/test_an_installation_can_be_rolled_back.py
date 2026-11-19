@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit update rollback [--to <commit>]`: the checkout goes back to the commit its last update came from, or to a named
 commit behind it, never below the floor, never with local edits, and only to code the live pack loads under; what follows
 an update follows it; and the next check says that what it counts as ahead was rolled back."""

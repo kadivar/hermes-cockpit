@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Two constants that only happened to match one pack are read from the pack instead. The standup note knows a bump
 batch by the pack's forge.bump_batch template (and still by the BUMPS- prefix it always read); the diff pane takes
 the repo's own branch_suffix_when_held off a branch name (and, for a repo that names none, the pack's

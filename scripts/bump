@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The plugin's version, written once and held equal everywhere else. `plugin.yaml` is the source (it is what Hermes
 reads); the other files state the version literally because their tools require it, and are checked against it.
 

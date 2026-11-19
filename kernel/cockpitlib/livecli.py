@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """`cockpit live` and `cockpit board`: what the agents are doing, in a terminal.
 
 Read-only and straight from the board's database and the lanes' transcripts, so it works when the gateway or the

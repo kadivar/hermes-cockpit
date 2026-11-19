@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """cockpitlib.cleanup: the pass over stale worktrees removes a ticket folder only when every gate passes, the Settings
 page's worktree_gc turns the daily pass on (off by default), `cockpit worktree gc` and POST /worktree-gc run it by hand."""
 import io

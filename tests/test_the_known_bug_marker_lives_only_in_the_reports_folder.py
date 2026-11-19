@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The reports discipline: a test carries the known_bug marker if and only if its file is under tests/reports/, one
 report per file, each file named for the behaviour. A report elsewhere would hide a red test in the suite, and a plain
 test in the reports folder would be listed nowhere."""

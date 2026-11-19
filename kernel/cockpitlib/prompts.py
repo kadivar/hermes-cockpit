@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """Named prompts: cockpit's own under prompts/, and the pack's `prompts: {name: path}` over them. `{{prompt:name}}` in a
 soul or a card text is replaced by that prompt's text."""
 import os

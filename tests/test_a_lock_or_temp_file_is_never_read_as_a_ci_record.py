@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
 """The CI watch lists a ticket's ci/ folder to count flaky runs, to dismiss, re-arm and forget a commit. The store keeps
 its own files in a records folder for a moment (a temp file beside the record it is writing, a lock beside one it
 holds): a temp file holds a whole record under another name. None of the listings reads one as a record, writes one

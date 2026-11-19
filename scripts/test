@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Mohammadreza Kadivar
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 # The full suite on several workers (TEST_WORKERS, default 6). Arguments go to pytest; a -n of yours wins.
 # TEST_WORKERS=0 is one process, on purpose. Without pytest and pytest-xdist it stops and names the install command:
 # it never falls back to one slow process by itself.
