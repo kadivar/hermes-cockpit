@@ -130,7 +130,7 @@ LIVE_SHAPE = {
 }
 
 
-def test_the_direct_reader_maps_the_subscriptions_windows_and_sends_the_token_only_as_a_header(env, tmp_path, monkeypatch):
+def test_the_direct_reader_maps_the_subscriptions_windows_and_sends_the_token_only_as_a_header(bare, tmp_path, monkeypatch):
     from cockpitlib import claude_oauth
     _login(tmp_path, monkeypatch)
     seen = {}
@@ -154,7 +154,7 @@ def test_the_direct_reader_maps_the_subscriptions_windows_and_sends_the_token_on
     assert labels == [("Current session", 40.0, "account"), ("Current week", 12.0, "account"), ("Opus week", 30.0, "model")]
 
 
-def test_the_direct_reader_never_refreshes_and_says_why_it_could_not_read(env, tmp_path, monkeypatch):
+def test_the_direct_reader_never_refreshes_and_says_why_it_could_not_read(bare, tmp_path, monkeypatch):
     from cockpitlib import claude_oauth
     called = []
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "nowhere"))
@@ -311,7 +311,7 @@ def test_cockpit_pace_json_keeps_its_contract(sub_pack, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_cockpit_pace_exits_zero_with_the_error_when_nothing_is_readable_or_flags_are_wrong(env, pack_file, monkeypatch, capsys):
+def test_cockpit_pace_exits_zero_with_the_error_when_nothing_is_readable_or_flags_are_wrong(bare, pack_file, monkeypatch, capsys):
     from cockpitlib.cli import main
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     _usage({"fixture-a": {"unavailable": UNREADABLE}})
@@ -325,7 +325,7 @@ def test_cockpit_pace_exits_zero_with_the_error_when_nothing_is_readable_or_flag
     assert "--days" in json.loads(capsys.readouterr().out)["error"]
 
 
-def test_efficiency_reads_this_weeks_seat_sessions_and_card_runs(env, monkeypatch):
+def test_efficiency_reads_this_weeks_seat_sessions_and_card_runs(bare, monkeypatch):
     from cockpitlib import pace
     now = time.time()
     rows = [{"model": "claude-opus-5-5", "epoch": now - 3600, "input": 100, "output": 50, "cache_read": 800, "cache_write": 100},

@@ -61,7 +61,7 @@ def test_a_session_opens_the_tickets_own_checkouts_when_it_has_some(env, pack_fi
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_stack_kept_at_close_is_taken_down_by_the_cleanup_once_idle(env, pack_file, monkeypatch, tmp_path):
+def test_a_stack_kept_at_close_is_taken_down_by_the_cleanup_once_idle(bare, pack_file, monkeypatch, tmp_path):
     from cockpitlib.acts import session_close
     from cockpitlib.slots import NoneProvider, read_owner, state_dir, write_owner
     path = _copy_pack(pack_file, tmp_path, lambda data, _c: data.setdefault("slots", {}).update(close={"keep_stack": True}))
@@ -80,7 +80,7 @@ def test_a_stack_kept_at_close_is_taken_down_by_the_cleanup_once_idle(env, pack_
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_mechanical_ci_rework_carries_the_diagnosis(env, pack_file, monkeypatch):
+def test_a_mechanical_ci_rework_carries_the_diagnosis(bare, pack_file, monkeypatch):
     from cockpitlib.cli import main
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -93,7 +93,7 @@ def test_a_mechanical_ci_rework_carries_the_diagnosis(env, pack_file, monkeypatc
     assert main(["ci", "rework", f"{pack['jira_project']}-1703", "abcdef1234"]) == 0 and "diagnosis" not in seen["text"]
 
 
-def test_intakes_outline_after_the_go_takes_the_proposals_place_until_work_is_recorded(env):
+def test_intakes_outline_after_the_go_takes_the_proposals_place_until_work_is_recorded(bare):
     from cockpitlib.plan import append, init, show
     init("T-1704", "# Proposal\nraw", "go")
     init("T-1704", "# Outline\napproved", "go", outline=True)

@@ -143,7 +143,7 @@ def test_a_cockpit_only_install_refuses_early_only_what_verify_would_refuse_late
 
 
 @pytest.mark.parametrize("pack_file", PACKS[:1])
-def test_a_queued_press_carries_via_and_when_and_a_consumer_can_ignore_them(env, pack_file, monkeypatch):
+def test_a_queued_press_carries_via_and_when_and_a_consumer_can_ignore_them(bare, pack_file, monkeypatch):
     from cockpitlib import api
     from cockpitlib.inbox import acts_dir, queue_act
     ident = api.inbox_row("supervisor", {

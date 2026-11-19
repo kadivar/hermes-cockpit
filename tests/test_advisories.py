@@ -191,7 +191,7 @@ def test_a_node_post_that_cannot_be_read_is_skipped(tmp_path):
     assert sources.node_fetch({"components": [{"kind": "runtime", "ecosystem": "node", "name": "node"}]}, cache) == []
 
 
-def test_ack_of_an_unknown_advisory_changes_nothing(env):
+def test_ack_of_an_unknown_advisory_changes_nothing(bare):
     from cockpitlib.advisories import acks_path
     from cockpitlib.pack import load
     from conftest import PACK

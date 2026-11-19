@@ -30,7 +30,7 @@ from cockpitlib.worktree import add, list_worktrees, repo_source
 from dashboard.cockpit.api import router
 
 
-def test_discovered_provider_and_context(env, tmp_path):
+def test_discovered_provider_and_context(bare, tmp_path):
     home = tmp_path / "discover"
     (home / "plugins" / "model-providers" / "cursor-agent").mkdir(parents=True)
     (home / "config.yaml").write_text("model:\n  provider: cursor-agent\n", encoding="utf-8")

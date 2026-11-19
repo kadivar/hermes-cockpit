@@ -40,7 +40,7 @@ def _qa(ticket: str) -> str:
     return folder
 
 
-def test_the_records_name_is_parsed_once_per_pack_version(env, monkeypatch, tmp_path):
+def test_the_records_name_is_parsed_once_per_pack_version(bare, monkeypatch, tmp_path):
     import yaml
     from cockpitlib import paths
     pack_file = _pack_copy(tmp_path, monkeypatch)
@@ -147,7 +147,7 @@ All **fine** otherwise.
 """
 
 
-def test_qa_reads_the_runs_their_results_and_the_evidence(env):
+def test_qa_reads_the_runs_their_results_and_the_evidence(bare):
     folder = _qa("TASK-100")
     run = os.path.join(folder, "test_run_001")
     os.makedirs(os.path.join(run, "evidences", "videos"), exist_ok=True)
@@ -233,7 +233,7 @@ def test_usage_groups_the_seats_and_the_coding_tool_by_lane_ticket_day_and_model
     assert coding_tail(sessions[0]["path"])["lines"] or coding_tail(sessions[0]["path"])["entries"]
 
 
-def test_the_chat_runs_the_pack_chat_command_else_the_coding_command_made_interactive(env, monkeypatch, tmp_path):
+def test_the_chat_runs_the_pack_chat_command_else_the_coding_command_made_interactive(bare, monkeypatch, tmp_path):
     from cockpitlib import chat
     monkeypatch.delenv("COCKPIT_CHAT_ARGV")
     assert chat.interactive(["tool", "-p", "--model", "m", "--max-turns", "40", "--output-format=json", "--print", "--allowedTools", "Read"]) == ["tool", "--model", "m", "--allowedTools", "Read"]
@@ -296,7 +296,7 @@ def test_the_ide_command_of_the_pack_runs_for_a_ticket_and_a_file(env, monkeypat
         load(os.environ["COCKPIT_PACK"])
 
 
-def test_a_plain_install_records_the_ide_request_and_opens_nothing(env):
+def test_a_plain_install_records_the_ide_request_and_opens_nothing(bare):
     pack = load(os.environ["COCKPIT_PACK"])
     from cockpitlib.ops import ide_open
     assert ide_open(pack, "TASK-100").endswith("ide-TASK-100.json")
@@ -367,7 +367,7 @@ def test_a_pr_record_from_an_earlier_pipeline_reads_with_the_shapes_the_pages_ex
     assert record["last_activity"] >= iso
 
 
-def test_housekeeping_skips_the_steps_that_need_the_private_key_on_a_sealed_machine(env, monkeypatch):
+def test_housekeeping_skips_the_steps_that_need_the_private_key_on_a_sealed_machine(bare, monkeypatch):
     from cockpitlib import housekeeping
     from cockpitlib.errors import CockpitError
 
@@ -388,7 +388,7 @@ def test_housekeeping_skips_the_steps_that_need_the_private_key_on_a_sealed_mach
     assert record["ok"] is False and "the forge said no" in record["detail"]
 
 
-def test_the_platform_badges_count_the_windows_changes_per_node_and_an_area_inherits_them(env, monkeypatch):
+def test_the_platform_badges_count_the_windows_changes_per_node_and_an_area_inherits_them(bare, monkeypatch):
     from dashboard.cockpit.routes import _node_counts
     tree = {"nodes": [{"id": "build", "kind": "area", "parent": None}, {"id": "editor", "kind": "feature", "parent": "build"},
                       {"id": "export", "kind": "feature", "parent": "build"}, {"id": "auth", "kind": "component", "parent": None}]}
@@ -413,7 +413,7 @@ def test_the_platform_badges_count_the_windows_changes_per_node_and_an_area_inhe
     assert body["counts"]["editor"] == {"total": 2, "unseen": 1} and isinstance(body["inherited"], dict)
 
 
-def test_the_demo_login_comes_from_the_recorded_login_or_the_slots_own_file(env):
+def test_the_demo_login_comes_from_the_recorded_login_or_the_slots_own_file(bare):
     from cockpitlib.slots import state_dir
     folder = _qa("TASK-100")
     json.dump({"ticket": "TASK-100", "slot": 1, "login": {"user_id": 7, "username": "owner@example.test"}, "links": []}, open(os.path.join(folder, "demo.json"), "w", encoding="utf-8"))
@@ -433,7 +433,7 @@ def test_the_demo_login_comes_from_the_recorded_login_or_the_slots_own_file(env)
     assert shown["login"]["username"] == "owner@example.test" and shown["login"]["password"] == "pw-owner"
 
 
-def test_the_chat_reopens_its_own_session_and_forks_a_ticket_chat_from_the_lanes_run(env, monkeypatch, tmp_path):
+def test_the_chat_reopens_its_own_session_and_forks_a_ticket_chat_from_the_lanes_run(bare, monkeypatch, tmp_path):
     from cockpitlib import chat
     monkeypatch.delenv("COCKPIT_CHAT_ARGV")
     transcripts = tmp_path / "transcripts" / "p1"
@@ -464,7 +464,7 @@ def test_the_chat_reopens_its_own_session_and_forks_a_ticket_chat_from_the_lanes
             load(pack_file)
 
 
-def test_an_acknowledged_done_intent_is_no_longer_a_confirm_row(env):
+def test_an_acknowledged_done_intent_is_no_longer_a_confirm_row(bare):
     from dashboard.cockpit.screen import _inbox_kind
     assert _inbox_kind({"type": "ticket-done", "status": "pending", "ask": ""}) == "confirm done"
     assert _inbox_kind({"type": "ticket-done", "status": "acknowledged", "ask": ""}) == ""
@@ -537,7 +537,7 @@ def test_a_lane_s_own_coding_tool_transcript_streams_its_session(env, monkeypatc
     assert chat.coding_tail(str(stray))["entries"] == []
 
 
-def test_a_pack_opts_into_desktop_overrides_by_name_and_only_known_names(env, monkeypatch, tmp_path):
+def test_a_pack_opts_into_desktop_overrides_by_name_and_only_known_names(bare, monkeypatch, tmp_path):
     """The desktop half applies what /desktop-overrides names; a pack that names none gets an empty list, and a name
     cockpit does not know is refused when the pack is read, not written into the Desktop."""
     assert _client().get("/desktop-overrides").json() == {"overrides": []}

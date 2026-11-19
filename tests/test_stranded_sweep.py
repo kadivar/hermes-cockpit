@@ -156,7 +156,7 @@ def test_an_amend_starts_the_count_over_and_owned_or_halted_tickets_get_no_row(e
         gate.sweep_again(f"{ticket}/998-pr-comment")
 
 
-def test_a_press_that_is_refused_says_why_on_the_row_and_can_be_pressed_again(env, monkeypatch):
+def test_a_press_that_is_refused_says_why_on_the_row_and_can_be_pressed_again(bare, monkeypatch):
     pack, repo, ticket = _setup(monkeypatch, PACKS[0])
     from cockpitlib.inbox import put_row, queue_act
     actions = [{"label": "Drop", "act": {"do": "drop", "intent": f"{ticket}/001-ci-rerun"}}, {"label": "Odd", "act": {"do": "nope"}}]

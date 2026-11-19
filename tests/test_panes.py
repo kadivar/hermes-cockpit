@@ -110,7 +110,7 @@ def test_the_diff_pane_reads_the_checkout_against_the_base_and_against_origin(en
         diffs.intent_diff(pack, {"type": "jira-comment", "ticket": "TASK-100", "payload": {"issue": "TASK-100"}}, [], "rc")
 
 
-def test_the_staging_login_comes_from_a_seat_store_when_the_sealed_store_cannot_open_here(env, monkeypatch):
+def test_the_staging_login_comes_from_a_seat_store_when_the_sealed_store_cannot_open_here(bare, monkeypatch):
     from cockpitlib import lanevault
     from cockpitlib import vault as own
     pack = load(os.environ["COCKPIT_PACK"])

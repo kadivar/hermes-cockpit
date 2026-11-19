@@ -29,7 +29,7 @@ def test_legacy_ids_and_closed_threads_are_read():
     assert set(marks) == {"inline:10", "inline:11", "inline:12"} and marks.resolved == {"inline:10", "inline:11"}
 
 
-def test_what_counts_as_a_new_comment(env):
+def test_what_counts_as_a_new_comment(bare):
     from cockpitlib.prwatch import _skip
     pack = load(os.environ["COCKPIT_PACK"])
     me = "human"
@@ -87,7 +87,7 @@ class _Forge:
         return self._threads
 
 
-def test_a_record_of_an_earlier_pipeline_keeps_its_baseline_and_an_old_new_comment_is_read_again(env, monkeypatch):
+def test_a_record_of_an_earlier_pipeline_keeps_its_baseline_and_an_old_new_comment_is_read_again(bare, monkeypatch):
     import cockpitlib.prwatch as prwatch
     from cockpitlib.prwatch import record_path
     pack = load(os.environ["COCKPIT_PACK"])
@@ -130,7 +130,7 @@ def test_a_record_of_an_earlier_pipeline_keeps_its_baseline_and_an_old_new_comme
     assert after["new"] == [] and after["new_count"] == 0
 
 
-def test_a_merged_pr_leaves_the_watch_once_the_ticket_is_done(env):
+def test_a_merged_pr_leaves_the_watch_once_the_ticket_is_done(bare):
     """An intent is kept forever, so a PR it names was watched forever — long after the PR merged.
 
     Every pass rewrote the record to move `last_check`, and a pass every five minutes against a five
@@ -190,7 +190,7 @@ def test_a_bumps_card_that_ended_makes_no_in_progress_row(env):
     assert [row["number"] for row in body["repos"][repo]] == [3] and [row["number"] for row in body["started"][repo]] == [1]
 
 
-def test_setup_bumps_the_desktop_entry_when_the_ui_changed_and_doctor_names_a_stale_copy(env, tmp_path, monkeypatch):
+def test_setup_bumps_the_desktop_entry_when_the_ui_changed_and_doctor_names_a_stale_copy(bare, tmp_path, monkeypatch):
     import json
     import time
     from cockpitlib.setup import desktop_copy_stale, desktop_refresh

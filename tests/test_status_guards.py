@@ -26,7 +26,7 @@ def _intent(pack, ticket, status):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_drop_and_hold_refuse_an_intent_that_is_not_open(env, pack_file, monkeypatch):
+def test_drop_and_hold_refuse_an_intent_that_is_not_open(bare, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     pack = load(pack_file)
@@ -59,7 +59,7 @@ def test_drop_and_hold_refuse_an_intent_that_is_not_open(env, pack_file, monkeyp
     assert load_intent(left)["status"] == "published"
 
 
-def test_a_press_on_one_row_is_not_a_press_on_a_row_whose_name_it_starts_with(env):
+def test_a_press_on_one_row_is_not_a_press_on_a_row_whose_name_it_starts_with(bare):
     actions = [{"label": "Zero", "act": {"do": "zero"}}, {"label": "One", "act": {"do": "one"}}]
     put_row("ledger-view", {"id": "a", "what": "row a", "detail": {"actions": actions}})
     put_row("ledger-view", {"id": "a-1", "what": "row a-1", "detail": {"actions": actions}})

@@ -123,8 +123,8 @@ def _copy_repos(template: str, root: str) -> None:
                 open(told, "w", encoding="utf-8").write(text.replace(template, root))
 
 
-@pytest.fixture
-def env(tmp_path, monkeypatch, repos_template):
+def _workspace(tmp_path, monkeypatch) -> dict:
+    """A test's workspace, Hermes home, pack and PATH, named in its shell: all of the env fixture but the repos."""
     _plain_git(monkeypatch)
     workspace = tmp_path / "ws"
     root = tmp_path / "root"
@@ -132,7 +132,6 @@ def env(tmp_path, monkeypatch, repos_template):
     workspace.mkdir()
     (workspace / "homes" / "acme").mkdir(parents=True)
     (workspace / "homes" / "bravo").mkdir(parents=True)
-    _copy_repos(str(repos_template), str(root))
     home.mkdir()
     (home / "known-providers").write_text("fixture-a\nfixture-b\n", encoding="utf-8")
     monkeypatch.setenv("COCKPIT_WORKSPACE", str(workspace))
@@ -149,6 +148,22 @@ def env(tmp_path, monkeypatch, repos_template):
     monkeypatch.setenv("PATH", os.path.join(ROOT, "tests", "bin") + os.pathsep + os.environ.get("PATH", ""))
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
     return {"workspace": workspace, "root": root, "home": home}
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch, repos_template):
+    made = _workspace(tmp_path, monkeypatch)
+    _copy_repos(str(repos_template), str(made["root"]))
+    return made
+
+
+@pytest.fixture
+def bare(tmp_path, monkeypatch):
+    """`env` without its four git repos: the same workspace, Hermes home, pack and PATH, over an empty root, for a
+    test that reads records, the board, the pack or pure functions and never a checkout, a worktree or a remote."""
+    made = _workspace(tmp_path, monkeypatch)
+    made["root"].mkdir()
+    return made
 
 
 @pytest.fixture

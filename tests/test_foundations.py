@@ -58,7 +58,7 @@ def test_window_starts_on_the_last_working_day():
     assert window_start(friday, hour=11).day == 16
 
 
-def test_slot_warm_holds_the_lock_and_stores_must_be_present(env):
+def test_slot_warm_holds_the_lock_and_stores_must_be_present(bare):
     assert warm_slot(1, "TASK-100", "lane:worker-1") == "warming"
     assert warm_slot(1, "TASK-100", "lane:worker-1") == "warming"
     assert ready_answer(1) == "still warming"

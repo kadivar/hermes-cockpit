@@ -131,9 +131,9 @@ def test_cards_parked_at_the_budget_ceiling_are_a_row_and_can_be_let_run(env, pa
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_row_whose_plugin_is_gone_can_be_dismissed_and_an_installed_plugins_row_cannot(env, pack_file, monkeypatch):
+def test_a_row_whose_plugin_is_gone_can_be_dismissed_and_an_installed_plugins_row_cannot(bare, pack_file, monkeypatch):
     pack = _setup(monkeypatch, pack_file)
-    installed = env["home"] / "plugins" / "ledger-view"
+    installed = bare["home"] / "plugins" / "ledger-view"
     installed.mkdir(parents=True)
     (installed / "plugin.yaml").write_text("name: ledger-view\n", encoding="utf-8")
     put_row("ledger-view", {"id": "r1", "what": "ledger closed"})

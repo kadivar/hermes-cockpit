@@ -97,7 +97,7 @@ def test_the_gate_asks_gpg_agent_at_most_every_few_seconds_and_forgets_on_unlock
     quiet_gate()   # a state it cannot read never blocks: gpg answers for itself, as before
 
 
-def test_a_person_at_a_terminal_counts_as_present_a_lane_or_a_cron_never(env, monkeypatch, capsys):
+def test_a_person_at_a_terminal_counts_as_present_a_lane_or_a_cron_never(bare, monkeypatch, capsys):
     from cockpitlib.cli import main
     monkeypatch.setattr("cockpitlib.vaultkey.os.isatty", lambda fd: True)
     monkeypatch.delenv("COCKPIT_LANE", raising=False)
@@ -115,7 +115,7 @@ def test_a_person_at_a_terminal_counts_as_present_a_lane_or_a_cron_never(env, mo
     assert seen == [True, False] and not is_human()
 
 
-def test_the_human_acts_on_the_page_may_ask_for_the_key(env, monkeypatch):
+def test_the_human_acts_on_the_page_may_ask_for_the_key(bare, monkeypatch):
     from tests.test_routes import _client
     seen = []
     monkeypatch.setattr("cockpitlib.lend.approve", lambda *a, **k: seen.append(("approve", is_human())) or "lent")

@@ -90,7 +90,7 @@ def test_a_read_only_seat_cannot_write_outside_its_roots_by_any_shell_form(env, 
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_code_redirects_count_only_when_they_name_a_path(env, pack_file, monkeypatch):
+def test_code_redirects_count_only_when_they_name_a_path(bare, pack_file, monkeypatch):
     from cockpitlib import egress
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.setenv("COCKPIT_LANE", "tester-1")
@@ -228,7 +228,7 @@ def test_an_outside_review_s_go_never_starts_a_rework(env, pack_file, monkeypatc
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_re_review_that_starts_no_card_keeps_the_human_s_review(env, pack_file, monkeypatch):
+def test_a_re_review_that_starts_no_card_keeps_the_human_s_review(bare, pack_file, monkeypatch):
     from cockpitlib import outbox, prwatch
     from cockpitlib.intents import load as load_intent
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -277,7 +277,7 @@ def test_a_pack_writes_its_own_re_review_job(env, pack_file, monkeypatch, tmp_pa
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_intake_s_outline_keeps_its_sections_and_plan_words_refuse_what_they_cannot_read(env, pack_file, monkeypatch, tmp_path):
+def test_intake_s_outline_keeps_its_sections_and_plan_words_refuse_what_they_cannot_read(bare, pack_file, monkeypatch, tmp_path):
     from cockpitlib import cli
     from cockpitlib.plan import init, sections, show
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -327,7 +327,7 @@ def test_a_denied_privileged_login_does_not_come_back_until_the_lane_asks_again(
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_the_test_run_go_counts_the_screenshot_waiver_and_never_a_lane_s_word(env, pack_file, monkeypatch):
+def test_the_test_run_go_counts_the_screenshot_waiver_and_never_a_lane_s_word(bare, pack_file, monkeypatch):
     from cockpitlib import testflow
     assert testflow.HUMAN_GO.match("Human: go without screenshots") and testflow.HUMAN_GO.match("go")
     # the Inbox button's own words (desktop/src/views/inbox.js)
@@ -336,7 +336,7 @@ def test_the_test_run_go_counts_the_screenshot_waiver_and_never_a_lane_s_word(en
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_tester_is_sent_back_for_every_gap_its_run_still_has(env, pack_file, monkeypatch):
+def test_a_tester_is_sent_back_for_every_gap_its_run_still_has(bare, pack_file, monkeypatch):
     """testflow.send_back keeps the old pipeline's rule (its board's unfinished_runs): a row without its screenshot is unfinished."""
     from cockpitlib import housekeeping
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -355,7 +355,7 @@ def test_a_tester_is_sent_back_for_every_gap_its_run_still_has(env, pack_file, m
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_refusal_row_shows_as_pp_showed_it_and_an_amend_settles_only_its_own_intent(env, pack_file, monkeypatch):
+def test_a_refusal_row_shows_as_pp_showed_it_and_an_amend_settles_only_its_own_intent(bare, pack_file, monkeypatch):
     from cockpitlib import refusals
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -427,7 +427,7 @@ def test_ci_retries_a_failed_notify_and_an_answered_attempt_is_handled(env, pack
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_an_upload_names_a_ticket_never_a_path_and_keeps_both_files_of_one_name(env, pack_file, monkeypatch):
+def test_an_upload_names_a_ticket_never_a_path_and_keeps_both_files_of_one_name(bare, pack_file, monkeypatch):
     from cockpitlib.paths import qa
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
@@ -442,7 +442,7 @@ def test_an_upload_names_a_ticket_never_a_path_and_keeps_both_files_of_one_name(
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_pack_keeps_demo_logins_to_its_own_origins(env, pack_file, tmp_path):
+def test_a_pack_keeps_demo_logins_to_its_own_origins(bare, pack_file, tmp_path):
     from dashboard.cockpit.routes import _login_origins
     origins = {"app": "http://app.local", "api": "https://api.stg", "portal": "https://portal.stg"}
     assert _login_origins(origins) == ["http://app.local", "https://api.stg", "https://portal.stg"]
@@ -453,7 +453,7 @@ def test_a_pack_keeps_demo_logins_to_its_own_origins(env, pack_file, tmp_path):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_ticket_owed_its_done_row_is_asked_again_and_never_gets_a_second_row(env, pack_file, monkeypatch):
+def test_a_ticket_owed_its_done_row_is_asked_again_and_never_gets_a_second_row(bare, pack_file, monkeypatch):
     from cockpitlib import prwatch
     from cockpitlib.paths import watch_dir
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -523,7 +523,7 @@ def test_a_kept_stack_stays_marked_for_the_cleanup_and_a_slow_git_is_no_error(en
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_redo_with_skill_hold_with_a_rework_carries_the_skill(env, pack_file, monkeypatch):
+def test_a_redo_with_skill_hold_with_a_rework_carries_the_skill(bare, pack_file, monkeypatch):
     from cockpitlib import outbox
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
