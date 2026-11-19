@@ -266,7 +266,17 @@ def graphql(state, body):
     return {"errors": [{"message": "unknown query"}]}
 
 
+def transcript(argv):
+    """When a transcript is being recorded (tests/forge_transcript.py), every call is kept there, known or not."""
+    if not os.environ.get("COCKPIT_FORGE_TRANSCRIPT"):
+        return
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from forge_transcript import call
+    call(argv)
+
+
 def main(argv):
+    transcript(argv)
     if argv[:1] != ["api"]:
         fail(f"fake gh: only `gh api` is known, not {' '.join(argv[:2])}", 2)
     words, method, body = argv[1:], "GET", None
