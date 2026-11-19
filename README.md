@@ -64,6 +64,8 @@ Replacing an older cockpit is the same call. Keep the workspace. Do not copy the
 
 A red `doctor` means the agent home or the skill router file is missing, staging or egress is empty, a repo has no gate, or the vault key is not sealed. Fix the pack, or run `cockpit vault init`, then `doctor` again. `cockpit migrate rollback <snapshot>` restores the Hermes snapshot and does not delete `hermes/`.
 
+**A newer Hermes.** Cockpit rides on Hermes's hooks, and it was checked against named Hermes minors (`doctor.HERMES_VERIFIED`). A Hermes older than those, another major, or one whose version cannot be read is a red `doctor`. A newer minor is asked instead of refused: doctor runs a small read-only helper inside Hermes's own interpreter (30 seconds at most) and compares what it offers with the shapes recorded in `tests/contract/hermes-hooks.json`: the three hooks cockpit registers still exist, the payload schema is the same, a tool call is still dispatched to `pre_tool_call` with every recorded keyword, a block with a message is still honoured, and a shell hook's block is still read. All of it matches: `doctor` stays green and prints one `note:` line saying the version was accepted on a live probe, and that the board, delegation and config shapes were not probed. Anything differs, or the probe cannot run (no contract file in the install, no answer from Hermes): the version is a red `doctor` as before, with a `note:` line saying why.
+
 ### Moving off an earlier pipeline
 
 A pack that replaces another pipeline carries `migrate.yaml` beside `pack.yaml`: the legacy profiles, plugins, crons,

@@ -261,12 +261,13 @@ def cmd_apply(argv) -> int:
 
 
 def cmd_doctor(_argv) -> int:
-    problems = doctor_run(_pack())
-    if problems:
-        print("\n".join(problems))
-        return 1
-    print("doctor: OK")
-    return 0
+    from .doctor import notes
+    data = _pack()
+    problems = doctor_run(data)
+    print("\n".join(problems) if problems else "doctor: OK")
+    for note in notes(data):   # what doctor accepted on a live check, or why one did not pass: printed, never the verdict
+        print(f"note: {note}")
+    return 1 if problems else 0
 
 
 def cmd_up(_argv) -> int:

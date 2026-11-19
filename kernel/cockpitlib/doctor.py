@@ -10,31 +10,58 @@ from .setup import CRON_JOBS, calls_tools, cron_home, cron_plan, gateway_status,
 
 
 # The Hermes minor versions whose hook, board, delegation, and config shapes this plugin was checked against
-# (recorded under tests/contract). A newer Hermes may change them, so doctor asks for a check before trusting it.
+# (recorded under tests/contract). A newer Hermes may change them, so doctor asks for a check before trusting it:
+# a newer minor is accepted, with a note, only when a live probe of its hooks answers the recorded shapes (hookprobe).
 HERMES_VERIFIED = ("0.22", "0.23")
 
 
 VERSION_TIMEOUT = 180   # a fresh Hermes home prepares its runtime on the first call
 
 
-def hermes_version_problem() -> str:
-    """Empty when the running Hermes is a version this plugin was checked against."""
+def hermes_check() -> dict:
+    """{problem, note} about the running Hermes's version. The problem fails doctor: no Hermes, an unreadable version,
+    one older than (or between) the versions this plugin was checked against, a newer major, or a newer minor whose
+    live hook probe did not pass or could not run. The note does not fail it: a newer minor whose hooks answered the
+    recorded shapes is accepted and says so; a probe that did not pass says why."""
     import shutil
     import subprocess
     hermes = shutil.which("hermes")
     if not hermes:
-        return "hermes not found"
+        return {"problem": "hermes not found", "note": ""}
     try:
         done = subprocess.run([hermes, "--version"], capture_output=True, text=True, timeout=VERSION_TIMEOUT, check=False)
     except subprocess.TimeoutExpired:
-        return f"hermes --version did not answer within {VERSION_TIMEOUT} s"
+        return {"problem": f"hermes --version did not answer within {VERSION_TIMEOUT} s", "note": ""}
     match = re.search(r"v(\d+)\.(\d+)\.(\d+)", done.stdout or "")
     if not match:
-        return "hermes version unreadable"
+        return {"problem": "hermes version unreadable", "note": ""}
     minor = f"{match.group(1)}.{match.group(2)}"
-    if minor not in HERMES_VERIFIED:
-        return f"hermes {match.group(0)[1:]} is not a version this plugin was checked against ({', '.join(HERMES_VERIFIED)})"
-    return ""
+    if minor in HERMES_VERIFIED:
+        return {"problem": "", "note": ""}
+    version = match.group(0)[1:]
+    unchecked = f"hermes {version} is not a version this plugin was checked against ({', '.join(HERMES_VERIFIED)})"
+    newest = max(tuple(int(part) for part in known.split(".")) for known in HERMES_VERIFIED)
+    if int(match.group(1)) != newest[0] or int(match.group(2)) < newest[1]:
+        return {"problem": unchecked, "note": ""}   # older, or another major: no probe makes up for that
+    from .hookprobe import probe
+    why = probe()
+    if why:
+        return {"problem": unchecked, "note": f"hermes {version}: the live hook probe did not pass, so the version stays unaccepted: {why}"}
+    return {"problem": "", "note": f"hermes {version} is newer than the versions this plugin was checked against ({', '.join(HERMES_VERIFIED)}): "
+                                   "its hooks answered the recorded shapes in a live probe, so doctor accepts it (the board, "
+                                   "delegation and config shapes were not probed)"}
+
+
+def hermes_version_problem() -> str:
+    """Empty when the running Hermes is a version this plugin was checked against, or a newer minor whose hooks passed
+    the live probe."""
+    return hermes_check()["problem"]
+
+
+def notes(pack) -> list:
+    """Lines doctor prints that do not fail it: what it accepted on a live check, or why a live check did not pass."""
+    note = hermes_check()["note"]
+    return [note] if note else []
 
 
 COCKPIT = {"name": "cockpit", "provider": False}
