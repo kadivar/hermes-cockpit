@@ -128,9 +128,10 @@ nothing else:
 | The git remotes of your repos (`git fetch`, `git push`) | worktrees and watchers fetch; a publish pushes | commits, with your git credentials | `gitpush.py`, `worktree.py` |
 | The plugin's own git remote (`git fetch origin`) | the hourly update check, `cockpit update` | nothing but the fetch | `selfupdate.py` |
 | The Python package index (`pip install -e .`) | `cockpit update apply`, only when `pyproject.toml` changed and the plugin has a `.venv` | the names of the plugin's dependencies | `selfupdate.py` |
-| The tracker's URL (`tracker.url`) | tracker kind `jira`: the tracker watch reads; a publish writes | the email and API token from the two environment names in `tracker.auth_env`, as Basic auth; issue keys, comment and ticket bodies, attachments | `tracker.py` |
-| Hermes's hosted connector | tracker kind `connector` (the default) | the same tracker calls, through Hermes; cockpit holds no credential | `connector.py`, `tracker.py` |
-| The pack's tracker command | tracker kind `command` | the intent as JSON on standard input | `tracker.py` |
+| The tracker's URL (`tracker.url`) | tracker kind `jira`: the tracker watch reads; a publish writes | the email and API token from the two environment names in `tracker.auth_env`, as Basic auth; issue keys, comment and ticket bodies, attachments | `trackers/jira.py` |
+| Hermes's hosted connector | tracker kind `connector` (the default) | the same tracker calls, through Hermes; cockpit holds no credential | `connector.py`, `trackers/jira.py` |
+| The pack's tracker command | tracker kind `command` | the intent as JSON on standard input; for a read named in `tracker.reads`, the ticket key | `trackers/command.py` |
+| No network: files under `tracker.local.root` | tracker kind `local` | nothing leaves the machine | `trackers/local.py` |
 | `api.osv.dev` | the advisory watch, only when the pack has an `advisories` block naming `osv` | the names and versions of the packages your shipped repos lock (Composer and npm) | `advisories/sources.py` |
 | `www.cisa.gov`, `www.php.net`, `nodejs.org`, `nginx.org` | the advisory watch, per source named | a plain `GET` of a public feed; nothing about you | `advisories/sources.py` |
 | `hn.algolia.com` | the advisory watch, source `hn` | a search for each watched product name (`php`, `nginx`, `node`, ...) | `advisories/sources.py` |

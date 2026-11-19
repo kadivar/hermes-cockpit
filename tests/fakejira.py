@@ -21,6 +21,12 @@ class Jira:
         self.next_id = 100
         self.flatten = False
         self.fail = {}
+        self.stamps = False   # with it, a comment carries its writer and when it was written and edited, as the real tracker's do
+        self.ticks = 0
+
+    def _stamp(self) -> dict:
+        self.ticks += 1
+        return {"updated": f"2026-01-01T00:{self.ticks // 60:02d}:{self.ticks % 60:02d}.000+0000"}
 
     def issue(self, key, status="Backlog"):
         self.issues.setdefault(key, {"key": key, "status": status, "comments": {}, "attachments": [], "fields": {}})
@@ -89,12 +95,17 @@ class Jira:
         if tail == "/comment":
             made = self._id()
             issue["comments"][made] = {"id": made, "body": body["body"]}
+            if self.stamps:
+                now = self._stamp()["updated"]
+                issue["comments"][made].update(author={"accountId": self.account, "displayName": "The human"}, created=now, updated=now)
             return 201, {"id": made}
         match = re.fullmatch(r"/comment/(\d+)", tail)
         if match and match.group(1) in issue["comments"]:
             comment = issue["comments"][match.group(1)]
             if method == "PUT":
                 comment["body"] = body["body"]
+                if self.stamps:
+                    comment.update(self._stamp())
                 return 200, {"id": comment["id"]}
             shown = dict(comment)
             if self.flatten and isinstance(shown["body"], dict):

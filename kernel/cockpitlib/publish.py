@@ -415,10 +415,16 @@ def _issue_of(intent) -> str:
     return str(key)
 
 
+def _routes(tracker) -> bool:
+    """Whether the tracker says which moves a status has (an object from before the tracker protocol: whether it answers `reachable`)."""
+    from .trackers import base, has
+    return has(tracker, base.TRANSITION_THROUGH)
+
+
 def _jira_transition(pack, intent, forge, dry_run, tracker):
     issue = _issue_of(intent)
     out = ""
-    if hasattr(tracker, "reachable") and not dry_run and tracker.reachable(issue, intent["payload"]["to"])[0] is None:
+    if _routes(tracker) and not dry_run and tracker.reachable(issue, intent["payload"]["to"])[0] is None:
         from .intents import all_intents
         first = [row for row in all_intents(intent["ticket"]) if row["type"] == "jira-transition" and row["id"] != intent["id"]
                  and row["status"] == "endorsed" and (row.get("payload") or {}).get("issue") == issue

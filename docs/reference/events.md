@@ -30,7 +30,7 @@ From `kernel/cockpitlib/notify.py`:
 | `rereview` | `prwatch.watch` | `<repo>#<number>@<record['head_sha'][:12]>` | `{ticket}` | once per key | <repo>#<number>: re-review started (card <card>) ⏎ <record['url']> |
 | `standup` | `acts.standup_send` | `<time.strftime('%Y-%m-%d')>` |  | each time the human sends it | (composed by the sender) |
 | `ticket_done` | `prwatch.watch` | `<ticket>` | `{ticket}` | once per key | <ticket>: every PR is merged and nothing is open; its acknowledgement waits for you (<made>) |
-| `tracker_comment` | `trackerwatch.watch` | `<note['id']>` | `{ticket}` | once per key | <ticket>: Jira comment <kind> by <row['author']> ⏎ <row['text'][:400]> ⏎ <note['url']> |
+| `tracker_comment` | `trackerwatch.watch` | `<note['id']>` | `{ticket}` | once per key | <ticket>: <reader.noun> comment <kind> by <row['author']> ⏎ <row['text'][:400]> ⏎ <note['url']> |
 | `updated_after_review` | `gate.updated` | `<url>@<sha>` | `{ticket}` | once per key | (composed by the sender) |
 
 In *Key* and *Body*, a name in angle brackets is a value the kernel fills in.

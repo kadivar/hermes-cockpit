@@ -54,7 +54,7 @@ by hand and see what cockpit would get.
 - **notify**: the message body on stdin, the event's name in `COCKPIT_EVENT`, its subject in `COCKPIT_EVENT_KEY`.
   Exit 0 means sent. Events: `cockpit pack explain notify`.
 - **tracker**: the intent as JSON on stdin, the act in `COCKPIT_TRACKER_ACTION` (`comment`, `create`, `transition`,
-  `summary`), one JSON object on stdout. `cockpit init --tracker command` wires it, so a new workspace can file and
+  `summary`, and the reads `comments`, `me`, `status` when `tracker.reads` names them), one JSON object on stdout. `cockpit init --tracker command` wires it, so a new workspace can file and
   publish tracker intents before a real tracker is connected.
 - **verify**: a repo's check on the files of a push; a non-zero exit holds the push and its output is the reason.
 - **helper** and **slot**: a verb answers with its exit code: 0 ok, 1 failed, 2 still working, 3 a dependency is

@@ -135,6 +135,12 @@ def _rules(pack, ticket: str, kind: str, payload: dict, self_id: str = "") -> No
         lacking = missing(forge, kind, payload)
         if lacking:
             raise CockpitError(f"the pack's forge ({forge.kind}) has no {lacking[0]}: a {kind} cannot be published to it")
+    from . import trackers
+    if trackers.needs(kind, payload):   # and the same for the pack's tracker: what it lacks is said when the intent is written
+        from .tracker import _config, capabilities
+        lacking = trackers.missing(capabilities(pack), kind, payload)
+        if lacking:
+            raise CockpitError(f"the pack's tracker ({trackers.kind_of(_config(pack))}) has no {lacking[0]}: this {kind} cannot be published to it")
     if kind in PUSHES:
         head = payload.get("publish_as") or payload.get("branch")
         twin = [row for row in all_intents(ticket) if row.get("type") in PUSHES and row["id"] not in (self_id, payload.get("after"))

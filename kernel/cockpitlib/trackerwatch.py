@@ -17,7 +17,6 @@ from .paths import watch_dir
 from .store import log, read_json, write_json
 
 INTERVAL = 300      # seconds between two reads of one ticket's comments
-PAGE = 100          # comments read per issue (the newest ones, in the tracker's order)
 TEXT = 1200         # characters of a comment kept on the note
 
 
@@ -43,31 +42,10 @@ def watched() -> list:
     return found
 
 
-def _text(comment) -> str:
-    from .tracker import adf_text
-    body = comment.get("body")
-    return (adf_text(body) if isinstance(body, dict) else str(body or "")).strip()
-
-
-def _author(comment) -> tuple:
-    author = comment.get("author") if isinstance(comment.get("author"), dict) else {}
-    return str(author.get("accountId") or ""), str(author.get("displayName") or author.get("name") or "someone")
-
-
 def _comments(reader, ticket: str) -> list:
-    """The issue's comments, each {id, author id, author, updated, text}. A tracker without a read path (the pack's own
-    command) cannot be watched."""
-    if not hasattr(reader, "_request"):
-        raise CockpitError("the pack's tracker command has no read for comments")
-    rows = (reader._request("GET", f"/rest/api/3/issue/{ticket}/comment?maxResults={PAGE}") or {}).get("comments") or []
-    found = []
-    for row in rows:
-        if not isinstance(row, dict) or not row.get("id"):
-            continue
-        account, name = _author(row)
-        found.append({"id": str(row["id"]), "account": account, "author": name, "updated": str(row.get("updated") or row.get("created") or ""),
-                      "created": str(row.get("created") or ""), "text": _text(row)})
-    return found
+    """The issue's comments, each {id, account, author, updated, created, text}. A tracker without a read for them (a
+    pack's command that does not name one) cannot be watched."""
+    return reader.comments(ticket)
 
 
 def _me(reader, state) -> str:
@@ -75,7 +53,7 @@ def _me(reader, state) -> str:
     if "me" in state:
         return str(state["me"] or "")
     try:
-        state["me"] = reader._myself() if hasattr(reader, "_myself") else ""
+        state["me"] = reader.me()
     except CockpitError:
         return ""
     return str(state["me"] or "")
@@ -84,7 +62,7 @@ def _me(reader, state) -> str:
 def watch(pack, now=None) -> dict:
     """One pass: every watched ticket due for a read is read; the first read of a ticket is its baseline (what was there
     before the watch is not news); later reads note a new comment or an edited one. {read, notes, errors}."""
-    from .tracker import browse, tracker_for
+    from .tracker import reader_for
     moment = time.time() if now is None else now
     state = _state()
     tickets = watched()
@@ -92,7 +70,7 @@ def watch(pack, now=None) -> dict:
     for gone in [ticket for ticket in state["tickets"] if ticket not in tickets]:
         state["tickets"].pop(gone, None)   # the row left: the watch ends; its notes stay until dismissed
     due = [ticket for ticket in tickets if moment - float((state["tickets"].get(ticket) or {}).get("checked") or 0) >= INTERVAL]
-    reader = tracker_for(pack) if due else None
+    reader = reader_for(pack) if due else None
     for ticket in due:
         entry = state["tickets"].get(ticket) or {}
         try:
@@ -113,12 +91,12 @@ def watch(pack, now=None) -> dict:
                     continue
                 note = {"id": f"{ticket}-{row['id']}-{kind}-{int(moment)}", "ticket": ticket, "comment": row["id"], "kind": kind,
                         "author": row["author"], "at": row["updated"], "text": row["text"][:TEXT],
-                        "url": browse(pack, ticket) + f"?focusedCommentId={row['id']}", "seen_at": moment}
+                        "url": reader.comment_url(ticket, row["id"]), "seen_at": moment}
                 state["notes"] = [item for item in state["notes"] if not (item.get("comment") == row["id"] and item.get("ticket") == ticket)] + [note]
                 out["notes"].append(note["id"])
                 log(f"TRACKER-NOTE {ticket} comment {row['id']} {kind} by {row['author']}")
                 from .notify import notify
-                notify(pack, "tracker_comment", note["id"], f"{ticket}: Jira comment {kind} by {row['author']}\n{row['text'][:400]}\n{note['url']}\n", ticket=ticket)
+                notify(pack, "tracker_comment", note["id"], f"{ticket}: {reader.noun} comment {kind} by {row['author']}\n{row['text'][:400]}\n{note['url']}\n", ticket=ticket)
         state["tickets"][ticket] = {"checked": moment, "seen": current}
         out["read"].append(ticket)
     write_json(_path(), state)

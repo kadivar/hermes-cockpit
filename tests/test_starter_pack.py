@@ -145,12 +145,25 @@ def test_the_tracker_answers_each_act_the_kernel_sends_it(state, tmp_path):
     stored = json.loads((state / "tracker.json").read_text(encoding="utf-8"))
     assert stored["TASK-1"]["status"] == "In Review" and [row["body"] for row in stored["TASK-1"]["comments"]] == ["Tested and Not Ok\n", "again"]
     assert stored["TASK-1"]["comments"][0]["attach"] == ["evidences/3.png"]
+    assert all(row["author"] == "me" and row["created"] for row in stored["TASK-1"]["comments"])
     assert [method["method"] for method in kept.writes] == ["create", "create", "comment", "comment", "transition"], "a summary is a read"
     from cockpitlib.errors import CockpitError
     with pytest.raises(CockpitError, match="a transition names the status"):
         kept.transition({"ticket": "TASK-1", "payload": {}}, [], "TASK-1")
     with pytest.raises(CockpitError, match="names no issue"):
         kept.comment({"payload": {"body": "x"}}, [])
+    # the reads a pack names in tracker.reads: the comments with who wrote them and when, who the command is, the status
+    reader = tracker.CommandTracker({"command": [os.path.join(BIN, "tracker")], "reads": ["comments", "me", "status"]})
+    rows = reader.comments("TASK-1")
+    assert [(row["id"], row["account"], row["text"]) for row in rows] == [("1", "me", "Tested and Not Ok"), ("2", "me", "again")]
+    assert all(row["created"] and row["updated"] == row["created"] for row in rows) and rows[0]["created"] < rows[1]["created"]
+    assert [row["id"] for row in reader.comments("TASK-1", since=rows[1]["created"])] == ["2"]
+    assert reader.me() == "me" and reader.status("TASK-1") == "In Review"
+    assert reader.comment({"ticket": "TASK-1", "payload": {"body": "again, corrected", "comment_id": "2", "attach": ["evidences/4.png"]}}, [])[1] == "comment 2"
+    edited = reader.comments("TASK-1")[1]
+    assert edited["text"] == "again, corrected" and edited["updated"] > edited["created"]
+    with pytest.raises(CockpitError, match="TASK-1 has no comment 9"):
+        reader.comment({"ticket": "TASK-1", "payload": {"body": "x", "comment_id": "9"}}, [])
     assert _run("tracker", stdin="{}", COCKPIT_TRACKER_ACTION="delete").returncode == 2
     assert _run("tracker", stdin="not json", COCKPIT_TRACKER_ACTION="comment").returncode == 2
     (state / "tracker.json").write_text("not json", encoding="utf-8")
@@ -237,7 +250,7 @@ def test_init_copies_the_starter_and_the_pack_it_writes_uses_it(machine, monkeyp
     assert pack["skills"]["kickoff"]["rework"] == ["implement", "self-review", "open-pr", "cockpit:outbox"]
     assert pack["skills"]["kickoff"]["bumps"] == ["cockpit:outbox"] and pack["skills"]["intent"]["pr-review-submit"] == ["pr-review"]
     assert pack["seat_config"]["_common"]["soul"].endswith("souls/common.md") and (machine["pack"] / "souls" / "common.md").is_file()
-    assert pack["tracker"] == {"kind": "command", "command": [str(machine["pack"] / "bin" / "tracker")],
+    assert pack["tracker"] == {"kind": "command", "command": [str(machine["pack"] / "bin" / "tracker")], "reads": ["comments", "me", "status"],
                                "url": "https://tracker.example.test", "project": "TASK"}
     monkeypatch.setenv("COCKPIT_STARTER_STATE", str(machine["workspace"] / "state"))
     kept = tracker.tracker_for(pack)

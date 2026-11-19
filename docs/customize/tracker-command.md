@@ -18,18 +18,34 @@ tracker:
 ```
 
 `tracker.kind` is `connector` (the default: Hermes's hosted connector), `jira` (Jira's REST API with the two
-environment names in `tracker.auth_env`; `rest` is accepted as another name for it) or `command`. Naming `tracker.command` alone makes
-the kind `command`; `kind: command` without a command is refused. `{pack}` is the pack's folder.
+environment names in `tracker.auth_env`; `rest` is accepted as another name for it), `command`, or `local` (tickets
+kept as files, no account needed). Naming `tracker.command` alone makes the kind `command`; `kind: command` without a
+command is refused. `{pack}` is the pack's folder.
+
+A ticket's link is `<tracker.url>/browse/<key>` unless you give `tracker.browse_url`, a template with `{key}` and,
+where they go, `{url}` and `{project}`: `browse_url: "{url}/issues/{key}"`.
+
+To let the comment watch and the standup note read your tracker, name the reads your command answers:
+
+```yaml
+tracker:
+  command: ["{pack}/bin/tracker"]
+  reads: [comments, me, status]
+```
+
+A read you do not name is never run, so a command written for the writes alone keeps working unchanged (and the
+comment watch stays off for it).
 
 ## The script contract
 
-Implemented in `kernel/cockpitlib/tracker.py` (`CommandTracker`).
+Implemented in `kernel/cockpitlib/trackers/command.py` (`CommandTracker`).
 
 - **When:** a tracker intent is published (`tracker-comment`, `tracker-create`, `tracker-transition`), and when cockpit
   needs a ticket's title. An intent is stored under the type's first name (`jira-comment`, `jira-create`,
   `jira-transition`), whatever your tracker is: that is the `type` your script reads and the name in an intent's id.
 - **Arguments:** the command as written, nothing added.
-- **Environment:** the caller's, plus `COCKPIT_TRACKER_ACTION`: `comment`, `create`, `transition` or `summary`.
+- **Environment:** the caller's, plus `COCKPIT_TRACKER_ACTION`: `comment`, `create`, `transition` or `summary`, and
+  the reads named in `tracker.reads`: `comments`, `me`, `status`.
 - **Standard input:** the whole intent as JSON: `id`, `ticket`, `type`, `summary`, `payload` and the rest of the
   record. The payload's fields are those of the type ([reference/intents.md](../reference/intents.md)). For `summary`
   it is `{"ticket": "<key>", "payload": {"issue": "<key>"}}`.
@@ -42,6 +58,17 @@ Implemented in `kernel/cockpitlib/tracker.py` (`CommandTracker`).
   | `transition` | `url`, and `output` or `status` |
   | `summary` | `summary` (the ticket's title) |
 
+  The reads get their own small input instead of an intent:
+
+  | Read | Standard input | Expected answer |
+  |---|---|---|
+  | `comments` | `{"key": "<key>", "since": <a moment or null>}` | `{"comments": [{"id", "author", "created", "body"}]}`, oldest first; `updated` when a comment was edited |
+  | `me` | `{}` | `{"login": "<who the command writes as>"}`: comments by that author are not news |
+  | `status` | `{"key": "<key>"}` | `{"status": "<the status name>"}` |
+
+  `created` and `updated` are ISO moments (`2026-01-01T09:00:00Z`). `author` is the name compared with `me`.
+
+- **Exit 2 from a read** means "this tracker has no such read": the watch or the note goes without it. It is not a failure.
 - **Exit codes:** 0 is done. Anything else fails the publish with the last 300 characters the command printed
   (`tracker command <action>: ...`). Output that is not JSON fails it too (`its answer is not JSON`).
 - **Time limit:** 300 seconds.
