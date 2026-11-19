@@ -348,9 +348,13 @@ def rest(state, method, path, body):
         elif what == "labels" and method == "POST":
             pull["labels"] = sorted(set(pull["labels"]) | set(body["labels"]))
         elif what == "labels" and method == "DELETE":
-            if issue.group(3) not in pull["labels"]:
+            import urllib.parse
+
+            # the server reads the last segment as GitHub does: percent-decoded, so `Needs%20Review` is that label
+            label = urllib.parse.unquote(issue.group(3))
+            if label not in pull["labels"]:
                 fail("HTTP 404: Label does not exist")
-            pull["labels"].remove(issue.group(3))
+            pull["labels"].remove(label)
         elif what == "assignees":
             pull["assignees"] = [{"login": login} for login in body["assignees"]]
         else:
