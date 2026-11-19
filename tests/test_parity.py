@@ -153,7 +153,7 @@ def test_a_tester_asking_for_review_of_an_unfinished_run_gets_send_back_not_go(e
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_the_pack_review_mark_is_checked(env, pack_file, tmp_path):
+def test_the_pack_review_mark_is_checked(bare, pack_file, tmp_path):
     bad = _copy_pack(pack_file, tmp_path, lambda data, _dir: data.setdefault("testflow", {}).update(review_mark=""))
     with pytest.raises(CockpitError, match="review_mark"):
         load(bad)
@@ -220,7 +220,7 @@ def test_a_review_waiting_for_the_tester_starts_when_the_tester_card_is_done(env
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_pack_sets_a_kickoff_modes_checks(env, pack_file, tmp_path):
+def test_a_pack_sets_a_kickoff_modes_checks(bare, pack_file, tmp_path):
     from cockpitlib.registry import kickoff_modes
     pack = load(_copy_pack(pack_file, tmp_path, lambda data, _dir: data.update(kickoff={"preflight": {"test": ["tester_slot"]}})))
     assert kickoff_modes(pack)["test"]["preflight"] == ["tester_slot"] and kickoff_modes(pack)["review"]["preflight"] == kickoff_modes()["review"]["preflight"]
@@ -231,7 +231,7 @@ def test_a_pack_sets_a_kickoff_modes_checks(env, pack_file, tmp_path):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_the_advisor_answers_that_hold_the_worker_are_the_packs(env, pack_file, tmp_path, monkeypatch):
+def test_the_advisor_answers_that_hold_the_worker_are_the_packs(bare, pack_file, tmp_path, monkeypatch):
     from cockpitlib import plangate
     pack = load(pack_file)
     answers = (((pack.get("advisor") or {}).get("checkpoints") or {}).get("C0") or {}).get("answers")
@@ -245,7 +245,7 @@ def test_the_advisor_answers_that_hold_the_worker_are_the_packs(env, pack_file, 
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_block_on_names_some_of_the_checkpoints_answers(env, pack_file, tmp_path):
+def test_block_on_names_some_of_the_checkpoints_answers(bare, pack_file, tmp_path):
     def change(data, _dir):
         data["advisor"] = {"checkpoints": {"C0": {"answers": ["OK", "NO"], "block_on": ["MAYBE"]}}}
     with pytest.raises(CockpitError, match="block_on"):
@@ -299,7 +299,7 @@ def test_a_ci_failure_of_a_commit_already_diagnosed_makes_no_second_card(env, pa
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_the_chain_and_the_handoff_make_the_chains_tester(env, pack_file):
+def test_the_chain_and_the_handoff_make_the_chains_tester(bare, pack_file):
     from cockpitlib.decompose import DEFAULT_CHAIN
     assert DEFAULT_CHAIN == ("work", "tester", "review")
 
@@ -311,7 +311,7 @@ def test_a_compare_diff_needs_both_commits_and_no_test_run(monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_the_inbox_says_when_the_gateway_is_down_unless_cockpit_is_switched_off(env, pack_file, monkeypatch):
+def test_the_inbox_says_when_the_gateway_is_down_unless_cockpit_is_switched_off(bare, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     monkeypatch.setattr("cockpitlib.migration._gateway_running", lambda: False)
     monkeypatch.setattr("cockpitlib.setup.gateway_status", lambda: "running")

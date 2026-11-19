@@ -68,7 +68,7 @@ def test_one_repos_bumps_card_names_its_repo_and_a_second_repo_is_no_twin(env, p
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_conversation_comment_without_a_finding_tag_is_skipped_when_the_pack_asks(env, pack_file, tmp_path):
+def test_a_conversation_comment_without_a_finding_tag_is_skipped_when_the_pack_asks(bare, pack_file, tmp_path):
     from cockpitlib.prwatch import _skip
     plain = load(pack_file)
     strict = load(_copy_pack(pack_file, tmp_path, lambda data: data["forge"].update(tagged_comments_only=True)))
@@ -138,7 +138,7 @@ def test_a_rerun_that_fails_after_a_finished_diagnosis_gets_its_own_card_when_th
     _bad(pack_file, tmp_path, lambda data: data.setdefault("watchers", {}).setdefault("ci", {}).update(card_per_attempt="x"), match="card_per_attempt")
 
 
-def test_the_ci_card_names_the_repos_flaky_history_on_other_tickets(env):
+def test_the_ci_card_names_the_repos_flaky_history_on_other_tickets(bare):
     from cockpitlib import ciwatch
     from cockpitlib.paths import qa
     for ticket, count in (("T-1", 2), ("T-2", 1), ("T-3", 0)):
@@ -153,7 +153,7 @@ def test_the_ci_card_names_the_repos_flaky_history_on_other_tickets(env):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_session_on_a_slot_a_lane_holds_is_refused(env, pack_file, monkeypatch):
+def test_a_session_on_a_slot_a_lane_holds_is_refused(bare, pack_file, monkeypatch):
     from cockpitlib.acts import session_open
     from cockpitlib.slots import write_owner
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -237,7 +237,7 @@ def test_a_repo_can_be_bump_scanned_apart_from_the_watches(env, pack_file, tmp_p
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_the_boards_done_window_comes_from_the_pack(env, pack_file, monkeypatch, tmp_path):
+def test_the_boards_done_window_comes_from_the_pack(bare, pack_file, monkeypatch, tmp_path):
     from cockpitlib.boardview import board
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     assert board(load(pack_file))["recent_hours"] == 24                                                # default, as before
@@ -343,7 +343,7 @@ def test_the_forge_reads_conditionally_and_says_when_nothing_changed():
         forge.get_if_changed("x")
 
 
-def test_the_pages_show_when_a_record_was_last_read_though_the_record_was_not_written(env):
+def test_the_pages_show_when_a_record_was_last_read_though_the_record_was_not_written(bare):
     from cockpitlib.acts import pr_state
     from cockpitlib.outbox import _pr_state
     from cockpitlib.paths import qa, records, records_name

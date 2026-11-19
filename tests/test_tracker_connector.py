@@ -110,13 +110,13 @@ def test_a_dry_run_reads_and_records_the_writes_without_making_them():
     assert [write["path"] for write in tracker.writes] == ["/rest/api/3/issue/TASK-1/transitions"]
 
 
-def test_a_comment_is_posted_as_text_or_as_its_document_and_read_back(env):
+def test_a_comment_is_posted_as_text_or_as_its_document_and_read_back(bare):
     fake = FakeJira()
     url, out, made = connector_tracker(fake).comment({"ticket": "TASK-1", "payload": {"issue": "TASK-1", "body": "Progress: done"}}, {})
     assert fake.calls[0][1:] == ("ADD_COMMENT", {"issue_id_or_key": "TASK-1", "comment": "Progress: done"})
     assert made == {"comment": "100"} and "read back" in out
     document = {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Hi"}]}]}
-    draft = env["workspace"] / "note.json"
+    draft = bare["workspace"] / "note.json"
     draft.write_text(json.dumps(document), encoding="utf-8")
     connector_tracker(fake).comment({"ticket": "TASK-1", "payload": {"issue": "TASK-1", "body_file": "note.json"}}, {})
     posted = fake.calls[-2][2]
@@ -151,7 +151,7 @@ def test_the_connectors_answer_says_what_went_wrong_in_its_words():
         answer_data("jira", "TRANSITION_ISSUE", {"response": {"successful": False, "error": "no transition"}})
 
 
-def test_cockpit_finds_hermess_interpreter_from_what_the_plugin_recorded(env, monkeypatch, tmp_path):
+def test_cockpit_finds_hermess_interpreter_from_what_the_plugin_recorded(bare, monkeypatch, tmp_path):
     from cockpitlib import connector
     monkeypatch.delenv("COCKPIT_HERMES_PYTHON", raising=False)
     monkeypatch.delenv("COCKPIT_HERMES_ROOT", raising=False)
@@ -163,7 +163,7 @@ def test_cockpit_finds_hermess_interpreter_from_what_the_plugin_recorded(env, mo
     monkeypatch.setitem(sys.modules, "hermes_bootstrap", types.SimpleNamespace(__file__=str(hermes_root / "hermes_bootstrap.py")))
     connector.record_runtime()
     assert connector.runtime() == (sys.executable, str(hermes_root))
-    recorded = os.path.join(str(env["home"]), "cockpit", "hermes-runtime.json")
+    recorded = os.path.join(str(bare["home"]), "cockpit", "hermes-runtime.json")
     stamp = os.path.getmtime(recorded)
     connector.record_runtime()
     assert os.path.getmtime(recorded) == stamp, "unchanged: not rewritten"
@@ -202,7 +202,7 @@ def acme_copy(folder, line):
     return path
 
 
-def test_the_pack_says_which_tracker_and_connector(env, tmp_path):
+def test_the_pack_says_which_tracker_and_connector(bare, tmp_path):
     for line, message in (("  kind: carrier-pigeon\n", "tracker.kind is one of connector, rest, jira, command"),
                           ("  connector: Jira Cloud!\n", "tracker.connector names a Hermes connector")):
         path = acme_copy(tmp_path / f"p{len(message)}", line)
@@ -210,7 +210,7 @@ def test_the_pack_says_which_tracker_and_connector(env, tmp_path):
             load(str(path))
 
 
-def test_a_card_cannot_write_to_jira_through_the_connector_the_outbox_publishes_through(env, monkeypatch, tmp_path):
+def test_a_card_cannot_write_to_jira_through_the_connector_the_outbox_publishes_through(bare, monkeypatch, tmp_path):
     from cockpitlib.egress import check_tool
     path = acme_copy(tmp_path / "acme", "")   # no kind: the default, Hermes's connector
     monkeypatch.setenv("COCKPIT_PACK", str(path))

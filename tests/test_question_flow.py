@@ -110,7 +110,7 @@ def test_a_done_card_shows_the_summary_of_its_complete_call_when_result_is_empty
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_an_older_board_without_the_events_table_reads_result_only(env, pack_file, monkeypatch):
+def test_an_older_board_without_the_events_table_reads_result_only(bare, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     from cockpitlib.kanban import completion_summary, db_path
     from tests.boards import init_db
@@ -156,7 +156,7 @@ def test_an_answer_starting_with_block_is_validated_on_tester_cards_only(env, pa
 # ---------- item 1b: the question kickoff tells the lane where its answer goes ----------
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_the_question_kickoff_text_names_the_inbox_and_the_files_and_other_modes_keep_their_line(env, pack_file, monkeypatch):
+def test_the_question_kickoff_text_names_the_inbox_and_the_files_and_other_modes_keep_their_line(bare, pack_file, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)
     from cockpitlib.acts import kickoff_text

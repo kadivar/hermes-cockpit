@@ -70,7 +70,7 @@ def test_a_session_change_the_kernel_makes_alone_reaches_the_packs_state_folder(
     assert pack["slots"]["state_dir"].format(slot=2, root=os.environ["COCKPIT_ROOT"], workspace=os.environ["COCKPIT_WORKSPACE"]) == folder
 
 
-def test_no_pack_means_no_mirror(env, monkeypatch):
+def test_no_pack_means_no_mirror(bare, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", "/nonexistent/pack.yaml")
     from cockpitlib.slots import pack_state_dir, write_owner
     assert pack_state_dir(1) == ""
@@ -78,7 +78,7 @@ def test_no_pack_means_no_mirror(env, monkeypatch):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_plan_init_and_append_take_a_file_stdin_and_a_decision_flag(env, pack_file, monkeypatch, tmp_path, capsys):
+def test_plan_init_and_append_take_a_file_stdin_and_a_decision_flag(bare, pack_file, monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     from cockpitlib.cli import main
     from cockpitlib.plan import sections, show
@@ -390,7 +390,7 @@ def test_the_rework_cards_skills_count_for_the_gate(env, pack_file, monkeypatch)
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_a_card_goes_to_its_slots_seat_when_the_pack_asks(env, pack_file, monkeypatch, tmp_path):
+def test_a_card_goes_to_its_slots_seat_when_the_pack_asks(bare, pack_file, monkeypatch, tmp_path):
     from cockpitlib.lanes import free_lane
     from cockpitlib.slots import write_owner, write_ticket
     wide = lambda data, _dir: data.update(seats={**data["seats"], "slots": 3})

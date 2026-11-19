@@ -1,5 +1,5 @@
 """The stack watch's readers, matching, merging and sources, one function at a time. The flow on both packs is in
-test_regression (test_the_stack_watch_raises_one_row_per_uncovered_production_alert)."""
+test_bumps_and_pr_cards (test_the_stack_watch_raises_one_row_per_uncovered_production_alert)."""
 import datetime
 import http.server
 import json
@@ -191,7 +191,7 @@ def test_a_node_post_that_cannot_be_read_is_skipped(tmp_path):
     assert sources.node_fetch({"components": [{"kind": "runtime", "ecosystem": "node", "name": "node"}]}, cache) == []
 
 
-def test_ack_of_an_unknown_advisory_changes_nothing(env):
+def test_ack_of_an_unknown_advisory_changes_nothing(bare):
     from cockpitlib.advisories import acks_path
     from cockpitlib.pack import load
     from conftest import PACK

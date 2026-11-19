@@ -39,7 +39,7 @@ def _with_card(data):
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_the_card_shows_while_the_humans_session_is_open_with_the_slots_addresses_and_logins(env, pack_file, monkeypatch, tmp_path):
+def test_the_card_shows_while_the_humans_session_is_open_with_the_slots_addresses_and_logins(bare, pack_file, monkeypatch, tmp_path):
     from cockpitlib.slots import write_owner, write_slot_secret, write_ticket
     path = _copy_pack(pack_file, tmp_path, _with_card)
     monkeypatch.setenv("COCKPIT_PACK", path)
@@ -64,7 +64,7 @@ def test_the_card_shows_while_the_humans_session_is_open_with_the_slots_addresse
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_get_password_sets_one_for_the_picked_user_on_the_sessions_slot(env, pack_file, monkeypatch, tmp_path):
+def test_get_password_sets_one_for_the_picked_user_on_the_sessions_slot(bare, pack_file, monkeypatch, tmp_path):
     from cockpitlib.slots import read_slot_secret
     path = _copy_pack(pack_file, tmp_path, _with_card)
     monkeypatch.setenv("COCKPIT_PACK", path)
@@ -86,14 +86,14 @@ def test_get_password_sets_one_for_the_picked_user_on_the_sessions_slot(env, pac
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_the_session_card_setting_is_checked(env, pack_file, tmp_path):
+def test_the_session_card_setting_is_checked(bare, pack_file, tmp_path):
     for number, bad in enumerate(({"other": 1}, {"apps": {"x": "ftp://y"}}, {"logins": [{"label": "a"}]}, {"logins": [{"label": "a", "user": "u"}], "default": "b"}, ["x"])):
         with pytest.raises(CockpitError, match="slots.session_card"):
             load(_copy_pack(pack_file, tmp_path / str(number), lambda data, bad=bad: data.setdefault("slots", {}).update(session_card=bad)))
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_the_login_the_packs_login_command_kept_in_its_state_folder_is_the_slots_login(env, pack_file, monkeypatch, tmp_path):
+def test_the_login_the_packs_login_command_kept_in_its_state_folder_is_the_slots_login(bare, pack_file, monkeypatch, tmp_path):
     import json
     from cockpitlib.slots import pack_state_dir, read_slot_secret
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
@@ -104,7 +104,7 @@ def test_the_login_the_packs_login_command_kept_in_its_state_folder_is_the_slots
     assert read_slot_secret(2)["password"] == "kept"
 
 
-def test_the_tickets_list_is_newest_activity_first(env, monkeypatch):
+def test_the_tickets_list_is_newest_activity_first(bare, monkeypatch):
     from dashboard.cockpit import routes
     monkeypatch.setenv("COCKPIT_PACK", PACKS[0])
     monkeypatch.setattr("cockpitlib.intents.all_intents", lambda *_a: [
@@ -183,7 +183,7 @@ def test_jobs_are_newest_first_and_all_streams_the_packs_newest_jobs(env, pack_f
     assert good["desktop"]["mermaid_url"] == "https://cdn.test/mermaid.esm.min.mjs"
 
 
-def test_one_parser_reads_claude_code_and_cursor_agent_lines_in_full(env, tmp_path, monkeypatch):
+def test_one_parser_reads_claude_code_and_cursor_agent_lines_in_full(bare, tmp_path, monkeypatch):
     import json
     from cockpitlib import chat
     lines = [
@@ -250,7 +250,7 @@ def test_the_human_may_approve_despite_ci_unless_the_pack_forbids_it_for_that_co
 
 
 @pytest.mark.parametrize("pack_file", PACKS)
-def test_submitting_an_overridden_approval_skips_the_live_check_read(env, pack_file, monkeypatch, tmp_path):
+def test_submitting_an_overridden_approval_skips_the_live_check_read(bare, pack_file, monkeypatch, tmp_path):
     from cockpitlib import publish
     monkeypatch.setenv("COCKPIT_PACK", pack_file)
     pack = load(pack_file)

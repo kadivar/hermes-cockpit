@@ -57,10 +57,10 @@ def test_a_lane_never_reaches_the_vault_routes(client, monkeypatch):
         assert response.status_code == 400 and "stay with the human" in response.text, path
 
 
-def test_the_page_says_so_when_the_vault_is_not_sealed(env):
+def test_the_page_says_so_when_the_vault_is_not_sealed(bare):
     page = _client().get("/vaults").json()
     assert not page["sealed"] and page["locked"] and "not sealed" in page["reason"]
-    assert client_status(env) == 400
+    assert client_status(bare) == 400
 
 
 def client_status(env):

@@ -17,30 +17,6 @@ from cockpitlib.pack import load
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-@pytest.fixture
-def bare(tmp_path, monkeypatch):
-    """conftest's `env` without its four git repos (most of its time): the same workspace, Hermes home, pack and PATH,
-    for a test that reads records or the board and never a checkout."""
-    workspace, root, home = tmp_path / "ws", tmp_path / "root", tmp_path / "hermes"
-    (workspace / "homes" / "acme").mkdir(parents=True)
-    (workspace / "homes" / "bravo").mkdir(parents=True)
-    root.mkdir()
-    home.mkdir()
-    (home / "known-providers").write_text("fixture-a\nfixture-b\n", encoding="utf-8")
-    gnupg = home / "gnupg-none"
-    gnupg.mkdir(mode=0o700)
-    for name, value in (
-        ("COCKPIT_WORKSPACE", workspace), ("COCKPIT_ROOT", root), ("COCKPIT_HERMES_HOME", home),
-        ("COCKPIT_PACK", os.path.join(ROOT, "packs", "acme", "pack.yaml")), ("COCKPIT_WT", root / "wt"),
-        ("COCKPIT_CURSOR_HOOKS", tmp_path / "cursor" / "hooks.json"), ("COCKPIT_VOLUMES", root / "volumes"),
-        ("COCKPIT_HUMAN", "1"), ("GNUPGHOME", gnupg), ("COCKPIT_CHAT_ARGV", "/bin/echo cockpit-chat"),
-        ("PATH", os.path.join(ROOT, "tests", "bin") + os.pathsep + os.environ.get("PATH", "")),
-    ):
-        monkeypatch.setenv(name, str(value))
-    monkeypatch.delenv("COCKPIT_LANE", raising=False)
-    return {"workspace": workspace, "root": root, "home": home}
-
-
 def _pack():
     return load(os.environ["COCKPIT_PACK"])
 

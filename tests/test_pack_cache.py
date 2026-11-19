@@ -110,7 +110,7 @@ def test_a_state_asked_only_as_a_folder_ignores_what_the_folder_holds(tmp_path):
     packmod.consulted(str(folder))   # outside a load: nothing to note, nothing raised
 
 
-def test_a_board_reads_its_kinds_once_however_many_cards_it_has(env, monkeypatch, tmp_path):
+def test_a_board_reads_its_kinds_once_however_many_cards_it_has(bare, monkeypatch, tmp_path):
     database = tmp_path / "board.db"
     connection = sqlite3.connect(database)
     connection.execute("create table tasks (id text, title text, status text, assignee text, created_at text, body text, skills text)")

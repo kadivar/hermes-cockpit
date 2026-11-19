@@ -255,7 +255,7 @@ def test_a_machine_without_the_private_key_lists_and_adds_but_cannot_open_a_valu
     assert len(row["files"]) == 2
 
 
-def test_not_sealed_means_no_state_and_no_write(env):
+def test_not_sealed_means_no_state_and_no_write(bare):
     book = VaultBook(pack=load(os.environ["COCKPIT_PACK"]))
     state = book.state()
     assert not state["sealed"] and state["locked"] and "not sealed" in state["reason"]

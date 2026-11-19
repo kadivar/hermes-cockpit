@@ -328,14 +328,14 @@ def test_record_refuses_every_card_but_a_test_kickoff_and_keeps_to_its_run_folde
     assert open(first, "rb").read() == b"old"
 
 
-def test_record_refuses_a_secret_in_its_arguments(env, monkeypatch):
+def test_record_refuses_a_secret_in_its_arguments(bare, monkeypatch):
     from cockpitlib import record
     monkeypatch.setattr("cockpitlib.scrub.holds_secret", lambda texts: any("hunter2" in text for text in texts))
     with pytest.raises(CockpitError, match="secret"):
         record.start(load(os.environ["COCKPIT_PACK"]), "tester-1-TASK-1", "x.mp4", "survey 1", "password hunter2 typed")
 
 
-def test_the_record_cli_checks_its_shape_before_it_runs(env, capsys):
+def test_the_record_cli_checks_its_shape_before_it_runs(bare, capsys):
     from cockpitlib.cli import main
     assert main(["record"]) == 2
     assert main(["record", "start", "--session", "tester-1-TASK-1"]) == 2

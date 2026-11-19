@@ -494,7 +494,7 @@ def test_a_plugin_can_ask_whether_a_ticket_is_halted_and_lift_it(env):
     assert api.halted("TASK-100") == ""
 
 
-def test_every_watcher_row_the_inbox_can_show_has_a_run_now_that_runs(env):
+def test_every_watcher_row_the_inbox_can_show_has_a_run_now_that_runs(bare):
     """A row is a registered job, by its name, or a record one of them writes. advisories was registered and missing
     from Run now's list, so its row's button answered 400."""
     from cockpitlib.acts import watchers

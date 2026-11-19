@@ -21,7 +21,7 @@ def register(plugin, data):
         handle.write(data if isinstance(data, str) else json.dumps(data))
 
 
-def test_a_session_is_shown_once_under_the_card_it_was_started_for(env, monkeypatch):
+def test_a_session_is_shown_once_under_the_card_it_was_started_for(bare, monkeypatch):
     monkeypatch.setenv("COCKPIT_PACK", PACKS[0])
     _lane_db(profile_db("tester-1"), [
         ("s1", "user", "Run card t_aaa111 (it follows t_bbb222)", None, None, 100.0),
@@ -50,7 +50,7 @@ def test_one_busy_lane_never_pushes_the_others_out_and_a_row_is_kept_once():
     assert [(row["who"], row["text"]) for row in kept] == [("tester-1", "old but kept"), ("", ""), ("analyst", "7"), ("analyst", "8"), ("analyst", "9")]
 
 
-def test_a_plugin_registers_its_profile_and_bad_registrations_are_left_out(env):
+def test_a_plugin_registers_its_profile_and_bad_registrations_are_left_out(bare):
     assert lanefeed.live_sources() == []
     register("supervisor", {"profile": "supervisor", "label": "brain"})
     register("other", {"profile": "other-profile"})
