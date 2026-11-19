@@ -1,0 +1,19 @@
+{
+ "pending": [
+  {
+   "key": "finding_labels",
+   "planned": [],
+   "reason": "review tags are one team's convention; without any, only a suggestion block asks for work"
+  },
+  {
+   "key": "forge.rereview_job",
+   "planned": "Refresh the checkout to the PR head (`cockpit worktree add {ticket} {repo} --from {head_ref}`).\n1. For each of YOUR threads: is the patch or the reply sufficient? Say so per thread, with a one-clause reason where it is not.\n2. Review ONLY what changed since your review: `git diff {since}..{head}`. New findings only for new code; never re-judge what you already accepted.\n3. Post the table and the new findings as a comment on this card, then write ONE pr-review-submit intent (`cockpit outbox new {ticket} pr-review-submit --repo {repo} --number {number} --sha {head_sha} --event ... --body-file ... --threads-file ...`, with `--review-id <your pending review id>` to append to a pending review).\n",
+   "reason": "today's text names review skills and sub-commands only one pack has"
+  },
+  {
+   "key": "testflow.review_mark",
+   "planned": "ready for review",
+   "reason": "the words are one team's phrasing"
+  }
+ ]
+}

@@ -11,7 +11,8 @@ from .setup import gateway_down, gateway_status, gateway_up, setup as do_setup
 
 
 EXAMPLES = {
-    "pack": "cockpit pack check | cockpit pack effective [--json] [--sources] | cockpit pack explain forge.bump_batch [--json]",
+    "pack": ("cockpit pack check | cockpit pack effective [--json] [--sources] | cockpit pack explain forge.bump_batch [--json] | "
+             "cockpit pack pin [--all] [--json]"),
     "describe": "cockpit describe --json",
     "init": "cockpit init --no-production | cockpit init ~/work/shop --production-host 'app\\.example\\.test' --write",
     "setup": "cockpit setup",
@@ -59,7 +60,7 @@ EXAMPLES = {
                "[--max-seconds 180] [--url-contains /editor] | record stop --session tester-1-TASK-100 | record status"),
 }
 FLAGS = {
-    "pack": {"--json", "--sources"},
+    "pack": {"--json", "--sources", "--all"},
     "publish": {"--dry-run", "--approve", "--id", "--all"},
     "advisories": {"--note"},
     "export": {"--keep"},
@@ -161,13 +162,29 @@ def _pack():
 
 
 def cmd_pack(argv) -> int:
-    """cockpit pack check | effective [--json] [--sources] | explain <key> [--json]: the bound pack, checked; every
-    setting with the value in force (and where it came from); one key with its meaning."""
+    """cockpit pack check | effective [--json] [--sources] | explain <key> [--json] | pin [--all] [--json]: the bound
+    pack, checked; every setting with the value in force (and where it came from); one key with its meaning; the lines
+    that write out each value the pack takes from a default that will change (with --all, from any default)."""
     if not argv:
         _header("missing argument", "cockpit pack check")
         return 2
     flags = [word for word in argv if word.startswith("--")]
     words = [word for word in argv if not word.startswith("--")]
+    if words[:1] == ["pin"]:
+        usage = "cockpit pack pin [--all] [--json]"
+        if "--sources" in flags:
+            _header("unknown option --sources", usage)
+            return 2
+        if _fits(words, 1, 1, usage):
+            return 2
+        from .packpin import render as render_pin
+        text = render_pin(_pack(), every="--all" in flags, as_json="--json" in flags)
+        if text:
+            print(text)
+        return 0
+    if "--all" in flags:
+        _header("unknown option --all", "cockpit pack pin [--all] [--json]")
+        return 2
     if words[:1] == ["effective"]:
         if _fits(words, 1, 1, "cockpit pack effective [--json] [--sources]"):
             return 2

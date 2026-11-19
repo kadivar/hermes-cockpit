@@ -8,7 +8,7 @@ Every `cockpit` command. A wrong argument prints the reason, the usage and an ex
 |---|---|
 | [`fence-check`](#fence-check) |  |
 | [`init`](#init) | `cockpit init --no-production \| cockpit init ~/work/shop --production-host 'app\.example\.test' --write` |
-| [`pack`](#pack) | `cockpit pack check \| cockpit pack effective [--json] [--sources] \| cockpit pack explain forge.bump_batch [--json]` |
+| [`pack`](#pack) | `cockpit pack check \| cockpit pack effective [--json] [--sources] \| cockpit pack explain forge.bump_batch [--json] \| cockpit pack pin [--all] [--json]` |
 | [`describe`](#describe) | `cockpit describe --json` |
 | [`setup`](#setup) | `cockpit setup` |
 | [`update`](#update) | `cockpit update check \| cockpit update apply [--to <commit>] [--no-restart] \| cockpit update rollback [--to <commit>] [--no-restart]` |
@@ -73,7 +73,7 @@ Options: `--accept-gates`, `--json`, `--no-bind`, `--no-production`, `--no-start
 
 ## pack
 
-cockpit pack check | effective [--json] [--sources] | explain <key> [--json]: the bound pack, checked; every setting with the value in force (and where it came from); one key with its meaning.
+cockpit pack check | effective [--json] [--sources] | explain <key> [--json] | pin [--all] [--json]: the bound pack, checked; every setting with the value in force (and where it came from); one key with its meaning; the lines that write out each value the pack takes from a default that will change (with --all, from any default).
 
 Example:
 
@@ -81,9 +81,10 @@ Example:
 cockpit pack check
 cockpit pack effective [--json] [--sources]
 cockpit pack explain forge.bump_batch [--json]
+cockpit pack pin [--all] [--json]
 ```
 
-Options: `--json`, `--sources`.
+Options: `--all`, `--json`, `--sources`.
 
 ## describe
 

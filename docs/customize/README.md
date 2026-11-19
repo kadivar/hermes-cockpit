@@ -18,6 +18,8 @@ Three things hold for every recipe:
   `cockpit pack explain <key>` prints one key's meaning and the value in force. Every key is in
   [reference/pack-keys.md](../reference/pack-keys.md), and the schemas under `kernel/schema/` give an editor completion.
 - **An absent key is exactly the behaviour before the key existed.** Add only what you need.
+- **A default that will change is announced first.** `cockpit pack pin` prints the lines that write out each value
+  your pack takes from such a default; see [operations/pinning.md](../operations/pinning.md).
 
 The [starter pack](../../starter/README.md) under `starter/` holds generic skills, a common soul and one working
 script for five of these contracts (`bin/notify`, `bin/tracker`, `bin/verify`, `bin/helper`, `bin/slot`).

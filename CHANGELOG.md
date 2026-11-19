@@ -37,6 +37,10 @@ Before 1.0, pack keys may change; an older spelling stays accepted when one does
   unset tracker credential variable, a repo folder that is not there, and a Python without PyYAML.
 - **`scripts/check`** runs everything CI runs as one command, cheapest first, and ends with `CHECK pass` or
   `CHECK fail` and the failed steps. CI runs exactly that.
+- **`cockpit pack pin`** prints the lines a pack adds so that a default which is going to change no longer decides
+  anything for it (`--all`: any default). It never writes. The defaults listed for change are in
+  `kernel/cockpitlib/pending_defaults.json`, and `cockpit pack effective --sources` marks the values that come from
+  one. See `docs/operations/pinning.md`.
 - **A bug report is a pull request** that adds one failing test under `tests/reports/`; there is no issue tracker.
   `CONTRIBUTING.md` and `CLA.md` say how a change is proposed and under what agreement.
 - **A contribute skill** and `AGENTS.md` for a coding assistant: every wish is placed on a ladder (a pack recipe, a
